@@ -759,7 +759,7 @@ impl ProtocolSession {
         let cursor = match (prepared.ordinary_kind(), prepared.control()) {
             (Some(PreparedKind::CopyOut(query, _)), _) => {
                 if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
-                portal.state = PortalState::Query(self.open_primed(&portal, query, Opened::CopyOut, read).await?);
+                portal.state = PortalState::Query(self.open_primed(&mut portal, query, Opened::CopyOut, read).await?);
                 None
             },
             (Some(PreparedKind::Query(_)), _) if self.session.is_interactive_write() => {
@@ -767,7 +767,7 @@ impl ProtocolSession {
                 None
             }
             (Some(PreparedKind::Query(query)), _) => {
-                portal.state = PortalState::Query(self.open_primed(&portal, query, Opened::Rows, read).await?);
+                portal.state = PortalState::Query(self.open_primed(&mut portal, query, Opened::Rows, read).await?);
                 None
             },
             (_, Some(statement)) if statement.is_show() => {
@@ -807,7 +807,7 @@ impl ProtocolSession {
     /// Opens the portal's query and pulls its first batch, opening it again on the newest root while a file it reads
     /// has gone. Nothing reaches the client before the first batch, so a restart never shows part of an answer.
     /// `read` is the context the statement was prepared on, if it is to run there; a restart takes a fresh one.
-    async fn open_primed(&mut self, portal: &Portal, query: &PreparedSql, opened: Opened, mut read: Option<Arc<QueryContext>>) -> Result<QueryPortal> {
+    async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<Arc<QueryContext>>) -> Result<QueryPortal> {
         let token = portal.cancellation.clone();
         let memory = Arc::clone(self.node.memory());
         let mut restarts = Restarts::default();
