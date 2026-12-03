@@ -58,3 +58,12 @@ pub(super) fn native_marker_value(value: Option<&[u8]>) -> bool {
 pub(super) fn admits_native_claim_delta(delta: i64) -> bool {
     delta == -1 || delta == 1
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (permanent && exact_original && live_marker && 0 < enrolled <= written <= close),
+))]
+pub(super) fn retires_compact_marker(permanent: bool, exact_original: bool, live_marker: bool,
+    enrolled: u64, written: u64, close: u64) -> bool
+{
+    permanent && exact_original && live_marker && enrolled > 0 && enrolled <= written && written <= close
+}

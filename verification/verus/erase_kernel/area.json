@@ -17,6 +17,8 @@
     "proof::settlement_admission::retains_observed_writer": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
     "proof::a_survivor_settlement_requires_the_writer_at_both_cuts": "verification/verus/erase_kernel/proof.rs",
     "proof::a_survivor_presenter_must_stand_by_the_observation_cut": "verification/verus/erase_kernel/proof.rs",
+    "proof::marker_emission::retires_compact_marker": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::compact_marker_retirement_requires_a_permanent_carrier_and_an_old_write": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
     "proof::a_retained_raw_basis_cannot_use_a_later_settlement": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::marker_inventory_start": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
@@ -75,6 +77,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "retire_a_compact_marker_written_after_the_close": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "find": "    permanent && exact_original && live_marker && enrolled > 0 && enrolled <= written && written <= close\n}",
+          "replace": "    permanent && exact_original && live_marker && enrolled > 0 && enrolled <= written\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "function": "retires_compact_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "settle_under_a_different_store_writer_generation": {
       "mutate": [
         {

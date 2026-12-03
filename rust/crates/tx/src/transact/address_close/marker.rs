@@ -17,7 +17,7 @@ const DERIVED: u8 = 4;
 const MAX_CARRIER_BYTES: usize = 4096;
 mod emission;
 use emission::{INVENTORY_FIELD_BYTES, MAX_EMITTED_MARKERS, MAX_MARKER_KEY_BYTES,
-    admits_marker_emission, admits_native_claim_delta, marker_inventory_start, marker_key_frame, native_marker_value};
+    admits_marker_emission, admits_native_claim_delta, marker_inventory_start, marker_key_frame, native_marker_value, retires_compact_marker};
 
 type OrderedPosition = [u8; 24];
 type ByteWrite = (Vec<u8>, Option<Vec<u8>>);
@@ -47,6 +47,11 @@ pub(in crate::transact) struct ContributionKey<'a> {
     position: OrderedPosition,
 }
 
+pub(in crate::transact) struct Carrier<'a> {
+    id: &'a [u8],
+    compact_paths: &'a [[u8; 16]],
+}
+
 impl<'a> ContributionKey<'a> {
     pub(in crate::transact) fn open(key: &'a [u8]) -> Option<Self> {
         let (partition, rest) = key.strip_prefix(&[0, 16])?.split_at_checked(16)?;
@@ -68,17 +73,26 @@ impl<'a> ContributionKey<'a> {
         Some(Self { kind, route, input, position })
     }
 
-    pub(in crate::transact) fn carrier<'v>(&self, value: &'v [u8]) -> Option<&'v [u8]> {
-        let carrier = if let Some(capsule) = value.strip_prefix(&[3]) {
+    pub(in crate::transact) fn carrier<'v>(&self, value: &'v [u8]) -> Option<Carrier<'v>> {
+        let (carrier, compact_paths) = if let Some(indexed) = value.strip_prefix(&[4]) {
+            let (id, rest) = indexed.split_at_checked(1 + LogicalFactId::WIDTH)?;
+            let (paths, trailing) = rest.as_chunks::<16>();
+            if self.kind != ContributionKind::Fact || paths.is_empty() || !trailing.is_empty()
+                || !paths.windows(2).all(|pair| pair[0] < pair[1])
+            {
+                return None;
+            }
+            (id, paths)
+        } else if let Some(capsule) = value.strip_prefix(&[3]) {
             let (generation, id) = capsule.split_first_chunk::<32>()?;
             if *generation == [0; 32] || self.kind != ContributionKind::Epoch || self.route.world != ROOT
                 || self.input[..32] != self.route.queue_source()[..32]
             {
                 return None;
             }
-            id
+            (id, &[][..])
         } else {
-            value
+            (value, &[][..])
         };
         let admissible = match self.kind {
             ContributionKind::Fact => carrier.strip_prefix(&[1]) == Some(&self.input[CLOSE_SOURCE_BYTES..]),
@@ -88,7 +102,7 @@ impl<'a> ContributionKey<'a> {
                 _ => false,
             },
         };
-        admissible.then_some(carrier)
+        admissible.then_some(Carrier { id: carrier, compact_paths })
     }
 
     fn marker_key(&self, stamp: StoreStamp) -> Vec<u8> {
@@ -110,7 +124,7 @@ impl<'a> ContributionKey<'a> {
     /// Read only the original manifest named by the receiver's certificate.
     /// Different current occupants and missing original metadata leave the
     /// route pending. The source fact's event and bytes are never opened.
-    pub(in crate::transact) fn retireable_markers(&self, carrier: &[u8], view: &BranchView<'_>, written: Basis)
+    pub(in crate::transact) fn retireable_markers(&self, carrier: Carrier<'_>, view: &BranchView<'_>, written: Basis, closing: Basis)
         -> Result<Option<Vec<Vec<u8>>>>
     {
         let certificate_id = EntityId::Binary(self.original_marker_key());
@@ -123,7 +137,7 @@ impl<'a> ContributionKey<'a> {
             return Err(invalid_record());
         }
         let stamp: [u8; 16] = self.position[..16].try_into().map_err(|_| invalid_record())?;
-        let manifest_prefix = [self.fact(carrier).as_slice(), &[DERIVED]].concat();
+        let manifest_prefix = [self.fact(carrier.id).as_slice(), &[DERIVED]].concat();
         let manifest_id = EntityId::Binary(derive::stamped_key(&manifest_prefix, &stamp, evidence.manifest_ordinal));
         let Some(entry) = view.row(&table, &manifest_id, at) else { return Ok(None); };
         let Some(value) = original_value(entry, written) else { return Ok(None); };
@@ -132,15 +146,27 @@ impl<'a> ContributionKey<'a> {
         if inventory.commitment(&evidence.emissions) != evidence.inventory_sha256 {
             return Err(invalid_record());
         }
-        let layout = CarrierLayout::new(self.route, carrier);
+        let layout = CarrierLayout::new(self.route, carrier.id);
         let mut retire = Vec::new();
         for (key, emission) in inventory.keys.into_iter().zip(evidence.emissions) {
-            if !layout.emitted_key(emission, key, &stamp, evidence.manifest_ordinal) {
+            let exact = match emission {
+                Emission::Compact => layout.compact_marker(key, carrier.compact_paths),
+                _ => layout.emitted_key(emission, key, &stamp, evidence.manifest_ordinal),
+            };
+            if !exact {
                 return Err(invalid_record());
             }
             let id = EntityId::Binary(key.to_vec());
             let Some(current) = view.row(&table, &id, at) else { continue; };
-            if original_value(current, written) != Some(emission.value(carrier)) {
+            if emission == Emission::Compact {
+                let Some(current_written) = current.written_basis() else { return Ok(None); };
+                if !retires_compact_marker(self.kind == ContributionKind::Fact, current_written.incarnation() == closing.incarnation(),
+                    original_value(current, current_written) == Some(emission.value(carrier.id)),
+                    written.position(), current_written.position(), closing.position())
+                {
+                    return Ok(None);
+                }
+            } else if original_value(current, written) != Some(emission.value(carrier.id)) {
                 return Ok(None);
             }
             let EntityId::Binary(key) = id else { unreachable!("The emitted key is Binary"); };
@@ -188,6 +214,7 @@ enum Emission {
     ClaimEnter = 2,
     ClaimLeave = 3,
     Expiry = 4,
+    Compact = 5,
 }
 
 impl Emission {
@@ -195,7 +222,7 @@ impl Emission {
         static ENTER: [u8; 8] = 1i64.to_be_bytes();
         static LEAVE: [u8; 8] = (-1i64).to_be_bytes();
         match self {
-            Self::MarkerEnter => &[1],
+            Self::MarkerEnter | Self::Compact => &[1],
             Self::MarkerLeave => &[],
             Self::ClaimEnter => &ENTER,
             Self::ClaimLeave => &LEAVE,
@@ -217,12 +244,13 @@ struct Recorded {
     writes: Vec<derive::EmittedWrite>,
     emissions: Vec<Emission>,
     ordinal: u64,
+    requires_compact_enrollment: bool,
 }
 
 struct Line<'a> {
     event_prefix: Vec<u8>,
     layout: CarrierLayout<'a>,
-    pointers: Vec<ContributionKey<'a>>,
+    pointers: Vec<(ContributionKey<'a>, &'a [[u8; 16]])>,
     recording: Option<Recorded>,
 }
 
@@ -238,15 +266,16 @@ impl<'a> MarkerPublications<'a> {
         if derives.is_empty() { return Self { lines }; }
         for write in writes.iter().filter(|write| is_contribution_key(&write.key)) {
             let Some(pointer) = ContributionKey::open(&write.key) else { continue; };
-            let Some(id) = write.value.as_deref().and_then(|value| pointer.carrier(value)) else { continue; };
+            let Some(carrier) = write.value.as_deref().and_then(|value| pointer.carrier(value)) else { continue; };
             if pointer.route.world != ROOT { continue; }
+            let id = carrier.id;
             let row = pointer.fact(id);
             let manifest = [row.as_slice(), &[DERIVED]].concat();
             let line = lines.entry(manifest).or_insert_with(|| {
                 Line { event_prefix: [row.as_slice(), &[EVENTS]].concat(), layout: CarrierLayout::new(pointer.route, id),
                     pointers: Vec::new(), recording: None }
             });
-            line.pointers.push(pointer);
+            line.pointers.push((pointer, carrier.compact_paths));
         }
         let mut planned = BTreeMap::<&[u8], usize>::new();
         for derive in derives.iter().filter(|derive| lines.contains_key(&derive.manifest_prefix)) {
@@ -254,7 +283,7 @@ impl<'a> MarkerPublications<'a> {
         }
         lines.retain(|manifest, line| {
             planned.get(manifest.as_slice()) == Some(&1)
-                && line.pointers.iter().all(|pointer| pointer.position == line.pointers[0].position)
+                && line.pointers.iter().all(|(pointer, _)| pointer.position == line.pointers[0].0.position)
         });
         Self { lines }
     }
@@ -267,19 +296,34 @@ impl<'a> MarkerPublications<'a> {
             || previous.closed || applied.manifest.closed
             || applied.writes.len() > MAX_EMITTED_MARKERS
             || !admits_marker_emission(entries.len(), listed.clone().count(), applied.manifest.written_keys.len())
-            || !entries.iter().all(|entry| line.layout.admits_entry(entry, stamp.micros))
             || !listed.clone().map(|write| &write.key).eq(applied.manifest.written_keys.iter())
         {
             return;
         }
-        let encoded_stamp = stamp.encode();
-        if !applied.writes.iter().filter(|write| write.value.is_none()).all(|write| {
+        let is_expired = |write: &derive::EmittedWrite| {
             line.layout.expiry_time(&write.key).is_some_and(|(_, created)| created <= ordered_i64(stamp.micros))
-        }) { return; }
-        let Some(emissions) = listed.map(|write| line.layout.emission(write, &encoded_stamp, manifest_ordinal))
-            .collect::<Option<Vec<_>>>() else { return; };
+        };
+        let removed = applied.writes.iter().filter(|write| write.value.is_none());
+        let legacy = entries.iter().all(|entry| line.layout.admits_entry(entry, stamp.micros))
+            && removed.clone().all(is_expired);
+        let compact_paths = line.pointers.iter().find_map(|(_, paths)| (!paths.is_empty()).then_some(*paths)).unwrap_or_default();
+        if !legacy && (compact_paths.is_empty()
+            || !entries.iter().all(|entry| line.layout.admits_entry(entry, stamp.micros)
+                || line.layout.admits_compact_entry(entry, compact_paths))
+            || !removed.clone().all(|write| is_expired(write) || line.layout.compact_marker(&write.key, compact_paths)))
+        {
+            return;
+        }
+        let encoded_stamp = stamp.encode();
+        let Some(emissions) = listed.map(|write| {
+            line.layout.emission(write, &encoded_stamp, manifest_ordinal).or_else(|| {
+                (!legacy && line.layout.compact_marker(&write.key, compact_paths) && write.value.as_deref() == Some(&[1][..]))
+                    .then_some(Emission::Compact)
+            })
+        }).collect::<Option<Vec<_>>>() else { return; };
         let manifest = derive::stamped_key(&derive.manifest_prefix, &encoded_stamp, manifest_ordinal);
-        line.recording = Some(Recorded { manifest, writes: applied.writes.clone(), emissions, ordinal: manifest_ordinal });
+        line.recording = Some(Recorded { manifest, writes: applied.writes.clone(), emissions,
+            ordinal: manifest_ordinal, requires_compact_enrollment: !legacy });
     }
 
     pub(in crate::transact) fn writes(self, derived: &[ByteWrite], plain: &[ByteWrite], bounds: &BTreeMap<Vec<u8>, i64>, stamp: StoreStamp)
@@ -301,7 +345,7 @@ impl<'a> MarkerPublications<'a> {
         let mut out = Vec::new();
         for line in self.lines.into_values() {
             let Some(actual) = line.recording else { continue; };
-            let event = [line.event_prefix.as_slice(), &stamp.encode(), &line.pointers[0].position[16..]].concat();
+            let event = [line.event_prefix.as_slice(), &stamp.encode(), &line.pointers[0].0.position[16..]].concat();
             let Some((1, Some(manifest))) = occurrences.get(actual.manifest.as_slice()).copied() else { continue; };
             if events.get(line.event_prefix.as_slice()) != Some(&1) || !matches!(occurrences.get(event.as_slice()), Some((1, Some(_))))
                 || bounds.contains_key(&actual.manifest)
@@ -323,17 +367,22 @@ impl<'a> MarkerPublications<'a> {
                 emissions: actual.emissions,
             };
             let raw = encoding::encode(&evidence).map_err(|_| invalid_record())?;
-            out.extend(line.pointers.iter().map(|pointer| (pointer.marker_key(stamp), Some(raw.clone()))));
+            out.extend(line.pointers.iter()
+                .filter(|(_, paths)| !actual.requires_compact_enrollment || !paths.is_empty())
+                .map(|(pointer, _)| (pointer.marker_key(stamp), Some(raw.clone()))));
         }
         Ok(out)
     }
 }
 
 fn marker_identity(key: &[u8], place: &[u8], carrier: &[u8]) -> bool {
-    let Some(rest) = key.strip_prefix(place) else { return false; };
-    let Some((_, rest)) = id_segment(rest) else { return false; };
-    let Some(values) = derive::segment_end(rest, 0) else { return false; };
-    &rest[values..] == carrier
+    marker_path(key, place, carrier).is_some()
+}
+
+fn marker_path(key: &[u8], place: &[u8], carrier: &[u8]) -> Option<[u8; 16]> {
+    let (path, rest) = id_segment(key.strip_prefix(place)?)?;
+    let values = derive::segment_end(rest, 0)?;
+    (&rest[values..] == carrier).then_some(path)
 }
 
 fn emitted_identity<'a>(key: &'a [u8], stamp: &[u8; 16], manifest: u64) -> Option<&'a [u8]> {
@@ -369,6 +418,18 @@ impl<'a> CarrierLayout<'a> {
             return None;
         }
         Some(&tail[end..])
+    }
+
+    fn compact_marker(&self, key: &[u8], paths: &[[u8; 16]]) -> bool {
+        key.len() <= MAX_MARKER_KEY_BYTES
+            && marker_path(key, &self.index, &self.carrier_segment).is_some_and(|path| paths.binary_search(&path).is_ok())
+    }
+
+    fn admits_compact_entry(&self, entry: &DeriveEntry, paths: &[[u8; 16]]) -> bool {
+        entry.kind == (EntryKind::Single { stamped: false }) && entry.key_stamp.is_none()
+            && entry.key_instants.is_empty() && entry.value_instants.is_empty()
+            && entry.enter_value.as_slice() == [1] && entry.leave_value.is_empty()
+            && self.compact_marker(&entry.identity, paths)
     }
 
     fn claim_identity(&self, key: &[u8]) -> bool {
@@ -410,6 +471,7 @@ impl<'a> CarrierLayout<'a> {
                 .and_then(|edge| edge.get(..edge.len().checked_sub(derive::INSTANT_BYTES)?))
                 .is_some_and(|identity| self.claim_identity(identity)),
             Emission::Expiry => self.expiry_time(key).is_some_and(|(_, created)| created == ordered_i64(derive::stamp_micros(stamp))),
+            Emission::Compact => false,
         }
     }
 

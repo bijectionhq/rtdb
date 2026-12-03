@@ -59,6 +59,8 @@
 --   Recovery reconstructs the page at that predecessor before admitting its recorded effects.
 --   An eligible fresh Root marker line records its exact native manifest ordinal and a digest of its emitted marker keys with the contributing assertion.
 --   The bounded scan may tombstone a certified marker whose current owner is that exact original write.
+--   A permanent-row contribution may enroll its own compact paths and certify the compact markers its derive emits there.
+--   A compact marker at that enrolled key belongs to the same permanent row when its exact Original publication falls within the enrollment and close cuts.
 --   A by-ID page uses the exact same-route contribution inventory and the carrier's original logical ID.
 --   Empty or uncertified by-ID pages leave the deciding cursor pending.
 --   The published scanner record does not attest deletion of retained marker bytes or coverage of any unsupported route.

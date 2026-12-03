@@ -1028,6 +1028,8 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
 
 #[test]
 fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
+    use rtdb_index::branches::store::closure_fence::SCAN_ROUTES;
+
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
     let claim = [4; 16];
@@ -1061,7 +1063,8 @@ fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
                 else { panic!("expected marker scan transaction"); };
             assert_eq!(address_close::scan::scanned_count(&scanned), 0);
             assert_eq!(address_close::scan::native_completed_count(&scanned), Some(0));
-            assert!(scanned.effects.iter().all(|effect| matches!(effect, BranchEffect::Write { event, .. } if event.image.is_some())));
+            assert!(scanned.effects.iter().all(|effect| matches!(effect, BranchEffect::Write { event, .. }
+                if event.image.is_some() || matches!(&event.id, EntityId::Binary(key) if key.starts_with(SCAN_ROUTES)))));
             state.apply(position, TransactionRecord::Tx(scanned)).unwrap();
             pipeline.acknowledge(position).unwrap();
         }
@@ -1180,7 +1183,7 @@ fn repeated_fact_settlement_clears_only_the_partition_whose_routes_finished() {
 #[test]
 fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
-    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION}};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, SCAN_ROUTES}};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -1236,6 +1239,50 @@ fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
         closes: vec![StoreClose::Fact(StoreFactClose { logical_fact_id: LogicalFactId::try_from(text).unwrap(), source: route,
             routes: vec![route], policy: FactClosePolicy::decode(br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#).unwrap() })],
     }]));
+
+    let compact = |key, at, identity: Vec<u8>, enrolled: [u8; 16]| {
+        let mut compact = marker.clone();
+        let DeriveMode::Replace { interval, entries } = &mut compact.mode else { unreachable!() };
+        *interval = DeriveInterval::fixed(at, i64::MAX);
+        entries[0].kind = EntryKind::Single { stamped: false };
+        entries[0].identity = identity;
+        let mut request = put(key, vec![compact.encode()]);
+        let [Op::Store(append)] = request.ops.as_mut_slice() else { unreachable!() };
+        append.writes[1].value = Some([&[4][..], &carrier, &enrolled].concat());
+        request
+    };
+    let alternative = [route.place_prefix(17).as_slice(), &[9; 16], &[0, 1], &[4, 0, 1], &carrier, &[0, 1]].concat();
+    let mut compact_history = markerless.clone();
+    commit(&mut compact_history, 2, &compact(20, 20, path.clone(), [9; 16]));
+    commit(&mut compact_history, 3, &compact(21, 30, alternative.clone(), [9; 16]));
+    commit(&mut compact_history, 4, &compact(22, 40, path.clone(), [9; 16]));
+    commit(&mut compact_history, 5, &compact(23, 50, path.clone(), [9; 16]));
+    commit(&mut compact_history, 6, &close);
+    let mut rewritten = compact_history.clone();
+    let rewrite = admit(store_append(24, 6, vec![], vec![StoreWrite {
+        key: path.clone(), value: Some(vec![1]), key_stamp: None, value_stamp: None,
+    }], Window::default()));
+    commit(&mut rewritten, 7, &rewrite);
+    let mut scan = TransactPipeline::new(rewritten, 8, 1).unwrap();
+    assert!(scan.decide_closure_scan(route, writer, Timestamp(80)).unwrap().is_none());
+
+    let mut scan = TransactPipeline::new(compact_history.clone(), 7, 1).unwrap();
+    let Some(Decision::Append { record, .. }) = scan.decide_closure_scan(route, writer, Timestamp(70)).unwrap()
+        else { panic!("expected a compact Original marker page"); };
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    assert_eq!(address_close::scan::native_completed_count(&scanned), Some(4));
+    assert!(scanned.effects.iter().any(|effect| matches!(effect, BranchEffect::Write { event, .. }
+        if event.image.is_none() && event.id == EntityId::Binary(path.clone()))));
+    compact_history.apply(7, TransactionRecord::Tx(scanned)).unwrap();
+    let compact_view = compact_history.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(70)).unwrap();
+    assert!(compact_view.store_value(&path).unwrap().is_none());
+    assert!(compact_view.store_value(&alternative).unwrap().is_none());
+
+    let mut wrong_path = markerless.clone();
+    commit(&mut wrong_path, 2, &compact(25, 20, path.clone(), [10; 16]));
+    commit(&mut wrong_path, 3, &close);
+    let mut scan = TransactPipeline::new(wrong_path, 4, 1).unwrap();
+    assert!(scan.decide_closure_scan(route, writer, Timestamp(40)).unwrap().is_none());
     let mut incomplete = state.clone();
     commit(&mut incomplete, 3, &put(7, vec![]));
     commit(&mut incomplete, 4, &close);
@@ -1294,7 +1341,8 @@ fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
         else { panic!("expected certified zero-marker publications"); };
     let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
     assert_eq!(address_close::scan::scanned_count(&scanned), 2);
-    assert!(scanned.effects.iter().all(|effect| matches!(effect, BranchEffect::Write { event, .. } if event.image.is_some())));
+    assert!(scanned.effects.iter().all(|effect| matches!(effect, BranchEffect::Write { event, .. }
+        if event.image.is_some() || matches!(&event.id, EntityId::Binary(key) if key.starts_with(SCAN_ROUTES)))));
     markerless.apply(5, TransactionRecord::Tx(scanned)).unwrap();
     markerless_pipeline.acknowledge(5).unwrap();
     assert_eq!(markerless.encode_binary_checkpoint().unwrap(), markerless_pipeline.durable().encode_binary_checkpoint().unwrap());
@@ -1320,7 +1368,7 @@ fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     ]);
     let retired: BTreeSet<Vec<u8>> = scanned.effects.iter().filter_map(|effect| match effect {
         BranchEffect::Write { event, .. } if event.image.is_none() => match &event.id {
-            EntityId::Binary(key) => Some(key.clone()),
+            EntityId::Binary(key) if !key.starts_with(SCAN_ROUTES) => Some(key.clone()),
             _ => None,
         },
         _ => None,

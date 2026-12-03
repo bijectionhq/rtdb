@@ -44,6 +44,14 @@ fn a_survivor_presenter_must_stand_by_the_observation_cut() {
     assert(exact && !future_writer && !future_claim);
 }
 
+fn compact_marker_retirement_requires_a_permanent_carrier_and_an_old_write() {
+    let reentered = marker_emission::retires_compact_marker(true, true, true, 3, 5, 6);
+    let later = marker_emission::retires_compact_marker(true, true, true, 3, 7, 6);
+    let epoch = marker_emission::retires_compact_marker(false, true, true, 3, 5, 6);
+    let foreign = marker_emission::retires_compact_marker(true, false, true, 3, 5, 6);
+    assert(reentered && !later && !epoch && !foreign);
+}
+
 fn predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment() {
     let empty = survivor_readiness::confirms_predecessor_census(0, None, false);
     let missing = survivor_readiness::confirms_predecessor_census(2, None, false);

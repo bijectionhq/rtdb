@@ -435,7 +435,7 @@ impl PreparedScan {
             let pointer = ContributionKey::open(&entry.key).ok_or_else(invalid)?;
             let value = entry.value.ok_or_else(invalid)?;
             let carrier = pointer.carrier(&value).ok_or_else(invalid)?;
-            let effects = pointer.retireable_markers(carrier, &view, entry.written)?;
+            let effects = pointer.retireable_markers(carrier, &view, entry.written, close_cut)?;
             observed_complete &= covers_native_contributor(effects.is_some(), value.starts_with(&[3]));
             match effects {
                 Some(markers) => marker_retirements.extend(markers),

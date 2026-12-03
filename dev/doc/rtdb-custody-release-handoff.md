@@ -488,6 +488,8 @@ An exhausted native marker page advances its route even when empty, and derivati
 Each supported Root posting occurrence retains a receiver-owned certificate of its exact manifest emissions, including an explicit empty derive, a reused posting, and a replacement's departure and entry.
 The certificate binds the length and digest of the final count and key frames in the selected Original manifest.
 The worker checks those bounded frames and their exact stamped keys without decoding the retained interval history.
+For a permanent row the contribution can also enroll its compact path IDs.
+The receiver certifies compact emissions from the derive on those paths, and its scanner checks the same row, Original and closing cut before deleting a live compact marker.
 A funded timed row publication can carry the same certificate in its accepted primary append.
 Journal replay regenerates the certificate at the exact recorded Store reading under the original request, receiver certificate and exclusive cutoff.
 The roster digest is SHA-256 over `bijection.owned.fact-close-routes.v1` followed by a zero byte, then each sorted route's raw partition, world and relation (16 bytes each).
