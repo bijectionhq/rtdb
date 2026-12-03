@@ -403,6 +403,7 @@ impl<'mount> MountedResponseRelease<'mount> {
 
     pub async fn closure_survivors_ready(
         &self, close: OriginalClosureRequest, partition: [u8; 16], local_enrollment: DerivativeEnrollmentSeal,
+        predecessor_enrollment: Option<PredecessorEnrollmentSeal>,
     ) -> Result<Option<ClosureSurvivorAttestation>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
@@ -413,7 +414,9 @@ impl<'mount> MountedResponseRelease<'mount> {
             let observed_at = index.head().basis.position();
             let Some(native) = close.native_readiness(&index, observed_at, partition)? else { return Ok(None); };
             drop(index);
-            let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(), close, partition, native, local_enrollment };
+            let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(), close, partition, native,
+                local_enrollment, predecessor_enrollment };
+            if !request.matches_presenter(authority) { return Ok(None); }
             let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
             let (index, after) = release.current_with_writer(authority).await?;
             let exact = request.close.native_readiness(&index, observed_at, request.partition)?.as_ref() == Some(&request.native);

@@ -19,7 +19,7 @@ pub(super) mod scan;
 pub(super) mod settlement;
 mod survivor;
 pub use retirement::{EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseFollowup, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
-pub use scan::NativeClosureCoverage;
+pub use scan::{EpochPredecessorRoster, NativeClosureCoverage};
 pub use survivor::{OriginalClosureRequest, OriginalNativeReadiness};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -279,6 +279,8 @@ surface StatelessDatabase {
         -- Pending records carry the original incarnation and ordered close position.
         -- Serving settlement selects a written partition and authenticates all and only its route completion receipts.
         -- Signed survivor evidence and the ordered settlement point bind the exact close occurrence and partition.
+        -- An inherited epoch also binds the installed custody predecessor roster and its serving evidence at each elected physical retirement cut.
+        -- An epoch with an elected predecessor requires its census before serving settlement.
         -- Serving settlement for a repeated permanent close authenticates its own strictly later position and ordered roster.
         -- It requires the same fact's installed first custody fence and its signed survivor evidence at the settlement cut.
         -- The settlement clears only that occurrence's pending point and preserves the first close's fixed destruction policy.

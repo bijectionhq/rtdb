@@ -1,4 +1,4 @@
-use rtdb_tx::transact::{OriginalClosureRequest, OriginalNativeReadiness};
+use rtdb_tx::transact::{EpochPredecessorRoster, OriginalClosureRequest, OriginalNativeReadiness};
 use rtdb_types::rtdb_v1::Basis;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -7,6 +7,7 @@ use super::{CustodyCarrierAuthority, epoch_retirement::has_retirement_presenter}
 
 mod admission;
 pub(super) use admission::confirms_survivor_readiness;
+use admission::confirms_predecessor_census;
 
 const ENROLLMENT_DOMAIN: &[u8] = b"bijection.owned.closure-local-enrollment.v1\0";
 
@@ -26,6 +27,26 @@ impl DerivativeEnrollmentSeal {
     }
 }
 
+/// Local evidence for the elected predecessors in the selected label.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PredecessorEnrollmentSeal {
+    pub roster: EpochPredecessorRoster,
+    pub publications: u64,
+    pub sha256: [u8; 32],
+}
+
+/// The commissioned provider's independently authenticated serving census
+/// over each predecessor's physical retirement cut in the selected label.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PredecessorSurvivorCensus {
+    pub roster: EpochPredecessorRoster,
+    pub generation_count: u64,
+    pub inventory_sha256: [u8; 32],
+    pub disposition_sha256: [u8; 32],
+}
+
 /// The mounted Original must attest the independent frozen inventory and
 /// each exclusion and survivor selection at `native.coverage.observed_at`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,16 +58,24 @@ pub struct ClosureSurvivorRequest {
     pub partition: [u8; 16],
     pub native: OriginalNativeReadiness,
     pub local_enrollment: DerivativeEnrollmentSeal,
+    pub predecessor_enrollment: Option<PredecessorEnrollmentSeal>,
 }
 
 impl ClosureSurvivorRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
+        let expected = self.native.coverage.predecessors;
+        let cohort = match self.predecessor_enrollment {
+            None => expected == EpochPredecessorRoster::empty(authority.incarnation),
+            Some(enrollment) => matches!(&self.close, OriginalClosureRequest::Epoch(_))
+                && expected.histories > 0 && enrollment.roster == expected && enrollment.sha256 != [0; 32],
+        };
         self.authority == authority
             && self.close.original() == authority.incarnation
             && has_retirement_presenter(authority, &self.presenter_written)
             && self.local_enrollment.is_canonical()
             && !self.native.routes.is_empty()
             && self.native.routes.iter().all(|route| route.partition == self.partition)
+            && cohort
     }
 }
 
@@ -59,14 +88,21 @@ pub struct ClosureSurvivorAttestation {
     pub generation_count: u64,
     pub inventory_sha256: [u8; 32],
     pub disposition_sha256: [u8; 32],
+    pub predecessors: Option<PredecessorSurvivorCensus>,
 }
 
 impl ClosureSurvivorAttestation {
     pub(super) fn matches(&self, request: &ClosureSurvivorRequest) -> bool {
+        let exact_predecessors = self.predecessors.as_ref().zip(request.predecessor_enrollment)
+            .is_some_and(|(census, enrollment)| census.roster == enrollment.roster
+                && census.generation_count >= enrollment.publications
+                && census.inventory_sha256 != [0; 32] && census.disposition_sha256 != [0; 32]);
         self.request == *request
             && self.generation_count >= request.local_enrollment.count
             && self.inventory_sha256 != [0; 32]
             && self.disposition_sha256 != [0; 32]
+            && confirms_predecessor_census(request.native.coverage.predecessors.histories,
+                self.predecessors.as_ref().map(|census| census.roster.histories), exact_predecessors)
     }
 }
 
@@ -111,18 +147,21 @@ fn the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment() {
             coverage: NativeClosureCoverage {
                 observed_at: 4,
                 commitment: [11; 32],
+                predecessors: EpochPredecessorRoster::empty(original),
             },
         },
         local_enrollment: DerivativeEnrollmentSeal {
             count: 1,
             sha256: [12; 32],
         },
+        predecessor_enrollment: None,
     };
     let mut reply = ClosureSurvivorAttestation {
         request: request.clone(),
         generation_count: 1,
         inventory_sha256: [13; 32],
         disposition_sha256: [14; 32],
+        predecessors: None,
     };
     assert!(request.matches_presenter(authority));
     assert!(reply.matches(&request));
@@ -137,5 +176,24 @@ fn the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment() {
     assert!(!reply.request.matches_presenter(authority));
     reply.request = request.clone();
     reply.generation_count = 0;
+    assert!(!reply.matches(&request));
+
+    let mut request = request;
+    let roster = EpochPredecessorRoster { histories: 2, sha256: [15; 32] };
+    request.native.coverage.predecessors = roster;
+    assert!(!request.matches_presenter(authority));
+    request.predecessor_enrollment = Some(PredecessorEnrollmentSeal { roster, publications: 3, sha256: [16; 32] });
+    assert!(request.matches_presenter(authority));
+    reply.request = request.clone();
+    reply.generation_count = 1;
+    assert!(!reply.matches(&request));
+    reply.predecessors = Some(PredecessorSurvivorCensus {
+        roster, generation_count: 3, inventory_sha256: [17; 32], disposition_sha256: [18; 32],
+    });
+    assert!(reply.matches(&request));
+    reply.predecessors.as_mut().unwrap().roster.sha256[0] ^= 1;
+    assert!(!reply.matches(&request));
+    reply.predecessors.as_mut().unwrap().roster = roster;
+    reply.predecessors.as_mut().unwrap().generation_count = 2;
     assert!(!reply.matches(&request));
 }

@@ -13,7 +13,7 @@ use rtdb_node::{
         ClosureSurvivorAttestation, CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
         CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
-        MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, RetiredEpochSource, RetiredFactCloseRequest,
+        MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
     },
 };
 use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, OriginalClosureRequest, Outcome, Transact};
@@ -339,6 +339,7 @@ enum Request {
         close: OriginalClosureRequest,
         partition: [u8; 16],
         local_enrollment: DerivativeEnrollmentSeal,
+        predecessor_enrollment: Option<PredecessorEnrollmentSeal>,
     },
     FactCloseDerivativesRetired {
         close: FactCloseRetirementRequest,
@@ -1092,8 +1093,8 @@ impl Service {
                     .await
                     .map_err(error::anomaly)?,
             },
-            Request::ClosureSurvivorsReady { close, partition, local_enrollment } => Reply::ClosureSurvivors {
-                readiness: mounted.closure_survivors_ready(close, partition, local_enrollment).await.map_err(error::anomaly)?,
+            Request::ClosureSurvivorsReady { close, partition, local_enrollment, predecessor_enrollment } => Reply::ClosureSurvivors {
+                readiness: mounted.closure_survivors_ready(close, partition, local_enrollment, predecessor_enrollment).await.map_err(error::anomaly)?,
             },
             Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_)
                 | Request::EpochCloseDerivativesRetired { .. } | Request::RetiredEpochCloseDerivativesRetired { .. }

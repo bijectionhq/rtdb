@@ -27,6 +27,15 @@ fn early_survivors_require_the_mounted_writer_and_the_exact_cut() {
     assert(unchanged && !successor && !foreign_cut && !unsigned);
 }
 
+fn predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment() {
+    let empty = survivor_readiness::confirms_predecessor_census(0, None, false);
+    let missing = survivor_readiness::confirms_predecessor_census(2, None, false);
+    let incomplete = survivor_readiness::confirms_predecessor_census(2, Some(1), true);
+    let substituted = survivor_readiness::confirms_predecessor_census(2, Some(2), false);
+    let exact = survivor_readiness::confirms_predecessor_census(2, Some(2), true);
+    assert(empty && !missing && !incomplete && !substituted && exact);
+}
+
 fn a_repeated_fact_close_requires_a_distinct_later_append_within_the_cut() {
     let distinct = marker_scan_page::admits_fact_followup(2, 20, 3, 20, 3);
     let same_append = marker_scan_page::admits_fact_followup(2, 20, 2, 20, 3);

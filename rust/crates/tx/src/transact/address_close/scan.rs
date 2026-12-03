@@ -11,7 +11,7 @@ use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, admits_native_completion_
     publishes_native_completion};
 
 const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v2\0";
-const CUSTODY_OBSERVED: &[u8] = b"\x00\x04hostowned.closure-custody-observed.v1\0\x01";
+const CUSTODY_OBSERVED: &[u8] = b"\x00\x04hostowned.closure-custody-observed.v2\0\x01";
 type OrderedPosition = [u8; 24];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +69,32 @@ struct NativeCompletion {
 pub struct NativeClosureCoverage {
     pub observed_at: u64,
     pub commitment: [u8; 32],
+    pub predecessors: EpochPredecessorRoster,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EpochPredecessorRoster {
+    pub histories: u64,
+    pub sha256: [u8; 32],
+}
+
+impl EpochPredecessorRoster {
+    pub fn empty(original: [u8; 16]) -> Self {
+        let mut digest = Sha256::new();
+        digest.update(b"bijection.owned.closure-predecessor-roster.v1\0");
+        digest.update(original);
+        Self { histories: 0, sha256: digest.finalize().into() }
+    }
+
+    fn from_fence(value: &[u8], original: [u8; 16]) -> Option<Self> {
+        let value: &[u8; 72] = value.try_into().ok()?;
+        let histories = u64::from_be_bytes(value[32..40].try_into().ok()?);
+        let sha256 = value[40..].try_into().ok()?;
+        (value[..32] != [0; 32] && sha256 != [0; 32]
+            && ((histories == 0) == (sha256 == Self::empty(original).sha256)))
+            .then_some(Self { histories, sha256 })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -150,14 +176,15 @@ fn completion_key(route: ClosureRoute, closure: OrderedPosition) -> Vec<u8> {
 
 pub(in crate::transact) fn custody_fence_point(
     original: [u8; 16], closure: OrderedPosition, input: &[u8], policy: [u8; 32], roster: [u8; 32],
-) -> Result<(Vec<u8>, [u8; 32])> {
+    predecessors: EpochPredecessorRoster,
+) -> Result<(Vec<u8>, [u8; 72])> {
     let subject_tag: u8 = match ContributionKind::from_input(input).ok_or_else(invalid)? {
         ContributionKind::Epoch => 0,
         ContributionKind::Fact => 1,
     };
     let key = [CUSTODY_OBSERVED, &original, &closure].concat();
     let mut hash = Sha256::new();
-    hash.update(b"bijection.owned.observed-original-custody-fence.v1\0");
+    hash.update(b"bijection.owned.observed-original-custody-fence.v2\0");
     hash.update(original);
     hash.update(closure);
     hash.update(&input[..CLOSE_SOURCE_BYTES]);
@@ -165,7 +192,14 @@ pub(in crate::transact) fn custody_fence_point(
     hash.update(&input[CLOSE_SOURCE_BYTES..]);
     hash.update(policy);
     hash.update(roster);
-    Ok((key, hash.finalize().into()))
+    let histories = predecessors.histories.to_be_bytes();
+    hash.update(histories);
+    hash.update(predecessors.sha256);
+    let mut value = [0; 72];
+    value[..32].copy_from_slice(&hash.finalize());
+    value[32..40].copy_from_slice(&histories);
+    value[40..].copy_from_slice(&predecessors.sha256);
+    Ok((key, value))
 }
 
 pub(in crate::transact) fn is_custody_observation_key(key: &[u8]) -> bool {
@@ -186,7 +220,7 @@ pub(in crate::transact) fn check_custody_observation(
         .ok_or_else(invalid_observation)?;
     if tail[..16] != original
         || write.key_stamp.is_some() || write.value_stamp.is_some()
-        || !write.value.as_deref().is_some_and(|value| value.len() == 32 && value != [0; 32])
+        || write.value.as_deref().and_then(|value| EpochPredecessorRoster::from_fence(value, original)).is_none()
     {
         return Err(invalid_observation());
     }
@@ -241,8 +275,13 @@ pub(super) fn authenticate_native_coverage(
     {
         return Ok(None);
     }
-    let (fence_key, expected_fence) = custody_fence_point(original, custody.position(), custody.input, custody.policy, custody.roster)?;
+    let fence_key = [CUSTODY_OBSERVED, &original, &custody.position()].concat();
     let Some(fence) = page(&view, point(&fence_key), None, 1)?.entries.into_iter().next() else { return Ok(None); };
+    let Some(predecessors) = fence.value.as_deref().and_then(|value| EpochPredecessorRoster::from_fence(value, original)) else { return Ok(None); };
+    if predecessors.histories != 0 && ContributionKind::from_input(custody.input) != Some(ContributionKind::Epoch) {
+        return Ok(None);
+    }
+    let (_, expected_fence) = custody_fence_point(original, custody.position(), custody.input, custody.policy, custody.roster, predecessors)?;
     let written = fence.written.position();
     let writer_at_fence = index.store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
     if !admits_native_completion_observation(
@@ -252,12 +291,12 @@ pub(super) fn authenticate_native_coverage(
     let input_sha256: [u8; 32] = Sha256::digest(close.input).into();
     let mut hash = Sha256::new();
     if let Some(partition) = partition {
-        hash.update(b"rtdb.store/closure-partition-native-roster/v1\0");
+        hash.update(b"rtdb.store/closure-partition-native-roster/v2\0");
         hash.update(partition);
         hash.update(close.policy);
         hash.update(close.roster);
     } else {
-        hash.update(b"rtdb.store/closure-native-roster/v2\0");
+        hash.update(b"rtdb.store/closure-native-roster/v3\0");
     }
     hash.update(original);
     hash.update(closure);
@@ -279,7 +318,7 @@ pub(super) fn authenticate_native_coverage(
         hash.update(receipt.coverage.contributors.to_be_bytes());
         hash.update(receipt.coverage.transcript_sha256);
     }
-    Ok(Some(NativeClosureCoverage { observed_at, commitment: hash.finalize().into() }))
+    Ok(Some(NativeClosureCoverage { observed_at, commitment: hash.finalize().into(), predecessors }))
 }
 
 fn ordered_suffix(key: &[u8], prefix: &[u8]) -> Result<OrderedPosition> {

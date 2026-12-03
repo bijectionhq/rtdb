@@ -36,7 +36,7 @@ pub use original::{
     InheritedContributor, InheritedFamily, InheritedFamilyPoint, OriginalReceipt, OriginalWriterPoint,
     original_writer_commitment, same_original_installation,
 };
-pub use survivor_readiness::{ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal};
+pub use survivor_readiness::{ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal, PredecessorEnrollmentSeal};
 
 pub use rtdb_index::branches::{
     CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart,

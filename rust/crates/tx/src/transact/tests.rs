@@ -927,14 +927,17 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let order: [u8; 24] = [StoreStamp { micros: 50, version: 5 }.encode().as_slice(), &(1u64 << 63).to_be_bytes()]
         .concat().try_into().unwrap();
     let input = [route.partition.as_slice(), &route.world, &route.relation, &family_token, &0u64.to_be_bytes()].concat();
+    let predecessor_roster = EpochPredecessorRoster { histories: 2, sha256: [13; 32] };
     let (key, digest) = address_close::scan::custody_fence_point(INCARNATION, order, &input,
-        original.policy_sha256(), original.routes_sha256()).unwrap();
+        original.policy_sha256(), original.routes_sha256(), predecessor_roster).unwrap();
     let record_custody = |command, since, value| store_append(command, since,
         vec![KeyRange { start: key.clone(), end: Some([key.as_slice(), &[0]].concat()) }],
         vec![StoreWrite { key: key.clone(), value: Some(value), key_stamp: None, value_stamp: None }], Window::default());
     assert!(state.resolve(&record_custody(11, 7, digest.to_vec()), 8, Timestamp(80), DEFAULT, &claims()).is_err());
     let mut wrong = state.clone();
-    commit(&mut wrong, 8, &admit(record_custody(12, 7, [1; 32].to_vec())));
+    let mut changed = digest;
+    changed[40] ^= 1;
+    commit(&mut wrong, 8, &admit(record_custody(12, 7, changed.to_vec())));
     assert!(original.native_coverage(wrong.index()).unwrap().is_none());
 
     let command = admit(record_custody(13, 7, digest.to_vec()));
@@ -947,7 +950,8 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let coverage = original.native_coverage(state.index()).unwrap().unwrap();
     assert_eq!(coverage.observed_at, 8);
     assert_ne!(coverage.commitment, [0; 32]);
-    let replace = admit(record_custody(14, 8, [1; 32].to_vec()));
+    assert!(coverage.predecessors == predecessor_roster);
+    let replace = admit(record_custody(14, 8, changed.to_vec()));
     assert!(state.resolve(&replace, 9, Timestamp(90), DEFAULT, &claims()).is_err());
 
     let settlement_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &order, &route.partition].concat();
@@ -956,14 +960,16 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let mut observed_close = original.request().clone();
     observed_close.at = coverage.observed_at;
     let scoped = OriginalClosureRequest::Epoch(observed_close.clone()).native_readiness(state.index(), 8, route.partition).unwrap().unwrap().coverage;
-    let settlement = |key, since, native| admit(store_append(key, since,
+    let settlement = |key, since, native, predecessors| admit(store_append(key, since,
         vec![KeyRange { start: settlement_key.clone(), end: Some([settlement_key.as_slice(), &[0]].concat()) }],
         vec![StoreWrite { key: settlement_key.clone(), key_stamp: None, value_stamp: None, value: Some(serde_json::to_vec(&serde_json::json!({
             "close": { "epoch": &observed_close }, "partition": route.partition, "native_commitment": native,
-            "inventory_commitment": inventory_commitment, "disposition_commitment": disposition_commitment,
+            "predecessors": predecessors, "inventory_commitment": inventory_commitment, "disposition_commitment": disposition_commitment,
         })).unwrap()) }], Window::default()));
-    assert_eq!(refused(&state, &settlement(15, 8, [8; 32]), 9, 90), "rtdb.store/closure-settlement-unready");
-    let prepared = plan(&state, &settlement(16, 8, scoped.commitment), 9, 90, DEFAULT);
+    assert_eq!(refused(&state, &settlement(15, 8, [8; 32], predecessor_roster), 9, 90), "rtdb.store/closure-settlement-unready");
+    let omitted = settlement(15, 8, scoped.commitment, EpochPredecessorRoster::empty(INCARNATION));
+    assert_eq!(refused(&state, &omitted, 9, 90), "rtdb.store/closure-settlement-unready");
+    let prepared = plan(&state, &settlement(16, 8, scoped.commitment, predecessor_roster), 9, 90, DEFAULT);
     let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected a settlement"); };
     let mut missing_floor = tx.clone();
     use rtdb_index::branches::store::closure_fence::{PendingClosure, closure_ready_from_key};
@@ -977,7 +983,7 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let mut neighbor = state.clone();
     let next_close = admit(request(17, close.ops.clone()));
     commit(&mut neighbor, 9, &next_close);
-    commit(&mut neighbor, 10, &settlement(18, 9, scoped.commitment));
+    commit(&mut neighbor, 10, &settlement(18, 9, scoped.commitment, predecessor_roster));
     let neighbor_view = neighbor.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(100)).unwrap();
     assert_eq!(neighbor_view.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
     let pending = PendingClosure { partition: route.partition, required: basis(5),
@@ -1092,8 +1098,9 @@ fn repeated_fact_settlement_clears_only_the_partition_whose_routes_finished() {
     let later_stamp = StoreStamp { micros: 30, version: 3 };
     let ordered = |stamp: StoreStamp| [stamp.encode().as_slice(), &ordinal.to_be_bytes()].concat();
     let input = [source.partition.as_slice(), &source.world, &source.relation, text.as_bytes()].concat();
+    let no_predecessors = EpochPredecessorRoster::empty(INCARNATION);
     let (key, digest) = address_close::scan::custody_fence_point(INCARNATION, ordered(first_stamp).try_into().unwrap(), &input,
-        original.policy_sha256(), original.routes_sha256()).unwrap();
+        original.policy_sha256(), original.routes_sha256(), no_predecessors).unwrap();
     let point = |key: &[u8]| KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) };
     let write = |key, value| StoreWrite { key, value: Some(value), key_stamp: None, value_stamp: None };
     let custody = admit(store_append(8, 5, vec![point(&key)], vec![write(key, digest.to_vec())], Window::default()));
@@ -1121,7 +1128,7 @@ fn repeated_fact_settlement_clears_only_the_partition_whose_routes_finished() {
         let receipt_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &ordered(later_stamp), &partition].concat();
         let close = OriginalClosureRequest::FactFollowup(close.clone());
         let payload = serde_json::to_vec(&serde_json::json!({"close": close, "partition": partition, "native_commitment": native_commitment,
-            "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32]})).unwrap();
+            "predecessors": no_predecessors, "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32]})).unwrap();
         admit(store_append(key, close.checked_at(), vec![point(&receipt_key)], vec![write(receipt_key, payload)], Window::default()))
     };
     commit(&mut state, 8, &settle(9, &followup, source.partition, ready.coverage.commitment));

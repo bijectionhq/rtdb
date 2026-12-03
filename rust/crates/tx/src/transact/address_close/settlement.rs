@@ -12,7 +12,7 @@ use rtdb_types::{
 use serde::{Deserialize, Serialize};
 
 use super::super::{Guard, KeyRange, StoreAppend};
-use super::{OriginalClosureRequest, append_position};
+use super::{EpochPredecessorRoster, OriginalClosureRequest, append_position};
 
 const SETTLEMENT: &[u8] = b"\x00\x04hostowned.closure-settlement.v2\0\x01";
 
@@ -25,6 +25,7 @@ pub(in crate::transact) struct Settlement {
     close: OriginalClosureRequest,
     partition: [u8; 16],
     native_commitment: [u8; 32],
+    predecessors: EpochPredecessorRoster,
     inventory_commitment: [u8; 32],
     disposition_commitment: [u8; 32],
 }
@@ -100,7 +101,7 @@ impl Settlement {
             .close
             .native_readiness(index, self.close.checked_at(), self.partition)?
             .ok_or_else(unready)?;
-        if roster.coverage.commitment != self.native_commitment {
+        if roster.coverage.commitment != self.native_commitment || roster.coverage.predecessors != self.predecessors {
             return Err(unready());
         }
         let required = Basis::new(original, stamp.version);

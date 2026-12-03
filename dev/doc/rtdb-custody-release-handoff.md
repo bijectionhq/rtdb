@@ -541,20 +541,36 @@ The `fact_followup` form clears only the later occurrence's pending point.
 Compute the local seal over `bijection.owned.closure-local-enrollment.v1` followed by a zero byte and the distinct, locally authenticated Bijection publication fingerprints, in ascending byte order.
 The empty enrollment uses the hash of the domain alone.
 
+For an epoch inherited from elected predecessors the action also carries `predecessor_enrollment: {"roster": {"histories": n, "sha256": [...]}, "publications": m, "sha256": [...]}`.
+Permanent facts and epochs without predecessors have no predecessor enrollment.
+The ordered Kernel custody observation carries the roster seal from the installed quorum fence, and RTDB copies that seal into `native.coverage.predecessors`.
+Compute the roster digest over `bijection.owned.closure-predecessor-roster.v1` followed by a zero byte and the closing Store incarnation.
+Append each certified edge from newest to oldest in this order: Original incarnation, capture, elected successor, confirmed physical Store version, signed source offset, source ordering marker and handoff digest.
+Incarnations and captures are 16 raw bytes, handoff digests are 32 raw bytes and the three numeric fields are 8-byte big-endian integers.
+Compute the predecessor enrollment digest over `bijection.owned.closure-predecessor-enrollment.v1` followed by a zero byte, the roster digest and the selected closing partition.
+Append each Original incarnation, its mapped Original partition, the 8-byte big-endian publication count and the local enrollment seal from that Original partition in the same edge order.
+Include empty enrollments, and set `publications` to the sum of those counts.
+
 RTDB checks the Original close, its custody settlement and every native route receipt in the selected partition at one captured basis.
 It contacts the commissioned provider once that partition's route subset is complete.
-The signed HTTPS `closure_survivors` request contains the mounted `authority`, `presenter_written`, `close`, `partition`, `native` and `local_enrollment` in `request`.
+The signed HTTPS `closure_survivors` request contains the mounted `authority`, `presenter_written`, `close`, `partition`, `native`, `local_enrollment` and optional `predecessor_enrollment` in `request`.
 `native` carries the selected partition's `routes`, the `policy_sha256`, the full ordered `routes_sha256` and `coverage`, which contains `observed_at` and `commitment`.
 Open the independently frozen physical inventory for that exact close and partition.
 For `fact_followup`, use the first close's frozen fact enrollment and corroborate the later occurrence's reported routes and serving disposition at the named cut.
 Match the seal against the local Bijection publication population within that inventory.
 Authenticate each old generation's exclusion from new serving and the exact selected survivor generation covering its accepted occurrences at `native.coverage.observed_at`.
 Sign `null` while any inventory, exclusion or survivor evidence is missing. Otherwise sign the echoed `request`, `generation_count`, `inventory_sha256` and `disposition_sha256`.
+For an epoch with a predecessor enrollment, independently resolve the closing Store's entire elected quorum lineage and compare the roster seal.
+For each elected predecessor use the exact retired physical Store cut and the partition corresponding to the selected label.
+Corroborate every local enrollment in edge order and the full physical inventory, serving exclusions and selected survivor evidence for every predecessor.
+Return `predecessors: {"roster": {...}, "generation_count": n, "inventory_sha256": [...], "disposition_sha256": [...]}` only once that census covers all predecessors.
+The returned digests commit to the ordered per-Original inventories and dispositions, including empty ones, and the count sums their physical generations.
 The inventory commitment binds every generation in the frozen roster. The disposition commitment binds each old generation, its ordered serving exclusion and the selected survivor publication and covered close at the requested basis.
 An empty physical inventory needs its independently authenticated empty seal. Evidence of an absent or destroyed key alone cannot attest a survivor.
 
 RTDB rechecks the mounted writer and the same native cut after the signed response. Flight returns one result with `readiness`, which is either the bound attestation or `null`.
 The fenced Kernel writes the guarded `owned.closure-settlement.v2` point keyed by the Original, close position and partition.
+The report carries the exact predecessor roster seal and joins both sets of signed inventory and disposition commitments when a predecessor census is required.
 RTDB verifies the receipt at ordering, clears that partition's exact pending point and advances its raw-read floor in the same append.
 Other partitions retain their own pending records and can settle independently.
 Retirement still uses the separate deadline protocol and its quorum destruction terminal. The serving attestation can be issued before the hold window drains and before physical destruction.

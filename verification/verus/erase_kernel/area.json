@@ -5,6 +5,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::survivor_readiness::confirms_predecessor_census": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
+    "proof::predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_partition_native_census": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::a_partition_census_requires_its_own_nonempty_roster": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_fact_followup": "rust/crates/tx/src/transact/address_close/scan/page.rs",
@@ -67,6 +69,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "serve_without_the_elected_predecessor_census": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
+          "find": "        None => required == 0,\n        Some(histories) => required > 0 && histories == required && exact,\n    }\n}",
+          "replace": "        None => true,\n        Some(histories) => required > 0 && histories == required && exact,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
+          "function": "confirms_predecessor_census",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "include_a_foreign_route_in_partition_settlement": {
       "mutate": [
         {
