@@ -30,6 +30,7 @@ pub mod lifecycle;
 pub mod rank;
 pub mod seam;
 pub mod timers;
+pub mod wire;
 
 #[cfg(test)]
 mod tests;
@@ -54,8 +55,8 @@ pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
-/// The production head registers, through Logkeeper. TODO(r4-api): Logkeeper does not ship `head`/`seal`/`query`
-/// yet; until its adapter passes the mirrored `Log` straight through, every head-register act answers `Unavailable`,
+/// The production head registers, through Logkeeper. TODO(r4-api): Logkeeper's r4 `Log` landed (`e296a974`); until the
+/// journal-logkeeper mirror (storage's) passes it straight through, every head-register act answers `Unavailable`,
 /// so a node starts and serves nothing it would need a head for.
 pub fn logkeeper_logs() -> Arc<dyn Logs> { Arc::new(Unshipped) }
 
@@ -67,7 +68,7 @@ impl Logs for Unshipped {
 
 mod unshipped {
     use bytes::Bytes;
-    use rtdb_journal_logkeeper::log::{BoxFuture, DbId, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned};
+    use rtdb_journal_logkeeper::log::{BoxFuture, DbId, Genesis, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned};
 
     fn unavailable<'a, T: Send + 'a>() -> BoxFuture<'a, LogResult<T>> { Box::pin(async { Err(LogError::Unavailable) }) }
 
@@ -78,6 +79,7 @@ mod unshipped {
         fn seal(&self, _: DbId, _: HeadVersion, _: Next) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
         fn append(&self, _: SegmentId, _: Lsn, _: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>> { unavailable() }
         fn query(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Query>> { unavailable() }
+        fn genesis(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Genesis>> { unavailable() }
         fn read(&self, _: SegmentId, _: Lsn, _: usize) -> BoxFuture<'_, LogResult<Page>> { unavailable() }
         fn trim(&self, _: SegmentId, _: Lsn) -> BoxFuture<'_, LogResult<()>> { unavailable() }
         fn fence(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> { unavailable() }

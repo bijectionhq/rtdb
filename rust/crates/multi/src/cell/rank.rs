@@ -47,7 +47,7 @@ mod tests {
         Candidate {
             key: MemberKey { ring: ring_position(node), node: NodeId::new(node) },
             record: MemberRecord {
-                zone: "a".into(), addr: format!("{node}:1"), key_digest: "00".into(), peer_cache: None, cache: None,
+                role: rtdb_directory::MemberRole::Node, zone: "a".into(), addr: format!("{node}:1"), key_digest: "00".into(), peer_cache: None, cache: None,
                 reads_up_to: 1, draining, utilization: 0.0, expires_at,
             },
         }

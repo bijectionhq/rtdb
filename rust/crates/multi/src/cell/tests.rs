@@ -205,7 +205,7 @@ async fn created(node: &Node, name: &str) -> Db {
 
 async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: WriterKey) {
     let record = MemberRecord {
-        zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
+        role: rtdb_directory::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
         reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
     };
     registers.advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");
@@ -391,7 +391,12 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
 // -------------------------------------------------------------------------------------------------
 // Declared loss
 
-fn evidence() -> LossEvidence { LossEvidence { terminated: vec!["i-0abc".into(), "i-0def".into()], confirmed: true } }
+fn evidence() -> LossEvidence {
+    LossEvidence {
+        keepers: vec![1, 2], terminated: vec!["i-0abc".into(), "i-0def".into()],
+        statement: "both instances terminated in the console".into(), confirmed: true,
+    }
+}
 
 #[tokio::test]
 async fn a_declared_loss_needs_confirmed_termination() {
@@ -399,7 +404,10 @@ async fn a_declared_loss_needs_confirmed_termination() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let o = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
-    let refused = o.lifecycle.declare_lost("n", &LossEvidence { terminated: vec!["i-0abc".into()], confirmed: false }).await.unwrap_err();
+    let refused = o.lifecycle.declare_lost("n", &LossEvidence { confirmed: false, ..evidence() }).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.multi/loss-unconfirmed");
+    let one_keeper = o.lifecycle.declare_lost("n", &LossEvidence { keepers: vec![1, 1], ..evidence() }).await.unwrap_err();
+    assert_eq!(one_keeper.code, "rtdb.multi/loss-unconfirmed", "two distinct keepers are named");
     assert_eq!(refused.code, "rtdb.multi/loss-unconfirmed");
 }
 

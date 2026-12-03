@@ -70,10 +70,23 @@ pub enum Outcome {
 /// their disks cannot return and serve the old quorum. Never produced automatically.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LossEvidence {
+    /// The lost keepers, by the ids the segment's genesis names its members by: at least two distinct members, which
+    /// Logkeeper's seal checks against the genesis (`LossEvidence{keepers, statement}`).
+    pub keepers: Vec<u128>,
     /// The terminated instances, as the cloud names them.
     pub terminated: Vec<String>,
+    /// The operator's statement of how the termination was established, recorded with the seal.
+    pub statement: String,
     /// The operator confirmed the termination, not just the loss of contact.
     pub confirmed: bool,
+}
+
+impl LossEvidence {
+    /// Confirmed, naming at least two distinct keepers and at least one terminated instance, with a statement.
+    pub fn is_complete(&self) -> bool {
+        let keepers: std::collections::BTreeSet<u128> = self.keepers.iter().copied().collect();
+        self.confirmed && keepers.len() >= 2 && !self.terminated.is_empty() && !self.statement.trim().is_empty()
+    }
 }
 
 struct Held {
@@ -363,18 +376,25 @@ impl CellLifecycle {
         }
     }
 
-    /// Planned move (`Hot{me} → Hot{to}`): stop and drain, then seal onto a segment `to` writes. `to` reads the head
-    /// and starts on its first request.
+    /// Planned move, the old writer's half: stop and drain, then fence this writer's own segment (the writer may fence
+    /// it at any time, S1) and close. The head stays `Hot{me}` over a fenced segment. A seal installs only the
+    /// sealer's own key (`Next::Hot{writer}` must be the caller's), so `to` performs the CAS itself: the caller asks
+    /// it to take over ([`CellLifecycle::wake`] with `failover`), and if that never comes, the `awake` timer fails
+    /// the database over to a ranked node.
     pub async fn move_writer(&self, db: Db, to: WriterKey) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let Some((version, writer)) = self.held.lock().get(&db).map(|held| (held.version, Arc::clone(&held.writer))) else {
-            return Ok(Outcome::Done);
-        };
+        let Some(writer) = self.writer(db) else { return Ok(Outcome::Done) };
         writer.stop().await?;
-        let sealed = self.own.seal(db_id(db), version, Next::Hot { writer: to }).await;
+        let fenced = match self.head(db).await? {
+            Some(Versioned { head: Head::Hot { segment, writer, .. }, .. }) if writer == self.options.me => {
+                self.own.fence(segment).await.map(drop).map_err(log_error)
+            }
+            // The head moved away already: nothing of this node's is left to fence.
+            _ => Ok(()),
+        };
         self.release(db).await;
-        sealed.map_err(log_error)?;
+        fenced?;
         Ok(Outcome::Redirect { writer: to })
     }
 
@@ -596,10 +616,11 @@ impl CellLifecycle {
     /// 4. the `fence/<S>` timer, then `seal(End{successor: D′, lost})`, the CAS without a quorum fence;
     /// 5. the name `Bound{D} → Bound{D′}`. Only now may `D′` serve.
     pub async fn declare_lost(&self, name: &str, evidence: &LossEvidence) -> Result<Outcome> {
-        if !evidence.confirmed || evidence.terminated.is_empty() {
+        if !evidence.is_complete() {
             return Err(Anomaly::new(
                 AnomalyCategory::Forbidden, "rtdb.multi/loss-unconfirmed",
-                "A declared loss needs the operator's confirmation that the lost keepers' instances are terminated",
+                "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
+                 naming them, their instances and how the termination was established",
             ));
         }
         let (db, _) = match self.bound(name).await? {
@@ -626,7 +647,9 @@ impl CellLifecycle {
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
         self.arm(&fence, None).await?;
         let lost = Next::End { root: None, successor: Some((pool_id(&self.options.pool)?, db_id(successor))), lost: true };
-        // TODO(r4-api): Logkeeper's seal admits `End{lost}` without a quorum fence, on the operator's evidence.
+        // TODO(r4-api): Logkeeper's r4 seal takes the evidence on `Next::End{lost: true, evidence:
+        // Some(LossEvidence{keepers, statement})}` and refuses `UnprovenLoss` without it; pass `evidence.keepers` and
+        // `evidence.statement` once the journal-logkeeper mirror carries the field.
         self.own.seal(db_id(db), current.version, lost).await.map_err(log_error)?;
         self.release(db).await;
         // Step 5.
@@ -648,10 +671,17 @@ fn ended(sealed: std::result::Result<Versioned, LogError>) -> Result<()> {
 
 pub(crate) fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_millis()).unwrap_or(i64::MAX) }
 
+/// The code of a seal whose root and the recovered end disagree (`TailBeyondRoot`, `RootBeyondTail`): not a user error,
+/// but a park to retry through storage, which folds the recovered tail into a new root and seals again.
+pub const ROOT_UNSETTLED: &str = "rtdb.multi/root-unsettled";
+
 pub(crate) fn log_error(error: LogError) -> Anomaly {
+    if let LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } = &error {
+        return Anomaly::new(AnomalyCategory::Busy, ROOT_UNSETTLED, format!("{error:?}; the park retries"));
+    }
     let category = match &error {
-        LogError::Moved { .. } | LogError::Exists | LogError::Conflict { .. } | LogError::TailBeyondRoot { .. }
-        | LogError::RootBeyondTail { .. } => AnomalyCategory::Conflict,
+        LogError::Moved { .. } | LogError::Exists | LogError::Conflict { .. } => AnomalyCategory::Conflict,
+        LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } => AnomalyCategory::Busy,
         LogError::Unknown | LogError::Ended => AnomalyCategory::NotFound,
         LogError::Unauthorized | LogError::Fenced => AnomalyCategory::Forbidden,
         LogError::Unavailable => AnomalyCategory::Unavailable,

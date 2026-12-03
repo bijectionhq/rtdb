@@ -1,4 +1,5 @@
-//! The node's end of the peer protocol: it answers the ingress preamble and the admin and reconciler requests, and
+//! The node's end of the peer protocol: it answers the ingress preamble, operator requests and the control process's
+//! lifecycle acts, and
 //! after `Accept` splices the connection onto the node's own pgwire or Flight SQL listener.
 //!
 //! A pgwire splice rewrites only the startup message: `database` becomes the incarnation's catalog name, and when
@@ -19,7 +20,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::agent::Agent;
-use crate::application::Lifecycle;
 use crate::peer::{self, Answer, Handler, Inc, Protocol, Request, Splice, Transport, Verdict, catalog_name};
 
 const VOUCH_WITHIN: Duration = Duration::from_secs(30);
@@ -55,8 +55,6 @@ pub struct Listeners { pub pgwire: SocketAddr, pub flight_sql: Option<SocketAddr
 
 pub struct NodeHandler {
     pub agent: Arc<Agent>,
-    /// The name lifecycle steps this node runs for the reconciler and operator tooling.
-    pub lifecycle: Arc<Lifecycle>,
     pub listeners: Listeners,
     pub vouches: Arc<Vouches>,
 }
@@ -86,17 +84,29 @@ impl Handler for NodeHandler {
                 }
             },
             Request::Release { inc, to } => done(self.agent.release(inc, to).await),
+            // Only a node of this pool hands a database over; the activation itself re-reads the head.
+            Request::Takeover { inc } if peer.scope.pool() == Some(self.agent.pool().as_str()) => {
+                match self.agent.take_over(inc).await {
+                    Ok(verdict) => Answer::Verdict(verdict),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::Takeover { .. } => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool hands a database over",
+            )),
             Request::Drain => {
                 let agent = Arc::clone(&self.agent);
                 tokio::spawn(async move { let _ = agent.drain().await; });
                 Answer::Done
             }
-            Request::Dispose { inc } => done(self.agent.dispose(inc).await),
-            Request::Destroy { inc } => done(self.agent.destroy(inc).await),
-            Request::Lifecycle(request) => match crate::install::answer(&self.lifecycle, &peer, request).await {
-                Ok(outcome) => Answer::Lifecycle(outcome),
+            // The act runs on this node's own pool; a request for another pool's database answers `Elsewhere`.
+            Request::Act(act) => match crate::cell::wire::run(self.agent.cell(), act).await {
+                Ok(acted) => Answer::Acted(acted),
                 Err(error) => Answer::refused(&error),
             },
+            Request::Admin(_) => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "Admin requests go to the control process, not a node",
+            )),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }

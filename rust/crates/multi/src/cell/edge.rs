@@ -18,6 +18,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::lifecycle::{CellLifecycle, Outcome, millis};
 use super::rank::{self, Candidate, K};
+use super::seam::Fut;
 
 /// A name as the edge resolved it: its pool, its database, and the members to try, best first.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +101,17 @@ impl Edge {
 
     pub fn forget(&self, name: &str) { self.routes.lock().remove(name); }
 
+    /// Puts `node` first in the cached ring of `db`, after a node redirected a request to it.
+    pub fn lead(&self, pool: &Pool, db: Db, node: &str) {
+        let mut rings = self.rings.lock();
+        if let Some(ring) = rings.get_mut(&(pool.clone(), db))
+            && let Some(at) = ring.value.iter().position(|candidate| candidate.key.node.as_str() == node)
+        {
+            let candidate = ring.value.remove(at);
+            ring.value.insert(0, candidate);
+        }
+    }
+
     /// The member whose writer key is `writer`, among `pool`'s members (a full listing: redirects are rare).
     pub async fn writer(&self, pool: &Pool, writer: WriterKey) -> Result<Option<Candidate>> {
         let digest = writer_digest(writer);
@@ -140,6 +152,37 @@ pub fn writer_digest(key: WriterKey) -> String { key.0.iter().map(|byte| format!
 /// Whether `record` advertises the writer `key`.
 pub fn advertises(record: &MemberRecord, key: WriterKey) -> bool { record.key_digest == writer_digest(key) }
 
+/// One pool's side of a pool move: the steps a node of that pool runs ([`CellLifecycle`] on the node itself, or the
+/// control process's proxy that sends each step to a node of the pool).
+pub trait PoolSide: Send + Sync {
+    fn pool(&self) -> &Pool;
+    /// In `A`: flush as a park does, then `End{root, successor: to}`.
+    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
+    /// In `B`: adopt the head from `A`'s `End` and bind the name.
+    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome>;
+    /// In `A`, after the route moved: `Bound{db} → Moved{to}`.
+    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
+}
+
+impl PoolSide for CellLifecycle {
+    fn pool(&self) -> &Pool { CellLifecycle::pool(self) }
+
+    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { Box::pin(CellLifecycle::move_out(self, name, to)) }
+
+    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> {
+        Box::pin(CellLifecycle::adopt_moved(self, name, from, db))
+    }
+
+    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { Box::pin(CellLifecycle::mark_moved(self, name, to)) }
+}
+
+impl<T: PoolSide + ?Sized> PoolSide for std::sync::Arc<T> {
+    fn pool(&self) -> &Pool { (**self).pool() }
+    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { (**self).move_out(name, to) }
+    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> { (**self).adopt_moved(name, from, db) }
+    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { (**self).mark_moved(name, to) }
+}
+
 /// The control plane: the only writer of `route/` (the `control` role).
 pub struct Control {
     pub registers: Registers,
@@ -147,15 +190,36 @@ pub struct Control {
 }
 
 impl Control {
-    /// Routes a new name to `pool`: create-only, so two creates of one name race on `route/` too.
+    /// Routes a new name to `pool`. Create-only, so two creates of one name race on `route/` too. A route left by a
+    /// name that no longer binds anything in its pool (dropped, or never bound) is CASed to `pool`; a route whose pool
+    /// still binds the name, or is moving it, refuses `name-taken`.
     pub async fn route_new(&self, name: &str, pool: &Pool) -> Result<()> {
-        match self.registers.route(&self.cell, name).await? {
-            Some(route) if route.value.pool == *pool => Ok(()),
-            Some(_) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} routes to another pool"))),
-            None => match self.registers.put_route(&self.cell, name, None, &RouteRecord { pool: pool.clone() }).await? {
-                Put::Applied(_) => Ok(()),
-                Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} was routed concurrently"))),
-            },
+        let taken = |why: &str| Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} {why}"));
+        let observed = self.registers.route(&self.cell, name).await?;
+        if let Some(route) = &observed {
+            if route.value.pool == *pool { return Ok(()); }
+            match self.registers.name(&route.value.pool, name).await?.map(|observed| observed.value) {
+                Some(NameRecord::Bound { .. } | NameRecord::Moved { .. }) => return Err(taken("routes to another pool")),
+                Some(NameRecord::Dropped { .. }) | None => {}
+            }
+        }
+        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord { pool: pool.clone() }).await? {
+            Put::Applied(_) => Ok(()),
+            Put::Conflict => Err(taken("was routed concurrently")),
+        }
+    }
+
+    /// The operator's route write: `route → pool`, only once `pool`'s name binds a database. Repairs a route a crashed
+    /// pool move or create left behind; never points the edge at a pool that does not serve the name.
+    pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<()> {
+        if self.registers.name(pool, name).await?.and_then(|observed| observed.value.serving()).is_none() {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/route", format!("{name} is not bound in {pool}")));
+        }
+        let observed = self.registers.route(&self.cell, name).await?;
+        if observed.as_ref().is_some_and(|route| route.value.pool == *pool) { return Ok(()); }
+        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord { pool: pool.clone() }).await? {
+            Put::Applied(_) => Ok(()),
+            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
         }
     }
 
@@ -180,7 +244,7 @@ impl Control {
     /// A pool move end to end (SPEC r4 §3.3): `A` ends the head with its successor, `B` adopts it and binds the name,
     /// the route moves, and `A`'s name becomes `Moved{B}`. Each step is idempotent, so a crashed move is finished by
     /// running it again.
-    pub async fn pool_move(&self, name: &str, a: &CellLifecycle, b: &CellLifecycle) -> Result<()> {
+    pub async fn pool_move(&self, name: &str, a: &(impl PoolSide + ?Sized), b: &(impl PoolSide + ?Sized)) -> Result<()> {
         let db = match self.registers.name(a.pool(), name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => db,
             Some(NameRecord::Moved { pool }) if pool == *b.pool() => {

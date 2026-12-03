@@ -11,7 +11,8 @@ use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Millis};
 use rtdb_journal_logkeeper::log::{Head, Log, Lsn, Versioned};
 
-pub use crate::application::port::Fut;
+/// A boxed future of a port's answer.
+pub type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_types::Result<T>> + Send + 'a>>;
 
 /// A root exact at `through` (storage's `ColdImage`): a parked head's value, a cold restore's or fork's input.
 #[derive(Clone, Debug, PartialEq, Eq)]

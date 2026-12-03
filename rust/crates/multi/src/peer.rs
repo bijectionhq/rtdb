@@ -4,15 +4,16 @@
 //! authorizes by the `{node, cell, pool, role}` its peer's certificate names, never by a field the peer chose.
 //!
 //! One connection carries one request. `Connect` and `Activate` are the ingress preamble (SPEC §5.1, A3 and A4): after
-//! an `Accept` the same connection carries the spliced client bytes. `Release`, `Drain` and `Dispose` are admin and
-//! reconciler requests answered once.
+//! an `Accept` the same connection carries the spliced client bytes. `Release` and `Drain` are operator requests to a
+//! node, `Act` the control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the
+//! control process; each is answered once.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use std::time::SystemTime;
 
-use rtdb_identity::{Certified, NodeIdentity, Role, Usage, admit_cell};
+use rtdb_identity::{Certified, NodeIdentity, Role, Scope, Usage, admit_cell};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -46,11 +47,16 @@ pub fn parse_inc(text: &str) -> Result<Inc> {
         .map_err(|_| Anomaly::incorrect("rtdb.multi/incarnation", format!("{text} is not an incarnation")))
 }
 
-/// The table's key for an incarnation.
-pub fn incarnation(inc: Inc) -> rtdb_directory::Incarnation { rtdb_directory::Incarnation(inc.0) }
-
-/// The incarnation's log: an incarnation is the stream id of its first genesis.
+/// The database's journal stream id, as storage's scratch residences and disposal name it.
 pub fn stream(inc: Inc) -> rtdb_journal_logkeeper::StreamId { rtdb_journal_logkeeper::StreamId(inc.stream()) }
+
+/// The pool a pool role's certificate names. A cell-wide certificate (`ingress`, `control`) names no pool, so a
+/// process that advertises a member record refuses to run under one.
+pub fn own_pool(scope: &Scope) -> Result<rtdb_directory::Pool> {
+    scope.pool().map(rtdb_directory::Pool::new).ok_or_else(|| {
+        Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/cell-wide-certificate", "This process needs a pool certificate, not a cell-wide one")
+    })
+}
 
 /// The protocol a splice carries after `Accept`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,16 +79,17 @@ pub enum Request {
     Connect { inc: Inc, splice: Splice },
     /// A4 to A9: activate `inc` here, then serve it. Without a splice (a due obligation), the answer ends the connection.
     Activate { inc: Inc, splice: Option<Splice> },
-    /// Admin: release this node's holding of `inc`, addressed to `to` if given (SPEC §5.5).
+    /// Operator: a planned move of `inc` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
     Release { inc: Inc, to: Option<String> },
-    /// Admin: drain this node (SPEC §5.5), as `SIGTERM` does.
+    /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
+    /// seal the head to this node and serve. A seal installs only the sealer's own key, so the new writer seals.
+    Takeover { inc: Inc },
+    /// Operator: drain this node, as `SIGTERM` does.
     Drain,
-    /// The deadlines class: dispose of the ended `inc` (SPEC §5.8, step 5).
-    Dispose { inc: Inc },
-    /// The deadlines class: a `destroy` item of `inc` fired (SPEC P5, §5.8 step 5). Never disposes anything.
-    Destroy { inc: Inc },
-    /// A name lifecycle step (SPEC §5.7 to §5.13), answered by the node's lifecycle handler (`install.rs`).
-    Lifecycle(crate::application::Request),
+    /// The control process: one lifecycle act on this node's pool (`cell::wire`).
+    Act(crate::cell::wire::Act),
+    /// An operator: one admin request to the control process (`control`).
+    Admin(crate::control::Request),
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -108,7 +115,8 @@ pub enum Verdict {
 pub enum Answer {
     Verdict(Verdict),
     Done,
-    Lifecycle(crate::application::Outcome),
+    Acted(crate::cell::wire::Acted),
+    Admin(crate::control::Reply),
     Refused { code: String, message: String },
 }
 
@@ -118,15 +126,14 @@ impl Answer {
     }
 }
 
-/// Which roles may send which requests. Operator tooling (`rtdb release`, `rtdb drain`) runs under a `Control`
-/// certificate of the cell, so the planned-move and drain requests share the reconciler's role.
+/// Which roles may send which requests. Operator tooling runs under a `Control` certificate of the cell, as the
+/// control process does.
 pub fn admits(peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Connect { .. } => matches!(peer.role, Role::Ingress | Role::Node),
         Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Control),
-        Request::Release { .. } | Request::Drain | Request::Dispose { .. } | Request::Destroy { .. } | Request::Lifecycle(_) => {
-            matches!(peer.role, Role::Control)
-        }
+        Request::Takeover { .. } => matches!(peer.role, Role::Node),
+        Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => matches!(peer.role, Role::Control),
     }
 }
 

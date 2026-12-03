@@ -1,0 +1,334 @@
+//! `rtdb-multi control`: the cell's control process (role `control`, IDEAL draft 4 §7, SPEC r4 §3.3 and §5).
+//!
+//! It serves the operator's admin API and is the only writer of `route/<cell>/` ([`Control`]). It writes no head and
+//! no name: IAM lets only a pool's nodes do that, so every lifecycle event runs on a node of the database's pool as a
+//! [`CellLifecycle`] act ([`Act`], answered by `relay::NodeHandler`). The control process picks that node with the
+//! edge's bounded `rank` over `member/<pool>/`, and follows a `Redirect` to the writer the head names, so a stale ring
+//! costs a hop, never safety (T9). Every act is idempotent, so a request that fails part-way is finished by sending it
+//! again.
+//!
+//! | Request | Route | Acts |
+//! | --- | --- | --- |
+//! | `create` | create-only `route → pool` first | `Create` in the pool |
+//! | `drop` | unchanged; the name answers `Dropped` | `Drop` |
+//! | `fork` | `route child → parent's pool` | `Fork` on the parent's writer |
+//! | `restore` | with `keep_undone`, `route keep → pool` | `Restore{keep_as}` on the writer |
+//! | `move` | `route A → B` after `B` binds | `MoveOut` in A, `AdoptMoved` in B, then `MarkMoved` in A |
+//! | `declare_loss` | unchanged | `DeclareLost`, with the operator's termination evidence |
+//! | `route` | `route → pool`, once `pool` binds the name | none |
+//!
+//! It replaces the RT reconciler and the intent-state lifecycle: there are no intents to resume, because each act's
+//! timers (`cell::timers`) finish or undo what a crashed act left, in the pool, without this process.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rtdb_directory::{Cell, Db, NameRecord, Pool, Registers, now_ms};
+use rtdb_identity::{Certified, NodeIdentity, Role};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use serde::{Deserialize, Serialize};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+use crate::cell::edge::{Control, Edge, PoolSide};
+use crate::cell::lifecycle::Outcome;
+use crate::cell::rank::{self, Candidate, K};
+use crate::cell::seam::Fut;
+use crate::cell::wire::{Act, Acted};
+use crate::peer::{self, Answer, Dialer, Handler, Transport};
+
+/// How many redirects one act follows before it gives up and the operator retries.
+const HOPS: usize = 4;
+/// How many ranked candidates one act tries when they refuse or are unreachable.
+const CANDIDATES: usize = 3;
+/// How long the control process caches routes and rings.
+const EDGE_TTL: Duration = Duration::from_secs(5);
+/// How long one act may take on a node: a fork or a move flushes first.
+pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// An operator's admin request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    /// A new, empty database named `name` in `pool`.
+    Create { name: String, pool: Pool },
+    /// End the database `name` binds; disposal follows from its timer.
+    Drop { name: String },
+    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool.
+    Fork {
+        parent: String,
+        child: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        as_of_micros: Option<i64>,
+    },
+    /// Restore `name` in place to `as_of_micros`. With `keep_undone`, the undone head is first kept as a fork bound to
+    /// that name, in the same pool; a taken name refuses before the restore begins.
+    Restore {
+        name: String,
+        as_of_micros: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep_undone: Option<String>,
+    },
+    /// Move `name` to `to_pool`, in the same storage domain.
+    Move { name: String, to_pool: Pool },
+    /// Declare `name`'s awake database lost (two of its segment's three keepers gone). Operator only: `keepers` names
+    /// at least two lost members of the segment (keeper ids in hex), `terminated` their instances, `statement` how the
+    /// termination was established, and `confirmed` says they are terminated, not merely unreachable.
+    DeclareLoss { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
+    /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left.
+    Route { name: String, pool: Pool },
+}
+
+/// The answer to an admin request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Reply {
+    Done,
+    /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
+    Created { name: String, db: Db },
+    /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
+    Restored {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<Db>,
+    },
+    /// The name no longer binds a database.
+    Gone,
+}
+
+/// The control process: routes, and acts sent to the pools' nodes.
+pub struct ControlPlane {
+    control: Control,
+    edge: Edge,
+    dialer: Dialer,
+}
+
+impl ControlPlane {
+    /// `dialer` presents the process's `control` certificate; nodes refuse an act from any other role.
+    pub fn new(registers: Registers, cell: Cell, dialer: Dialer) -> Arc<Self> {
+        Arc::new(Self {
+            control: Control { registers: registers.clone(), cell: cell.clone() },
+            edge: Edge::new(registers, cell, EDGE_TTL, None),
+            dialer,
+        })
+    }
+
+    fn registers(&self) -> &Registers { &self.control.registers }
+
+    /// Answers one admin request.
+    pub async fn handle(&self, request: Request) -> Result<Reply> {
+        match request {
+            Request::Create { name, pool } => {
+                rtdb_lineage::validate_deployment_name(&name)?;
+                self.control.route_new(&name, &pool).await?;
+                self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone() }).await?)
+            }
+            Request::Drop { name } => {
+                let pool = self.edge.route(&name).await?;
+                let db = self.bound(&pool, &name).await?;
+                match self.act(&pool, db, &Act::Drop { name }).await?.outcome.outcome()? {
+                    Outcome::Done | Outcome::Gone => Ok(Reply::Done),
+                    other => Err(unexpected(&other)),
+                }
+            }
+            Request::Fork { parent, child, as_of_micros } => {
+                rtdb_lineage::validate_deployment_name(&child)?;
+                let pool = self.edge.route(&parent).await?;
+                let db = self.bound(&pool, &parent).await?;
+                self.control.route_new(&child, &pool).await?;
+                self.created(&child, self.act(&pool, db, &Act::Fork { parent, child: child.clone(), as_of_micros }).await?)
+            }
+            Request::Restore { name, as_of_micros, keep_undone } => {
+                let pool = self.edge.route(&name).await?;
+                let db = self.bound(&pool, &name).await?;
+                if let Some(keep) = &keep_undone {
+                    rtdb_lineage::validate_deployment_name(keep)?;
+                    self.control.route_new(keep, &pool).await?;
+                }
+                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone }).await?;
+                match acted.outcome.outcome()? {
+                    Outcome::Done => Ok(Reply::Restored { name, kept: acted.kept }),
+                    Outcome::Gone => Ok(Reply::Gone),
+                    other => Err(unexpected(&other)),
+                }
+            }
+            Request::Move { name, to_pool } => {
+                let from = self.edge.route(&name).await?;
+                if from == to_pool { return Ok(Reply::Done); }
+                let (a, b) = (Remote { plane: self, pool: from }, Remote { plane: self, pool: to_pool });
+                self.control.pool_move(&name, &a, &b).await?;
+                self.edge.forget(&name);
+                Ok(Reply::Done)
+            }
+            Request::DeclareLoss { name, keepers, terminated, statement, confirmed } => {
+                let pool = self.edge.route(&name).await?;
+                let db = self.bound(&pool, &name).await?;
+                let act = Act::DeclareLost { name: name.clone(), keepers, terminated, statement, confirmed };
+                self.created(&name, self.act(&pool, db, &act).await?)
+            }
+            Request::Route { name, pool } => {
+                self.control.route_to(&name, &pool).await?;
+                self.edge.forget(&name);
+                Ok(Reply::Done)
+            }
+        }
+    }
+
+    fn created(&self, name: &str, acted: Acted) -> Result<Reply> {
+        match acted.outcome.outcome()? {
+            Outcome::Created { db } => Ok(Reply::Created { name: name.to_owned(), db }),
+            Outcome::Gone => Ok(Reply::Gone),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// The database `name` binds in `pool`, if any: the act is ranked for it, so it usually reaches the writer first.
+    async fn bound(&self, pool: &Pool, name: &str) -> Result<Option<Db>> {
+        Ok(match self.registers().name(pool, name).await?.map(|observed| observed.value) {
+            Some(NameRecord::Bound { db, .. }) => Some(db),
+            _ => None,
+        })
+    }
+
+    /// Sends `act` to a node of `pool`: the ranked candidates for `db` (or for the act's name when it has none), then
+    /// the writer a `Redirect` names. `Elsewhere` is answered as is; the caller decides whether to follow the pool.
+    async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
+        let key = db.map_or_else(|| act.name().to_owned(), |db| db.to_string());
+        let ranked = rank::rank(self.registers(), pool, &key, K, now_ms(), None).await?;
+        let mut targets: Vec<Candidate> = ranked.into_iter().take(CANDIDATES).collect();
+        targets.reverse();
+        let request = peer::Request::Act(act.clone());
+        let mut failure = None;
+        let mut hops = 0;
+        while let Some(target) = targets.pop() {
+            let answer = match self.dialer.request(&target.record.addr, &request).await {
+                Ok((answer, _, answered)) if answered.role == Role::Node && answered.scope.pool() == Some(pool.as_str()) => answer,
+                Ok(_) => {
+                    failure = Some(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-identity",
+                        format!("{} is not a node of {pool}", target.record.addr)));
+                    continue;
+                }
+                Err(error) => {
+                    failure = Some(error);
+                    continue;
+                }
+            };
+            match answer {
+                Answer::Acted(acted) => match acted.outcome.outcome()? {
+                    Outcome::Redirect { writer } if hops < HOPS => {
+                        hops += 1;
+                        match self.edge.writer(pool, writer).await? {
+                            Some(writer) => targets.push(writer),
+                            None => failure = Some(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-unlisted",
+                                format!("{}'s writer advertises no member record yet; retry", act.name()))),
+                        }
+                    }
+                    Outcome::Redirect { .. } => {
+                        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-moving",
+                            format!("{}'s writer kept moving; retry", act.name())));
+                    }
+                    _ => return Ok(acted),
+                },
+                Answer::Refused { code, message } => {
+                    let refusal = Anomaly::new(AnomalyCategory::Unavailable, code, message);
+                    // A definite refusal of the act itself (a taken name, missing evidence) is the answer; a node that
+                    // could not act now (overloaded, stopping) leaves the next candidate to try.
+                    if !retryable(&refusal) { return Err(refusal); }
+                    failure = Some(refusal);
+                }
+                _ => failure = Some(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
+            }
+        }
+        Err(failure.unwrap_or_else(|| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", format!("No node of {pool} took {}'s act", act.name()))
+        }))
+    }
+}
+
+/// Whether a node's refusal leaves another node of the pool to try.
+fn retryable(refusal: &Anomaly) -> bool {
+    matches!(refusal.code.as_str(), "rtdb.multi/stopping" | "rtdb.multi/peer-io" | "rtdb.multi/peer-unreachable")
+        || refusal.code.as_str() == rtdb_node::NOT_HELD
+        || refusal.code.starts_with("rtdb.overload")
+}
+
+fn unexpected(outcome: &Outcome) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/act-outcome", format!("The pool answered {outcome:?}; retry"))
+}
+
+/// One pool's side of a pool move, as the control process reaches it: each step an act on a node of the pool.
+struct Remote<'a> {
+    plane: &'a ControlPlane,
+    pool: Pool,
+}
+
+impl Remote<'_> {
+    async fn step(&self, name: &str, act: Act) -> Result<Outcome> {
+        let db = self.plane.bound(&self.pool, name).await?;
+        self.plane.act(&self.pool, db, &act).await?.outcome.outcome()
+    }
+}
+
+impl PoolSide for Remote<'_> {
+    fn pool(&self) -> &Pool { &self.pool }
+
+    fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
+        Box::pin(self.step(name, Act::MoveOut { name: name.to_owned(), to: to.clone() }))
+    }
+
+    fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> {
+        // `B` has no name yet: rank for the database itself, which `B`'s timers and wakes will too.
+        Box::pin(async move { self.plane.act(&self.pool, Some(db), &Act::AdoptMoved { name: name.to_owned(), from: from.clone(), db }).await?.outcome.outcome() })
+    }
+
+    fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> {
+        Box::pin(self.step(name, Act::MarkMoved { name: name.to_owned(), to: to.clone() }))
+    }
+}
+
+/// The control process's end of the peer protocol: `Admin` requests from operators' `control` certificates.
+pub struct ControlHandler {
+    pub plane: Arc<ControlPlane>,
+}
+
+#[async_trait::async_trait]
+impl Handler for ControlHandler {
+    async fn handle(&self, peer: Certified, request: peer::Request, mut stream: Box<dyn Transport>) {
+        let answer = match request {
+            peer::Request::Admin(request) => {
+                tracing::info!(target: "rtdb_multi::control", operator = %peer.node, ?request, "Admin request");
+                match self.plane.handle(request).await {
+                    Ok(reply) => Answer::Admin(reply),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            _ => Answer::refused(&Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/not-a-node",
+                "The control process answers admin requests only")),
+        };
+        let _ = peer::write_frame(&mut stream, &answer).await;
+    }
+}
+
+/// Runs the control process until cancelled: admin requests on `listener`, under `identity`'s `control` certificate.
+pub async fn run_control(identity: NodeIdentity, registers: Registers, listener: TcpListener, cancellation: CancellationToken) -> Result<()> {
+    if identity.role() != Role::Control {
+        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-role", "The control process needs a control certificate"));
+    }
+    let cell = Cell::new(identity.scope().cell.to_string());
+    let plane = ControlPlane::new(registers, cell, Dialer::new(identity.clone(), ACT_TIMEOUT)?);
+    peer::serve(listener, identity, Arc::new(ControlHandler { plane }), cancellation).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admin_requests_read_as_operators_write_them() {
+        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone"}"#).unwrap();
+        assert_eq!(request, Request::Restore { name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()) });
+        let request: Request = serde_json::from_str(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true}"#).unwrap();
+        assert!(matches!(request, Request::DeclareLoss { confirmed: true, .. }));
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
+    }
+}

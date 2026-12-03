@@ -1,0 +1,164 @@
+//! Lifecycle acts on the wire: what the control process asks a node of a pool to run on its [`CellLifecycle`], and
+//! the answer. Every act is idempotent (SPEC r4 §3.3 "Safe by"), so the control process resends one after any
+//! unknown outcome, and follows `Redirect` to the writer and `Elsewhere` to another pool.
+//!
+//! Only `control` certificates of the cell may send an act (`peer::admits`); a node runs it in its own pool, under its
+//! own IAM grants, so the control process never writes `head/` or `name/` itself.
+
+use rtdb_directory::{Db, Pool};
+use rtdb_journal_logkeeper::log::WriterKey;
+use rtdb_types::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
+
+use super::edge::writer_digest;
+use super::lifecycle::{CellLifecycle, LossEvidence, Outcome};
+
+/// One lifecycle act a node runs on its own pool's lifecycle.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "act", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Act {
+    /// Create (born `Cold{empty}`) and bind `name`.
+    Create { name: String },
+    /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
+    Drop { name: String },
+    /// Fork `parent → child`, as of `as_of_micros` or at the head.
+    Fork {
+        parent: String,
+        child: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        as_of_micros: Option<i64>,
+    },
+    /// Restore in place to `as_of_micros`; with `keep_as`, the undone head is first forked to a database bound to it.
+    Restore {
+        name: String,
+        as_of_micros: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep_as: Option<String>,
+    },
+    /// Pool move steps 1 and 2, in the old pool.
+    MoveOut { name: String, to: Pool },
+    /// Pool move steps 3 and 4, in the new pool.
+    AdoptMoved { name: String, from: Pool, db: Db },
+    /// Pool move step 6, in the old pool, once the route moved.
+    MarkMoved { name: String, to: Pool },
+    /// Declared loss, on the operator's evidence that the lost keepers' instances are terminated. `keepers` are the
+    /// lost members' keeper ids in hex, as the segment's genesis names them.
+    DeclareLost { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
+}
+
+impl Act {
+    /// The name the act is about: the edge ranks the pool's nodes for its database.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Create { name } | Self::Drop { name } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
+            | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. } => name,
+            Self::Fork { parent, .. } => parent,
+        }
+    }
+}
+
+/// [`Outcome`] on the wire: a writer is named by its key digest, as member records advertise it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Answered {
+    Done,
+    Created { db: Db },
+    Writing { db: Db },
+    Redirect { writer: String },
+    Elsewhere { pool: Pool },
+    Gone,
+}
+
+/// A node's answer to an [`Act`]: the outcome, and for a restore with `keep_as`, the database that keeps the undone
+/// head.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acted {
+    pub outcome: Answered,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Db>,
+}
+
+impl From<Outcome> for Answered {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Done => Self::Done,
+            Outcome::Created { db } => Self::Created { db },
+            Outcome::Writing { db } => Self::Writing { db },
+            Outcome::Redirect { writer } => Self::Redirect { writer: writer_digest(writer) },
+            Outcome::Elsewhere { pool } => Self::Elsewhere { pool },
+            Outcome::Gone => Self::Gone,
+        }
+    }
+}
+
+impl Answered {
+    /// Back to the lifecycle's [`Outcome`]; a malformed writer digest is refused.
+    pub fn outcome(&self) -> Result<Outcome> {
+        Ok(match self {
+            Self::Done => Outcome::Done,
+            Self::Created { db } => Outcome::Created { db: *db },
+            Self::Writing { db } => Outcome::Writing { db: *db },
+            Self::Redirect { writer } => Outcome::Redirect {
+                writer: parse_writer(writer)
+                    .ok_or_else(|| Anomaly::incorrect("rtdb.multi/writer-key", format!("{writer} is not a writer key digest")))?,
+            },
+            Self::Elsewhere { pool } => Outcome::Elsewhere { pool: pool.clone() },
+            Self::Gone => Outcome::Gone,
+        })
+    }
+}
+
+/// The writer key a member record's `key_digest` names.
+pub fn parse_writer(hex: &str) -> Option<WriterKey> {
+    if hex.len() != 64 { return None; }
+    let mut key = [0u8; 32];
+    for (index, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
+    }
+    Some(WriterKey(key))
+}
+
+/// A keeper id as an operator writes it: the hex of its 128-bit id, with or without hyphens.
+pub fn parse_keeper(text: &str) -> Result<u128> {
+    u128::from_str_radix(&text.replace('-', ""), 16)
+        .map_err(|_| Anomaly::incorrect("rtdb.multi/keeper-id", format!("{text} is not a keeper id")))
+}
+
+/// Runs one act on this node's lifecycle.
+pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
+    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None };
+    Ok(match act {
+        Act::Create { name } => plain(lifecycle.create(&name).await?),
+        Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
+        Act::Fork { parent, child, as_of_micros } => plain(lifecycle.fork(&parent, &child, as_of_micros).await?),
+        Act::Restore { name, as_of_micros, keep_as } => {
+            let (outcome, kept) = lifecycle.restore(&name, as_of_micros, keep_as.as_deref()).await?;
+            Acted { outcome: outcome.into(), kept }
+        }
+        Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
+        Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
+        Act::MarkMoved { name, to } => plain(lifecycle.mark_moved(&name, &to).await?),
+        Act::DeclareLost { name, keepers, terminated, statement, confirmed } => {
+            let keepers = keepers.iter().map(|keeper| parse_keeper(keeper)).collect::<Result<Vec<_>>>()?;
+            plain(lifecycle.declare_lost(&name, &LossEvidence { keepers, terminated, statement, confirmed }).await?)
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outcomes_round_trip_with_the_writer_as_its_digest() {
+        let writer = WriterKey([7; 32]);
+        for outcome in [
+            Outcome::Done, Outcome::Gone, Outcome::Redirect { writer }, Outcome::Elsewhere { pool: Pool::new("b") },
+            Outcome::Created { db: Db(uuid::Uuid::from_u128(1)) },
+        ] {
+            let wire = serde_json::to_string(&Answered::from(outcome.clone())).unwrap();
+            assert_eq!(serde_json::from_str::<Answered>(&wire).unwrap().outcome().unwrap(), outcome);
+        }
+        assert!(Answered::Redirect { writer: "zz".into() }.outcome().is_err());
+    }
+}
