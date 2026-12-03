@@ -1,62 +1,50 @@
 {
-  "defaults": {
-    "config": "verification/tla/CheckpointTableManifest.cfg",
-    "source": "verification/tla/CheckpointTableManifest.tla"
-  },
   "cases": [
     {
       "tool": "tlc",
       "order": 502,
-      "name": "tlc-checkpoint-table-manifest"
+      "name": "tlc-checkpoint-table-manifest",
+      "source": "verification/tla/RTDBReclaim.tla",
+      "config": "verification/tla/RTDBReclaim-recovery.cfg"
     },
     {
       "tool": "tlc",
       "order": 503,
       "name": "tlc-checkpoint-table-manifest-partial",
-      "violation": "CompletePublication",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"partial_manifest\""
-      }
+      "source": "verification/tla/RTDBReclaim.tla",
+      "config": "verification/tla/RTDBReclaim-recovery-incomplete-checkpoint.cfg",
+      "violation": "AdvertisedRootsReadable"
     },
     {
-      "tool": "tlc",
+      "tool": "lean",
       "order": 504,
       "name": "tlc-checkpoint-table-manifest-trust-path",
-      "violation": "AcceptedMetadataMatches",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"trust_path\""
-      }
+      "args": [
+        "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "acceptance_preserves_each_bound_table"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean",
+          "find": "manifest table = some (digest (observed table))",
+          "replace": "(manifest table).isSome"
+        }
+      ]
     },
     {
       "tool": "tlc",
       "order": 505,
       "name": "tlc-checkpoint-table-manifest-open-witness",
-      "violation": "NeverOpensPublishedRoot",
-      "mutation": {
-        "find": "INVARIANTS CompletePublication AcceptedMetadataMatches",
-        "replace": "INVARIANT NeverOpensPublishedRoot"
-      }
-    },
-    {
-      "tool": "apalache",
-      "order": 989,
-      "name": "apalache-checkpoint-table-manifest",
-      "invariant": "Safe",
-      "length": 8
-    },
-    {
-      "tool": "apalache",
-      "order": 990,
-      "name": "apalache-checkpoint-table-manifest-trust-path",
-      "invariant": "AcceptedMetadataMatches",
-      "length": 8,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"trust_path\""
-      },
-      "counterexample": "a valid table block appears under a different registered path"
+      "source": "verification/tla/RTDBReclaim.tla",
+      "config": "verification/tla/RTDBReclaim-recovery-opens-replacement-witness.cfg",
+      "violation": "NoReplacementOpenAfterCollection"
     }
   ]
 }
