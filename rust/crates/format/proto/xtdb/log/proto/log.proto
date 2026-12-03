@@ -201,10 +201,11 @@ message TrieDetails {
     reserved data_footer_size;
 }
 
+// The meta file is a sealed unit whose object digest is over its sealed bytes; no digest of its plaintext is kept.
 message RunIndex {
     uint32 prefix_length = 1;
-    bytes prefix_sha256 = 2;
-    bytes sha256 = 3;
+    reserved 2, 3;
+    reserved prefix_sha256, sha256;
 }
 
 // Physical identities returned when the immutable files were published.

@@ -690,16 +690,16 @@ async fn read_point_directory(
     index.validate_length(length)?;
     let publication = metadata_publication(storage, key, trie)?;
     let view_key = publication.as_ref().map_or(key, |publication| &publication.view_key);
-    let view = View::PointIndex(index.prefix_sha256);
+    let view = View::PointIndex;
     if let Some(cached) = storage.view::<CachedPointIndex>(view_key, view) {
         let charge = memory.reserve(cached.0.reservation().bytes())?;
         return Ok(Some((Arc::clone(&cached.0), charge)));
     }
     if publication.is_none() && !storage.object_store().supports_scan_ranges(key) { return Ok(None); }
-    let frame = FrameRange { range: 0..u64::from(index.prefix_length), digest: index.prefix_sha256 };
     let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
     let charge = memory.reserve(bound)?;
-    let bytes = storage.scan_frame(key, length, publication.as_ref().map(|file| &file.version), frame, ReadPriority::Interactive, memory).await?;
+    let bytes = storage.scan_known_range(key, length, publication.as_ref().map(|file| &file.version), 0..u64::from(index.prefix_length),
+        ReadPriority::Interactive, memory).await?;
     index.verify_prefix(bytes.as_slice(), length)?;
     let shared = storage.admit(bound);
     let point = Arc::new(PointDirectory::decode(bytes.as_slice(), shared.clone().unwrap_or_else(|| Arc::clone(&charge)))?);
@@ -713,7 +713,7 @@ async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&
     let index = trie.and_then(|trie| trie.run_index.as_ref());
     let publication = metadata_publication(storage, &key, trie)?;
     let view_key = publication.as_ref().map_or(&key, |publication| &publication.view_key);
-    let view = index.map_or(View::File, |index| View::RunMetadata(index.sha256));
+    let view = index.map_or(View::File, |_| View::RunMetadata);
     if let Some(cached) = storage.view::<CachedMetadata>(view_key, view) {
         let point = cached.point.as_ref().map(|point| -> Result<_> {
             Ok(OpenedPointDirectory { directory: Arc::clone(point), reservation: memory.reserve(point.reservation().bytes())? })
@@ -722,14 +722,10 @@ async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&
             _reservation: memory.reserve(cached.bound)?, key: view_key.clone(), view });
     }
     let (lease, cache_owned) = match (length, &publication, index) {
-        (Some(length), version, Some(index)) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => {
-            let frame = FrameRange { range: 0..length, digest: index.sha256 };
-            (storage.scan_frame(&key, length, version.as_ref().map(|file| &file.version), frame, priority, memory).await?, false)
-        }
+        (Some(length), version, _) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => (
+            storage.scan_known_range(&key, length, version.as_ref().map(|file| &file.version), 0..length, priority, memory).await?, false),
         (Some(length), _, Some(_)) => (
             storage.get_exact_or(&key, usize::try_from(length).map_err(|error| invalid("file-size", error))?, memory).await?, false),
-        (Some(length), version, None) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => (
-            storage.scan_known_range(&key, length, version.as_ref().map(|file| &file.version), 0..length, priority, memory).await?, false),
         _ => match storage.get(&key).await {
             Ok(lease) => (lease, true),
             Err(rtdb_storage::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
@@ -744,8 +740,8 @@ async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&
             is_shared = charge.is_some();
             charge
         })?;
-        if is_shared && let (Some(index), Some(point)) = (index, &opened.point) {
-            storage.insert_view(view_key, View::PointIndex(index.prefix_sha256), Arc::new(CachedPointIndex(Arc::clone(&point.directory))));
+        if is_shared && let (Some(_), Some(point)) = (index, &opened.point) {
+            storage.insert_view(view_key, View::PointIndex, Arc::new(CachedPointIndex(Arc::clone(&point.directory))));
         }
         (opened.file, opened.point, opened.reservation, is_shared)
     } else {
@@ -5729,21 +5725,11 @@ mod tests {
 
         let original = inner.get(&key).await.unwrap();
         let mut damaged = original.to_vec();
-        damaged[index.prefix_length as usize] ^= 1;
-        inner.delete(&key).await.unwrap();
-        inner.put(&key, damaged.into()).await.unwrap();
-        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20));
-        assert!(read_point_directory(&storage, &key, Some(record), &memory).await.unwrap().is_some());
-        let err = read_metadata(&storage, key.clone(), Some(record), ReadPriority::Scan, &memory).await.err().unwrap();
-        assert_eq!(err.code, "rtdb.format/run-index-digest");
-
-        let mut damaged = original.to_vec();
         damaged[0] ^= 1;
         inner.delete(&key).await.unwrap();
         inner.put(&key, damaged.into()).await.unwrap();
         let storage = Arc::new(BufferPool::new(observed, 8 << 20));
-        let err = read_point_directory(&storage, &key, Some(record), &memory).await.err().unwrap();
-        assert_eq!(err.code, "rtdb.format/run-index-prefix");
+        assert!(read_point_directory(&storage, &key, Some(record), &memory).await.is_err(), "a prefix without its magic is refused");
     }
 
     #[tokio::test]

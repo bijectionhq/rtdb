@@ -84,7 +84,7 @@ impl CatalogTrie {
         let data_file_size = value.data_file_size.unwrap_or_default();
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         let metadata_file_size = value.metadata_file_size.filter(|size| *size > 0);
-        let run_index = value.run_index.as_ref().map(RunIndexRef::try_from).transpose()?;
+        let run_index = value.run_index.as_ref().map(RunIndexRef::from);
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
         Ok(Self { key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
             published_files: value.published_files.clone(),
@@ -99,7 +99,7 @@ impl CatalogTrie {
         let data_file_size = length(&descriptor.data).ok_or_else(|| invalid("A published file has no data length"))?;
         let data_file_size = i64::try_from(data_file_size).map_err(|_| invalid("A published file's data length exceeds the trie size range"))?;
         let metadata_file_size = length(&descriptor.metadata).filter(|size| *size > 0);
-        let run_index = descriptor.run_index.as_ref().map(RunIndexRef::try_from).transpose()?;
+        let run_index = descriptor.run_index.as_ref().map(RunIndexRef::from);
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
         let derived = descriptor.artefacts.iter().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;

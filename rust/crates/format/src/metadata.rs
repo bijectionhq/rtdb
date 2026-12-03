@@ -16,8 +16,8 @@ use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, StatsSeed, TimeUni
 
 use crate::{
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
-    page_directory::{PageDirectory, frame_digest},
-    run_index::{self, IndexWriter, PointDirectory, PointNode, RunIndexRef, StatisticsReader},
+    page_directory::PageDirectory,
+    run_index::{self, PointDirectory, PointNode, RunIndexRef, StatisticsReader},
     statistics::Blooms,
 };
 
@@ -771,12 +771,10 @@ impl MetadataFile {
         crate::ipc::write_file_pages_to(&self.schema, [&batch], sink)
     }
 
-    /// Writes a native run index into a caller-funded sink, authenticating both its prefix and complete contents.
-    pub fn write_run_index<W: Write>(&self, directory: &PageDirectory, sink: W) -> Result<(W, RunIndexRef)> {
+    /// Writes a native run index into a caller-funded sink. The sealed unit it is stored as authenticates it.
+    pub fn write_run_index<W: Write>(&self, directory: &PageDirectory, mut sink: W) -> Result<(W, RunIndexRef)> {
         let prefix = PointDirectory::encode(&self.nodes, directory)?;
         let prefix_length = u32::try_from(prefix.len()).map_err(invalid)?;
-        let prefix_sha256 = frame_digest([prefix.as_slice()]);
-        let mut sink = IndexWriter::new(sink);
         sink.write_all(&prefix).map_err(invalid)?;
         drop(prefix);
 
@@ -793,8 +791,8 @@ impl MetadataFile {
         let sketches = self.schema.metadata().get(COLUMN_SKETCHES).map(|sketches| (COLUMN_SKETCHES.to_owned(), sketches.clone()));
         let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketches.into_iter().collect()));
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![values]).map_err(invalid)?;
-        let (sink, sha256) = crate::ipc::write_file_pages_to(&schema, [&batch], sink)?.finish();
-        Ok((sink, RunIndexRef { prefix_length, prefix_sha256, sha256 }))
+        let sink = crate::ipc::write_file_pages_to(&schema, [&batch], sink)?;
+        Ok((sink, RunIndexRef { prefix_length }))
     }
 
     fn native_batch(&self) -> Result<RecordBatch> {

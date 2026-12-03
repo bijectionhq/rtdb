@@ -269,6 +269,33 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 }
 
 #[test]
+fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file,
+        metadata::MetadataBuilder, page_directory::PageDirectory};
+    use rtdb_types::{Iid, Interval, StatsSeed};
+
+    let published = |value: i64| {
+        let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: Some(Timestamp(100)) };
+        let batch = copy_event_batch_with_recency(&[put], None, None, true).unwrap();
+        let data = write_file(&batch.schema(), &[batch.clone()]).unwrap();
+        let mut metadata = MetadataBuilder::new(true, true, StatsSeed::for_tests());
+        metadata.write_leaf(&batch).unwrap();
+        let metadata = metadata.finish().unwrap().0;
+        let directory = PageDirectory::capture_bytes(&data, &MemoryBudget::new(16 << 20)).unwrap();
+        let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+        (index, rtdb_format::log::proto::RunIndex::from(published))
+    };
+    let (erased, recorded) = published(10);
+    let (guessed, guess) = published(11);
+    assert_ne!(erased, guessed, "the meta files hold their column bounds");
+    assert_eq!(recorded, guess, "the catalog's record of a meta file confirms no guess at a bound");
+    assert_eq!(recorded, rtdb_format::log::proto::RunIndex { prefix_length: recorded.prefix_length });
+}
+
+#[test]
 fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     use std::io::Cursor;
 

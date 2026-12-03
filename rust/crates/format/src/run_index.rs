@@ -1,6 +1,5 @@
-use std::{io::{Read, Seek, SeekFrom, Write}, sync::Arc};
+use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
-use page_sha2::{Digest, Sha256};
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::{Anomaly, Result, Timestamp};
 
@@ -8,7 +7,7 @@ use crate::{
     ipc::PageDecoder,
     log::proto,
     metadata::MetadataNode,
-    page_directory::{PageDirectory, frame_digest},
+    page_directory::PageDirectory,
 };
 
 pub(crate) const MAGIC: &[u8; 8] = b"RTDBIDX1";
@@ -16,17 +15,18 @@ const HEADER_LENGTH: usize = 20;
 const ALIGNMENT: usize = 8;
 const ABSENT_CHILD: u32 = u32::MAX;
 
+/// Where a run index's statistics suffix starts: all a catalog records of the meta file beyond its object.
+/// The meta file is a sealed unit, and its object's catalog digest is over its sealed bytes, so the catalog, which
+/// no erase punctures, holds no digest of the plaintext, whose column bounds a guess could otherwise confirm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunIndexRef {
     pub prefix_length: u32,
-    pub prefix_sha256: [u8; 32],
-    pub sha256: [u8; 32],
 }
 
 impl RunIndexRef {
     pub fn verify_prefix(&self, bytes: &[u8], length: u64) -> Result<()> {
         self.validate_length(length)?;
-        if bytes.len() != self.prefix_length as usize || frame_digest([bytes]) != self.prefix_sha256 {
+        if bytes.len() != self.prefix_length as usize {
             return Err(Anomaly::fault("rtdb.format/run-index-prefix", "Run index prefix differs from its publication"));
         }
         Ok(())
@@ -39,47 +39,25 @@ impl RunIndexRef {
         Ok(())
     }
 
-    pub fn verify(&self, reader: &mut (impl Read + Seek), length: u64) -> Result<()> {
+    pub fn verify(&self, reader: &mut impl Seek, length: u64) -> Result<()> {
         self.validate_length(length)?;
         if reader.seek(SeekFrom::End(0)).map_err(invalid)? != length {
             return Err(invalid("Run index differs from its published length"));
         }
         reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0u8; 8192];
-        loop {
-            let read = reader.read(&mut buffer).map_err(invalid)?;
-            if read == 0 { break; }
-            hasher.update(&buffer[..read]);
-        }
-        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
-        let digest: [u8; 32] = hasher.finalize().into();
-        if digest != self.sha256 {
-            return Err(Anomaly::fault("rtdb.format/run-index-digest", "Run index differs from its published digest"));
-        }
         Ok(())
     }
 }
 
-impl TryFrom<&proto::RunIndex> for RunIndexRef {
-    type Error = Anomaly;
-
-    fn try_from(index: &proto::RunIndex) -> Result<Self> {
-        Ok(Self {
-            prefix_length: index.prefix_length.unwrap_or_default(),
-            prefix_sha256: index.prefix_sha256.as_deref().unwrap_or_default().try_into().map_err(invalid)?,
-            sha256: index.sha256.as_deref().unwrap_or_default().try_into().map_err(invalid)?,
-        })
+impl From<&proto::RunIndex> for RunIndexRef {
+    fn from(index: &proto::RunIndex) -> Self {
+        Self { prefix_length: index.prefix_length.unwrap_or_default() }
     }
 }
 
 impl From<RunIndexRef> for proto::RunIndex {
     fn from(index: RunIndexRef) -> Self {
-        Self {
-            prefix_length: Some(index.prefix_length),
-            prefix_sha256: Some(index.prefix_sha256.to_vec()),
-            sha256: Some(index.sha256.to_vec()),
-        }
+        Self { prefix_length: Some(index.prefix_length) }
     }
 }
 
@@ -238,26 +216,6 @@ pub(crate) fn prefix_length(header: &[u8]) -> Result<usize> {
     let length = u32::from_le_bytes(header.get(8..12).ok_or_else(|| invalid("Run index header is truncated"))?.try_into().map_err(invalid)?) as usize;
     if length < HEADER_LENGTH || !length.is_multiple_of(ALIGNMENT) { return Err(invalid("Run index prefix has an invalid length")); }
     Ok(length)
-}
-
-pub(crate) struct IndexWriter<W> {
-    inner: W,
-    digest: Sha256,
-}
-
-impl<W: Write> IndexWriter<W> {
-    pub(crate) fn new(inner: W) -> Self { Self { inner, digest: Sha256::new() } }
-    pub(crate) fn finish(self) -> (W, [u8; 32]) { (self.inner, self.digest.finalize().into()) }
-}
-
-impl<W: Write> Write for IndexWriter<W> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let written = self.inner.write(bytes)?;
-        self.digest.update(&bytes[..written]);
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> { self.inner.flush() }
 }
 
 pub(crate) struct StatisticsReader<R> {
