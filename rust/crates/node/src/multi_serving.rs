@@ -104,6 +104,8 @@ pub struct MultiServing {
     work_gate: Option<Arc<WriterWorkGate>>,
     residence_gate: Option<WriterWorkGate>,
     heads: view_cache::FreshViewCoalescer<Arc<HeadReply>>,
+    exact_mirror: rtdb_db::ExactQuorumMirror,
+    quorum_head: view_cache::FreshViewCoalescer<u64>,
     root_leases: Option<Arc<NodeRootLeases>>,
     root_lease_length: Duration,
 }
@@ -338,7 +340,7 @@ impl MultiFollower {
         }
         let (head, generation, root_lease) = self.leased_follower_head().await?;
         let selected = cut::resolve(&head, &self.serving.storage, at).await?;
-        self.serving.require_history(&head, selected, source).await?;
+        require_history(&head, selected, source)?;
         Ok((head, selected, generation, root_lease))
     }
 
@@ -368,6 +370,19 @@ fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }
     Ok(())
+}
+
+/// Refuses a cut below `head` that the history floor of `head`'s own image no longer covers.
+fn require_history(head: &HeadState, selected: Cut, source: &QuerySource) -> Result<()> {
+    if selected == head.cut() || source.continues() { return Ok(()); }
+    cut::within_history(selected, head.catalog.fold().read_floor())
+}
+
+/// Passive value: what an unscoped read's gates admitted against one head.
+struct AdmittedRead {
+    selected: Cut,
+    root_lease: Option<RootLease>,
+    custody_scan: Option<CustodyScan>,
 }
 
 pub struct ManagedCheckpointRead<'a> {
@@ -493,6 +508,7 @@ impl MultiServing {
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT,
         ]);
         let generations = database.generation_checker();
+        let exact_mirror = database.exact_mirror();
         let database = Arc::new(Mutex::new(database));
         let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
         Self {
@@ -510,6 +526,8 @@ impl MultiServing {
             work_gate: None,
             residence_gate: None,
             heads: view_cache::FreshViewCoalescer::default(),
+            exact_mirror,
+            quorum_head: view_cache::FreshViewCoalescer::default(),
             root_leases: None,
             root_lease_length: DEFAULT_ROOT_LEASE,
         }
@@ -599,13 +617,6 @@ impl MultiServing {
         database.job_root().map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest })
     }
 
-    /// Refuses a cut below `head` that neither the history floor nor the history window still covers.
-    async fn require_history(&self, head: &HeadState, selected: Cut, source: &QuerySource) -> Result<()> {
-        if selected == head.cut() || source.continues() { return Ok(()); }
-        let floor = self.database.lock().await.history_floor();
-        cut::within_history(selected, floor)
-    }
-
     /// `head` with a guard on its root, for a read that finishes within the call.
     async fn leased(&self, head: impl Future<Output = Result<HeadReply>>) -> Result<(HeadState, u64, Option<RootLease>)> {
         let reply = head.await?;
@@ -627,27 +638,57 @@ impl MultiServing {
         })).await
     }
 
+    /// The head an unscoped read is served from: the mirrored head where it is current, otherwise the confirmed one.
     async fn query_reply(&self, at: At) -> Result<Arc<HeadReply>> {
-        let reply = if at == At::Linearizable {
-            Arc::new(self.linearizable_head().await?)
-        } else {
-            self.coalesced_head().await?
-        };
+        if at == At::Linearizable {
+            return Ok(Arc::new(self.linearizable_head().await?));
+        }
+        if let Some(reply) = self.mirrored_head(at).await? {
+            return Ok(Arc::new(reply));
+        }
+        self.coalesced_head().await
+    }
+
+    /// The committed head, read without the database lock, for an `Exactly` or `AtLeast` read whose basis it covers.
+    /// A journal past the mirrored head may hold another writer's erase or revocation, which a cut below it must
+    /// see, so the read then takes the confirmed path however old its basis.
+    async fn mirrored_head(&self, at: At) -> Result<Option<HeadReply>> {
+        let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
+        let known_current = Instant::now();
+        let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
+        let live = self.quorum_head.run(false, |_| {
+            let probe = mirrored.probe.clone();
+            async move { probe.head().await }
+        }).await?;
+        rtdb_db::ExactQuorumHeadProbe::require_at_least(live, mirrored.committed_head)?;
+        if live != mirrored.committed_head {
+            return Ok(None);
+        }
+        let root = self.root_leases.as_ref()
+            .and(mirrored.root)
+            .map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest });
+        Ok(Some(HeadReply { head: mirrored.head, generation: mirrored.generation, root, known_current }))
+    }
+
+    /// The gates of an unscoped read, whichever path produced `reply`.
+    async fn admit_read(&self, reply: &HeadReply, source: &QuerySource) -> Result<AdmittedRead> {
         reply.head.meta.require_local_custody()?;
-        Ok(reply)
+        let root_lease = self.lease(reply);
+        let selected = cut::resolve(&reply.head, &self.storage, source.at).await?;
+        require_history(&reply.head, selected, source)?;
+        Ok(AdmittedRead { selected, root_lease, custody_scan: CustodyScan::at(&reply.head.meta, self.tokens.custody_vault()) })
     }
 
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let reply = self.query_reply(at).await?;
-                let root_lease = self.lease(&reply);
-                let selected = cut::resolve(&reply.head, &self.storage, at).await?;
-                self.require_history(&reply.head, selected, &QuerySource::new(at, cut::Reads::Unknown)).await?;
+                let AdmittedRead { selected, root_lease, custody_scan } =
+                    self.admit_read(&reply, &QuerySource::new(at, cut::Reads::Unknown)).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
                     head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
-                    custody_scan: CustodyScan::at(&reply.head.meta, self.tokens.custody_vault()), key_generation: Some(reply.generation),
+                    custody_scan, key_generation: Some(reply.generation),
                     root_lease,
                 })
             }).await.ok_or_else(interrupted)?
@@ -660,31 +701,31 @@ impl MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let reply = self.query_reply(source.at).await?;
-                let root_lease = self.lease(&reply);
-                let head = &reply.head;
-                let generation = reply.generation;
-                let selected = cut::resolve(head, &self.storage, source.at).await?;
-                self.require_history(head, selected, &source).await?;
-                let snapshot = cut::snapshot(head, selected, &source.reads).await?;
-                let custody_scan = CustodyScan::at(&head.meta, self.tokens.custody_vault());
-                drop(reply);
-                let claim = if track {
-                    Some(self.tokens.seal_claim(&ClaimEvidence {
-                        scope: claim_scope(selected.basis),
-                        footprint: Default::default(),
-                    }).await?)
-                } else {
-                    None
-                };
-                self.generations.check(generation).await?;
-                Ok(QueryView {
-                    snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
-                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
-                    key_generation: Some(generation),
-                    root_lease,
-                })
+                self.open_view(reply, &source, track).await
             }).await.ok_or_else(interrupted)?
         }).await
+    }
+
+    async fn open_view(&self, reply: Arc<HeadReply>, source: &QuerySource, track: bool) -> Result<QueryView> {
+        let AdmittedRead { selected, root_lease, custody_scan } = self.admit_read(&reply, source).await?;
+        let generation = reply.generation;
+        let snapshot = cut::snapshot(&reply.head, selected, &source.reads).await?;
+        drop(reply);
+        let claim = if track {
+            Some(self.tokens.seal_claim(&ClaimEvidence {
+                scope: claim_scope(selected.basis),
+                footprint: Default::default(),
+            }).await?)
+        } else {
+            None
+        };
+        self.generations.check(generation).await?;
+        Ok(QueryView {
+            snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
+            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
+            key_generation: Some(generation),
+            root_lease,
+        })
     }
 
     async fn custody_head(&self, cancellation: &CancellationToken) -> Result<HeadReply> {
@@ -860,7 +901,7 @@ impl ServingDriver for MultiServing {
                     head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((mut view, raw)) => {
-                            self.require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, &source).await?;
+                            require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, &source)?;
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
                             }
@@ -1066,7 +1107,7 @@ impl ServingDriver for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
-                self.require_history(&head, selected, &source).await?;
+                require_history(&head, selected, &source)?;
                 let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
@@ -2301,6 +2342,168 @@ mod tests {
             let view = writer.query(notes_at(at), false, now(), &cancellation).await.unwrap();
             assert_eq!(view.cut.basis, first.basis);
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+        }
+    }
+
+    fn single(key: u8, op: Op) -> Transact {
+        Transact { ops: vec![op], ..write(key, "", None) }
+    }
+
+    /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
+    async fn both_heads(writer: &MultiServing, at: At) -> [Arc<HeadReply>; 2] {
+        let mirrored = writer.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
+        [Arc::new(mirrored), writer.coalesced_head().await.unwrap()]
+    }
+
+    #[tokio::test]
+    async fn a_quiet_writer_serves_exact_and_at_least_reads_from_its_mirrored_head_and_nothing_else() {
+        let (_cell, _clock, writer) = clocked_writer().await;
+        let cancellation = CancellationToken::new();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let ahead = Basis::new(first.basis.incarnation(), first.basis.position() + 1);
+        for at in [At::Latest, At::Linearizable, At::AsOf(first.system_time), At::Exactly(ahead), At::AtLeast(ahead)] {
+            assert!(writer.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
+        }
+        let [mirrored, confirmed] = both_heads(&writer, At::AtLeast(first.basis)).await;
+        assert_eq!(mirrored.head.cut(), confirmed.head.cut());
+        assert_eq!(mirrored.generation, confirmed.generation);
+        assert_eq!(mirrored.root, confirmed.root);
+    }
+
+    #[tokio::test]
+    async fn both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it() {
+        let (cell, clock, writer) = clocked_writer().await;
+        let cancellation = CancellationToken::new();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        clock.store(20, Ordering::Relaxed);
+        let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+        clock.store(30, Ordering::Relaxed);
+        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+
+        for reply in both_heads(&writer, At::Exactly(first.basis)).await {
+            let refused = writer.open_view(reply, &notes_at(At::Exactly(first.basis)), false).await.err().unwrap();
+            assert_eq!(refused.code, "rtdb/history-window");
+        }
+        for reply in both_heads(&writer, At::Exactly(second.basis)).await {
+            let view = writer.open_view(reply, &notes_at(At::Exactly(second.basis)), false).await.unwrap();
+            assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
+        }
+    }
+
+    #[tokio::test]
+    async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
+        let (cell, clock, writer) = clocked_writer().await;
+        let cancellation = CancellationToken::new();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        clock.store(20, Ordering::Relaxed);
+        let altered = single(2, Op::Declare {
+            table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
+        });
+        assert_eq!(writer.transact(altered, &cancellation).await.unwrap().outcome, Outcome::Then);
+        clock.store(30, Ordering::Relaxed);
+        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+
+        for reply in both_heads(&writer, At::Exactly(first.basis)).await {
+            let view = writer.open_view(reply, &notes_at(At::Exactly(first.basis)), false).await.unwrap();
+            assert_eq!(view.cut.basis, first.basis);
+            assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+        }
+    }
+
+    #[tokio::test]
+    async fn both_heads_withhold_an_erased_row_at_a_cut_before_its_erase() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let mut database = cell.writer(id, &log, 1).await;
+        let written = database.transact(&write(1, "erased", None)).await.unwrap();
+        database.flush().await.unwrap();
+        let erase = single(2, Op::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(1)] });
+        database.transact(&erase).await.unwrap();
+        let writer = MultiServing::new(database, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+
+        for reply in both_heads(&writer, At::Exactly(written.basis)).await {
+            let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
+            assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
+        }
+    }
+
+    #[tokio::test]
+    async fn both_heads_read_a_revoked_custody_group_as_revoked_through_a_custody_scan() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let mut database = cell.writer(id, &log, 1).await.with_row_custody().unwrap();
+        let group = [5; 16];
+        database.token_authority().custody_vault().create(group).await.unwrap();
+        database.transact(&single(1, Op::CreateCustodyGroup { group })).await.unwrap();
+        let written = database.transact(&write(2, "one", None)).await.unwrap();
+        let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
+        database.transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        let writer = MultiServing::new(database, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+
+        for reply in both_heads(&writer, At::Exactly(written.basis)).await {
+            assert!(!reply.head.meta.custody_group_live(group).unwrap());
+            let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
+            assert!(view.custody_scan.is_some());
+            assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+        }
+    }
+
+    #[tokio::test]
+    async fn both_heads_give_a_scoped_read_the_same_label_filter() {
+        use rtdb_tx::transact::{Declaration, Visibility};
+        use rtdb_types::rtdb_v1::LabelScope;
+
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let cancel = CancellationToken::new();
+        let declared = single(1, Op::Declare {
+            table: TableRef::new("public", "notes"), change: Declaration::Visibility(Visibility { column: "label".into() }),
+        });
+        assert_eq!(writer.transact(declared, &cancel).await.unwrap().outcome, Outcome::Then);
+        let mut labelled = write(2, "row", None);
+        let Op::Put { rows, .. } = &mut labelled.ops[0] else { unreachable!() };
+        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
+        let raw = writer.transact(labelled, &cancel).await.unwrap();
+        let scope = ServingScope {
+            labels: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
+            receipt_namespace: [7; 32], custody_evidence: false, hold: None,
+        };
+
+        let mut filters = Vec::new();
+        for reply in both_heads(&writer, At::Exactly(raw.basis)).await {
+            let source = QuerySource::new(At::Latest, Reads::Unknown);
+            let (view, basis) = scope.query(&reply.head, &writer.storage, &writer.memory, source, Timestamp(11)).await.unwrap();
+            assert_eq!(basis, raw.basis);
+            filters.push(format!("{:?}", view.label_filter.expect("a scoped read is label-filtered")));
+        }
+        assert_eq!(filters[0], filters[1]);
+    }
+
+    #[tokio::test]
+    async fn both_heads_refuse_a_long_read_of_a_collected_root() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let cancellation = CancellationToken::new();
+        let leases = Recording::collected(Duration::from_millis(100));
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
+            .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
+        let written = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+
+        for path in 0..2 {
+            let reply = both_heads(&writer, At::Exactly(written.basis)).await.into_iter().nth(path).unwrap();
+            assert!(reply.root.is_some());
+            let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            let error = view.root_lease.as_ref().unwrap().check().await.unwrap_err();
+            assert_eq!(error.code, "rtdb/root-collected");
         }
     }
 }

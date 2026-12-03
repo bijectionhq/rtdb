@@ -132,11 +132,13 @@ impl ExactQuorumHeadProbe {
     }
 }
 
+/// The committed head, the generation it reads with and the root it was built on, swapped whole on each install.
 #[derive(Clone)]
 struct VerifiedExactState {
     incarnation: [u8; 16],
     head: HeadState,
     generation: u64,
+    root: Option<rtdb_maintenance::jobs::JobRoot>,
     committed_head: u64,
 }
 
@@ -144,12 +146,13 @@ struct VerifiedExactState {
 pub struct ExactMirrorView {
     pub head: HeadState,
     pub generation: u64,
+    pub root: Option<rtdb_maintenance::jobs::JobRoot>,
     pub committed_head: u64,
     pub probe: ExactQuorumHeadProbe,
 }
 
-/// Monitor Object mirroring the latest verified `HeadState` for lock-free
-/// exact and unchanged-head probes without contending on `MultiDatabase`.
+/// Passive: the latest committed head, read without contending on `MultiDatabase`.
+/// Only `MultiDatabase` writes it, and nobody waits on it.
 #[derive(Clone)]
 pub struct ExactQuorumMirror {
     stream: Stream,
@@ -157,6 +160,8 @@ pub struct ExactQuorumMirror {
 }
 
 impl ExactQuorumMirror {
+    /// The mirrored head, when it covers `basis`.
+    /// It is the head the confirmed path would read only while the journal's head is still `committed_head`.
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
@@ -166,6 +171,7 @@ impl ExactQuorumMirror {
         Some(ExactMirrorView {
             head: state.head.clone(),
             generation: state.generation,
+            root: state.root,
             committed_head: state.committed_head,
             probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
         })
@@ -692,8 +698,7 @@ impl MultiDatabase {
         Ok(())
     }
 
-    /// Returns a lock-free mirror of the latest verified in-memory state for
-    /// `At::Exactly(basis)` reads.
+    /// A lock-free mirror of the committed head, for reads that need not confirm the writer's tenure.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror {
             stream: self.stream.clone(),
@@ -706,39 +711,14 @@ impl MultiDatabase {
     }
 
     fn publish_exact_mirror(&self) {
-        let next = self.committed.as_ref().and_then(|state| {
-                let head = self.durable_transactions().head();
-                if head.meta.has_custody_groups() || head.meta.last_erased().is_some() {
-                    return None;
-                }
-                Some(VerifiedExactState {
-                    incarnation: self.incarnation(),
-                    head: head.clone(),
-                    generation: state.generation,
-                    committed_head: state.head.0,
-                })
-            });
-        *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
-    }
-
-    /// Returns an already-verified in-memory view covering `basis` together with a
-    /// lock-free quorum head probe, so exact historical cuts do not need to replay
-    /// newer writes past `basis` while still verifying live journal quorum.
-    pub fn exact_quorum_probe(&self, basis: Basis) -> Option<ExactMirrorView> {
-        let state = self.committed.as_ref()?;
-        let head = self.durable_transactions().head();
-        if head.meta.has_custody_groups() || head.meta.last_erased().is_some() {
-            return None;
-        }
-        if basis.incarnation() != self.incarnation() || basis > head.cut().basis {
-            return None;
-        }
-        Some(ExactMirrorView {
-            head: head.clone(),
+        let next = self.committed.as_ref().map(|state| VerifiedExactState {
+            incarnation: self.incarnation(),
+            head: self.durable_transactions().head().clone(),
             generation: state.generation,
+            root: self.job_root(),
             committed_head: state.head.0,
-            probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
-        })
+        });
+        *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
