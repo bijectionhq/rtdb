@@ -575,7 +575,7 @@ Its proof version 5 checks the position against the signed commit index, an auth
 The checked-root pin passed 52 journal adapter tests in each of the base and simulated fault configurations.
 The tests include typed refusal for an invalid root basis and a reachable-quorum loss request. [Landed checked-root tests](../rust/crates/logkeeper/evidence/root-basis-adapter.md)
 The maintained Logkeeper refinement derives exact committed pages and acknowledged-prefix coverage from its IDEAL model.
-It also derives a verified checkpoint covering committed positions of a dropped segment. [Log port refinement](rtdb/RTDB/Log/Logkeeper.lean)
+It also derives a verified checkpoint covering committed positions of a dropped segment. [Log port refinement](rtdb/RTDB/Log/Logkeeper.lean) · [Landed root and log-port audit](rtdb/evidence/W1-1.9-logkeeper.md)
 The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
 The Flight Read route serves attached byte-table ranges from one admitted cut and uses the resulting plaintext view to fence delivery.

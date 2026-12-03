@@ -213,6 +213,8 @@ The proof identifies the encoded transaction while the body is retained and its 
 The retained proof after erasure authenticates the sealed frame digest.
 The signed inclusion binds the frame bytes and the masking class to its exact position and authenticated prefix.
 The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/logkeeper/evidence/masking-inclusion.md[Signed inclusion evidence]
+The upstream segment-key implementation commits to the masking class in the sealed bytes and rejects a conflicting class at keeper admission and inclusion verification.
+It also checks the writer's certificate cell and pool against the segment before accepting the writer key. link:https://github.com/bijectionhq/logkeeper/commit/66c21eff42d6b3995326274a1f32246949463f2b[Sealed masking controls] · link:https://github.com/bijectionhq/logkeeper/commit/ba6b00b64f61c1f201f77a7283d26c66b82c17e8[Writer scope controls]
 The revision-4 verifier checks the segment writer's seal and a chain rooted in a strongly consistent head observation.
 The inherited-record verifier fetches the parent's immutable root named by the fork and checks its digest, position, chain and basis.
 An awake parent can supply a newer application root than the Logkeeper root named in the child's basis.
