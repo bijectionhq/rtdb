@@ -284,6 +284,7 @@ const DOMAIN_STORAGE: &str = "domainStorage:
   domain: pool-a
   collectionInterval: PT5M
   collectionGrace: PT30M
+  retiredGenerationGrace: P2D
   keyService:
     primaryBucket: keys-primary
     replicaBucket: keys-replica
@@ -300,6 +301,7 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(settings.domain.as_str(), "pool-a");
     assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
     assert_eq!(settings.collection_grace, Duration::from_secs(30 * 60));
+    assert_eq!(settings.retired_generation_grace, Duration::from_secs(2 * 24 * 60 * 60));
     assert_eq!(settings.key_service.primary_bucket, "keys-primary");
     assert_eq!(settings.key_service.replica_bucket, "keys-replica");
     assert_eq!(settings.key_service.kms_key.as_str(), "arn:aws:kms:eu-north-1:000000000000:key/mrk-0");
@@ -307,11 +309,13 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(settings.key_service.replica_kms_key.as_str(), "arn:aws:kms:eu-west-1:000000000000:key/mrk-0");
     assert_eq!(settings.key_service.replica_kms_key.region(), "eu-west-1");
 
-    let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "").replace("  collectionGrace: PT30M\n", "");
+    let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "").replace("  collectionGrace: PT30M\n", "")
+        .replace("  retiredGenerationGrace: P2D\n", "");
     let settings = decode(&defaults).unwrap().domain_storage.unwrap();
     assert_eq!(settings.prefix, None);
     assert_eq!(settings.collection_interval, Duration::from_secs(10 * 60));
     assert_eq!(settings.collection_grace, Duration::from_secs(60 * 60));
+    assert_eq!(settings.retired_generation_grace, Duration::from_secs(7 * 24 * 60 * 60));
     assert!(decode("server: null").unwrap().domain_storage.is_none());
 }
 

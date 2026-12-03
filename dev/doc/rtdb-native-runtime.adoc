@@ -54,6 +54,7 @@ domainStorage:
   domain: pool-a
   collectionInterval: PT10M # optional, default 10 minutes
   collectionGrace: PT1H     # optional, default 1 hour, at least twice collectionInterval
+  retiredGenerationGrace: P7D # optional, default 7 days
   keyService:
     primaryBucket: rtdb-keys-eu-north-1
     replicaBucket: rtdb-keys-eu-west-1
@@ -70,6 +71,7 @@ A key ARN must have the form `arn:<partition>:kms:<region>:<account>:key/<id>`; 
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
 Collection deletes an object that no retained root reaches once it has stayed unreachable for `collectionGrace`.
 A grace below twice `collectionInterval` is refused.
+A key generation that rotation retired is destroyed once it has been past its retirement deadline for `retiredGenerationGrace`, and no retained root or live reader lease still names it.
 
 [[signed-time]]
 == Signed time

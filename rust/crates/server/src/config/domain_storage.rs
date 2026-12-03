@@ -15,6 +15,8 @@ pub struct DomainStorageSettings {
     /// The collector's cadence, which `collection_grace` must cover twice; the server itself runs no collection loop.
     pub collection_interval: Duration,
     pub collection_grace: Duration,
+    /// How long past its retirement deadline a key generation stays before the holder destroys it.
+    pub retired_generation_grace: Duration,
     pub key_service: KeyServiceSettings,
 }
 
@@ -59,6 +61,7 @@ impl DomainStorageSettings {
         let domain = StorageDomain::new(fields.required_string("domain")?)?;
         let collection_interval = duration(&mut fields, "collectionInterval", 10 * 60)?;
         let collection_grace = duration(&mut fields, "collectionGrace", 60 * 60)?;
+        let retired_generation_grace = duration(&mut fields, "retiredGenerationGrace", 7 * 24 * 60 * 60)?;
         let key_service = KeyServiceSettings::decode(fields.require("keyService")?)?;
         fields.finish()?;
         if collection_interval.is_zero() {
@@ -67,7 +70,7 @@ impl DomainStorageSettings {
         if collection_grace < collection_interval.saturating_mul(2) {
             return Err(invalid("domainStorage.collectionGrace must be at least twice collectionInterval"));
         }
-        Ok(Self { bucket, prefix, domain, collection_interval, collection_grace, key_service })
+        Ok(Self { bucket, prefix, domain, collection_interval, collection_grace, retired_generation_grace, key_service })
     }
 }
 
