@@ -92,8 +92,7 @@ impl Default for AgentOptions {
 pub trait Residences: Send + Sync {
     /// A database over `inc`'s log as claimed at `epoch`, with its storage domain's objects and keys, not yet installed.
     async fn residence(&self, inc: Inc, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase>;
-    /// A database over `inc`'s log that never claims or appends: the drill's scratch install (SPEC §5.11, step 6), and
-    /// the reader a read-only fork child is served from.
+    /// A database over `inc`'s log that never claims or appends: the drill's scratch install (SPEC §5.11, step 6).
     async fn scratch(&self, inc: Inc) -> Result<MultiDatabase>;
     /// Disposal of an ended incarnation by reachability (SPEC §5.8, step 5). Idempotent.
     async fn dispose(&self, inc: Inc) -> Result<()>;
@@ -347,19 +346,9 @@ impl Agent {
             Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/no-open-slot", "The node has no free database open slot")
         })?;
         let mut database = self.residences.residence(inc, log.clone(), epoch).await?;
-        let database = match database.open_from_root().await {
-            Ok(_) => database,
-            // A fork child is read-only until storage names its pages under its own incarnation. Its residence has
-            // appended `Forked`; the db's own reader, which has no tenure, serves it, and every write refuses there
-            // with the db's `rtdb/no-writer`. This node keeps the Writer claim, so the child still has one holder.
-            Err(error) if error.code == FORK_WRITER_UNSUPPORTED => {
-                drop(database);
-                let mut reader = self.residences.scratch(inc).await?;
-                reader.open_from_root().await?;
-                reader
-            }
-            Err(error) => return Err(error),
-        };
+        // Fork and restore children open like any database: their residence appended `Forked`, and the catalog
+        // re-incarnates the parent's pages under the child (SPEC §5.7).
+        database.open_from_root().await?;
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
         let placement = ApplicationPlacement { installation: inc.0, directory_epoch: epoch.0 };
         let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
@@ -576,9 +565,6 @@ impl Agent {
         Ok(())
     }
 }
-
-/// The db's refusal to open a writer on a fork child (`MultiDatabase::open_from_root`).
-const FORK_WRITER_UNSUPPORTED: &str = "rtdb/fork-writer-unsupported";
 
 /// A holding as the lifecycle acts through it. Every act checks that this node still holds `inc` at `epoch`, and the
 /// keepers refuse an act under a fenced tenure.

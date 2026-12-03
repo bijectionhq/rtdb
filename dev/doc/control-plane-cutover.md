@@ -77,10 +77,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   The child's first `DomainStorage::residence` appends `Forked{parent, at, root}` from that marker as the child log's first record, when the log is empty.
   The control plane feeds nothing into the child's genesis.
   It only orders the steps: intent, then `fork`, then genesis, then the first residence after `Live`.
-- **Read-only fork children.** `open_from_root` under a tenure refuses `rtdb/fork-writer-unsupported` on a fork child.
-  On that refusal, `Agent::install` installs the db's own tenure-less reader (`Residences::scratch`) instead.
-  Every write there refuses with the db's `rtdb/no-writer`.
-  The node keeps the `Writer` claim, so the child still has one holder.
+- **Fork children are writable.** They open through `residence` and `open_from_root` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** The worker's job service drives `DomainStorage::collect()` every 5 minutes, jittered between 0.5 and 1.5 times, cancelled with the job service's token.
   `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
   Each worker also writes its entry in its storage domain's roster, `worker#<domain>#<node>`.
@@ -197,8 +194,6 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **Certificate renewal and the keepers.** `Keepers` keeps the TLS identity it was connected with. A renewed certificate reaches the keepers only when the node reconnects its handle.
 - **Fork and restore basis.** `GenesisSpec` has no genesis image, so a child's genesis does not carry its parent's top-page digest (SPEC §5.7 step 4).
   The basis travels in the domain's `forks/<child>` marker and the child's `Forked` record instead, and the name intent records it.
-- **Fork children are read-only.** A fork or restore child serves reads only until storage names its pages under its own incarnation.
-  A restored name therefore refuses writes after the restore.
 - **A restore past the root's hold.** A restore's basis is held for 15 minutes only. If no driver reaches `fork` within that time, the restore reverts to `Live(from)`, and the owner must ask again at a cut that is still retained.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
 - **Scripts and docs.** `rust/bench/*recovery*.py`, `rust/bench/local_planned_moves.py`, `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.
