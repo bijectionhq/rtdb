@@ -58,7 +58,7 @@ pub fn kind<V>(entry: &Entry<V>) -> Kind {
     match entry {
         Entry::Batch(_) => Kind::Batch,
         Entry::Announce(_) => Kind::Announce,
-        Entry::Publish(_) => Kind::Catalog,
+        Entry::Publish(_) | Entry::Removed(_) => Kind::Catalog,
         Entry::Claim(_) | Entry::Release(_) => Kind::Writer,
         Entry::Hold(_) => Kind::Reclamation,
         Entry::Lineage(_) => Kind::Lineage,
@@ -313,6 +313,7 @@ mod tests {
                         keys: vec![],
                         chain,
                         fold: [3; 32],
+                        t_through: rtdb_types::Timestamp(0),
                     }),
                     digest: stored_frame_digest(b"announce"),
                 },

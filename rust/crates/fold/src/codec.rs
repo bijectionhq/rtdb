@@ -8,7 +8,7 @@ use rtdb_types::kernel::KeyName;
 use crate::{
     digest::Digest,
     history::{Folded, Machine},
-    install::ImageAnchor,
+    install::{ImageAnchor, ImageTable},
     intake::Watermarks,
 };
 
@@ -36,6 +36,8 @@ pub struct Decoded<M> {
     pub keys: Vec<KeyName>,
     pub root: Digest,
     pub fold: Digest,
+    /// Every table the image's catalog holds, with its flush marks.
+    pub tables: Vec<ImageTable>,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

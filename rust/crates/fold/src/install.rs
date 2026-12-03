@@ -1,4 +1,4 @@
-use rtdb_types::kernel::{Entry, Incarnation, KeyName};
+use rtdb_types::{TableRef, kernel::{Entry, Incarnation, KeyName}};
 
 use crate::{
     admission_bounds::{SuffixVerdict, announced_in_evidence, suffix_verdict},
@@ -40,7 +40,7 @@ pub fn capture(cursor: &Cursor) -> Capture {
     })
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Refusal {
     Unverified,
     Unannounced,
@@ -55,6 +55,25 @@ pub enum Refusal {
     InvalidWindow,
     ReusedIncarnation,
     InvalidLineage,
+    /// The image's catalog has rows of `table` neither flushed nor below `through`, so replay from
+    /// `through + 1` would miss them.
+    ImageIncomplete { table: TableRef },
+}
+
+/// One table's flush marks as the image's catalog records them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ImageTable {
+    pub table: TableRef,
+    pub last_write: u64,
+    pub flushed: u64,
+}
+
+/// `image_complete`: every table's last write is flushed, and no flush runs past the announced cut.
+pub fn image_complete(through: u64, tables: &[ImageTable]) -> Result<(), Refusal> {
+    match tables.iter().find(|t| !(t.last_write <= t.flushed && t.flushed <= through)) {
+        Some(t) => Err(Refusal::ImageIncomplete { table: t.table.clone() }),
+        None => Ok(()),
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,6 +101,7 @@ pub struct CandidateSummary<'a> {
     pub current_codec: u64,
     pub target: u64,
     pub suffix: Option<(u64, u64)>,
+    pub tables: &'a [ImageTable],
 }
 
 pub struct ImageHeader<'a> {
@@ -147,6 +167,7 @@ pub fn admit(summary: &CandidateSummary<'_>) -> Result<CutPlan, Refusal> {
     if announced.fold != decoded.fold {
         return Err(Refusal::FoldMismatch);
     }
+    image_complete(announced.through, summary.tables)?;
     let target = summary.target;
     if target < announced.through || target > evidence.head {
         return Err(Refusal::Regressed);
@@ -259,6 +280,7 @@ pub fn replay_cursor<M>(
         current_codec,
         target: announced.through,
         suffix: None,
+        tables: &decoded.tables,
     })?;
     ReplayCursor::restore(decoded.capture.clone(), evidence)
 }
@@ -295,6 +317,7 @@ pub fn verify_cut<M: Machine>(
         current_codec: candidate.current_codec,
         target: candidate.target,
         suffix,
+        tables: &decoded.tables,
     })?;
 
     let mut verified_cursor = ReplayCursor::restore(decoded.capture, plan.evidence())?;
@@ -417,6 +440,7 @@ mod tests {
             current_codec: 5,
             target: 8,
             suffix: Some((6, 8)),
+            tables: &[],
         }
     }
 
@@ -435,6 +459,21 @@ mod tests {
         assert!(admit(&candidate).is_ok());
         candidate.target = 9;
         assert_eq!(admit(&candidate), Err(Refusal::Regressed));
+    }
+
+    #[test]
+    fn admission_refuses_an_image_with_an_unflushed_or_overrun_table() {
+        let header = header();
+        let table = |last_write, flushed| ImageTable { table: TableRef::new("public", "docs"), last_write, flushed };
+        let complete = [table(3, 4), table(5, 5)];
+        let mut candidate = summary(&header, &header);
+        candidate.tables = &complete;
+        assert!(admit(&candidate).is_ok());
+        let incomplete = [[table(3, 4), table(5, 4)], [table(3, 4), table(6, 6)]];
+        for marks in &incomplete {
+            candidate.tables = marks;
+            assert_eq!(admit(&candidate), Err(Refusal::ImageIncomplete { table: TableRef::new("public", "docs") }));
+        }
     }
 
     #[test]
@@ -526,6 +565,7 @@ mod tests {
             keys: vec![],
             chain: base.chain,
             fold: [3; 32],
+            t_through: rtdb_types::Timestamp(1),
         };
         let second = framed(2, folded.cursor(), Entry::Announce(announcement));
         let (after_announce, _) = step(folded, &second).ok().unwrap();
@@ -562,6 +602,7 @@ mod tests {
             keys: vec![],
             root: [2; 32],
             fold: [3; 32],
+            tables: vec![],
         };
         let open = |decoded: &Decoded<Count>| {
             replay_cursor(
@@ -641,6 +682,7 @@ mod tests {
                     keys: vec![],
                     root: [3; 32],
                     fold: [5; 32],
+                    tables: vec![],
                 },
             )
             .unwrap()

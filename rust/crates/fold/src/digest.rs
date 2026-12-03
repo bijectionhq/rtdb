@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 pub use rtdb_types::kernel::Digest;
-use rtdb_types::kernel::{Incarnation, KeyName, Pos, RetryKey, Src};
+use rtdb_types::kernel::{Incarnation, KeyName, Pos, Src};
 use sha2::{Digest as _, Sha256};
 
 use crate::intake::Watermarks;
@@ -28,8 +28,8 @@ fn hash_digests<const N: usize>(domain: &[u8], fields: [Digest; N]) -> Digest {
 }
 
 pub struct CatalogMetadata<'a> {
+    /// The digest of the catalog's top page.
     pub catalog: Digest,
-    pub receipts: &'a BTreeMap<RetryKey, Digest>,
     pub intake: &'a Watermarks,
     pub history_floor: Pos,
     pub armed: &'a BTreeMap<KeyName, Digest>,
@@ -45,13 +45,6 @@ pub(crate) fn sigma_fields(metadata: &CatalogMetadata<'_>, mut emit: impl FnMut(
     emit(b"rtdb.fold.catalog.v1");
     emit(&metadata.catalog);
     emit(&metadata.history_floor.0.to_be_bytes());
-    emit(&(metadata.receipts.len() as u64).to_be_bytes());
-
-    for (key, receipt) in metadata.receipts {
-        emit_text(&mut emit, &key.principal);
-        emit_text(&mut emit, &key.key);
-        emit(receipt);
-    }
 
     emit(&(metadata.intake.iter().len() as u64).to_be_bytes());
     for (source, coordinate) in metadata.intake.iter() {
@@ -87,12 +80,10 @@ mod tests {
 
     #[test]
     fn catalog_digest_binds_each_category_and_the_source_identity() {
-        let receipts_empty = BTreeMap::new();
         let armed = BTreeMap::new();
         let intake = Watermarks::default();
         let mut metadata = CatalogMetadata {
             catalog: [1; 32],
-            receipts: &receipts_empty,
             intake: &intake,
             history_floor: Pos(5),
             armed: &armed,
@@ -119,16 +110,7 @@ mod tests {
         metadata.intake = &external;
         assert_ne!(sigma_cat(&metadata), source_digest);
 
-        let receipts = BTreeMap::from([(
-            RetryKey {
-                principal: "owner".into(),
-                key: "attempt".into(),
-            },
-            [7; 32],
-        )]);
         metadata.intake = &intake;
-        metadata.receipts = &receipts;
-        assert_ne!(sigma_cat(&metadata), empty);
         let armed = BTreeMap::from([(
             KeyName {
                 domain: Incarnation([8; 32]),
@@ -136,7 +118,6 @@ mod tests {
             },
             [9; 32],
         )]);
-        metadata.receipts = &receipts_empty;
         metadata.armed = &armed;
         assert_ne!(sigma_cat(&metadata), empty);
     }

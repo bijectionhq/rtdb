@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt::Write};
 use rtdb_types::{
     Timestamp,
     kernel::{
-        Announce, Batch, Coord, Entry, Framed, Header, Incarnation, KeyName, Pos, RetryKey, Src,
+        Announce, Batch, Coord, Entry, Framed, Header, Incarnation, KeyName, Pos, Src,
         StoredEntry,
     },
 };
@@ -46,6 +46,7 @@ fn install_verdict(error: Refusal) -> &'static str {
         Refusal::InvalidWindow => "invalid-window",
         Refusal::ReusedIncarnation => "reused-incarnation",
         Refusal::InvalidLineage => "invalid-lineage",
+        Refusal::ImageIncomplete { .. } => "image-incomplete",
     }
 }
 
@@ -57,15 +58,7 @@ fn key(generation: u64) -> KeyName {
 }
 
 fn sigma_encoding(through: u64, variant: u64) -> String {
-    let mut receipts = BTreeMap::new();
     let (source, time) = if variant % 2 == 0 {
-        receipts.insert(
-            RetryKey {
-                principal: "tenant".into(),
-                key: "request".into(),
-            },
-            [19; 32],
-        );
         (Src::Source, through as i64)
     } else {
         (Src::External("pg".into()), -(through as i64 + 1))
@@ -89,7 +82,6 @@ fn sigma_encoding(through: u64, variant: u64) -> String {
     }
     let metadata = CatalogMetadata {
         catalog: [variant as u8; 32],
-        receipts: &receipts,
         intake: &intake,
         history_floor: Pos(through),
         armed: &armed,
@@ -162,6 +154,7 @@ fn install_sum(through: u64, tail: u64) -> u64 {
         keys: vec![],
         chain: base.chain,
         fold: [23; 32],
+        t_through: Timestamp(through as i64),
     };
     let mut cursor = folded.cursor().clone();
     let mut suffix = Vec::new();
@@ -204,6 +197,7 @@ fn install_sum(through: u64, tail: u64) -> u64 {
         keys: vec![],
         root: [21; 32],
         fold: [23; 32],
+        tables: vec![],
     };
     install(verify_cut(candidate, decoded).unwrap())
         .unwrap()
@@ -297,6 +291,7 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
             current_codec: if variant == 4 { 6 } else { 5 },
             target,
             suffix: (variant != 10).then_some((through + if variant == 9 { 2 } else { 1 }, target)),
+            tables: &[],
         };
         let actual = admit(&candidate).map_or_else(install_verdict, |_| "admit");
         assert_eq!(actual, trace["admission"].as_str().unwrap(), "seed {seed}");
