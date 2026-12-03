@@ -1,5 +1,6 @@
 import RTDB.Erase.Physical
 import RTDB.System.Assumptions
+import RTDB.System.Assumptions.ErasureSettlement
 
 set_option autoImplicit false
 
@@ -65,5 +66,39 @@ theorem published_predecessor_receipt_precludes_recovery
     exact shared.aKeys.2 destroyedAt observed (registeredKey key) ordered destroyed
   exact Erase.Physical.published_predecessor_receipt_blocks_recovery scope receipt registeredWrap wrapPublication
     summaryCovers detectsTaint beforeArm afterArm irreversible plaintextDrained contained erased
+
+open Compose Erase.Receipts
+
+/-- Committed settlements with physical destruction evidence and plaintext drainage rule out recovery at the observed time. -/
+theorem terminal_disposal_precludes_replica_recovery
+    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (registeredKey : Core.KeyName → env.DataKey) (observed : Nat)
+    {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    (ledgerName : String) (through : Nat) (arm : TerminalMarker)
+    {committed : Option TerminalMarker} {now : Int} {destroyed : List Core.KeyName}
+    {settled : Core.KeyName → Bool} {revisions : List Nat}
+    (completed : disposalCompletion ledgerName (settlementObservations run arm.incarnation ledgerName 0 through)
+      committed (some arm) now destroyed settled = some revisions)
+    {Material Replica : Type} {inventory : Erase.Physical.Inventory Material Core.KeyName}
+    {copies : Erase.Physical.Inventory (Replica × Material) Core.KeyName} {tainted : Material → Prop}
+    (scope : ∀ name key, tainted name → inventory.wraps name key → key ∈ destroyed)
+    (sameWraps : ∀ replica name key, copies.wraps (replica, name) key → inventory.wraps name key)
+    (destructionConfirmed : ∀ {key time node expected epoch}, time < through →
+      run.action time = .ledger arm.incarnation node (.update expected epoch (.settle (.key key))) →
+      ledgerRevision (run.state time) arm.incarnation = expected →
+      ledgerRevision (run.state (time + 1)) arm.incarnation = expected + 1 →
+      ∃ destroyedAt ≤ observed, env.keys.destroyed destroyedAt (registeredKey key))
+    (plaintextDrained : ∀ copy, tainted copy.2 → ¬ copies.plaintext copy)
+    {replica : Replica} {name : Material} (erased : tainted name) :
+    ¬ copies.recoverable (fun key => env.keys.readable observed (registeredKey key)) (replica, name) := by
+  obtain ⟨_, _, settledKeys⟩ := terminal_disposal_completion_uses_committed_revisions run ledgerName through arm completed
+  apply Erase.Physical.erasure_complete_unrecoverable (tainted := fun copy => tainted copy.2) _ plaintextDrained erased
+  intro copy key affected wrapped readable
+  have listed := scope copy.2 key affected (sameWraps copy.1 copy.2 key wrapped)
+  obtain ⟨_, revision, _, time, prior, node, expected, epoch, emitted, before, after, advanced⟩ :=
+    settledKeys key listed
+  obtain ⟨destroyedAt, ordered, destroyedKey⟩ := destructionConfirmed prior emitted before (after.trans advanced)
+  exact shared.aKeys.2 destroyedAt observed (registeredKey key) ordered destroyedKey readable
 
 end RTDB.System.Assumptions
