@@ -596,8 +596,8 @@ verification/tla/CheckpointReplayClosure.cfg	-	tla	retire	r-w3-reclaim	RTDBRecla
 verification/tla/CheckpointReplayClosure.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/CheckpointSourceHandoff.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/CheckpointSourceHandoff.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
-verification/tla/CheckpointTableManifest.cfg	-	tla	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/tla/CheckpointTableManifest.tla	-	tla	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
+verification/tla/CheckpointTableManifest.cfg	-	tla	retire	r-w5-compaction	RTDBReclaim-recovery.cfg / RTDB.Repr.Catalog.CheckpointManifest	design	retired
+verification/tla/CheckpointTableManifest.tla	-	tla	retire	r-w5-compaction	RTDBReclaim-recovery.cfg / RTDB.Repr.Catalog.CheckpointManifest	design	retired
 verification/tla/CollectorTurnover.cfg	-	tla	retire	r-w3-reclaim	Verified RTDBReclaim turnover and successor settlement	design	retired
 verification/tla/CollectorTurnover.tla	-	tla	retire	r-w3-reclaim	Verified RTDBReclaim turnover and successor settlement	design	retired
 verification/tla/CompactionGroup.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
