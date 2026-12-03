@@ -397,12 +397,11 @@ Nothing in this section is implemented unless it says so; the specs are `verific
 
 ### 10.1 Family-wide erase
 
-Family-wide erase is current work rather than part of the roadmap after M4.
-Until it is served, the adapter's `FAMILY` erase refuses `Forbidden` from a database below the lineage root and `Unsupported` from the root.
-The default erase covers the issuing database and all its descendants, through the erasure notices; that is implemented today.
+The default erase covers the issuing database and all its descendants, through the issuer's erase ledger and its erase job.
 A family-wide erase is one verb that erases a subject in every database of the lineage family: its ancestors, its siblings and their descendants.
-It requires the lineage root database's authority, so a test fork can never erase production.
-It uses the same mechanism as the default erase, with the scope set to the lineage root.
+It requires the lineage root database's authority, so a test fork can never erase production: the adapter's `FAMILY` erase refuses `Forbidden` from any other database.
+The declared successor of a lost root holds the root's authority, since every ancestor it has was declared lost and succeeded by it.
+It is the default erase issued by the lineage root, whose descendants are the whole family.
 
 ### 10.2 Pins
 

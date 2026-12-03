@@ -115,7 +115,9 @@ Not started.
 
 ## Step 6: family-wide erase
 
-Not started.
+The adapter's `FAMILY` erase is the lineage root's ordinary erase: its erase job's subtree is the root's descendants, the whole family, and every fork reads the root's ledger by reference.
+Only the lineage root may issue one, or the declared successor of a lost root, every ancestor of which was declared lost and succeeded by it; any other database is refused `rtdb/erase-family-forbidden`.
+A byte-range erase resolves its ranges to the keys present at the latest cut, reading at most `PREDICATE_READ_BYTES` (64 MiB), and a retry whose key already has a receipt returns it.
 
 ## The Logkeeper log adapter
 

@@ -3174,7 +3174,7 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
 }
 
 #[tokio::test]
-async fn a_family_erase_is_forbidden_below_the_lineage_root_and_unsupported_at_it() {
+async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fork_from_it() {
     use crate::EraseReach::Family;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3184,14 +3184,61 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_unsupported_at_i
     parent.flush().await.unwrap().expect("live rows are due");
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
+    cell.child_for(SIBLING, DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
 
     let forbidden = child.erase_rows(adapter_erase(9, Family)).await.unwrap_err();
     assert_eq!((forbidden.category, forbidden.code.as_str()), (AnomalyCategory::Forbidden, rtdb_types::ERASE_FAMILY_FORBIDDEN));
-    let unsupported = parent.erase_rows(adapter_erase(9, Family)).await.unwrap_err();
-    assert_eq!(unsupported.category, AnomalyCategory::Unsupported);
-    assert_eq!(unsupported.context.get("feature").and_then(|feature| feature.as_str()), Some("erase.family"));
+    parent.erase_rows(adapter_erase(9, Family)).await.expect("the lineage root erases across its family");
+    parent.retained_root(None).await.unwrap();
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD) && outcome.reached.contains(&SIBLING), "{outcome:?}");
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(visible_docs(&child).await, 0, "the fork no longer reads the family's erased subject");
+    assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, 0);
+}
+
+#[tokio::test]
+async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
+    use crate::EraseReach::Family;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put_binary_subject(1)).await.unwrap();
+    parent.transact(&erasable(2)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    drop(parent);
+    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
+    let mut successor = cell.writer(CHILD, 1).await;
+    successor.erase_rows(adapter_erase(9, Family)).await.expect("the declared successor of the lost root is the root");
+}
+
+#[tokio::test]
+async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry_returns_the_original_cut() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_binary_subject(1)).await.unwrap();
+    let mut outside = put(2, 2, "outside the range");
+    let Op::Put { rows, .. } = &mut outside.ops[0] else { unreachable!() };
+    rows[0].id = EntityId::Binary(b"zzz".to_vec());
+    writer.transact(&outside).await.unwrap();
+    writer.transact(&erasable(3)).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 2);
+
+    let predicate = |key| crate::EraseRows {
+        selector: crate::EraseSelector::Predicate(vec![(b"s".to_vec(), Some(b"t".to_vec()))]),
+        ..adapter_erase(key, IssuerAndDescendants)
+    };
+    let first = writer.erase_rows(predicate(9)).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 1, "only the key inside the range is erased");
+    let retried = writer.erase_rows(predicate(9)).await.unwrap();
+    assert_eq!(retried, first, "a retry answers with the recorded erase rather than resolving again");
 }
 
 #[tokio::test]

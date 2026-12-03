@@ -384,9 +384,9 @@ message HandoffReply {
 enum EraseReach {
   // The default: the issuing database and every database forked from it.
   ERASE_REACH_ISSUER_AND_DESCENDANTS = 0;
-  // The issuer's whole lineage family. Only the lineage root may issue it;
-  // another database is refused Forbidden. The root is refused Unsupported
-  // with feature "erase.family" until family-wide erase is served.
+  // The issuer's whole lineage family. Only the lineage root, or the
+  // declared successor of a lost root, may issue it; another database is
+  // refused Forbidden.
   ERASE_REACH_FAMILY = 1;
 }
 
@@ -615,8 +615,8 @@ message Refusal {
     // The latest until the database admits now, when known.
     optional sint64 latest_until_micros = 1;
   }
-  // The request names a feature RTDB does not serve yet, such as
-  // "erase.family" or "erase.predicate". Nothing was applied.
+  // The request names a feature RTDB does not serve yet. Nothing was
+  // applied.
   message Unsupported { string feature = 1; }
   // A create, fork or kept restore names a database name another database
   // holds or is moving. This is not an authorization refusal: the caller may
