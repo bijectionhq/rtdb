@@ -3213,7 +3213,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19#978bc8c8eb8398e5ee8724abc07050c3ada99f19"
 dependencies = [
  "bytes",
  "serde",
@@ -3223,9 +3223,20 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35#eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
 dependencies = [
  "bytes",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "journal-history"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19#978bc8c8eb8398e5ee8724abc07050c3ada99f19"
+dependencies = [
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
+ "ring",
  "serde",
  "sha2 0.10.9",
 ]
@@ -3237,17 +3248,6 @@ source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc
 dependencies = [
  "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
  "ring",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "journal-history"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35#eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35"
-dependencies = [
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35)",
- "ring",
- "serde",
  "sha2 0.10.9",
 ]
 
@@ -3429,7 +3429,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35#eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19#978bc8c8eb8398e5ee8724abc07050c3ada99f19"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -3437,8 +3437,8 @@ dependencies = [
  "crc32fast",
  "fs2",
  "futures",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35)",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
  "libc",
  "parking_lot",
  "prost",
@@ -5075,7 +5075,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "futures",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35)",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
  "prost",
  "ring",
  "rtdb-crypt",
@@ -5408,10 +5408,10 @@ name = "rtdb-journal-logkeeper"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
  "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
  "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35)",
  "logkeeper",
  "rtdb-identity",
  "rtdb-tenure",
@@ -5589,7 +5589,7 @@ dependencies = [
  "chrono-tz",
  "futures",
  "hex",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=eb5d2e1390661a839b5e5ac59df7a0f4d4d9fd35)",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
  "parking_lot",
  "prost",
  "prost-types",

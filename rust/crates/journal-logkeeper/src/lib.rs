@@ -559,6 +559,7 @@ mod tests {
         let epoch = Epoch(5);
         let head = HeadLin {
             head: Lsn(13),
+            last_masking: Lsn(0),
             floor: Lsn(2),
             epoch: Some(epoch),
             kind: Some(ClaimKind::Writer),
@@ -658,8 +659,15 @@ mod tests {
             Err(ClaimRefusal::Unauthorized)
         );
         assert_eq!(
-            log.append(Epoch(1), Lsn(1), vec![Bytes::from_static(b"record")])
-                .await,
+            log.append(
+                Epoch(1),
+                Lsn(1),
+                vec![Record {
+                    bytes: Bytes::from_static(b"record"),
+                    masking: false,
+                }],
+            )
+            .await,
             Ok(Lsn(1))
         );
     }
