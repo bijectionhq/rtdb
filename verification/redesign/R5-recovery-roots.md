@@ -81,6 +81,14 @@ After R5, L0 files are ordinary garbage once compaction supersedes them (as in X
   The archive owner keeps the detached primary copy available.
   Online reset and automatic L0 collection also need that recovery obligation to survive repair activation and apply at every collection entry point.
 
+## Allocated directory pages
+
+Each newly allocated directory page has its own address and an authenticated content digest.
+A parent records each child address and digest, and the edge supplier authenticates the parent bytes before reporting the named children.
+A new root can reuse allocated descendants and must rebuild its digest-addressed pages before publication.
+The [landed Storage gate](../rtdb/evidence/W3-storage-allocated-cow-landed.md) covers both page readers, framed sealing and the Maintenance edge suppliers.
+Production cutover requires checkpoint enumeration and collection to use the allocated addresses.
+
 ## Handoff notes
 
 1. Land after R4: roots are holds, and deletion grants must preserve every publication in their closures.
