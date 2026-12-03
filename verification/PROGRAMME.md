@@ -555,8 +555,9 @@ The revision-4 inclusion proof starts with a strongly consistent head-register o
 The chain may end at a Cold, End or predecessor root recorded by the history.
 Logkeeper's v2 inclusion proof also checks the position against the signed commit index, an authenticated end or a quorum fence certificate.
 RTDB pin `82749f98` supplies the checked root and keeper identity interfaces. [Root-basis rollout](https://github.com/bijectionhq/rtdb/commit/66a5e8af4a2b56e38bd07a405e96222a841ab569)
-The existing recorder gate checked the earlier `fd416799` pin.
-The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Recorder evidence](../rust/crates/journal-logkeeper/evidence/passive-r4-recorder.md) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
+The checked-root pin passed 52 journal adapter tests in each of the base and simulated fault configurations.
+The tests include typed refusal for an invalid root basis and a reachable-quorum loss request. [Landed checked-root tests](../rust/crates/journal-logkeeper/evidence/root-basis-adapter.md)
+The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
 The Flight Read route serves attached byte-table ranges from one admitted cut and uses the resulting plaintext view to fence delivery.
 When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
