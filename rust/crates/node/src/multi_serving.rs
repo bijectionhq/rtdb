@@ -676,6 +676,7 @@ impl MultiServing {
         let root_lease = self.lease(reply);
         let selected = cut::resolve(&reply.head, &self.storage, source.at).await?;
         require_history(&reply.head, selected, source)?;
+        cut::require_erasures_rewritten(&reply.head, selected, &source.reads).await?;
         Ok(AdmittedRead { selected, root_lease, custody_scan: CustodyScan::at(&reply.head.meta, self.tokens.custody_vault()) })
     }
 

@@ -32,6 +32,20 @@ impl Reads {
     }
 }
 
+/// Refuses `rtdb/erasure-pending` where a table the read scans was erased after `selected` and its erasure rewrite has
+/// not yet replaced every file admitted before that erase: a cut before the erase would read the erased rows back from
+/// such a file. It is retryable, since the rewrite takes them out while the key that seals them still exists.
+pub async fn require_erasures_rewritten(head: &HeadState, selected: Cut, reads: &Reads) -> Result<()> {
+    for table in reads.tables(head)? {
+        if head.catalog.last_erase(&table).is_none_or(|erase| erase.0 <= selected.basis.position()) { continue; }
+        if head.catalog.tries(&table).await?.tainted().any(|tainted| tainted) {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending",
+                format!("Table {table} was erased after the read's cut and its erasure rewrite has not run yet")));
+        }
+    }
+    Ok(())
+}
+
 /// The most tables a read that cannot name its tables loads beyond those already resident.
 pub const UNKNOWN_RESIDENCY_TABLES: usize = 64;
 

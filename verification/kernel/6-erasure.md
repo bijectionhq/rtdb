@@ -161,6 +161,7 @@ An erased or revoked cell whose rewrite has not run, while its key still exists,
 `rtdb/erasure-pending` is the retryable refusal of the work that waits on an erasure, such as its receipt and its rotation (`Busy`; SQLSTATE `40001` over pgwire, a retry delay over Flight SQL).
 A read that reaches units of a destroyed generation refuses with `rtdb/unit-erased`, which is permanent (`Forbidden`; SQLSTATE `42501` over pgwire, `PermissionDenied` over Flight SQL): no retry can open a destroyed generation.
 A key reclamation pass skips a key whose erasure is pending and fails on a destroyed unit.
+A read whose cut precedes a table's latest erase refuses `rtdb/erasure-pending` while that table still holds a file admitted before the erase, since the cut would read the erased rows back from it; `admit_read` applies this gate to the confirmed and the mirrored read paths alike.
 Every erase has a legal deadline, `erase_by`: the erase's recorded system time plus the legal erasure bound L, 30 days (`LEGAL_ERASURE_BOUND`).
 The invariant is that `erase_by` is never later than the legal deadline; earlier is safe.
 It is computed from the recorded system time alone, so every node folds the same value, and the fold keeps it per erase until the head passes it, at most 1,024 apart, past which a new erase lowers the newest one's deadline instead.
