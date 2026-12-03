@@ -92,7 +92,7 @@ class TxWriterTest {
     }
 
     @Test
-    fun `delete and erase source records keep ordered canonical IIDs and delete bounds`() {
+    fun `delete and erase source records keep ordered IDs and delete bounds`() {
         RootAllocator().use { allocator ->
             val uuid = UUID.fromString("f1234567-89ab-cdef-fedc-ba9876543210")
             val keyword = Keyword.intern("ns/café")
@@ -115,17 +115,40 @@ class TxWriterTest {
                             assertEquals(name, txOps.getLeg(row))
                             val op = txOps.vectorFor(name)
                             assertEquals("public/docs", op.vectorFor("table").getObject(row))
-                            val iids = op.vectorFor("iids")
-                            assertEquals(docIds.size, iids.getListCount(row))
-                            val start = iids.getListStartIndex(row)
-                            for ((idx, id) in docIds.withIndex()) {
-                                assertArrayEquals(id.asIid, iids.listElements.getObject(start + idx) as ByteArray)
-                            }
+                            assertEquals(docIds, op.vectorFor("ids").getObject(row))
                         }
                         val delete = txOps.vectorFor("delete-docs")
                         assertEquals(validFrom.asMicros, delete.vectorFor("_valid_from").getLong(0))
                         assertEquals(validTo.asMicros, delete.vectorFor("_valid_to").getLong(0))
                     }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `no tx op on the wire carries an iid column`() {
+        RootAllocator().use { allocator ->
+            Vector.fromList(allocator, "ids", listOf("doc", 2L)).use { ids ->
+                val docs = listOf(mapOf("_id" to "doc", "v" to 1L))
+                val ops = listOf(
+                    TxOp.PutDocs.openFromRows(allocator, "public", "docs", docs, null, null),
+                    TxOp.PatchDocs.openFromRows(allocator, "public", "docs", docs, null, null),
+                    TxOp.DeleteDocs("public", "docs", ids = ids),
+                    TxOp.EraseDocs("public", "docs", ids),
+                )
+                try {
+                    val bytes = ops.toArrowBytes(allocator)
+                    Relation.StreamLoader(allocator, Channels.newChannel(bytes.newInput())).use { loader ->
+                        fun names(field: org.apache.arrow.vector.types.pojo.Field): List<String> =
+                            listOf(field.name) + field.children.flatMap(::names)
+
+                        val fieldNames = loader.schema.fields.flatMap(::names)
+                        assertFalse("iids" in fieldNames, fieldNames.toString())
+                        assertTrue("ids" in fieldNames, fieldNames.toString())
+                    }
+                } finally {
+                    ops.take(2).forEach { it.close() }
                 }
             }
         }
@@ -163,7 +186,7 @@ class TxWriterTest {
     @Test
     fun `delete and erase keep logical reads for encoded unions and wider UUID cells`() {
         RootAllocator().use { allocator ->
-            fun assertSourceIids(ids: Vector, expectedIds: List<Any>) {
+            fun assertSourceIds(ids: Vector, expectedIds: List<Any>) {
                 val ops = listOf(TxOp.DeleteDocs("public", "docs", ids = ids), TxOp.EraseDocs("public", "docs", ids))
                 val bytes = ops.toArrowBytes(allocator)
                 Relation.StreamLoader(allocator, Channels.newChannel(bytes.newInput())).use { loader ->
@@ -171,12 +194,7 @@ class TxWriterTest {
                         assertTrue(loader.loadNextPage(rel))
                         val txOps = rel["tx-ops"]
                         for ((row, name) in listOf("delete-docs", "erase-docs").withIndex()) {
-                            val iids = txOps.vectorFor(name).vectorFor("iids")
-                            assertEquals(expectedIds.size, iids.getListCount(row))
-                            val start = iids.getListStartIndex(row)
-                            for ((idx, id) in expectedIds.withIndex()) {
-                                assertArrayEquals(id.asIid, iids.listElements.getObject(start + idx) as ByteArray)
-                            }
+                            assertEquals(expectedIds, txOps.vectorFor(name).vectorFor("ids").getObject(row))
                         }
                     }
                 }
@@ -187,13 +205,13 @@ class TxWriterTest {
             (allocator.openVector("ids", type) as RunEndEncodedVector).use { ids ->
                 ids.writeRun(8L, 2)
                 ids.writeRun(keyword)
-                assertSourceIids(ids, listOf(8L, 8L, keyword))
+                assertSourceIds(ids, listOf(8L, 8L, keyword))
             }
 
             val uuid = UUID.fromString("f1234567-89ab-cdef-fedc-ba9876543210")
             UuidVector(FixedSizeBinaryVector(allocator, "ids", false, 24)).use { ids ->
                 ids.writeBytes(uuid.asBytes + ByteArray(8) { 42 })
-                assertSourceIids(ids, listOf(uuid))
+                assertSourceIds(ids, listOf(uuid))
             }
         }
     }

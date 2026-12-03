@@ -2,12 +2,12 @@
 
 package xtdb.tx
 
+import clojure.lang.Keyword
 import com.google.protobuf.ByteString
 import com.google.protobuf.UnsafeByteOperations
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.types.TimeUnit.MICROSECOND
 import xtdb.arrow.*
-import xtdb.arrow.IID_TYPE
 import xtdb.arrow.INSTANT_TYPE
 import xtdb.arrow.LIST_TYPE
 import xtdb.arrow.STRUCT_TYPE
@@ -23,11 +23,10 @@ import xtdb.database.DatabaseName
 import xtdb.api.error.Incorrect
 import xtdb.api.SchemaName
 import xtdb.api.TableName
-import xtdb.util.asIid
-import xtdb.util.writeIid
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 
 private val flatTxOpsSchema = schema("tx-ops" ofType fromLegs())
 
@@ -71,8 +70,6 @@ private class SqlWriter(val al: BufferAllocator, ops: VectorWriter) {
 
 private class PutDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.PutDocs> {
     private val putVec = ops.vectorFor("put-docs", STRUCT_TYPE, false)
-    private val iidsVec = putVec.vectorFor("iids", LIST_TYPE, false)
-    private val iidWriter = iidsVec.getListElements(IID_TYPE, false)
     private val docsVec = putVec.vectorFor("documents", UNION_TYPE, false)
     private val validFromVec = putVec.vectorFor("_valid_from", INSTANT_TYPE, true)
     private val validToVec = putVec.vectorFor("_valid_to", INSTANT_TYPE, true)
@@ -88,12 +85,6 @@ private class PutDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.PutDocs> {
 
         val tableDocWriter = tableDocsWriter.getListElements(STRUCT_TYPE, false)
 
-        val idVec = op.docs["_id"]
-        for (idx in 0 until op.docs.rowCount) {
-            idVec.writeIid(idx, iidWriter)
-        }
-        iidsVec.endList()
-
         tableDocWriter.append(RelationAsStructReader("docs", op.docs))
         tableDocsWriter.endList()
 
@@ -106,8 +97,6 @@ private class PutDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.PutDocs> {
 
 private class PatchDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.PatchDocs> {
     private val patchVec = ops.vectorFor("patch-docs", STRUCT_TYPE, false)
-    private val iidsVec = patchVec.vectorFor("iids", LIST_TYPE, false)
-    private val iidWriter = iidsVec.getListElements(IID_TYPE, false)
     private val docsVec = patchVec.vectorFor("documents", UNION_TYPE, false)
     private val validFromVec = patchVec.vectorFor("_valid_from", INSTANT_TYPE, true)
     private val validToVec = patchVec.vectorFor("_valid_to", INSTANT_TYPE, true)
@@ -123,12 +112,6 @@ private class PatchDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.PatchDocs> {
 
         val tableDocWriter = tableDocsWriter.getListElements(STRUCT_TYPE, false)
 
-        val idVec = op.patches["_id"]
-        for (idx in 0 until op.patches.rowCount) {
-            idVec.writeIid(idx, iidWriter)
-        }
-        iidsVec.endList()
-
         tableDocWriter.append(RelationAsStructReader("patches", op.patches))
         tableDocsWriter.endList()
 
@@ -139,32 +122,22 @@ private class PatchDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.PatchDocs> {
     }
 }
 
-private fun Vector.supportsSourceIidWrite(): Boolean = when (this) {
-    is ByteVector, is ShortVector, is IntVector, is LongVector, is Utf8Vector, is KeywordVector -> true
-    is UuidVector -> hasCanonicalWidth
-    else -> false
+private fun requireEntityId(id: Any?): Any = when (id) {
+    is UUID, is String, is Keyword, is Byte, is Short, is Int, is Long -> id
+    else -> throw Incorrect(
+        "Invalid ID type: ${id?.javaClass?.name}",
+        "xtdb/invalid-id",
+        mapOf("type" to id?.javaClass?.name, "eid" to id)
+    )
 }
 
-private fun VectorReader.writeSourceIids(dest: VectorWriter) {
-    val positioned = when (this) {
-        is DenseUnionVector -> vectors.all {
-            (it is NullVector || it.supportsSourceIidWrite()) && it.name == it.arrowType.toLeg()
-        }
-        is Vector -> supportsSourceIidWrite()
-        else -> false
-    }
-
-    for (idx in 0 until valueCount) {
-        if (positioned) writeIid(idx, dest)
-        else dest.writeBytes(getObject(idx).asIid)
-    }
-}
+private fun VectorReader.writeIds(dest: VectorWriter) =
+    dest.writeObject((0 until valueCount).map { requireEntityId(getObject(it)) })
 
 private class DeleteDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.DeleteDocs> {
     private val deleteVec = ops.vectorFor("delete-docs", STRUCT_TYPE, false)
     private val tableVec = deleteVec.vectorFor("table", UTF8_TYPE, false)
-    private val iidsVec = deleteVec.vectorFor("iids", LIST_TYPE, false)
-    private val iidWriter = iidsVec.getListElements(IID_TYPE, false)
+    private val idsVec = deleteVec.vectorFor("ids", LIST_TYPE, false)
     private val validFromVec = deleteVec.vectorFor("_valid_from", INSTANT_TYPE, true)
     private val validToVec = deleteVec.vectorFor("_valid_to", INSTANT_TYPE, true)
 
@@ -175,8 +148,7 @@ private class DeleteDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.DeleteDocs> 
 
         tableVec.writeObject("${op.schema}/${op.table}")
 
-        op.ids.writeSourceIids(iidWriter)
-        iidsVec.endList()
+        op.ids.writeIds(idsVec)
 
         op.validFrom?.let { validFromVec.writeObject(it) } ?: validFromVec.writeNull()
         op.validTo?.let { validToVec.writeObject(it) } ?: validToVec.writeNull()
@@ -188,8 +160,7 @@ private class DeleteDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.DeleteDocs> 
 private class EraseDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.EraseDocs> {
     private val eraseVec = ops.vectorFor("erase-docs", STRUCT_TYPE, false)
     private val tableVec = eraseVec.vectorFor("table", UTF8_TYPE, false)
-    private val iidsVec = eraseVec.vectorFor("iids", LIST_TYPE, false)
-    private val iidWriter = iidsVec.getListElements(IID_TYPE, false)
+    private val idsVec = eraseVec.vectorFor("ids", LIST_TYPE, false)
 
     override fun writeOp(op: TxOp.EraseDocs) {
         checkNotForbidden(op.schema, op.table)
@@ -198,8 +169,7 @@ private class EraseDocsWriter(ops: VectorWriter) : TxOpWriter<TxOp.EraseDocs> {
 
         tableVec.writeObject("${op.schema}/${op.table}")
 
-        op.ids.writeSourceIids(iidWriter)
-        iidsVec.endList()
+        op.ids.writeIds(idsVec)
 
         eraseVec.endStruct()
     }

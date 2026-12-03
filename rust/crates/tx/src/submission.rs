@@ -12,7 +12,7 @@ use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, 
 use rtdb_types::StructFields;
 use rtdb_sql::{PrepareOptions, StaticMutation, StaticMutationKind};
 
-use crate::{ArrowDocuments, Documents, SourceTransaction, SqlArguments, SubmitOptions, TxOp};
+use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, SourceTransaction, SqlArguments, SubmitOptions, TxOp};
 use crate::source::{DocumentCell, Operation, owned_projected_documents};
 use crate::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
 use crate::values::arguments::{canonical_float_field, compatible_float_cell};
@@ -145,7 +145,7 @@ fn hosted_capacity_sql_remains_an_ordered_operation() -> Result<()> {
 
 #[cfg(test)]
 mod prepared_tests {
-    use super::{MemoryBudget, Operation, PrepareOptions, PreparedDml, SqlArguments, SubmitOptions, TxOp,
+    use super::{ArrowDocumentWrite, MemoryBudget, Operation, PrepareOptions, PreparedDml, SqlArguments, SubmitOptions, TxOp,
         prepare_scheduled_submission, prepare_submission, prepare_submission_with_sql_options};
     use rtdb_types::{Anomaly, AnomalyKind, Result, Timestamp, Value};
     use std::sync::Arc;
@@ -231,7 +231,7 @@ mod prepared_tests {
         let rebound = statement.cached(&options, "UTC", Some(&joined), "xtdb").unwrap();
         assert!(!Arc::ptr_eq(&initial, &rebound));
         assert!(matches!(result.operations.as_slice(),
-            [Operation::PatchArrowIids { valid_from: Some(Timestamp(0)), .. }]));
+            [Operation::Public(TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Patch, valid_from: Some(Timestamp(0)), .. })]));
 
         assert!(statement.cached(&options, "+02:00", Some(&joined), "xtdb").is_none());
         assert!(statement.cached(&options, "UTC", Some(&joined), "other").is_none());
@@ -239,7 +239,7 @@ mod prepared_tests {
         assert!(statement.cached(&other, "UTC", Some(&joined), "xtdb").is_none());
         let result = submit(after_coalescing()?, joined.clone(), "other", "+02:00", &other)?;
         assert!(matches!(result.operations.as_slice(),
-            [Operation::PatchArrowIids { table, valid_from: Some(Timestamp(-7_200_000_000)), .. }] if table.schema == "app"));
+            [Operation::Public(TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, valid_from: Some(Timestamp(-7_200_000_000)), .. })] if table.schema == "app"));
         assert!(statement.cached(&other, "+02:00", Some(&joined), "other").is_some());
         Ok(())
     }
@@ -352,12 +352,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
             projected_timed_puts(&plan.input, &pages, canonical_row, &plan.table.table, &options.default_tz, scope, memory)
         } else {
             projected_arrow_documents(&plan.input, &pages, canonical_row, memory).map(|documents| documents.map(|documents| {
-                let table = plan.table.table.clone();
-                if canonical_row {
-                    vec![Operation::PutReplayArrow { table, documents, iids: None, valid_from: None, valid_to: None }]
-                } else {
-                    vec![Operation::Public(TxOp::PutArrowDocs { table, documents })]
-                }
+                vec![Operation::Public(TxOp::PutArrowDocs { table: plan.table.table.clone(), documents })]
             }))
         };
         if let Some(operations) = projected? { return Ok(Some(operations)); }
@@ -483,10 +478,10 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
         Ok(match &plan.kind {
             StaticMutationKind::Patch(_) => {
                 let reader = documents.id_reader()?;
-                let iids = (0..documents.array().len()).map(|row| documents.iid(row, reader.as_ref(), memory)).collect::<Result<_>>()?;
-                Operation::PatchArrowIids { table, documents, iids, valid_from, valid_to }
+                for row in 0..documents.array().len() { documents.with_entity_id(row, reader.as_ref(), memory, |_| ())?; }
+                Operation::Public(TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Patch, valid_from, valid_to })
             }
-            StaticMutationKind::Put => Operation::PutReplayArrow { table, documents, iids: None, valid_from, valid_to },
+            StaticMutationKind::Put => Operation::Public(TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Put, valid_from, valid_to }),
         })
     }).collect::<Result<Vec<_>>>()?;
     Ok((!operations.is_empty()).then_some(operations))
@@ -586,9 +581,8 @@ fn projected_timed_puts(
         .map_err(|error| Anomaly::fault("rtdb.tx/static-plan", error.to_string()))?;
     let Some(documents) = ArrowDocuments::from_record_batch(&batch, memory)? else { return Ok(None); };
     let reader = documents.id_reader()?;
-    let iids = (0..batch.num_rows()).map(|row| documents.iid(row, reader.as_ref(), memory)).collect::<Result<Vec<_>>>();
-    let Ok(iids) = iids else { return Ok(None); };
-    Ok(Some(vec![Operation::PutReplayArrow { table: table.clone(), documents, iids: (!canonical_row).then_some(iids), valid_from: None, valid_to: None }]))
+    if (0..batch.num_rows()).any(|row| documents.with_entity_id(row, reader.as_ref(), memory, |_| ()).is_err()) { return Ok(None); }
+    Ok(Some(vec![Operation::Public(TxOp::PutArrowDocs { table: table.clone(), documents })]))
 }
 
 fn selected_argument_column(
@@ -854,10 +848,9 @@ mod tests {
             let source = transaction.encode().unwrap();
             let source = rtdb_format::envelope::SourceMessage::decode(source.as_slice()).unwrap().unwrap();
             let replay = SourceTransaction::decode(&source, &memory).unwrap();
-            let [Operation::PutReplayArrow { documents, iids: Some(iids), valid_from: None, valid_to: None, .. }] = replay.operations.as_slice()
+            let [Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, valid_from: None, valid_to: None, .. })] = replay.operations.as_slice()
                 else { panic!("Expected one Arrow write with document validity"); };
             assert_eq!(documents.array().len(), 4);
-            assert_eq!(*iids, (1..=4).map(|id| rtdb_types::EntityId::Integer(id).iid()).collect::<Vec<_>>());
             for name in ["_valid_from", "_valid_to"] {
                 let column = documents.array().column_by_name(name).unwrap();
                 assert_eq!((0..4).map(|row| column.is_null(row)).collect::<Vec<_>>(), [false, true, false, true]);
@@ -865,7 +858,7 @@ mod tests {
         }
 
         let null_first = submit(page(vec![5, 6], vec![None, Some("six")], vec![Some(start); 2], vec![Some(end); 2]));
-        assert!(matches!(null_first.operations.as_slice(), [Operation::PutReplayArrow { .. }]));
+        assert!(matches!(null_first.operations.as_slice(), [Operation::Public(TxOp::PutArrowDocs { .. } | TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Put, .. })]));
     }
 
     #[test]
@@ -1039,7 +1032,7 @@ mod tests {
     }
 
     fn document(source: &SourceTransaction, memory: &Arc<MemoryBudget>) -> StructFields<Value> {
-        let Operation::PutReplayArrow { documents, .. } = &source.operations[0] else { panic!("Expected static Arrow documents") };
+        let Operation::Public(TxOp::PutArrowDocs { documents, .. } | TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = &source.operations[0] else { panic!("Expected static Arrow documents") };
         documents.to_rows(false, memory).unwrap().rows()[0].clone()
     }
 
@@ -1054,7 +1047,7 @@ mod tests {
         let encoded = source.encode().unwrap();
         let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         let replay = SourceTransaction::decode(&message, &memory).unwrap();
-        let crate::source::Operation::PutReplayArrow { documents, .. } = &replay.operations[0] else { panic!("Expected decoded static documents") };
+        let Operation::Public(TxOp::PutArrowDocs { documents, .. } | TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = &replay.operations[0] else { panic!("Expected decoded static documents") };
         assert_eq!(documents.to_rows(true, &memory).unwrap().rows()[0]["v"], Value::I64(-1));
     }
 
@@ -1067,7 +1060,7 @@ mod tests {
             let encoded = source.encode().unwrap();
             let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
             let replay = SourceTransaction::decode(&message, &memory).unwrap();
-            let crate::source::Operation::PutReplayArrow { documents, .. } = &replay.operations[0] else { panic!("Expected Arrow replay of static documents") };
+            let Operation::Public(TxOp::PutArrowDocs { documents, .. } | TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = &replay.operations[0] else { panic!("Expected Arrow replay of static documents") };
             assert_eq!(documents.to_rows(true, &memory).unwrap().rows()[0]["v"], decimal(18, 32, i32::MAX));
         }
         let source = expanded(decimal(i128::MAX, -1, i32::MIN), &memory);
@@ -1122,7 +1115,7 @@ mod argument_tests {
             assert!(matches!(&source.operations[..], [Operation::Public(TxOp::Sql { .. })]));
         }
         let source = submit(Some(batch(vec![Value::I64(3), Value::I64(4), Value::I64(5)])));
-        let [Operation::PutReplayArrow { documents, .. }] = &source.operations[..] else { panic!("expanded Arrow documents") };
+        let [Operation::Public(TxOp::PutArrowDocs { documents, .. } | TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. })] = &source.operations[..] else { panic!("expanded Arrow documents") };
         assert_eq!(documents.to_rows(false, &memory).unwrap().rows(), &[StructFields::from([("_id".into(), Value::I64(3)), ("v".into(), Value::I64(4))])]);
     }
 }
@@ -1149,7 +1142,7 @@ mod patch_endpoint_tests {
     use super::*;
 
     fn bounds(source: &SourceTransaction) -> (Option<Timestamp>,Option<Timestamp>) {
-        let [Operation::PatchArrowIids { valid_from,valid_to,.. }] = source.operations.as_slice() else { panic!("static patch") };
+        let [Operation::Public(TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Patch, valid_from, valid_to, .. })] = source.operations.as_slice() else { panic!("static patch") };
         (*valid_from,*valid_to)
     }
 
@@ -1224,7 +1217,7 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
         let row = submit(boxed.clone());
         assert_eq!(columnar.encode().unwrap().as_slice(), row.encode().unwrap().as_slice());
         assert_eq!(columnar.body_digest().unwrap(), row.body_digest().unwrap());
-        let ([Operation::PutReplayArrow { documents, .. }] | [Operation::PatchArrowIids { documents, .. }]) =
+        let [Operation::Public(TxOp::PutArrowDocs { documents, .. } | TxOp::WriteArrowDocs { documents, .. })] =
             columnar.operations.as_slice() else { panic!("Expected static Arrow documents"); };
         assert_eq!(documents.column_type("amount"), Some(&LogicalType::Scalar(ScalarType::Decimal {
             precision: 32, scale: 2, bit_width: 128,
@@ -1305,11 +1298,10 @@ fn static_patch_mixed_primitive_bindings_keep_bounds_presence_and_receipt_bytes(
     let arrow = submit(arguments);
     let row = submit(SqlArguments::from_rows(rows, &memory).unwrap());
     let [
-        Operation::PatchArrowIids { documents, iids, valid_from: Some(from), valid_to: Some(to), .. },
-        Operation::PatchArrowIids { valid_from: Some(next), valid_to: None, .. },
+        Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Patch, valid_from: Some(from), valid_to: Some(to), .. }),
+        Operation::Public(TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Patch, valid_from: Some(next), valid_to: None, .. }),
     ] = arrow.operations.as_slice() else { panic!("Expected two ordered PATCH groups"); };
     assert_eq!((*from, *to, *next), (Timestamp(-2), Timestamp(9), Timestamp(9)));
-    assert_eq!(iids.as_slice(), &[rtdb_types::EntityId::Integer(1).iid(), rtdb_types::EntityId::Integer(2).iid()]);
     assert!(documents.column_type("payload").unwrap().nullable());
     assert_eq!(arrow.encode().unwrap().as_slice(), row.encode().unwrap().as_slice());
     assert_eq!(arrow.body_digest().unwrap(), row.body_digest().unwrap());

@@ -47,8 +47,7 @@ impl OpenTransaction<'_> {
         };
         let has_retry_marker = operations.iter().any(|operation| {
             let create = matches!(operation, Operation::Public(TxOp::OwnedInsertDocs { .. }
-                | TxOp::OwnedArrowDocs { create_only: true, .. }) | Operation::OwnedWriteIids { create_only: true, .. }
-                | Operation::OwnedArrowIids { create_only: true, .. });
+                | TxOp::OwnedArrowDocs { create_only: true, .. }));
             create && operation.owned_documents().is_some_and(|(relation, rows)|
                 relation.name() == rtdb_types::OWNED_ATTEMPT_RELATION && rows > 0)
         });

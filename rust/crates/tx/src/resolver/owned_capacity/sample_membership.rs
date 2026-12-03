@@ -63,13 +63,11 @@ impl<'a> SampleProjection<'a> {
             };
             match operation {
                 Operation::Public(TxOp::OwnedArrowDocs { relation: target, documents, create_only: true, valid_from: None, valid_to: None })
-                | Operation::OwnedArrowIids { relation: target, documents, create_only: true, valid_from: None, valid_to: None, .. }
                     if target == relation =>
                 {
                     for row in 0..documents.row_count() { admit(documents.owned_id(row)?); }
                 }
                 Operation::Public(TxOp::OwnedInsertDocs { relation: target, documents, valid_from: None, valid_to: None })
-                | Operation::OwnedWriteIids { relation: target, documents, create_only: true, valid_from: None, valid_to: None, .. }
                     if target == relation =>
                 {
                     for row in documents.rows() {

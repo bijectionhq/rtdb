@@ -20,6 +20,7 @@ import xtdb.api.TableRef
 import xtdb.table.fromSchemaAndTable
 import xtdb.trie.InstantMicros
 import xtdb.util.closeOnCatch
+import xtdb.util.writeIid
 import java.time.Instant
 import java.time.ZoneId
 import xtdb.api.tx.OpenTx
@@ -78,8 +79,6 @@ internal class SourceLogTxIndexer(
 
         private fun OpenTx.applyPutDocs(opIdx: Int) {
             val putLeg = txOpsRdr.vectorFor("put-docs")
-            val iidsRdr = putLeg.vectorFor("iids")
-            val iidRdr = iidsRdr.listElements
             val docsRdr = putLeg.vectorFor("documents")
             val validFromRdr = putLeg.vectorFor("_valid_from")
             val validToRdr = putLeg.vectorFor("_valid_to")
@@ -115,11 +114,7 @@ internal class SourceLogTxIndexer(
                 ),
             ).withName("doc")
 
-            val iidCol = if (!iidsRdr.isNull(opIdx)) {
-                iidRdr.select(iidsRdr.getListStartIndex(opIdx), docCount).withName("_iid")
-            } else {
-                docRdr.vectorFor("_id").select(docStartIdx, docCount).withName("_id")
-            }
+            val idCol = docRdr.vectorFor("_id").select(docStartIdx, docCount).withName("_id")
 
             val rowVfCol = docRdr.vectorForOrNull("_valid_from")
                 ?.also(::assertTimestampColType)
@@ -129,7 +124,7 @@ internal class SourceLogTxIndexer(
                 ?.select(docStartIdx, docCount)?.withName("_valid_to")
 
             val putRel = RelationReader.from(
-                listOfNotNull(iidCol, docStruct, rowVfCol, rowVtCol),
+                listOfNotNull(idCol, docStruct, rowVfCol, rowVtCol),
                 docCount,
             )
 
@@ -153,8 +148,8 @@ internal class SourceLogTxIndexer(
         private fun OpenTx.applyDeleteDocs(opIdx: Int) {
             val deleteLeg = txOpsRdr.vectorFor("delete-docs")
             val tableRdr = deleteLeg.vectorFor("table")
-            val iidsRdr = deleteLeg.vectorFor("iids")
-            val iidRdr = iidsRdr.listElements
+            val idsRdr = deleteLeg.vectorFor("ids")
+            val idRdr = idsRdr.listElements
             val validFromRdr = deleteLeg.vectorFor("_valid_from")
             val validToRdr = deleteLeg.vectorFor("_valid_to")
 
@@ -175,8 +170,8 @@ internal class SourceLogTxIndexer(
                 openTxTable.writeDeletes(
                     RelationReader.from(
                         listOf(
-                            iidRdr.select(iidsRdr.getListStartIndex(opIdx), iidsRdr.getListCount(opIdx))
-                                .withName("_iid"),
+                            idRdr.select(idsRdr.getListStartIndex(opIdx), idsRdr.getListCount(opIdx))
+                                .withName("_id"),
                         )
                     ),
                     validFrom,
@@ -188,8 +183,8 @@ internal class SourceLogTxIndexer(
         private fun OpenTx.applyEraseDocs(opIdx: Int) {
             val eraseLeg = txOpsRdr.vectorFor("erase-docs")
             val tableRdr = eraseLeg.vectorFor("table")
-            val iidsRdr = eraseLeg.vectorFor("iids")
-            val iidRdr = iidsRdr.listElements
+            val idsRdr = eraseLeg.vectorFor("ids")
+            val idRdr = idsRdr.listElements
 
             val table = fromSchemaAndTable(tableRdr.getObject(opIdx) as String)
             checkNotForbidden(table)
@@ -203,16 +198,14 @@ internal class SourceLogTxIndexer(
                 txOpsRdr = txOpsRdr,
                 data = mapOf("table" to table, "tx-key" to opts.txKey, "tx-op-idx" to opIdx),
             ) {
-                liveTable.writeErases(
-                    iidRdr.select(iidsRdr.getListStartIndex(opIdx), iidsRdr.getListCount(opIdx))
+                liveTable.writeErasesById(
+                    idRdr.select(idsRdr.getListStartIndex(opIdx), idsRdr.getListCount(opIdx))
                 )
             }
         }
 
         private fun OpenTx.applyPatchDocs(opIdx: Int) {
             val patchLeg = txOpsRdr.vectorFor("patch-docs")
-            val iidsRdr = patchLeg.vectorFor("iids")
-            val iidRdr = iidsRdr.listElements
             val docsRdr = patchLeg.vectorFor("documents")
             val validFromRdr = patchLeg.vectorFor("_valid_from")
             val validToRdr = patchLeg.vectorFor("_valid_to")
@@ -243,19 +236,23 @@ internal class SourceLogTxIndexer(
                 val validTo: InstantMicros =
                     if (validToRdr.isNull(opIdx)) Long.MAX_VALUE else validToRdr.getLong(opIdx)
 
-                val docs = RelationReader.from(
-                    listOf(
-                        iidRdr.select(iidsRdr.getListStartIndex(opIdx), iidsRdr.getListCount(opIdx)).withName("_iid"),
-                        docRdr.select(tableDocsRdr.getListStartIndex(opIdx), tableDocsRdr.getListCount(opIdx))
-                            .withName("doc"),
-                    )
-                )
+                val docStartIdx = tableDocsRdr.getListStartIndex(opIdx)
+                val docCount = tableDocsRdr.getListCount(opIdx)
+                val idRdr = docRdr.vectorFor("_id").select(docStartIdx, docCount)
 
-                tracer.withSpan("xtdb.transaction.patch-docs") { span ->
-                    span?.tag("db", dbName)
-                    span?.tag("schema", tableRef.schemaName)
-                    span?.tag("table", tableRef.tableName)
-                    table(tableRef).patchDocs(docs, validFrom, validTo)
+                FixedSizeBinaryVector(allocator, "_iid", false, 16).use { iids ->
+                    repeat(docCount) { idRdr.writeIid(it, iids) }
+
+                    val docs = RelationReader.from(
+                        listOf(iids, docRdr.select(docStartIdx, docCount).withName("doc")),
+                    )
+
+                    tracer.withSpan("xtdb.transaction.patch-docs") { span ->
+                        span?.tag("db", dbName)
+                        span?.tag("schema", tableRef.schemaName)
+                        span?.tag("table", tableRef.tableName)
+                        table(tableRef).patchDocs(docs, validFrom, validTo)
+                    }
                 }
             }
         }

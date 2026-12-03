@@ -46,8 +46,7 @@ pub(super) fn document_write(operation: &Operation) -> Option<(&TableRef, &'stat
     match operation {
         Operation::Public(TxOp::DeleteDocs { table, .. }) => Some((table, "error deleting documents")),
         Operation::Public(TxOp::EraseDocs { table, .. }) => Some((table, "error erasing documents")),
-        Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Put, .. })
-        | Operation::InsertIids { table, .. } | Operation::InsertArrowIids { table, .. } | Operation::PutIids { table, .. } | Operation::PutReplayArrow { table, .. } => Some((table, "error putting documents")),
+        Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Put | ArrowDocumentWrite::Insert, .. }) => Some((table, "error putting documents")),
         _ => None,
     }
 }

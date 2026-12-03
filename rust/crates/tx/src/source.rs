@@ -2,7 +2,7 @@ use rtdb_types::{HOSTED_INSTANT_MICROS, StructFields};
 use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, ListArray, RecordBatch, StructArray, UnionArray, cast::AsArray};
+use arrow_array::{Array, ArrayRef, BinaryArray, ListArray, RecordBatch, StructArray, UnionArray, cast::AsArray};
 use arrow_buffer::{Buffer, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields, UnionMode};
 use bytes::{BufMut, Bytes};
@@ -27,15 +27,6 @@ const SOURCE_PREFIX_SPACE: usize = (1 + key_len(SOURCE_TX_TAG) + key_len(TX_OPS_
 #[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Public(TxOp),
-    OwnedArrowIids { create_only: bool, relation: rtdb_types::OwnedRelation, documents: ArrowDocuments, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    OwnedWriteIids { create_only: bool, relation: rtdb_types::OwnedRelation, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    InsertIids { table: TableRef, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    InsertArrowIids { table: TableRef, documents: ArrowDocuments, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    PutIids { table: TableRef, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    // A static SQL projection can defer IID derivation until encoding. Replay always supplies its recorded list.
-    PutReplayArrow { table: TableRef, documents: ArrowDocuments, iids: Option<Vec<Iid>>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    PatchIids { table: TableRef, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    PatchArrowIids { table: TableRef, documents: ArrowDocuments, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     Removed(String),
 }
 
@@ -46,7 +37,7 @@ impl Operation {
                 | TxOp::OwnedRetireRelation { relation, .. } | TxOp::OwnedDeclareSearchPath { relation, .. } | TxOp::OwnedDeclareUniquePath { relation, .. } | TxOp::OwnedDeclareVectorPath { relation, .. }
                 | TxOp::OwnedDeclareFixedRange { relation, .. } | TxOp::OwnedDeclareCapacity { relation, .. } | TxOp::OwnedCheckCapacity { relation, .. } | TxOp::OwnedCheckRange { relation, .. } | TxOp::OwnedCheck { relation, .. } | TxOp::OwnedCheckWorldPurge { relation, .. }
                 | TxOp::OwnedErase { relation, .. } | TxOp::OwnedReplayResidue { relation, .. } | TxOp::OwnedSweepExpired { relation, .. } | TxOp::OwnedDelete { relation, .. } | TxOp::OwnedInsertDocs { relation, .. }
-                | TxOp::OwnedReplaceDocs { relation, .. } | TxOp::OwnedArrowDocs { relation, .. } | TxOp::OwnedRelativePeriod { relation, .. }) | Self::OwnedWriteIids { relation, .. } | Self::OwnedArrowIids { relation, .. } => Some(relation),
+                | TxOp::OwnedReplaceDocs { relation, .. } | TxOp::OwnedArrowDocs { relation, .. } | TxOp::OwnedRelativePeriod { relation, .. }) => Some(relation),
             _ => None,
         }
     }
@@ -61,16 +52,15 @@ impl Operation {
 
     pub(crate) fn owned_documents(&self) -> Option<(&rtdb_types::OwnedRelation, usize)> {
         match self {
-            Self::Public(TxOp::OwnedInsertDocs { relation, documents, .. } | TxOp::OwnedReplaceDocs { relation, documents, .. })
-            | Self::OwnedWriteIids { relation, documents, .. } => Some((relation, documents.rows().len())),
-            Self::Public(TxOp::OwnedArrowDocs { relation, documents, .. })
-            | Self::OwnedArrowIids { relation, documents, .. } => Some((relation, documents.array().len())),
+            Self::Public(TxOp::OwnedInsertDocs { relation, documents, .. } | TxOp::OwnedReplaceDocs { relation, documents, .. }) =>
+                Some((relation, documents.rows().len())),
+            Self::Public(TxOp::OwnedArrowDocs { relation, documents, .. }) => Some((relation, documents.array().len())),
             _ => None,
         }
     }
 
     pub(crate) fn is_owned(&self) -> bool {
-        match self { Self::Public(operation) => operation.is_owned(), Self::OwnedWriteIids { .. } | Self::OwnedArrowIids { .. } => true, _ => false }
+        match self { Self::Public(operation) => operation.is_owned(), Self::Removed(_) => false }
     }
 }
 
@@ -131,8 +121,7 @@ impl SourceTransaction {
         for operation in &mut self.operations {
             let (relation, documents) = match operation {
                 Operation::Public(TxOp::OwnedInsertDocs { relation, documents, .. }
-                    | TxOp::OwnedReplaceDocs { relation, documents, .. })
-                | Operation::OwnedWriteIids { relation, documents, .. } => (relation, documents),
+                    | TxOp::OwnedReplaceDocs { relation, documents, .. }) => (relation, documents),
                 _ => continue,
             };
             if relation.world().is_none() || !documents.columns().iter().any(|name| name == ordered_micros::FIELD) {
@@ -224,14 +213,8 @@ impl SourceTransaction {
                     };
                     (relation.name().len().checked_add(identity).ok_or_else(overflow)?, None, 0)
                 },
-                Operation::OwnedArrowIids { relation, iids, .. } | Operation::OwnedWriteIids { relation, iids, .. } =>
-                    (relation.name().len(), None, iids.capacity().checked_mul(16).ok_or_else(overflow)?),
                 Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => (sql.capacity(), None, 0),
                 Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. }) => (0, Some(table), 0),
-                Operation::InsertIids { table, iids, .. } | Operation::InsertArrowIids { table, iids, .. } | Operation::PutIids { table, iids, .. } | Operation::PatchIids { table, iids, .. } | Operation::PatchArrowIids { table, iids, .. } => (0, Some(table), iids.capacity().checked_mul(16).ok_or_else(overflow)?),
-                Operation::PutReplayArrow { table, iids, .. } => {
-                    (0, Some(table), iids.as_ref().map_or(0, Vec::capacity).checked_mul(16).ok_or_else(overflow)?)
-                }
                 Operation::Removed(name) => (name.capacity(), None, 0),
             };
             bytes = bytes.checked_add(text).and_then(|size| size.checked_add(ids)).and_then(|size| size.checked_add(table.map_or(0, |table| table.schema.capacity() + table.table.capacity()))).and_then(|size| size.checked_add(256)).ok_or_else(overflow)?;
@@ -580,17 +563,15 @@ impl SourceTransaction {
         let scratch = self.operations.iter().try_fold(65_536usize, |bytes, operation| {
             let extra = match operation {
                 Operation::Public(TxOp::OwnedInsertDocs { documents, .. } | TxOp::OwnedReplaceDocs { documents, .. } | TxOp::InsertDocs { documents, .. } | TxOp::PutDocs { documents, .. } | TxOp::PatchDocs { documents, .. }
-                    | TxOp::OwnedRelativePeriod { effect: OwnedPeriodEffect::Create(documents) | OwnedPeriodEffect::Replace(documents), .. })
-                    | Operation::OwnedWriteIids { documents, .. } | Operation::InsertIids { documents, .. } | Operation::PutIids { documents, .. } | Operation::PatchIids { documents, .. } => documents.rows().iter().try_fold(0usize, |bytes, document| bytes.checked_add(Value::document_retained_bytes(document)?).ok_or_else(overflow))?,
+                    | TxOp::OwnedRelativePeriod { effect: OwnedPeriodEffect::Create(documents) | OwnedPeriodEffect::Replace(documents), .. }) => documents.rows().iter().try_fold(0usize, |bytes, document| bytes.checked_add(Value::document_retained_bytes(document)?).ok_or_else(overflow))?,
                 Operation::Public(TxOp::OwnedArrowDocs { documents, .. }
-                    | TxOp::OwnedRelativePeriod { effect: OwnedPeriodEffect::Arrow { documents, .. }, .. })
-                | Operation::OwnedArrowIids { documents, .. } => {
+                    | TxOp::OwnedRelativePeriod { effect: OwnedPeriodEffect::Arrow { documents, .. }, .. }) => {
                     let names = documents.columns().iter().try_fold(256usize, |bytes, name| {
                         bytes.checked_add(name.len().saturating_mul(2) + 128).ok_or_else(overflow)
                     })?;
                     names.checked_mul(documents.array().len()).ok_or_else(overflow)?
                 }
-                Operation::Public(TxOp::PutArrowDocs { documents, .. } | TxOp::WriteArrowDocs { documents, .. }) | Operation::InsertArrowIids { documents, .. } | Operation::PutReplayArrow { documents, .. } | Operation::PatchArrowIids { documents, .. } => {
+                Operation::Public(TxOp::PutArrowDocs { documents, .. } | TxOp::WriteArrowDocs { documents, .. }) => {
                     documents.array().len().checked_mul(64).ok_or_else(overflow)?
                 }
                 Operation::Public(TxOp::Sql { sql, args }) => {
@@ -729,7 +710,6 @@ const OPERATION_CELL_BYTES: usize = 256;
 
 struct SourceOperation<'a> {
     body: SourceOperationBody<'a>,
-    iids: Cow<'a, [Iid]>,
     documents: Option<(String, SourceDocuments<'a>)>,
 }
 
@@ -802,17 +782,9 @@ fn arrow_field_presence(documents: &ArrowDocuments) -> Result<Value> {
     Ok(Value::list(presence))
 }
 
-fn owned_arrow_source<'a>(documents: &'a ArrowDocuments, body: &mut StructFields<Value>) -> Result<(Vec<Iid>, SourceDocuments<'a>)> {
-    let iids = (0..documents.row_count())
-        .map(|row| documents.owned_id_ref(row).map(rtdb_columnar::EntityIdRef::iid))
-        .collect::<Result<_>>()?;
-    Ok((iids, encode_owned_arrow_fields(documents, body)?))
-}
-
-fn encode_owned_arrow_fields<'a>(
-    documents: &'a ArrowDocuments, body: &mut StructFields<Value>,
-) -> Result<SourceDocuments<'a>> {
-    body.insert("iids".into(), Value::Null);
+fn owned_arrow_source<'a>(documents: &'a ArrowDocuments, body: &mut StructFields<Value>) -> Result<SourceDocuments<'a>> {
+    for row in 0..documents.row_count() { documents.owned_id_ref(row)?; }
+    body.insert("documents".into(), Value::Null);
     body.insert("field_presence".into(), arrow_field_presence(documents)?);
     let row_layout = documents.owned_row_layout().is_some();
     body.insert("arrow_payload".into(), Value::Bool(!row_layout));
@@ -842,7 +814,6 @@ fn operation_value<'a>(
     let mut body = StructFields::new();
     let mut docs = None;
     let mut arguments = None;
-    let mut identities = Cow::Borrowed(&[][..]);
     let tag = match operation {
         Operation::Public(TxOp::Sql { sql, args }) => {
             body.insert("query".into(), Value::Utf8(sql.clone()));
@@ -903,7 +874,6 @@ fn operation_value<'a>(
         Operation::Public(TxOp::OwnedDropSpatialPath { relation, name }) => {
             return Ok(("rtdb-owned-drop-spatial-path-v1".into(), SourceOperation {
                 body: SourceOperationBody::Path { relation: relation.name(), name: name.name(), columns: None, encoding: None },
-                iids: identities,
                 documents: None,
             }));
         }
@@ -931,7 +901,6 @@ fn operation_value<'a>(
             };
             return Ok((tag.into(), SourceOperation {
                 body: SourceOperationBody::Path { relation: relation.name(), name: name.name(), columns: Some(columns), encoding: None },
-                iids: identities,
                 documents: None,
             }));
         }
@@ -946,7 +915,6 @@ fn operation_value<'a>(
                 body: SourceOperationBody::Path {
                     relation: relation.name(), name: name.name(), columns: Some(columns), encoding: Some(*encoding),
                 },
-                iids: identities,
                 documents: None,
             }));
         }
@@ -1054,7 +1022,7 @@ fn operation_value<'a>(
         Operation::Public(TxOp::HostedControl(control)) => {
             body = control.source_header();
             if let Some(documents) = control.arrow_replacement() {
-                body.insert("iids".into(), Value::Null);
+                body.insert("documents".into(), Value::Null);
                 body.insert("field_presence".into(), arrow_field_presence(documents)?);
                 docs = Some((control.name().to_owned(), SourceDocuments::Arrow(documents)));
                 "rtdb-hosted-catalog-arrow-v1"
@@ -1066,7 +1034,7 @@ fn operation_value<'a>(
                 let document = control.source_row_value().ok_or_else(|| invalid("Hosted control has no source document"))?;
                 return Ok(("rtdb-hosted-control-v1".into(), SourceOperation {
                     body: SourceOperationBody::HostedReplacement { header: body, document },
-                    iids: identities, documents: docs,
+                    documents: docs,
                 }));
             }
         }
@@ -1138,8 +1106,7 @@ fn operation_value<'a>(
             match effect {
                 OwnedPeriodEffect::Arrow { documents, create_only } => {
                     if documents.owned_row_layout().is_none() && documents.row_count() != 1 { return Err(invalid("Relative Arrow writes require one fact")); }
-                    let (iids, source) = owned_arrow_source(documents, &mut body)?;
-                    identities = Cow::Owned(iids);
+                    let source = owned_arrow_source(documents, &mut body)?;
                     docs = Some((relation.name().to_owned(), source));
                     if *create_only { "rtdb-owned-relative-insert-v2" } else { "rtdb-owned-relative-replace-v2" }
                 },
@@ -1149,10 +1116,8 @@ fn operation_value<'a>(
                     "rtdb-owned-relative-delete-v2"
                 },
                 OwnedPeriodEffect::Create(documents) | OwnedPeriodEffect::Replace(documents) => {
-                    identities = Cow::Owned(documents.rows().iter().map(|document| {
-                        owned_document_id(document, memory).map(|id| id.iid())
-                    }).collect::<Result<_>>()?);
-                    body.insert("iids".into(), Value::Null);
+                    for document in documents.rows() { owned_document_id(document, memory)?; }
+                    body.insert("documents".into(), Value::Null);
                     body.insert("field_presence".into(), owned_field_presence(documents));
                     body.insert("arrow_payload".into(), Value::Bool(false));
                     docs = Some((relation.name().to_owned(), SourceDocuments::Rows(documents)));
@@ -1165,25 +1130,14 @@ fn operation_value<'a>(
             }
         }
         Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only, valid_from, valid_to }) => {
-            let (iids, source) = owned_arrow_source(documents, &mut body)?;
-            identities = Cow::Owned(iids);
-            time_fields(&mut body, *valid_from, *valid_to);
-            docs = Some((relation.name().to_owned(), source));
-            if *create_only { "rtdb-owned-insert-v1" } else { "rtdb-owned-replace-v1" }
-        }
-        Operation::OwnedArrowIids { create_only, relation, documents, iids, valid_from, valid_to } => {
-            identities = Cow::Borrowed(iids);
-            let source = encode_owned_arrow_fields(documents, &mut body)?;
+            let source = owned_arrow_source(documents, &mut body)?;
             time_fields(&mut body, *valid_from, *valid_to);
             docs = Some((relation.name().to_owned(), source));
             if *create_only { "rtdb-owned-insert-v1" } else { "rtdb-owned-replace-v1" }
         }
         Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from, valid_to } | TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to }) => {
-            let iids = documents.rows().iter().map(|document| {
-                owned_document_id(document, memory).map(|id| id.iid())
-            }).collect::<Result<_>>()?;
-            identities = Cow::Owned(iids);
-            body.insert("iids".into(), Value::Null);
+            for document in documents.rows() { owned_document_id(document, memory)?; }
+            body.insert("documents".into(), Value::Null);
             body.insert("field_presence".into(), owned_field_presence(documents));
             body.insert("arrow_payload".into(), Value::Bool(false));
             time_fields(&mut body, *valid_from, *valid_to);
@@ -1194,21 +1148,9 @@ fn operation_value<'a>(
                 "rtdb-owned-replace-v1"
             }
         }
-        Operation::OwnedWriteIids { create_only, relation, documents, iids, valid_from, valid_to } => {
-            identities = Cow::Borrowed(iids);
-            body.insert("iids".into(), Value::Null);
-            body.insert("field_presence".into(), owned_field_presence(documents));
-            body.insert("arrow_payload".into(), Value::Bool(false));
-            time_fields(&mut body, *valid_from, *valid_to);
-            docs = Some((relation.name().to_owned(), SourceDocuments::Rows(documents)));
-            if *create_only { "rtdb-owned-insert-v1" } else { "rtdb-owned-replace-v1" }
-        }
         Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to } | TxOp::PutDocs { table, documents, valid_from, valid_to } | TxOp::PatchDocs { table, documents, valid_from, valid_to }) => {
-            let iids = documents.rows().iter().map(|document| {
-                document_id(document, memory).map(|id| id.iid())
-            }).collect::<Result<_>>()?;
-            identities = Cow::Owned(iids);
-            body.insert("iids".into(), Value::Null);
+            for document in documents.rows() { document_id(document, memory)?; }
+            body.insert("documents".into(), Value::Null);
             time_fields(&mut body, *valid_from, *valid_to);
             docs = Some((table_name(table), SourceDocuments::Rows(documents)));
             match operation {
@@ -1219,16 +1161,17 @@ fn operation_value<'a>(
         }
         Operation::Public(operation @ (TxOp::PutArrowDocs { table, documents } | TxOp::WriteArrowDocs { table, documents, .. })) => {
             let reader = documents.id_reader()?;
-            let iids = (0..documents.array().len()).map(|row| {
-                documents.iid(row, reader.as_ref(), memory)
-            }).collect::<Result<_>>()?;
-            identities = Cow::Owned(iids);
-            body.insert("iids".into(), Value::Null);
+            for row in 0..documents.array().len() { documents.with_entity_id(row, reader.as_ref(), memory, |_| ())?; }
+            body.insert("documents".into(), Value::Null);
             docs = Some((table_name(table), SourceDocuments::Arrow(documents)));
             match operation {
                 TxOp::WriteArrowDocs { write, valid_from, valid_to, .. } => {
                     time_fields(&mut body, *valid_from, *valid_to);
-                    match write { ArrowDocumentWrite::Put => "put-docs", ArrowDocumentWrite::Patch => "patch-docs" }
+                    match write {
+                        ArrowDocumentWrite::Put => "put-docs",
+                        ArrowDocumentWrite::Insert => "insert-docs",
+                        ArrowDocumentWrite::Patch => "patch-docs",
+                    }
                 }
                 _ => {
                     time_fields(&mut body, None, None);
@@ -1236,60 +1179,20 @@ fn operation_value<'a>(
                 }
             }
         }
-        Operation::InsertArrowIids { table, documents, iids, valid_from, valid_to } => {
-            identities = Cow::Borrowed(iids);
-            body.insert("iids".into(), Value::Null);
-            time_fields(&mut body, *valid_from, *valid_to);
-            docs = Some((table_name(table), SourceDocuments::Arrow(documents)));
-            "insert-docs"
-        }
-        Operation::PutReplayArrow { table, documents, iids, valid_from, valid_to } => {
-            identities = match iids {
-                Some(iids) => Cow::Borrowed(iids),
-                None => {
-                    let reader = documents.id_reader()?;
-                    Cow::Owned((0..documents.array().len()).map(|row| documents.iid(row, reader.as_ref(), memory)).collect::<Result<_>>()?)
-                }
-            };
-            body.insert("iids".into(), Value::Null);
-            time_fields(&mut body, *valid_from, *valid_to);
-            docs = Some((table_name(table), SourceDocuments::Arrow(documents)));
-            "put-docs"
-        }
-        Operation::PatchArrowIids { table, documents, iids, valid_from, valid_to } => {
-            identities = Cow::Borrowed(iids);
-            body.insert("iids".into(), Value::Null);
-            time_fields(&mut body, *valid_from, *valid_to);
-            docs = Some((table_name(table), SourceDocuments::Arrow(documents)));
-            "patch-docs"
-        }
-        Operation::InsertIids { table, documents, iids, valid_from, valid_to } | Operation::PutIids { table, documents, iids, valid_from, valid_to } | Operation::PatchIids { table, documents, iids, valid_from, valid_to } => {
-            identities = Cow::Borrowed(iids);
-            body.insert("iids".into(), Value::Null);
-            time_fields(&mut body, *valid_from, *valid_to);
-            docs = Some((table_name(table), SourceDocuments::Rows(documents)));
-            match operation {
-                Operation::InsertIids { .. } => "insert-docs",
-                Operation::PatchIids { .. } => "patch-docs",
-                _ => "put-docs",
-            }
-        }
         Operation::Public(TxOp::DeleteDocs { table, ids, valid_from, valid_to }) => {
             body.insert("table".into(), Value::Utf8(table_name(table)));
-            identities = Cow::Owned(ids.ids().iter().map(EntityId::iid).collect());
-            body.insert("iids".into(), Value::Null);
+            body.insert("ids".into(), Value::list(ids.ids().iter().map(EntityId::as_value).collect()));
             time_fields(&mut body, *valid_from, *valid_to);
             "delete-docs"
         }
         Operation::Public(TxOp::EraseDocs { table, ids }) => {
             body.insert("table".into(), Value::Utf8(table_name(table)));
-            identities = Cow::Owned(ids.ids().iter().map(EntityId::iid).collect());
-            body.insert("iids".into(), Value::Null);
+            body.insert("ids".into(), Value::list(ids.ids().iter().map(EntityId::as_value).collect()));
             "erase-docs"
         }
         Operation::Removed(name) => return Err(Anomaly::unsupported("rtdb.tx/removed-operation", format!("Cannot encode removed operation {name}"))),
     };
-    Ok((tag.into(), SourceOperation { body: SourceOperationBody::Values { fields: body, arguments }, iids: identities, documents: docs }))
+    Ok((tag.into(), SourceOperation { body: SourceOperationBody::Values { fields: body, arguments }, documents: docs }))
 }
 
 pub(crate) fn owned_document_id(document: &StructFields<Value>, memory: &Arc<MemoryBudget>) -> Result<EntityId> {
@@ -1349,7 +1252,6 @@ fn operation_leg(
         let with_columns = columns.is_some();
         return owned_path_leg(values, with_columns, arrays);
     }
-    let mut iids = Vec::with_capacity(values.len());
     let mut bodies = Vec::with_capacity(values.len());
     let mut arguments = Vec::with_capacity(values.len());
     let mut documents = Vec::with_capacity(values.len());
@@ -1359,7 +1261,6 @@ fn operation_leg(
             SourceOperationBody::HostedReplacement { header, document } => (header, None, Some(document)),
             SourceOperationBody::Path { .. } => return Err(invalid("Transaction operation leg mixes path and value layouts")),
         };
-        iids.push(value.iids);
         bodies.push((fields, hosted_document));
         arguments.push(sql_arguments);
         documents.push(value.documents);
@@ -1378,7 +1279,6 @@ fn operation_leg(
             *ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe();
         }
     }
-    if let Some(ty) = types.get_mut("iids") { *ty = LogicalType::list(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))); }
     // The reference's argument vector is non-nullable until an operation without arguments writes it a null.
     if let Some(ty) = types.get_mut("args") {
         let binary = LogicalType::Scalar(ScalarType::Binary);
@@ -1386,13 +1286,19 @@ fn operation_leg(
     }
     let mut fields = Vec::new();
     let mut columns = Vec::new();
-    // The reference's document writers declare `documents` straight after `iids`, ahead of the valid-time columns.
     let mut documents = documents.iter().any(Option::is_some).then_some(documents);
     for (name, ty) in types {
+        if name == "documents" {
+            let documents = documents.take().ok_or_else(|| invalid("Document operation has no documents"))?;
+            let documents = named_union(documents.into_iter().flatten(), |_, leg| {
+                document_leg(leg, arrays, memory, canonical_documents)
+            })?;
+            fields.push(Arc::new(Field::new("documents", documents.data_type().clone(), false)));
+            columns.push(documents);
+            continue;
+        }
         let field = Arc::new(to_field(&name, &ty)?);
-        let column = if name == "iids" {
-            iid_vector(&iids, &field, arrays)?
-        } else if name == "args" {
+        let column = if name == "args" {
             argument_column(&arguments, argument_values.take(), arrays)?
         } else {
             let cells = || values.iter().map(|(fields, hosted_document)| {
@@ -1404,17 +1310,8 @@ fn operation_leg(
         };
         columns.push(column);
         fields.push(field);
-        if name == "iids" {
-            if let Some(documents) = documents.take() {
-                let documents = named_union(documents.into_iter().flatten(), |_, leg| {
-                    document_leg(leg, arrays, memory, canonical_documents)
-                })?;
-                fields.push(Arc::new(Field::new("documents", documents.data_type().clone(), false)));
-                columns.push(documents);
-            }
-        }
     }
-    if documents.is_some() { return Err(invalid("Document operation has no iids")); }
+    if documents.is_some() { return Err(invalid("Document operation has no documents field")); }
     rtdb_columnar::build_struct_array(fields.into(), &columns, values.len(), None).map_err(|error| invalid(error.to_string()))
 }
 
@@ -1483,30 +1380,6 @@ fn owned_path_leg(
         })?);
     }
     rtdb_columnar::build_struct_array(fields.into(), &columns, paths.len(), None)
-}
-
-fn iid_vector(lists: &[Cow<'_, [Iid]>], field: &Field, arrays: &mut BatchBuilder) -> Result<ArrayRef> {
-    let DataType::List(item) = field.data_type() else { return Err(invalid("IIDs must be a list")); };
-    let count = lists.iter().try_fold(0usize, |count, list| count.checked_add(list.len()).ok_or_else(overflow))?;
-    i32::try_from(count).map_err(|_| overflow())?;
-    let bytes = count.checked_mul(16).ok_or_else(overflow)?;
-    let bound = bytes.checked_add(lists.len().checked_mul(16).ok_or_else(overflow)?)
-        .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-    arrays.column(bound, || {
-        let mut values = Vec::with_capacity(bytes);
-        let mut offsets = Vec::with_capacity(lists.len() + 1);
-        offsets.push(0);
-        let mut end = 0i32;
-        for list in lists {
-            for iid in list.as_ref() { values.extend_from_slice(&iid.0); }
-            end += list.len() as i32;
-            offsets.push(end);
-        }
-        let values = Arc::new(FixedSizeBinaryArray::new(16, Buffer::from_vec(values), None));
-        let array = ListArray::try_new(Arc::clone(item), OffsetBuffer::new(offsets.into()), values, None)
-            .map_err(|error| invalid(error.to_string()))?;
-        Ok(Arc::new(array))
-    })
 }
 
 fn document_leg(
@@ -2659,19 +2532,17 @@ impl SourceOperationReader<'_> {
             "rtdb-owned-delete-v1" => &["relation", "id", "_valid_from", "_valid_to"],
             "rtdb-owned-replay-residue-v1" => &["relation", "id", "origin", "_valid_from", "_valid_to"],
             "rtdb-owned-insert-v1" | "rtdb-owned-replace-v1" =>
-                &["iids", "_valid_from", "_valid_to", "field_presence", "arrow_payload"],
+                &["_valid_from", "_valid_to", "field_presence", "arrow_payload"],
             "rtdb-owned-relative-insert-v2" | "rtdb-owned-relative-replace-v2" =>
-                &["iids", "_valid_from", "_valid_to", "from_offset_micros", "to_offset_micros", "field_presence", "arrow_payload"],
-            "insert-docs" | "put-docs" | "patch-docs" => &["iids", "_valid_from", "_valid_to"],
-            "delete-docs" => &["table", "iids", "_valid_from", "_valid_to"],
-            "erase-docs" => &["table", "iids"],
+                &["_valid_from", "_valid_to", "from_offset_micros", "to_offset_micros", "field_presence", "arrow_payload"],
+            "insert-docs" | "put-docs" | "patch-docs" => &["_valid_from", "_valid_to"],
+            "delete-docs" => &["table", "ids", "_valid_from", "_valid_to"],
+            "erase-docs" => &["table", "ids"],
             _ => &[],
         };
         let bound = body.fields().iter().zip(body.columns()).filter(|(field, _)| value_fields.contains(&field.name().as_str()))
             .try_fold(base, |bytes, (field, column)| {
-                let retained = if field.name() == "iids" && let Some((_, rows)) = iid_list(field, column.as_ref(), offset) {
-                    rows.len().checked_mul(std::mem::size_of::<Iid>()).ok_or_else(overflow)?
-                } else if field.name() == "args" && sql_arguments.is_some() {
+                let retained = if field.name() == "args" && sql_arguments.is_some() {
                     0
                 } else {
                     estimate_read_value_bytes(field, column.as_ref(), offset)?
@@ -3086,8 +2957,6 @@ impl SourceOperationReader<'_> {
                 let structs = rows.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Document is not a struct"))?;
                 let (valid_from, valid_to) =
                     (optional_timestamp(value("_valid_from")?)?, optional_timestamp(value("_valid_to")?)?);
-                let iids = read_iids(body, offset)?;
-                if iids.len() != structs.len() { return Err(invalid("Document and IID counts differ")); }
                 let identity = structs.fields().as_ptr() as usize;
                 let layout = match self.layouts.entry(identity) {
                     std::collections::btree_map::Entry::Occupied(layout) => Arc::clone(layout.get()),
@@ -3096,12 +2965,13 @@ impl SourceOperationReader<'_> {
                 if let Some(table) = table {
                     let documents = ArrowDocuments::from_source(structs, layout, source_bytes, memory)?
                         .ok_or_else(|| invalid("Document is not a struct"))?;
-                    return Ok(match name.as_str() {
-                        "put-docs" => Operation::PutReplayArrow { table, documents, iids: Some(iids), valid_from, valid_to },
-                        "insert-docs" => Operation::InsertArrowIids { table, documents, iids, valid_from, valid_to },
-                        "patch-docs" => Operation::PatchArrowIids { table, documents, iids, valid_from, valid_to },
+                    let write = match name.as_str() {
+                        "put-docs" => ArrowDocumentWrite::Put,
+                        "insert-docs" => ArrowDocumentWrite::Insert,
+                        "patch-docs" => ArrowDocumentWrite::Patch,
                         _ => unreachable!("ordinary document tag"),
-                    });
+                    };
+                    return Ok(Operation::Public(TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to }));
                 }
                 if let Some(relation) = owned {
                     let presence = read_owned_field_presence(value("field_presence")?)?;
@@ -3120,19 +2990,17 @@ impl SourceOperationReader<'_> {
                             .ok_or_else(|| invalid("Owned Arrow payload is not a struct"))?;
                         if relative {
                             let period = read_relative_period(body, offset)?;
-                            let ([fields], [iid]) = (presence.as_slice(), iids.as_slice()) else {
+                            let [fields] = presence.as_slice() else {
                                 return Err(invalid("Relative Arrow writes require one fact"));
                             };
                             let documents = documents.select_owned_fields(fields, memory)?;
-                            if documents.owned_id_ref(0)?.iid() != *iid {
-                                return Err(invalid("Owned document IID does not match its identity"));
-                            }
+                            documents.owned_id_ref(0)?;
                             let effect = OwnedPeriodEffect::Arrow { documents, create_only: name == "rtdb-owned-relative-insert-v2" };
                             return Ok(Operation::Public(TxOp::OwnedRelativePeriod { relation, effect, period }));
                         }
                         let documents = documents.with_owned_field_presence(presence, true, memory)?;
-                        return Ok(Operation::OwnedArrowIids { create_only: name == "rtdb-owned-insert-v1", relation, documents, iids,
-                            valid_from, valid_to });
+                        return Ok(Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only: name == "rtdb-owned-insert-v1",
+                            valid_from, valid_to }));
                     }
                     if (relation.is_root_data() || (!relative && (relation.world().is_some() || relation.name() == rtdb_types::OWNED_ROOT_PUBLICATION_RELATION)))
                         && let Some(documents) = row_layout_arrow_documents(structs, &layout, source_bytes, memory, relation.is_root_data())?
@@ -3141,26 +3009,17 @@ impl SourceOperationReader<'_> {
                             let documents = documents.with_owned_field_presence(presence, false, memory)?;
                             if relative {
                                 let period = read_relative_period(body, offset)?;
-                                for (row, iid) in iids.iter().enumerate() {
-                                    if documents.owned_id_ref(row)?.iid() != *iid {
-                                        return Err(invalid("Owned document IID does not match its identity"));
-                                    }
-                                }
                                 let effect = OwnedPeriodEffect::Arrow { documents, create_only: name == "rtdb-owned-relative-insert-v2" };
                                 return Ok(Operation::Public(TxOp::OwnedRelativePeriod { relation, effect, period }));
                             }
-                            return Ok(Operation::OwnedArrowIids { create_only: name == "rtdb-owned-insert-v1", relation, documents, iids,
-                                valid_from, valid_to });
+                            return Ok(Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only: name == "rtdb-owned-insert-v1",
+                                valid_from, valid_to }));
                         }
                     }
                     let documents = Documents::read_arrow_with_presence(structs, layout, true, Some(&presence), memory)?;
                     if relative {
                         let period = read_relative_period(body, offset)?;
-                        for (row, iid) in documents.rows().iter().zip(iids) {
-                            if owned_document_id(row, memory)?.iid() != iid {
-                                return Err(invalid("Owned document IID does not match its identity"));
-                            }
-                        }
+                        for row in documents.rows() { owned_document_id(row, memory)?; }
                         let effect = if name == "rtdb-owned-relative-insert-v2" {
                             OwnedPeriodEffect::Create(documents)
                         } else {
@@ -3170,14 +3029,21 @@ impl SourceOperationReader<'_> {
                             relation, effect, period,
                         }));
                     }
-                    return Ok(Operation::OwnedWriteIids { create_only: name == "rtdb-owned-insert-v1", relation, documents, iids, valid_from, valid_to });
+                    return Ok(Operation::Public(if name == "rtdb-owned-insert-v1" {
+                        TxOp::OwnedInsertDocs { relation, documents, valid_from, valid_to }
+                    } else {
+                        TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to }
+                    }));
                 }
                 return Err(invalid("Document operation has no table"));
             }
             "delete-docs" | "erase-docs" => {
                 let table = match value("table")? { Value::Utf8(table) => parse_table(&table)?, _ => return Err(invalid("Delete/erase has no table")) };
-                let iids = read_iids(body, offset)?;
-                let ids = EntityIds::new(iids.into_iter().map(|iid| EntityId::Uuid(iid.0)).collect(), memory)?;
+                let ids = match value("ids")? {
+                    Value::List(ids) => ids.into_values().iter().map(Value::entity_id).collect::<Result<Vec<_>>>()?,
+                    _ => return Err(invalid("Delete/erase ids must be a list")),
+                };
+                let ids = EntityIds::new(ids, memory)?;
                 if name == "delete-docs" { TxOp::DeleteDocs { table, ids, valid_from: optional_timestamp(value("_valid_from")?)?, valid_to: optional_timestamp(value("_valid_to")?)? } }
                 else { TxOp::EraseDocs { table, ids } }
             }
@@ -3465,36 +3331,6 @@ fn optional_timestamp(value: Value) -> Result<Option<Timestamp>> {
         _ => Err(invalid("Transaction valid time must be a zoned microsecond timestamp")),
     }
 }
-fn iid_list<'a>(field: &Field, array: &'a dyn Array, row: usize) -> Option<(&'a FixedSizeBinaryArray, std::ops::Range<usize>)> {
-    let DataType::List(element) = field.data_type() else { return None; };
-    if !field.metadata().is_empty() || !element.metadata().is_empty() || element.data_type() != &DataType::FixedSizeBinary(16) {
-        return None;
-    }
-    let list = array.as_any().downcast_ref::<ListArray>()?;
-    if list.is_null(row) { return None; }
-    let values = list.values().as_any().downcast_ref::<FixedSizeBinaryArray>()?;
-    let offsets = list.value_offsets();
-    Some((values, offsets[row] as usize..offsets[row + 1] as usize))
-}
-
-fn read_iids(body: &StructArray, row: usize) -> Result<Vec<Iid>> {
-    let index = body.fields().iter().position(|field| field.name() == "iids").ok_or_else(|| invalid("Operation is missing iids"))?;
-    let field = &body.fields()[index];
-    let column = body.column(index).as_ref();
-    if let Some((values, rows)) = iid_list(field, column, row) {
-        return rows.map(|row| {
-            if values.is_null(row) { return Err(invalid("IID must be fixed-size binary")); }
-            Iid::from_slice(values.value(row))
-        }).collect();
-    }
-    match read_value(field, column, row)? {
-        Value::List(values) => values.into_values().into_iter().map(|value| match value {
-            Value::FixedSizeBinary(bytes) => Iid::from_slice(&bytes),
-            _ => Err(invalid("IID must be fixed-size binary")),
-        }).collect(),
-        _ => Err(invalid("IIDs must be a list")),
-    }
-}
 fn time_fields(body: &mut StructFields<Value>, from: Option<Timestamp>, to: Option<Timestamp>) {
     let time = |time: Option<Timestamp>| time.map(|time| Value::Timestamp { value: time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).unwrap_or(Value::Null);
     body.insert("_valid_from".into(), time(from)); body.insert("_valid_to".into(), time(to));
@@ -3505,8 +3341,7 @@ pub(crate) fn is_reserved_write_schema(schema: &str) -> bool {
 }
 fn check_writable_table(operation: &Operation) -> Result<()> {
     let table = match operation {
-        Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. })
-        | Operation::InsertIids { table, .. } | Operation::InsertArrowIids { table, .. } | Operation::PutIids { table, .. } | Operation::PutReplayArrow { table, .. } | Operation::PatchIids { table, .. } | Operation::PatchArrowIids { table, .. } => table,
+        Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. }) => table,
         _ => return Ok(()),
     };
     parse_table(&table_name(table))?;
@@ -3649,13 +3484,13 @@ mod tests {
             assert_eq!(replay.operations.len(), source.operations.len());
             if has_owned_operations {
                 let [Operation::Public(TxOp::OwnedDelete { id: first, .. }),
-                    Operation::OwnedArrowIids { documents, iids, create_only: true, .. },
+                    Operation::Public(TxOp::OwnedArrowDocs { documents, create_only: true, .. }),
                     Operation::Public(TxOp::OwnedDelete { id: last, .. })] = replay.operations.as_slice() else {
                     panic!("expected hosted operations in their submitted order");
                 };
                 assert_eq!(first, &EntityId::String("first".into()));
                 assert_eq!(last, &EntityId::String("last".into()));
-                assert_eq!(iids, &[EntityId::String("a".into()).iid(), EntityId::String("b".into()).iid()]);
+                assert_eq!([documents.owned_id(0).unwrap(), documents.owned_id(1).unwrap()], [EntityId::String("a".into()), EntityId::String("b".into())]);
                 assert!(documents.array().column(1).is_null(1));
             }
             assert_eq!(replay.placed_seed, source.placed_seed);
@@ -3834,7 +3669,7 @@ mod tests {
             fields.insert("document".into(), Value::Struct(control.replacement().unwrap().clone()));
             ("rtdb-hosted-control-v1".into(), SourceOperation {
                 body: SourceOperationBody::Values { fields, arguments: None },
-                iids: Cow::Borrowed(&[]), documents: None,
+                documents: None,
             })
         }), |_, leg| operation_leg(leg, &mut arrays, &memory, &mut None, false)).unwrap();
         assert_eq!(actual.batch().column(0).to_data(), legacy.to_data());
@@ -3892,7 +3727,6 @@ mod tests {
                 let mut arrays = BatchBuilder::new(4096, &memory).unwrap();
                 operation_leg(vec![SourceOperation {
                     body,
-                    iids: Cow::Borrowed(&[]),
                     documents: None,
                 }], &mut arrays, &memory, &mut None, true).unwrap()
             };
@@ -4428,9 +4262,8 @@ mod tests {
 
         assert_eq!(row_put.encode().unwrap().as_slice(), arrow_put.encode().unwrap().as_slice());
         let replayed = roundtrip(&arrow_put);
-        let [Operation::PutReplayArrow { documents, iids: Some(iids), .. }] = replayed.operations.as_slice() else { panic!("expected columnar replay"); };
+        let [Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. })] = replayed.operations.as_slice() else { panic!("expected columnar replay"); };
         assert_eq!(documents.array().len(), 2);
-        assert_eq!(iids, &[EntityId::Integer(1).iid(), EntityId::Integer(2).iid()]);
     }
 
     #[test]
@@ -4447,10 +4280,10 @@ mod tests {
             documents, create_only: true, valid_from: None, valid_to: None,
         }], SubmitOptions::default(), &memory).unwrap();
         let replayed = roundtrip(&source);
-        let [Operation::OwnedArrowIids { documents, iids, create_only: true, .. }] = replayed.operations.as_slice() else {
+        let [Operation::Public(TxOp::OwnedArrowDocs { documents, create_only: true, .. })] = replayed.operations.as_slice() else {
             panic!("expected owned Arrow replay");
         };
-        assert_eq!(iids, &[EntityId::String("a".into()).iid(), EntityId::String("b".into()).iid()]);
+        assert_eq!([documents.owned_id(0).unwrap(), documents.owned_id(1).unwrap()], [EntityId::String("a".into()), EntityId::String("b".into())]);
         assert_eq!(documents.array().len(), 2);
         assert!(documents.array().column(1).is_null(1));
         let presence = documents.recorded_owned_fields().unwrap();
@@ -4481,13 +4314,12 @@ mod tests {
         let replay = roundtrip(&source);
         let [
             Operation::Public(TxOp::OwnedCheck { id, expected, .. }),
-            Operation::OwnedArrowIids { documents, iids, .. },
+            Operation::Public(TxOp::OwnedArrowDocs { documents, .. }),
             Operation::Public(TxOp::OwnedDelete { id: deleted, .. }),
         ] = replay.operations.as_slice() else { panic!("expected ordered binary effects"); };
         assert_eq!((id, *expected, deleted), (&first, Some(position), &second));
         assert_eq!(documents.owned_id(0).unwrap(), first);
         assert_eq!(documents.owned_id(1).unwrap(), second);
-        assert_eq!(iids, &[first.iid(), second.iid()]);
     }
 
     #[test]
@@ -4514,7 +4346,7 @@ mod tests {
         let replay = roundtrip(&transaction);
 
         for (operation, expected) in replay.operations.iter().zip([Value::Uuid([3; 16]), opaque, Value::Null]) {
-            let Operation::PutReplayArrow { documents, .. } = operation else { panic!("Expected an Arrow operation") };
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else { panic!("Expected an Arrow operation") };
             assert_eq!(documents.to_rows(false, &memory).unwrap().rows()[0]["v"], expected);
         }
         assert_eq!(replay.operations.len(), 3);
@@ -4549,14 +4381,14 @@ mod tests {
         let documents = ArrowDocuments::from_source(array.as_struct(), layout, array.get_array_memory_size(), &memory).unwrap().unwrap();
         let reader = documents.id_reader().unwrap();
 
-        let error = documents.iid(1, reader.as_ref(), &memory).unwrap_err();
+        let error = documents.with_entity_id(1, reader.as_ref(), &memory, |_| ()).unwrap_err();
 
         assert_eq!(error.code, "missing-id");
         assert!(error.context.contains_key("doc"));
     }
 
     #[test]
-    fn arrow_document_ids_preserve_iids_errors_and_source_bytes() {
+    fn arrow_document_ids_preserve_ids_errors_and_source_bytes() {
         let memory = budget();
         let table = TableRef::new("public", "docs");
         let values = [
@@ -4589,7 +4421,7 @@ mod tests {
         let reader = batch.id_reader().unwrap();
         let without_decode_scratch = MemoryBudget::new(0);
         for (row, value) in values.iter().enumerate() {
-            assert_eq!(batch.iid(row, reader.as_ref(), &without_decode_scratch).unwrap(), value.entity_id().unwrap().iid());
+            assert_eq!(batch.with_entity_id(row, reader.as_ref(), &without_decode_scratch, |id| id.into_owned()).unwrap(), value.entity_id().unwrap());
         }
         let columnar = put_arrow(batch);
         let scalar = put_rows(&values);
@@ -4682,7 +4514,7 @@ mod tests {
 
         let expected = [Value::I64(7), Value::Utf8("text".into())];
         for (operation, expected) in replay.operations.iter().zip(expected) {
-            let Operation::PutReplayArrow { documents, .. } = operation else {
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else {
                 panic!("Expected Arrow documents on replay");
             };
             let array = documents.array().column_by_name("v").unwrap();
@@ -4720,7 +4552,7 @@ mod tests {
         let expected = [vec![Value::I64(7), Value::Null, Value::I64(9)], vec![Value::Utf8("text".into())], vec![Value::Null], vec![Value::Null]];
         assert_eq!(replay.operations.len(), expected.len());
         for (operation, expected) in replay.operations.iter().zip(expected) {
-            let Operation::PutReplayArrow { documents, .. } = operation else {
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else {
                 panic!("Expected Arrow documents on replay");
             };
             let array = documents.array().column_by_name("v").unwrap();
@@ -4763,7 +4595,7 @@ mod tests {
         ];
         assert_eq!(replay.operations.len(), expected.len());
         for (operation, expected) in replay.operations.iter().zip(expected) {
-            let Operation::PutReplayArrow { documents, .. } = operation else { panic!("Expected Arrow documents on replay"); };
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else { panic!("Expected Arrow documents on replay"); };
             let v = documents.array().column_by_name("v").unwrap();
             let field = documents.array().fields().iter().find(|field| field.name() == "v").unwrap();
             let union = v.as_any().downcast_ref::<UnionArray>().unwrap();
@@ -4824,10 +4656,14 @@ mod tests {
         assert_eq!(replay.operations.len(), values.len());
         let ids: [&[i64]; 2] = [&[1, 2], &[3]];
         for (position, ((operation, values), ids)) in replay.operations.iter().zip(values).zip(ids).enumerate() {
-            let Operation::PutReplayArrow { documents, iids: Some(iids), .. } = operation else { panic!("Expected Arrow documents on replay"); };
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else { panic!("Expected Arrow documents on replay"); };
             let batch = documents.array();
             assert_eq!(documents.columns(), ["row_field", "_id", "v", "arrow_field"]);
-            assert_eq!(iids, &ids.iter().map(|id| EntityId::Integer(*id).iid()).collect::<Vec<_>>());
+            let reader = documents.id_reader().unwrap();
+            let replayed_ids = (0..documents.row_count())
+                .map(|row| documents.with_entity_id(row, reader.as_ref(), &memory, |id| id.into_owned()).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(replayed_ids, ids.iter().map(|id| EntityId::Integer(*id)).collect::<Vec<_>>());
             assert_eq!(batch.column(0).is_valid(0), position != 1);
             assert_eq!(batch.column(3).is_valid(0), position == 1);
             let union = batch.column(2).as_union();
@@ -4882,7 +4718,7 @@ mod tests {
 
             assert_eq!(replay.operations.len(), 2);
             for (operation, expected) in replay.operations.iter().zip([expected, vec![Value::I64(9)]]) {
-                let Operation::PutReplayArrow { documents, .. } = operation else { panic!("Expected Arrow documents on replay"); };
+                let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else { panic!("Expected Arrow documents on replay"); };
                 let array = documents.array();
                 let (field, values) = document_column(array, "v").unwrap();
                 let actual = (0..array.len()).map(|row| read_value(field, values.as_ref(), row).unwrap()).collect::<Vec<_>>();
@@ -4998,7 +4834,7 @@ mod tests {
 
         assert_eq!(replay.operations.len(), 2);
         for (operation, expected) in replay.operations.iter().zip([Value::FixedSizeList(vec![Value::I64(-1), Value::I64(7)].into()), second]) {
-            let Operation::PutReplayArrow { documents, .. } = operation else { panic!("Expected Arrow replay"); };
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else { panic!("Expected Arrow replay"); };
             let (field, array) = document_column(documents.array(), "items").unwrap();
             assert_eq!(read_value(field, array.as_ref(), 0).unwrap(), expected);
         }
@@ -5154,7 +4990,7 @@ mod tests {
         let expected = [(true, false, Value::I64(7)), (false, true, Value::Utf8("text".into()))];
         assert_eq!(replay.operations.len(), expected.len());
         for (operation, (first, later, number)) in replay.operations.iter().zip(expected) {
-            let Operation::PutReplayArrow { documents, .. } = operation else {
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operation else {
                 panic!("Expected Arrow documents on replay");
             };
             let list = documents.array().column_by_name("items").unwrap().as_any().downcast_ref::<ListArray>().unwrap();
@@ -5178,7 +5014,7 @@ mod tests {
         ])))]);
         let source = SourceTransaction::new(vec![put(StructFields::from([("_id".to_owned(), Value::I64(1))])), put(quux)], SubmitOptions::default(), &memory).unwrap();
         let decoded = roundtrip(&source);
-        let Operation::PutReplayArrow { documents, .. } = &decoded.operations[0] else { panic!("put"); };
+        let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = &decoded.operations[0] else { panic!("put"); };
         let documents = documents.to_rows(true, &memory).unwrap();
         let utf8 = LogicalType::Scalar(ScalarType::Utf8);
         let expected = LogicalType::Struct(StructFields::from([
@@ -5211,18 +5047,18 @@ mod tests {
         let replayed = roundtrip(&decoded);
         for tx in [&decoded, &replayed] {
             let mut operations = tx.operations.iter();
-            let Operation::PutReplayArrow { documents, .. } = operations.next().unwrap() else { panic!("first put"); };
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operations.next().unwrap() else { panic!("first put"); };
             let documents = documents.to_rows(true, &memory).unwrap();
             assert_eq!(documents.columns(), ["z", "_id", "n", "b"]);
             assert_eq!(documents.rows()[0]["z"], Value::Utf8("last".into()));
             assert_eq!(documents.declared_types().unwrap()["n"], LogicalType::Null);
             assert!(!documents.rows()[0].contains_key("n"));
-            let Operation::PutReplayArrow { documents, .. } = operations.next().unwrap() else { panic!("second put"); };
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operations.next().unwrap() else { panic!("second put"); };
             let documents = documents.to_rows(true, &memory).unwrap();
             assert_eq!(documents.columns(), ["_id", "e"]);
             assert_eq!(documents.declared_types().unwrap()["e"], LogicalType::Null);
             assert!(!documents.rows()[0].contains_key("e"));
-            let Operation::PutReplayArrow { documents, .. } = operations.next().unwrap() else { panic!("third put"); };
+            let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = operations.next().unwrap() else { panic!("third put"); };
             let documents = documents.to_rows(true, &memory).unwrap();
             assert_eq!(documents.columns(), ["z", "_id", "n", "b"]);
             assert_eq!(documents.rows()[0]["z"], Value::I64(7));
@@ -5272,7 +5108,7 @@ mod tests {
         let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         let decoded = SourceTransaction::decode(&message, &memory).unwrap();
         assert_eq!(decoded.operations.len(), 100);
-        let Operation::PutReplayArrow { documents, .. } = &decoded.operations[99] else { panic!("Expected columnar decoded put"); };
+        let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Put, .. }) = &decoded.operations[99] else { panic!("Expected columnar decoded put"); };
         let documents = documents.to_rows(true, &memory).unwrap();
         assert_eq!(documents.columns().len(), 1001);
         assert_eq!(documents.rows()[0]["field_99_9"], Value::Utf8("value_99_9".into()));
@@ -5293,46 +5129,68 @@ mod tests {
     }
 
     #[test]
-    fn replay_iids_read_only_the_selected_list_position() {
-        use arrow_buffer::NullBuffer;
+    fn no_source_operation_carries_an_iid_column() {
+        let memory = budget();
+        let table = TableRef::new("public", "docs");
+        let documents = Documents::new(vec![StructFields::from([
+            ("_id".into(), Value::Utf8("doc".into())),
+            ("v".into(), Value::I64(1)),
+        ])], &memory).unwrap();
+        let ids = EntityIds::new(vec![EntityId::String("doc".into()), EntityId::Integer(2)], &memory).unwrap();
+        let owned = Documents::new(vec![StructFields::from([
+            ("_id".into(), Value::Utf8("fact".into())),
+            ("v".into(), Value::I64(1)),
+        ])], &memory).unwrap();
+        let source = SourceTransaction::new(vec![
+            TxOp::PutDocs { table: table.clone(), documents: documents.clone(), valid_from: None, valid_to: None },
+            TxOp::InsertDocs { table: table.clone(), documents: documents.clone(), valid_from: None, valid_to: None },
+            TxOp::PatchDocs { table: table.clone(), documents, valid_from: None, valid_to: None },
+            TxOp::DeleteDocs { table: table.clone(), ids: ids.clone(), valid_from: None, valid_to: None },
+            TxOp::EraseDocs { table, ids },
+            TxOp::OwnedInsertDocs { relation: rtdb_types::OwnedRelation::new("facts").unwrap(), documents: owned, valid_from: None, valid_to: None },
+        ], SubmitOptions::default(), &memory).unwrap();
 
-        let first = [1; 16];
-        let second = [2; 16];
-        let third = [3; 16];
-        let elements = Arc::new(Field::new("item", DataType::FixedSizeBinary(16), true));
-        let binary = FixedSizeBinaryArray::try_from_sparse_iter_with_size(
-            [Some(first.as_slice()), Some(second.as_slice()), Some(third.as_slice()), None].into_iter(), 16,
-        ).unwrap();
-        let lists = ListArray::new(elements, OffsetBuffer::new(vec![0, 1, 1, 1, 3, 4].into()),
-            Arc::new(binary), Some(NullBuffer::from(vec![true, false, true, true, true])));
-        let fields = vec![Field::new("iids", lists.data_type().clone(), true)].into();
-        let body = StructArray::new(fields, vec![Arc::new(lists)], None);
-        let body = body.slice(1, 4);
-        assert_eq!(read_iids(&body, 0).unwrap_err().message.as_deref(), Some("IIDs must be a list"));
-        assert!(read_iids(&body, 1).unwrap().is_empty());
-        assert_eq!(read_iids(&body, 2).unwrap(), vec![Iid(second), Iid(third)]);
-        assert!(read_iids(&body, 3).unwrap_err().message.as_deref().is_some_and(|message| message.contains("IID must be fixed-size binary")));
+        fn names(field: &Field, path: String, out: &mut Vec<String>) {
+            let path = format!("{path}/{}", field.name());
+            out.push(path.clone());
+            match field.data_type() {
+                DataType::Struct(fields) => fields.iter().for_each(|child| names(child, path.clone(), out)),
+                DataType::Union(fields, _) => fields.iter().for_each(|(_, child)| names(child, path.clone(), out)),
+                DataType::List(child) => names(child, path, out),
+                _ => (),
+            }
+        }
+        let batch = source.operation_batch(SourcePurpose::Log).unwrap();
+        let mut paths = Vec::new();
+        for field in batch.batch().schema().fields() { names(field, String::new(), &mut paths); }
+        assert!(paths.iter().all(|path| !path.ends_with("/iids")), "{paths:?}");
+        for leg in ["delete-docs", "erase-docs"] {
+            assert!(paths.iter().any(|path| path.ends_with(&format!("/{leg}/ids"))), "{leg} carries its ids: {paths:?}");
+        }
     }
 
     #[test]
-    fn replay_keeps_explicit_put_and_patch_iids_even_when_the_document_id_hash_differs() {
+    fn delete_and_erase_replay_the_submitted_ids() {
         let memory = budget();
-        let documents = Documents::new(vec![StructFields::from([
-            ("_id".into(), Value::Utf8("different-id".into())),
-            ("tags".into(), Value::Set(vec![Value::Utf8("open".into()), Value::Null])),
-            ("optional".into(), Value::Null),
-        ])], &memory).unwrap();
         let table = TableRef::new("public", "docs");
-        let iid = Iid([42; 16]);
-        assert_ne!(iid, EntityId::String("different-id".into()).iid());
-        let source = SourceTransaction::from_operations(vec![
-            Operation::PutIids { table: table.clone(), documents: documents.clone(), iids: vec![iid], valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)) },
-            Operation::PatchIids { table, documents, iids: vec![iid], valid_from: Some(Timestamp(30)), valid_to: None },
+        let submitted = vec![
+            EntityId::String("doc".into()),
+            EntityId::Keyword(rtdb_types::Keyword::from_name("places/doc")),
+            EntityId::Integer(-7),
+            EntityId::Uuid([9; 16]),
+        ];
+        let ids = EntityIds::new(submitted.clone(), &memory).unwrap();
+        let source = SourceTransaction::new(vec![
+            TxOp::DeleteDocs { table: table.clone(), ids: ids.clone(), valid_from: Some(Timestamp(10)), valid_to: None },
+            TxOp::EraseDocs { table, ids },
         ], SubmitOptions::default(), &memory).unwrap();
         let decoded = roundtrip(&source);
-        assert!(matches!(&decoded.operations[0], Operation::PutReplayArrow { iids: Some(iids), valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)), .. } if iids == &vec![iid]));
-        assert!(matches!(&decoded.operations[1], Operation::PatchArrowIids { iids, valid_from: Some(Timestamp(30)), valid_to: None, .. }
-            if iids == &vec![iid]));
+        let [Operation::Public(TxOp::DeleteDocs { ids: deleted, valid_from: Some(Timestamp(10)), valid_to: None, .. }),
+            Operation::Public(TxOp::EraseDocs { ids: erased, .. })] = decoded.operations.as_slice() else {
+            panic!("expected a delete and an erase");
+        };
+        assert_eq!(deleted.ids(), submitted.as_slice());
+        assert_eq!(erased.ids(), submitted.as_slice());
         assert_eq!(decoded.body_digest().unwrap(), source.body_digest().unwrap());
     }
 
@@ -5340,7 +5198,6 @@ mod tests {
     fn ordinary_document_receipts_ignore_arrow_leg_order_and_masked_list_bytes() {
         let memory = budget();
         let table = TableRef::new("public", "docs");
-        let iids = vec![Iid([11; 16]), Iid([22; 16])];
         let ids = [Value::I64(1), Value::I64(2)];
         let values = [Value::I64(42), Value::Utf8("second".into())];
         let numbers = Value::list(vec![Value::Null, Value::I64(5)]);
@@ -5371,16 +5228,16 @@ mod tests {
 
         for (row, columnar) in [
             (
-                Operation::InsertIids { table: table.clone(), documents: documents.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
-                Operation::InsertArrowIids { table: table.clone(), documents: arrow.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
+                Operation::Public(TxOp::InsertDocs { table: table.clone(), documents: documents.clone(), valid_from: from, valid_to: to }),
+                Operation::Public(TxOp::WriteArrowDocs { table: table.clone(), documents: arrow.clone(), write: ArrowDocumentWrite::Insert, valid_from: from, valid_to: to }),
             ),
             (
-                Operation::PutIids { table: table.clone(), documents: documents.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
-                Operation::PutReplayArrow { table: table.clone(), documents: arrow.clone(), iids: Some(iids.clone()), valid_from: from, valid_to: to },
+                Operation::Public(TxOp::PutDocs { table: table.clone(), documents: documents.clone(), valid_from: from, valid_to: to }),
+                Operation::Public(TxOp::WriteArrowDocs { table: table.clone(), documents: arrow.clone(), write: ArrowDocumentWrite::Put, valid_from: from, valid_to: to }),
             ),
             (
-                Operation::PatchIids { table: table.clone(), documents: documents.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
-                Operation::PatchArrowIids { table: table.clone(), documents: arrow.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
+                Operation::Public(TxOp::PatchDocs { table: table.clone(), documents: documents.clone(), valid_from: from, valid_to: to }),
+                Operation::Public(TxOp::WriteArrowDocs { table: table.clone(), documents: arrow.clone(), write: ArrowDocumentWrite::Patch, valid_from: from, valid_to: to }),
             ),
         ] {
             let row = operation(row);
@@ -5443,9 +5300,9 @@ mod tests {
         let row = SourceTransaction::from_operations(vec![Operation::Public(TxOp::PutDocs {
             table: table.clone(), documents: documents.to_rows(true, &memory).unwrap(), valid_from: None, valid_to: None,
         })], SubmitOptions::default(), &memory).unwrap();
-        let arrow = SourceTransaction::from_operations(vec![Operation::PutReplayArrow {
-            table, documents, iids: None, valid_from: None, valid_to: None,
-        }], SubmitOptions::default(), &memory).unwrap();
+        let arrow = SourceTransaction::from_operations(vec![Operation::Public(TxOp::WriteArrowDocs {
+            table, documents, write: ArrowDocumentWrite::Put, valid_from: None, valid_to: None,
+        })], SubmitOptions::default(), &memory).unwrap();
         assert_eq!(arrow.body_digest().unwrap(), row.body_digest().unwrap());
     }
 
@@ -5475,9 +5332,9 @@ mod tests {
             });
             let row_documents = documents.to_rows(true, &memory).unwrap();
             let row = SourceTransaction::from_operations(vec![from_rows(row_documents)], SubmitOptions::default(), &memory).unwrap();
-            let arrow = SourceTransaction::from_operations(vec![Operation::PutReplayArrow {
-                table: TableRef::new("public", "docs"), documents, iids: None, valid_from: None, valid_to: None,
-            }], SubmitOptions::default(), &memory).unwrap();
+            let arrow = SourceTransaction::from_operations(vec![Operation::Public(TxOp::WriteArrowDocs {
+                table: TableRef::new("public", "docs"), documents, write: ArrowDocumentWrite::Put, valid_from: None, valid_to: None,
+            })], SubmitOptions::default(), &memory).unwrap();
             assert_eq!(arrow.body_digest().unwrap(), row.body_digest().unwrap());
         }
     }
@@ -5517,7 +5374,7 @@ mod tests {
         let expected = document_id(&document, &memory).unwrap_err();
         let direct = arrow.missing_float_document_id(0, &memory).unwrap().unwrap();
         assert_eq!(direct, expected);
-        assert_eq!(arrow.iid(0, arrow.id_reader().unwrap().as_ref(), &memory).unwrap_err(), expected);
+        assert_eq!(arrow.with_entity_id(0, arrow.id_reader().unwrap().as_ref(), &memory, |_| ()).unwrap_err(), expected);
     }
 
     #[test]
@@ -5535,7 +5392,7 @@ mod tests {
         let arrow = owned_row_documents(&documents, &memory).unwrap();
         let expected = document_id(&document, &memory).unwrap_err();
         assert_eq!(arrow.missing_float_document_id(0, &memory).unwrap().unwrap(), expected);
-        assert_eq!(arrow.iid(0, arrow.id_reader().unwrap().as_ref(), &memory).unwrap_err(), expected);
+        assert_eq!(arrow.with_entity_id(0, arrow.id_reader().unwrap().as_ref(), &memory, |_| ()).unwrap_err(), expected);
     }
 
     #[test]
@@ -5545,22 +5402,20 @@ mod tests {
             StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))]),
             StructFields::from([("_id".into(), Value::I64(2))]),
         ], &memory).unwrap();
-        let iids = vec![Iid([1; 16]), Iid([2; 16])];
         let table = TableRef::new("public", "docs");
         let source = SourceTransaction::from_operations(vec![
-            Operation::InsertIids { table: table.clone(), documents, iids: iids.clone(), valid_from: Some(Timestamp(10)), valid_to: None },
+            Operation::Public(TxOp::InsertDocs { table: table.clone(), documents, valid_from: Some(Timestamp(10)), valid_to: None }),
         ], SubmitOptions::default(), &memory).unwrap();
         let decoded = roundtrip(&source);
-        let Operation::InsertArrowIids { documents, iids: decoded_iids, valid_from, valid_to, .. } = &decoded.operations[0]
+        let Operation::Public(TxOp::WriteArrowDocs { documents, write: ArrowDocumentWrite::Insert, valid_from, valid_to, .. }) = &decoded.operations[0]
         else { panic!("expected Arrow insert"); };
-        assert_eq!(decoded_iids, &iids);
         assert_eq!(*valid_from, Some(Timestamp(10)));
         assert_eq!(documents.array().len(), 2);
         let legacy = SourceTransaction::from_operations(vec![
-            Operation::InsertIids { table, documents: documents.to_rows(true, &memory).unwrap(), iids, valid_from: *valid_from, valid_to: *valid_to },
+            Operation::Public(TxOp::InsertDocs { table, documents: documents.to_rows(true, &memory).unwrap(), valid_from: *valid_from, valid_to: *valid_to }),
         ], SubmitOptions::default(), &memory).unwrap();
         assert_eq!(decoded.body_digest().unwrap(), legacy.body_digest().unwrap());
-        assert!(matches!(&roundtrip(&decoded).operations[0], Operation::InsertArrowIids { .. }));
+        assert!(matches!(&roundtrip(&decoded).operations[0], Operation::Public(TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Insert, .. })));
     }
 
     #[test]
@@ -5589,7 +5444,7 @@ mod tests {
         ], SubmitOptions::default(), &memory).unwrap();
         let replay = roundtrip(&source);
         for operation in &replay.operations {
-            let Operation::OwnedArrowIids { documents, .. } = operation else { panic!("expected retained Arrow replay"); };
+            let Operation::Public(TxOp::OwnedArrowDocs { documents, .. }) = operation else { panic!("expected retained Arrow replay"); };
             let Some(OwnedRowLayout::Recorded(presence)) = documents.owned_row_layout() else { panic!("expected exact presence"); };
             assert!(presence.fields[1].contains("v"));
             assert!(!presence.fields[2].contains("v"));
@@ -5637,12 +5492,11 @@ mod tests {
             StructFields::from([("_id".into(), Value::I64(2)), ("v".into(), Value::Null)]),
             StructFields::from([("_id".into(), Value::I64(3))]),
         ], &memory).unwrap();
-        let source = SourceTransaction::from_operations(vec![Operation::OwnedWriteIids {
-            create_only: true, relation: rtdb_types::OwnedRelation::new("vectors").unwrap(), documents,
-            iids: [1, 2, 3].map(|id| EntityId::Integer(id).iid()).to_vec(), valid_from: None, valid_to: None,
-        }], SubmitOptions::default(), &memory).unwrap();
+        let source = SourceTransaction::from_operations(vec![Operation::Public(TxOp::OwnedInsertDocs {
+            relation: rtdb_types::OwnedRelation::new("vectors").unwrap(), documents, valid_from: None, valid_to: None,
+        })], SubmitOptions::default(), &memory).unwrap();
         let replay = roundtrip(&source);
-        let Operation::OwnedArrowIids { documents, .. } = &replay.operations[0] else { panic!("expected retained Arrow replay"); };
+        let Operation::Public(TxOp::OwnedArrowDocs { documents, .. }) = &replay.operations[0] else { panic!("expected retained Arrow replay"); };
         let Some(OwnedRowLayout::Recorded(presence)) = documents.owned_row_layout() else { panic!("expected recorded fields"); };
         assert!(presence.fields[1].contains("v"));
         assert!(!presence.fields[2].contains("v"));
@@ -5695,7 +5549,7 @@ mod tests {
         let replay = roundtrip(&source);
         let footprint = source.landing_footprint().unwrap();
         for transaction in [&replay, &footprint] {
-            assert!(matches!(&transaction.operations[0], Operation::OwnedArrowIids { .. }));
+            assert!(matches!(&transaction.operations[0], Operation::Public(TxOp::OwnedArrowDocs { .. })));
             assert!(crate::hosted_control::proposal_landing_frontier_rows(&transaction.operations[0]).is_some());
         }
         assert_eq!(source.body_digest().unwrap(), replay.body_digest().unwrap());
@@ -5739,10 +5593,10 @@ mod tests {
             let replay = roundtrip(&source);
             assert_eq!(footprint.encode().unwrap().as_slice(), replay.encode().unwrap().as_slice());
             let [
-                Operation::OwnedArrowIids { documents, iids, valid_from: Some(Timestamp(10)), .. },
+                Operation::Public(TxOp::OwnedArrowDocs { documents, valid_from: Some(Timestamp(10)), .. }),
                 Operation::Public(TxOp::HostedConstraintRefusal),
             ] = footprint.operations.as_slice() else { panic!("expected the ordered landing footprint"); };
-            assert_eq!(iids[1], EntityId::String("second".into()).iid());
+            assert_eq!(documents.owned_id(1).unwrap(), EntityId::String("second".into()));
             let presence = documents.recorded_owned_fields().unwrap();
             assert!(presence[2].contains("item"));
             assert!(documents.array().fields()[1].is_nullable());
@@ -5801,9 +5655,9 @@ mod tests {
         assert_eq!(footprint.encode().unwrap().as_slice(), replay.encode().unwrap().as_slice());
         assert_eq!(footprint.body_digest().unwrap(), replay.body_digest().unwrap());
         let [
-            Operation::OwnedArrowIids {
+            Operation::Public(TxOp::OwnedArrowDocs {
                 documents, valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)), ..
-            },
+            }),
             Operation::Public(TxOp::HostedConstraintRefusal),
         ] = footprint.operations.as_slice() else { panic!("expected the ordered landing footprint"); };
         let array = documents.array();
@@ -5851,7 +5705,7 @@ mod tests {
         let footprint = source.landing_footprint().unwrap();
         for footprint in [footprint, replay.landing_footprint().unwrap()] {
             assert_eq!(footprint.encode().unwrap().as_slice(), replay.encode().unwrap().as_slice());
-            let Operation::OwnedArrowIids { documents, .. } = &footprint.operations[0] else {
+            let Operation::Public(TxOp::OwnedArrowDocs { documents, .. }) = &footprint.operations[0] else {
                 panic!("expected the retained run-end payload");
             };
             let runs = documents.array().column(1).as_any().downcast_ref::<RunArray<Int16Type>>().unwrap();
@@ -5996,7 +5850,7 @@ mod tests {
             });
             assert_eq!(arrow.encode().unwrap().as_slice(), rows.encode().unwrap().as_slice());
             assert_eq!(arrow.body_digest().unwrap(), rows.body_digest().unwrap());
-            assert!(matches!(&roundtrip(&arrow).operations[0], Operation::OwnedArrowIids { documents, .. }
+            assert!(matches!(&roundtrip(&arrow).operations[0], Operation::Public(TxOp::OwnedArrowDocs { documents, .. })
                 if matches!(documents.owned_row_layout(), Some(OwnedRowLayout::Recorded(_)))));
         }
     }
@@ -6037,7 +5891,7 @@ mod tests {
         let arrow = source(TxOp::OwnedArrowDocs { relation, documents, create_only: true, valid_from: None, valid_to: None });
         assert_eq!(arrow.encode().unwrap().as_slice(), rows.encode().unwrap().as_slice());
         assert_eq!(arrow.body_digest().unwrap(), rows.body_digest().unwrap());
-        assert!(matches!(roundtrip(&rows).operations.as_slice(), [Operation::OwnedArrowIids { .. }]));
+        assert!(matches!(roundtrip(&rows).operations.as_slice(), [Operation::Public(TxOp::OwnedArrowDocs { .. })]));
     }
 
     #[test]
@@ -6069,44 +5923,6 @@ mod tests {
         let typed = source(TxOp::OwnedArrowDocs { relation, documents, create_only: true, valid_from: None, valid_to: None });
         assert_eq!(baseline.encode().unwrap().as_slice(), typed.encode().unwrap().as_slice());
         assert_eq!(baseline.body_digest().unwrap(), typed.body_digest().unwrap());
-    }
-
-    #[test]
-    fn replay_rejects_a_put_without_an_iid_list() {
-        let memory = budget();
-        let table = TableRef::new("public", "docs");
-        let source = SourceTransaction::new(vec![TxOp::PutDocs {
-            table,
-            documents: Documents::new(vec![StructFields::from([("_id".into(), Value::Utf8("doc".into())), ("v".into(), Value::I64(2))])], &memory).unwrap(),
-            valid_from: None,
-            valid_to: None,
-        }], SubmitOptions::default(), &memory).unwrap();
-        let mut message = SourceMessage::decode(source.encode().unwrap().as_slice()).unwrap().unwrap();
-        let SourceMessage::Protobuf(SourceBody::Tx(tx)) = &mut message else { panic!("Expected a transaction envelope"); };
-        let pages = crate::ipc::decode(tx.tx_ops.as_ref().unwrap(), &memory).unwrap();
-        let batch = pages[0].batch();
-        let operations = batch.column(0).as_union();
-        let tag = operations.type_id(0);
-        let put = operations.child(tag).as_struct();
-        let fields = put.fields().iter().map(|field| {
-            if field.name() == "iids" { Arc::new(Field::new("iids", DataType::Null, true)) }
-            else { Arc::clone(field) }
-        }).collect::<Vec<_>>();
-        let columns = put.fields().iter().zip(put.columns()).map(|(field, column)| {
-            if field.name() == "iids" { Arc::new(arrow_array::NullArray::new(1)) as ArrayRef }
-            else { Arc::clone(column) }
-        }).collect::<Vec<_>>();
-        let body = Arc::new(StructArray::new(fields.into(), columns, None));
-        let fields = UnionFields::try_new([tag], [Field::new("put-docs", body.data_type().clone(), false)]).unwrap();
-        let operations = Arc::new(UnionArray::try_new(fields, vec![tag].into(), Some(vec![0i32].into()), vec![body]).unwrap());
-        let schema = Arc::new(Schema::new(vec![batch.schema_ref().field(0).clone().with_data_type(operations.data_type().clone())]));
-        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![operations]).unwrap();
-        tx.tx_ops = Some(crate::ipc::encode(&schema, [&batch], &memory).unwrap().into_bytes());
-        let Err(error) = SourceTransaction::decode(&message, &memory) else {
-            panic!("replayed a put without an IID list");
-        };
-        assert_eq!(error.code, "rtdb.tx/invalid-source-transaction");
-        assert_eq!(error.message.as_deref(), Some("IIDs must be a list"));
     }
 
     #[test]
@@ -6200,14 +6016,13 @@ mod tests {
                 assert!(gather_document_column(&target, &ty, &selected, &MemoryBudget::new(0))
                     .unwrap_err().is(rtdb_types::AnomalyKind::ResourceExhausted));
             }
-            let iids = (1..=length).map(|id| EntityId::Integer(id as i64).iid()).collect::<Vec<_>>();
             let table = TableRef::new("public", "docs");
-            let actual = SourceTransaction::from_operations(vec![Operation::PatchArrowIids {
-                table: table.clone(), documents: arrow, iids: iids.clone(), valid_from: None, valid_to: None,
-            }], SubmitOptions::default(), &memory).unwrap();
-            let expected = SourceTransaction::from_operations(vec![Operation::PatchIids {
-                table, documents: rows, iids, valid_from: None, valid_to: None,
-            }], SubmitOptions::default(), &memory).unwrap();
+            let actual = SourceTransaction::from_operations(vec![Operation::Public(TxOp::WriteArrowDocs {
+                table: table.clone(), documents: arrow, write: ArrowDocumentWrite::Patch, valid_from: None, valid_to: None,
+            })], SubmitOptions::default(), &memory).unwrap();
+            let expected = SourceTransaction::from_operations(vec![Operation::Public(TxOp::PatchDocs {
+                table, documents: rows, valid_from: None, valid_to: None,
+            })], SubmitOptions::default(), &memory).unwrap();
             let receipt_ipc = |source: &SourceTransaction| {
                 let batch = source.operation_batch(SourcePurpose::Receipt).unwrap();
                 crate::ipc::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap()
@@ -6337,14 +6152,13 @@ mod tests {
             let layout = DecodedDocumentLayout::new(array.fields(), &memory).unwrap();
             let arrow = ArrowDocuments::from_source(&array, layout, array.get_array_memory_size(), &memory).unwrap().unwrap();
             let rows = arrow.to_rows(false, &memory).unwrap();
-            let iids = (0..length).map(|row| EntityId::Integer(row as i64).iid()).collect::<Vec<_>>();
             let table = TableRef::new("public", "docs");
-            let actual = SourceTransaction::from_operations(vec![Operation::PatchArrowIids {
-                table: table.clone(), documents: arrow, iids: iids.clone(), valid_from: None, valid_to: None,
-            }], SubmitOptions::default(), &memory).unwrap();
-            let expected = SourceTransaction::from_operations(vec![Operation::PatchIids {
-                table, documents: rows, iids, valid_from: None, valid_to: None,
-            }], SubmitOptions::default(), &memory).unwrap();
+            let actual = SourceTransaction::from_operations(vec![Operation::Public(TxOp::WriteArrowDocs {
+                table: table.clone(), documents: arrow, write: ArrowDocumentWrite::Patch, valid_from: None, valid_to: None,
+            })], SubmitOptions::default(), &memory).unwrap();
+            let expected = SourceTransaction::from_operations(vec![Operation::Public(TxOp::PatchDocs {
+                table, documents: rows, valid_from: None, valid_to: None,
+            })], SubmitOptions::default(), &memory).unwrap();
             assert_eq!(actual.body_digest().unwrap(), expected.body_digest().unwrap());
         }
     }

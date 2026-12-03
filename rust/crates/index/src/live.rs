@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{
-    ArrowCell, BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch, copy_event_cells,
+    ArrowCell, BatchBuilder, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch, copy_event_cells,
     estimate_event_copy_cell_bytes, estimate_read_value_bytes, event_relayout_bound, from_field,
     read_entity_id, read_execution_value, relayout_event_column, to_field,
 };
@@ -1598,6 +1598,10 @@ struct DirectArchiveEffect {
     staged: bool,
 }
 
+/// The IID a transaction stores `id` under in `table`; the one place a written entity ID becomes an IID.
+/// `table` is unused until the derivation is keyed by lineage and table.
+pub fn entity_iid(_table: &TableRef, id: EntityIdRef<'_>) -> Iid { id.iid() }
+
 pub struct TransactionBuffer {
     base: Snapshot,
     tx_key: TransactionKey,
@@ -1716,13 +1720,15 @@ impl TransactionBuffer {
 
     pub fn put(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
         let id = document.get("_id").ok_or_else(|| invalid("Put document has no _id"))?.entity_id()?;
-        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: id.iid(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
+        let iid = entity_iid(&table, (&id).into());
+        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }
     pub fn delete(&mut self, table: TableRef, id: &EntityId, valid_time: Interval) -> Result<()> {
-        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: id.iid(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
+        let iid = entity_iid(&table, id.into());
+        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
     }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
-        self.erase_iid(&table, id.iid())
+        self.erase_iid(&table, entity_iid(&table, id.into()))
     }
     pub fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
         self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)

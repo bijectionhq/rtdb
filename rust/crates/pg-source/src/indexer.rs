@@ -3,10 +3,10 @@ use arrow_array::{RecordBatch, cast::AsArray, types::{
     TimestampSecondType, TimestampMillisecondType, TimestampMicrosecondType, TimestampNanosecondType,
 }};
 use arrow_schema::DataType;
-use rtdb_columnar::{ArrowCell, MemoryBudget, read_entity_id};
+use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, read_entity_id};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_tx::{OpenTransaction, TransactionWriter, WriterResult};
-use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp, Value};
+use rtdb_tx::{OpenTransaction, TransactionWriter, WriterResult, entity_iid};
+use rtdb_types::{Anomaly, EventHeader, EventOp, Interval, Result, TableRef, Timestamp, Value};
 use std::sync::Arc;
 use crate::{ArrowChanges, ArrowPgTransaction, PgTransaction, RowKind, decoder::DecodedTransaction};
 
@@ -41,7 +41,8 @@ impl PgIndexer for DirectMirror {
                 }
                 RowKind::Delete => (Interval::new(system_from, Timestamp::MAX)?, StoredOperation::Delete),
             };
-            target.append(operation.table.clone(), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: id.iid(), system_from, valid_time, operation: operation_value, recency: None })?;
+            let iid = entity_iid(&operation.table, (&id).into());
+            target.append(operation.table.clone(), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time, operation: operation_value, recency: None })?;
             if index % 64 == 63 { tokio::task::yield_now().await; }
         }
         Ok(())
@@ -73,7 +74,7 @@ async fn index_arrow_runs<'a>(
                 let mut headers = Vec::with_capacity(rows.len());
                 let mut failure = None;
                 for row in rows.clone() {
-                    let header = put_header(batch, row, id, from, to, system_from, &missing);
+                    let header = put_header(&operation.table, batch, row, id, from, to, system_from, &missing);
                     match header {
                         Ok(header) => headers.push(header),
                         Err(error) => { failure = Some(error); break; }
@@ -94,8 +95,8 @@ async fn index_arrow_runs<'a>(
             RowKind::Delete => {
                 for start in rows.clone().step_by(64) {
                     let len = (rows.end - start).min(64);
-                    let iids = (start..start + len).map(|row| cell_iid(cell(batch, id, row))?.ok_or_else(&missing));
-                    target.append_arrow_deletes(&operation.table, iids)?;
+                    let ids = (start..start + len).map(|row| cell_id(cell(batch, id, row))?.ok_or_else(&missing));
+                    target.append_arrow_deletes(&operation.table, ids)?;
                     if len == 64 { tokio::task::yield_now().await; }
                 }
             }
@@ -113,21 +114,21 @@ fn missing_id(table: &TableRef, kind: RowKind) -> Anomaly {
     Anomaly::incorrect("xtdb.postgres/missing-id", format!("Missing '_id' {operation} {}.{}", table.schema, table.table))
 }
 
-fn cell_iid(cell: ArrowCell<'_>) -> Result<Option<Iid>> {
+fn cell_id(cell: ArrowCell<'_>) -> Result<Option<EntityIdRef<'_>>> {
     let cell = cell.physical()?;
     if cell.is_null()? { return Ok(None); }
     if matches!(cell.field.data_type(), DataType::Date32 | DataType::Date64) {
         return Err(Anomaly::invalid_entity_id("Invalid ID type: java.time.LocalDate")
             .with_context("type", "java.time.LocalDate".into()));
     }
-    Ok(Some(read_entity_id(cell.field, cell.array, cell.row)?.iid()))
+    Ok(Some(read_entity_id(cell.field, cell.array, cell.row)?))
 }
 
 fn put_header(
-    batch: &RecordBatch, row: usize, id: usize, from: Option<usize>, to: Option<usize>, system_from: Timestamp,
+    table: &TableRef, batch: &RecordBatch, row: usize, id: usize, from: Option<usize>, to: Option<usize>, system_from: Timestamp,
     missing: impl FnOnce() -> Anomaly,
 ) -> Result<EventHeader> {
-    let iid = cell_iid(cell(batch, id, row))?.ok_or_else(missing)?;
+    let iid = entity_iid(table, cell_id(cell(batch, id, row))?.ok_or_else(missing)?);
     let lower = from.map(|column| valid_time_cell(cell(batch, column, row), "_valid_from")).transpose()?.flatten();
     let upper = to.map(|column| valid_time_cell(cell(batch, column, row), "_valid_to")).transpose()?.flatten();
     if upper.is_some() && lower.is_none() {
@@ -195,7 +196,7 @@ mod tests {
         let field = Field::new("_id", DataType::Int32, true);
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(Int32Array::from(vec![None::<i32>]))]).unwrap();
         let table = TableRef::new("public", "docs");
-        let error = put_header(&batch, 0, 0, None, None, Timestamp(1), || missing_id(&table, RowKind::Put)).unwrap_err();
+        let error = put_header(&table, &batch, 0, 0, None, None, Timestamp(1), || missing_id(&table, RowKind::Put)).unwrap_err();
         assert_eq!(error.code, "xtdb.postgres/missing-id");
         assert_eq!(error.message.as_deref(), Some("Missing '_id' in row from public.docs"));
     }
@@ -212,8 +213,8 @@ mod tests {
             let field = rtdb_columnar::to_field("_id", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value)).unwrap();
             let cell = ArrowCell { field: &field, array: array.as_ref(), row: 0 };
-            let expected = match value { Value::Null => Ok(None), _ => value.entity_id().map(|id| Some(id.iid())) };
-            assert_eq!(cell_iid(cell), expected);
+            let expected = match value { Value::Null => Ok(None), _ => value.entity_id().map(Some) };
+            assert_eq!(cell_id(cell).map(|id| id.map(EntityIdRef::into_owned)), expected);
         }
         let values = [
             Value::Timestamp { value: -1, unit: TimeUnit::Nanosecond, timezone: Some("UTC".into()) },

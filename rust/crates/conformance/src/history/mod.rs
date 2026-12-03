@@ -3,7 +3,6 @@ mod support;
 pub(crate) mod as_of_erase;
 pub mod mixed_iid;
 pub mod parser_wire;
-#[cfg(test)] mod noncanonical_iid;
 pub mod recovery;
 
 use rtdb_columnar::read_value;

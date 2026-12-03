@@ -684,16 +684,15 @@ variant TxMessage : SourceMessage {
     -- A coalesced plain scalar argument column can expand a compatible run-end chunk by Arrow position when its canonical target is unencoded.
     -- Compatible temporal SQL arguments keep their stored unit, value and zone label when aligned into the canonical source stream.
     -- SQL source replay binds Arrow argument rows by position and reads a scalar parameter when evaluation reaches it.
-    -- Source encoding writes IID lists from their fixed-size bytes.
-    -- JVM DeleteDocs and EraseDocs derive IIDs from compatible scalar cells and canonical dense unions in the submitted ID order.
-    -- During IID derivation, an invalid ID reports the first reached logical value before source append.
-    -- Source replay requires the recorded IID list and reads the selected position directly from compatible Arrow lists.
+    -- A source operation carries entity IDs and never IIDs: documents carry their `_id`, and delete and erase operations carry an `ids` list in the submitted order.
+    -- Only the resolver derives an IID, from the table and the entity ID, through one derivation shared by every write path.
+    -- An invalid ID is refused with the first reached logical value before source append.
     -- Source replay validates fixed-range binary and text bounds from the selected child positions.
     -- Replica replay can validate hosted control and world inventories from selected UTF-8 child positions.
-    -- PATCH replay binds compatible document and IID vectors to the mutation plan as one list of records.
+    -- PATCH replay binds compatible document vectors, with the IIDs the resolver derives from their IDs, to the mutation plan as one list of records.
     -- Put and create-only insert replay retain their Arrow document vectors.
     -- Governed Arrow writes fill acceptance-relative binary slots during staging and give the filled buffers to their selected Arrow columns.
-    -- For an Arrow document, source encoding and replay derive any required IID from its active typed ID cell.
+    -- For an Arrow document, source encoding validates its active typed ID cell and the resolver derives the IID from that cell.
     -- A supported ID borrows its selected payload under the source buffer's reservation.
     -- A missing ID reports the original document in its error context.
     -- A static INSERT from compatible positional Arrow batches projects Arrow arguments into source document vectors in upload order, including supported lists and structs.
@@ -719,7 +718,7 @@ variant TxMessage : SourceMessage {
     -- An ADBC bind with multiple Arrow pages and one document schema submits them in one transaction in page order.
     -- Compatible clear Root writes replay their Arrow document columns with exact field presence and complete identity.
     -- Owned source operations select a row or Arrow layout explicitly and record the names of fields present in each document.
-    -- Replay uses that field list with the recorded IID and retains the Arrow columns for compatible Root, publication, and World shadow rows.
+    -- Replay uses that field list with each document's ID and retains the Arrow columns for compatible Root, publication, and World shadow rows.
     -- The private Original World replay operand carries complete typed handles for copied shadows and keeps their original assertion positions.
     -- The row-layout source writer derives compatible structured document types from selected Arrow cells and aligns dense union tags to the source schema.
     -- It preserves the canonical union padding beneath null parent cells.
@@ -782,7 +781,7 @@ variant TxMessage : SourceMessage {
     -- Execution of the assertion aborts the transaction before any user operation.
     -- A document union leg retains columns in their first encounter order across document operations for the same table and mutation kind.
     -- JVM staging derives IIDs from compatible Arrow ID cells using the submitted identity's canonical bytes.
-    -- A staged JVM put with a supplied IID copies that IID as given.
+    -- A staged JVM put with a server-derived IID copies that IID as given.
     -- system_time is the caller's requested system time, for an initial backfill; see AdmitSuppliedSystemTime.
     system_time: Timestamp?
     default_tz: ZoneId               -- always present

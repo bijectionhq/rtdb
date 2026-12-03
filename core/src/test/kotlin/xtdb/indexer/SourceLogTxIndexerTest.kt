@@ -18,7 +18,6 @@ import xtdb.api.error.Anomaly.Companion.wrapAnomaly
 import xtdb.api.error.Fault
 import xtdb.api.tx.OpenTx
 import xtdb.api.tx.TxIndexer.TxResult
-import xtdb.arrow.IID_TYPE
 import xtdb.arrow.LIST_TYPE
 import xtdb.arrow.Relation
 import xtdb.arrow.STRUCT_TYPE
@@ -63,9 +62,7 @@ class SourceLogTxIndexerTest {
                         if (leadingErase) {
                             val erase = ops.vectorFor("erase-docs", STRUCT_TYPE, false)
                             erase.vectorFor("table", UTF8_TYPE, false).writeObject("public/docs")
-                            val iids = erase.vectorFor("iids", LIST_TYPE, false)
-                            iids.getListElements(IID_TYPE, false)
-                            iids.endList()
+                            erase.vectorFor("ids", LIST_TYPE, false).writeObject(emptyList<Any>())
                             erase.endStruct()
                             source.endRow()
                         }

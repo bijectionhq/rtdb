@@ -608,13 +608,16 @@ impl ArrowDocuments {
         Documents::read_arrow(&self.array, Arc::clone(&self.layout), omit_nulls, memory)
     }
 
-    pub(crate) fn iid(&self, row: usize, reader: Option<&(usize, ColumnReader)>, memory: &Arc<MemoryBudget>) -> Result<rtdb_types::Iid> {
+    pub(crate) fn with_entity_id<T>(
+        &self, row: usize, reader: Option<&(usize, ColumnReader)>, memory: &Arc<MemoryBudget>,
+        visit: impl FnOnce(rtdb_columnar::EntityIdRef<'_>) -> T,
+    ) -> Result<T> {
         if let Some((index, reader)) = reader {
             let column = self.array.column(*index);
             if column.data_type() != &DataType::Null && column.is_valid(row) {
-                if let Some(id) = reader.borrow_entity_id(column.as_ref(), row) { return Ok(id.iid()); }
+                if let Some(id) = reader.borrow_entity_id(column.as_ref(), row) { return Ok(visit(id)); }
                 let _scratch = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(&self.array.fields()[*index], column.as_ref(), row)?)?;
-                if let Some(id) = reader.read_entity_id(column.as_ref(), row)? { return Ok(id.iid()); }
+                if let Some(id) = reader.read_entity_id(column.as_ref(), row)? { return Ok(visit(id)); }
             }
         }
         if let Ok(Some(error)) = self.missing_float_document_id(row, memory) {
@@ -622,7 +625,7 @@ impl ArrowDocuments {
         }
         let slice = self.array.slice(row, 1);
         let rows = Documents::read_arrow(&slice, Arc::clone(&self.layout), false, memory)?;
-        crate::source::document_id(&rows.rows()[0], memory).map(|id| id.iid())
+        crate::source::document_id(&rows.rows()[0], memory).map(|id| visit((&id).into()))
     }
 
     pub(crate) fn missing_float_document_id(&self, row: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Anomaly>> {
@@ -1738,7 +1741,7 @@ pub struct OwnedClockSlot {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum ArrowDocumentWrite { Put, Patch }
+pub enum ArrowDocumentWrite { Put, Insert, Patch }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]

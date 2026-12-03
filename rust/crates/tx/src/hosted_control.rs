@@ -682,7 +682,6 @@ pub(crate) fn hosted_root_world_reads(operations: &[crate::source::Operation]) -
             Operation::Public(TxOp::OwnedCheck { relation, .. } | TxOp::OwnedCheckRange { relation, .. }
                 | TxOp::OwnedCheckCapacity { relation, .. } | TxOp::OwnedInsertDocs { relation, .. }
                 | TxOp::OwnedReplaceDocs { relation, .. } | TxOp::OwnedArrowDocs { relation, .. } | TxOp::OwnedDelete { relation, .. })
-            | Operation::OwnedWriteIids { relation, .. } | Operation::OwnedArrowIids { relation, .. }
                 if relation.world().is_none() && !relation.is_world_catalog() => None,
             _ => return false,
         };
@@ -2128,10 +2127,7 @@ pub(crate) fn owned_document_write(operation: &crate::source::Operation) -> Opti
             (relation, OwnedDocumentPage::Rows(documents), valid_from, valid_to, false),
         Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from, valid_to }) =>
             (relation, OwnedDocumentPage::Rows(documents), valid_from, valid_to, true),
-        Operation::OwnedWriteIids { relation, documents, valid_from, valid_to, create_only, .. } =>
-            (relation, OwnedDocumentPage::Rows(documents), valid_from, valid_to, *create_only),
-        Operation::Public(TxOp::OwnedArrowDocs { relation, documents, valid_from, valid_to, create_only })
-        | Operation::OwnedArrowIids { relation, documents, valid_from, valid_to, create_only, .. } =>
+        Operation::Public(TxOp::OwnedArrowDocs { relation, documents, valid_from, valid_to, create_only }) =>
             (relation, OwnedDocumentPage::Arrow(documents), valid_from, valid_to, *create_only),
         _ => return None,
     };
@@ -2324,7 +2320,6 @@ pub(crate) fn source_public_root_version_marker(op: &crate::source::Operation) -
     use crate::{TxOp, source::Operation};
     matches!(op,
         Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to })
-        | Operation::OwnedWriteIids { relation, documents, valid_from, valid_to, create_only: false, .. }
         if public_version_marker(relation, documents, *valid_from, *valid_to))
 }
 
@@ -2337,7 +2332,6 @@ pub(crate) fn root_partition_frontier_rows(op: &crate::source::Operation) -> Opt
     use crate::{TxOp, source::Operation};
     match op {
         Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to })
-        | Operation::OwnedWriteIids { relation, documents, valid_from, valid_to, create_only: false, .. }
             if partition_frontier_rows(relation, documents, *valid_from, *valid_to) => Some(documents),
         _ => None,
     }
@@ -2414,11 +2408,9 @@ pub fn proposal_landing_write_rows(op: &crate::TxOp) -> Option<usize> {
 pub(crate) fn proposal_landing_frontier_rows(op: &crate::source::Operation) -> Option<OwnedDocumentPage<'_>> {
     use crate::{TxOp, source::Operation};
     let (relation, documents, from, to) = match op {
-        Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to })
-        | Operation::OwnedWriteIids { relation, documents, valid_from, valid_to, create_only: false, .. } =>
+        Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to }) =>
             (relation, OwnedDocumentPage::Rows(documents), valid_from, valid_to),
-        Operation::Public(TxOp::OwnedArrowDocs { relation, documents, valid_from, valid_to, create_only: false })
-        | Operation::OwnedArrowIids { relation, documents, valid_from, valid_to, create_only: false, .. } =>
+        Operation::Public(TxOp::OwnedArrowDocs { relation, documents, valid_from, valid_to, create_only: false }) =>
             (relation, OwnedDocumentPage::Arrow(documents), valid_from, valid_to),
         _ => return None,
     };
@@ -2529,7 +2521,6 @@ pub(crate) fn hosted_proposal_land(
             Operation::Public(TxOp::OwnedDeadline { .. } | TxOp::OwnedCheckWorldScope { .. }
                 | TxOp::OwnedCheck { .. } | TxOp::OwnedCheckRange { .. } | TxOp::OwnedCheckCapacity { .. } | TxOp::OwnedCheckWorldPurge { .. }) => (),
             Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to })
-            | Operation::OwnedWriteIids { relation, documents, valid_from, valid_to, create_only: false, .. }
                 if relation.is_root_data() && !close && !documents.rows().is_empty() =>
             {
                 let extent = match (valid_from, valid_to) {
@@ -2553,7 +2544,6 @@ pub(crate) fn hosted_proposal_land(
                 }
             }
             Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from: None, valid_to: None })
-            | Operation::OwnedWriteIids { relation, documents, valid_from: None, valid_to: None, create_only: true, .. }
                 if relation.is_root_data() && !close && !documents.rows().is_empty() =>
             {
                 for row in documents.rows() {
@@ -2566,7 +2556,6 @@ pub(crate) fn hosted_proposal_land(
                 }
             }
             Operation::Public(TxOp::OwnedArrowDocs { relation, documents, valid_from, valid_to, create_only })
-            | Operation::OwnedArrowIids { relation, documents, valid_from, valid_to, create_only, .. }
                 if relation.is_root_data() && !close && documents.row_count() != 0 =>
             {
                 let extent = match (valid_from, valid_to) {

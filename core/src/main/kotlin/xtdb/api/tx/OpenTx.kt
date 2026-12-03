@@ -427,7 +427,7 @@ class OpenTx
      *
      * Rows are written column-by-column into a shared relation.
      *
-     * [writePut] / [writeDelete] / [writeErase] — and the batch [writePuts] / [writeDeletes] / [writeErases] /
+     * [writePut] / [writeDelete] / [writeErase] — and the batch [writePuts] / [writeDeletes] / [writeErases] / [writeErasesById] /
      * [patchDocs] — wrap this protocol for callers that don't need the column-level (zero-alloc) control.
      *
      * If you elect to write the values directly, each op must have exactly one value written to each of the columns:
@@ -590,7 +590,7 @@ class OpenTx
         }
 
         /**
-         * Batch delete: deletes every row in [rel] (keyed by `_iid`).
+         * Batch delete: deletes every row in [rel], keyed by its `_iid` column or, failing that, its `_id` column.
          *
          * Per-row valid times come from the rel's `_valid_from` / `_valid_to` columns when present and non-null;
          * otherwise the [defaultValidFromMicros] / [defaultValidToMicros] defaults apply.
@@ -603,7 +603,15 @@ class OpenTx
             val rowCount = rel.rowCount
             if (rowCount == 0) return
 
-            iidVec.append(rel.vectorFor("_iid"))
+            val iidRdr = rel.vectorForOrNull("_iid")
+
+            if (iidRdr != null) {
+                iidVec.append(iidRdr)
+            } else {
+                val idRdr = rel["_id"]
+
+                repeat(rowCount) { idx -> idRdr.writeIid(idx, iidVec) }
+            }
 
             val vfRdr = rel.vectorForOrNull("_valid_from")
             val vtRdr = rel.vectorForOrNull("_valid_to")
@@ -664,6 +672,18 @@ class OpenTx
             if (rowCount == 0) return
 
             iidVec.append(iids)
+            repeat(rowCount) { writeValidTimeMicros(MIN_LONG, MAX_LONG) }
+            endErases(rowCount)
+        }
+
+        /**
+         * Batch erase: erases every entity in [ids] across all valid time.
+         */
+        fun writeErasesById(ids: VectorReader) {
+            val rowCount = ids.valueCount
+            if (rowCount == 0) return
+
+            repeat(rowCount) { idx -> ids.writeIid(idx, iidVec) }
             repeat(rowCount) { writeValidTimeMicros(MIN_LONG, MAX_LONG) }
             endErases(rowCount)
         }

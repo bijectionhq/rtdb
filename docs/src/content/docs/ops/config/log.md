@@ -5,6 +5,16 @@ title: Log
 <details>
 <summary>Changelog (last updated v2.3.0)</summary>
 
+v2.3.0: transaction records carry IDs, not IIDs (breaking)
+
+: Source log transaction records identify each entity by its ID alone — see [Transaction records](#transaction-records).
+
+  Previously each put and patch record also carried the IIDs the submitting node had derived from its documents, and delete and erase records carried IIDs instead of IDs.
+  Only the indexing leader derives IIDs now, so the derivation can change without changing what is written to the log.
+
+  This breaks the source log format in both directions: this version can't replay a transaction record written by an earlier version, and an earlier version can't replay one written by this version.
+  To upgrade, stop submitting transactions, wait until every submitted transaction has been indexed, then upgrade all nodes together.
+
 v2.3.0: no log compatibility with XTDB
 
 : RTDB logs and XTDB logs can't be followed by the other engine — see [Log compatibility with XTDB](#log-compatibility-with-xtdb).
@@ -135,6 +145,12 @@ When applying a new epoch:
 Once restarted, nodes will begin writing to the new log generation, and prior log history will be disregarded.
 
 :::
+
+## Transaction records (v2.3.0+)
+
+A transaction record on the source log identifies each document by its ID.
+Puts, inserts and patches carry their documents with each document's `_id`, and deletes and erases carry the list of IDs to remove.
+The indexing leader alone maps an ID to the IID that keys it in the index.
 
 ## Log compatibility with XTDB
 

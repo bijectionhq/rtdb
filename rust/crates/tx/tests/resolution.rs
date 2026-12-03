@@ -2458,3 +2458,43 @@ async fn resolver_stages_erase_docs_as_one_event_per_iid() {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(actual, expected);
 }
+
+#[tokio::test]
+async fn a_submitted_delete_or_erase_by_id_removes_the_entity() {
+    use rtdb_format::envelope::SourceMessage;
+    use rtdb_types::{EntityId, Keyword};
+
+    let context = context();
+    let state = PartitionState::empty(Default::default()).unwrap();
+    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
+    let ids = [EntityId::String("a".into()), EntityId::Keyword(Keyword::from_name("b")), EntityId::Integer(3)];
+    let submitted = |ops| {
+        let encoded = request(ops, &context).encode().unwrap();
+        SourceTransaction::decode(&SourceMessage::decode(encoded.as_slice()).unwrap().unwrap(), &context.memory).unwrap()
+    };
+    let documents = Documents::new(ids.iter().map(|id| StructFields::from([("_id".into(), id.as_value())])).collect(), &context.memory).unwrap();
+    let removals = vec![
+        TxOp::DeleteDocs { table: table(), ids: EntityIds::new(ids[..1].to_vec(), &context.memory).unwrap(), valid_from: None, valid_to: None },
+        TxOp::EraseDocs { table: table(), ids: EntityIds::new(ids[1..2].to_vec(), &context.memory).unwrap() },
+    ];
+    let check = sql("ASSERT (SELECT COUNT(*) FROM docs) = 1 AND (SELECT _id FROM docs) = 3");
+    for (position, ops) in [
+        vec![TxOp::PutDocs { table: table(), documents, valid_from: None, valid_to: None }],
+        removals,
+        vec![check],
+    ].into_iter().enumerate() {
+        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(position as u64), SourcePosition(position as i64),
+            Timestamp(100 + position as i64), submitted(ops), &context).await.unwrap();
+        assert!(resolved.result().committed(), "position {position}: {:?}", resolved.result().error());
+        if position == 1 {
+            let batch = resolved.writes().tables()[&table()].batch().unwrap();
+            let events = (0..batch.len()).map(|row| {
+                let event = batch.view().read_event(row).unwrap();
+                (event.iid, matches!(event.operation, StoredOperation::Erase))
+            }).collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(events, [(entity_iid(&table(), (&ids[0]).into()), false), (entity_iid(&table(), (&ids[1]).into()), true)].into());
+        }
+        state.apply(resolved.writes()).unwrap();
+        resolver.take_head().unwrap();
+    }
+}

@@ -11,6 +11,7 @@ use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation, Own
 use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, data::{StoredEvent, StoredOperation}, generated::xtdb::log::proto::{AcceptanceStage, ResolvedTx as WireResolvedTx, resolved_tx::DbOp}};
 use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
+pub use rtdb_index::entity_iid;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, OwnedRelation, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
@@ -1145,10 +1146,11 @@ impl<'a> OpenTransaction<'a> {
         self.buffer.append_batch(table, batch)
     }
     /// Stages one bounded page of source deletes under this transaction's system time.
-    /// The IID iterator must produce the same identities when retried.
-    pub fn append_arrow_deletes(
-        &mut self, table: &TableRef, iids: impl ExactSizeIterator<Item = Result<Iid>> + Clone,
+    /// The ID iterator must produce the same identities when retried.
+    pub fn append_arrow_deletes<'b>(
+        &mut self, table: &TableRef, ids: impl ExactSizeIterator<Item = Result<EntityIdRef<'b>>> + Clone,
     ) -> Result<()> {
+        let iids = ids.map(|id| id.map(|id| entity_iid(table, id)));
         if iids.len() == 0 { return Ok(()); }
         let system_from = self.tx_key().system_time;
         let mut checked_rows = 0;
@@ -1493,7 +1495,7 @@ impl<'a> OpenTransaction<'a> {
         };
         let span = match operation {
             Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_plan::TraceValue::Text(sql))]),
-            Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) | Operation::PatchIids { table, .. } | Operation::PatchArrowIids { table, .. } => self.context.transaction_span(self.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_plan::TraceValue::Text(&self.context.database)), ("schema", rtdb_plan::TraceValue::Text(&table.schema)), ("table", rtdb_plan::TraceValue::Text(&table.table))]),
+            Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_plan::TraceValue::Text(&self.context.database)), ("schema", rtdb_plan::TraceValue::Text(&table.schema)), ("table", rtdb_plan::TraceValue::Text(&table.table))]),
             _ => None,
         };
         let parent = self.trace_parent;
@@ -1523,9 +1525,9 @@ impl<'a> OpenTransaction<'a> {
             Operation::Public(TxOp::PutArrowDocs { table, documents }) => self.put_arrow_documents(table, documents, None, None, None, false).await,
             Operation::Public(TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to }) => match write {
                 ArrowDocumentWrite::Put => self.put_arrow_documents(table, documents, None, *valid_from, *valid_to, false).await,
-                ArrowDocumentWrite::Patch => self.patch_arrow_documents(table, documents, None, *valid_from, *valid_to).await,
+                ArrowDocumentWrite::Insert => self.put_arrow_documents(table, documents, None, *valid_from, *valid_to, true).await,
+                ArrowDocumentWrite::Patch => self.patch_arrow_documents(table, documents, *valid_from, *valid_to).await,
             },
-            Operation::PutReplayArrow { table, documents, iids, valid_from, valid_to } => self.put_arrow_documents(table, documents, iids.as_deref(), *valid_from, *valid_to, false).await,
             Operation::Public(TxOp::OwnedDeclareRelation { relation, schema }) =>
                 self.declare_owned_relation(relation, schema).await,
             Operation::Public(TxOp::OwnedDeclareFixedRange { relation, rule }) => self.declare_fixed_range(relation, rule).await,
@@ -1608,8 +1610,6 @@ impl<'a> OpenTransaction<'a> {
                 self.delete_owned(relation, id, *valid_from, *valid_to).await,
             Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only, valid_from, valid_to }) =>
                 self.write_owned_arrow(relation, documents, None, *valid_from, *valid_to, *create_only).await,
-            Operation::OwnedArrowIids { relation, documents, iids, create_only, valid_from, valid_to } =>
-                self.write_owned_arrow(relation, documents, Some(iids), *valid_from, *valid_to, *create_only).await,
             Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from, valid_to }) =>
                 self.write_owned(relation, documents, None, *valid_from, *valid_to, true).await,
             Operation::Public(TxOp::OwnedRelativePeriod { .. }) => Err(Anomaly::incorrect(
@@ -1617,14 +1617,8 @@ impl<'a> OpenTransaction<'a> {
             )),
             Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to }) =>
                 self.write_owned(relation, documents, None, *valid_from, *valid_to, false).await,
-            Operation::OwnedWriteIids { create_only, relation, documents, iids, valid_from, valid_to } =>
-                self.write_owned(relation, documents, Some(iids), *valid_from, *valid_to, *create_only).await,
             Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, None, *valid_from, *valid_to, DocumentWrite::Insert).await,
-            Operation::InsertIids { table, documents, iids, valid_from, valid_to } => self.put_documents(table, documents, Some(iids), *valid_from, *valid_to, DocumentWrite::Insert).await,
-            Operation::InsertArrowIids { table, documents, iids, valid_from, valid_to } =>
-                self.put_arrow_documents(table, documents, Some(iids), *valid_from, *valid_to, true).await,
             Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, None, *valid_from, *valid_to, DocumentWrite::Put).await,
-            Operation::PutIids { table, documents, iids, valid_from, valid_to } => self.put_documents(table, documents, Some(iids), *valid_from, *valid_to, DocumentWrite::Put).await,
             Operation::Public(TxOp::DeleteDocs { table, ids, valid_from, valid_to }) => {
                 check_table(table)?;
                 if ids.ids().is_empty() { return Ok(()); }
@@ -1636,37 +1630,31 @@ impl<'a> OpenTransaction<'a> {
                 check_table(table)?;
                 for id in ids.ids() {
                     self.buffer.erase(table.clone(), id)?;
-                    self.retire_unit_metadata(table, id.iid(), None).await?;
+                    let iid = entity_iid(table, id.into());
+                    self.retire_unit_metadata(table, iid, None).await?;
                 }
                 Ok(())
             }
-            Operation::Public(TxOp::PatchDocs { table, documents, valid_from, valid_to }) => self.patch_documents(table, documents, None, *valid_from, *valid_to).await,
-            Operation::PatchIids { table, documents, iids, valid_from, valid_to } => self.patch_documents(table, documents, Some(iids), *valid_from, *valid_to).await,
-            Operation::PatchArrowIids { table, documents, iids, valid_from, valid_to } => self.patch_arrow_documents(table, documents, Some(iids), *valid_from, *valid_to).await,
+            Operation::Public(TxOp::PatchDocs { table, documents, valid_from, valid_to }) => self.patch_documents(table, documents, *valid_from, *valid_to).await,
             Operation::Removed(name) => Err(Anomaly::unsupported(if name == "xtql" { "xtdb/xtql-dml-removed" } else { "xtdb/tx-fns-removed" }, if name == "xtql" { "XTQL DML is no longer supported, as of 2.0.0-beta7. Please use SQL DML statements instead - see the release notes for more information." } else { "tx-fns are no longer supported, as of 2.0.0-beta7. Please use ASSERTs and SQL DML statements instead - see the release notes for more information." })),
         }
     }
-    async fn patch_documents(&mut self, table: &TableRef, documents: &crate::Documents, iids: Option<&[Iid]>, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+    async fn patch_documents(&mut self, table: &TableRef, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
-        self.patch_arrow_documents(table, &documents, iids, from, to).await
+        self.patch_arrow_documents(table, &documents, from, to).await
     }
 
-    async fn patch_arrow_documents(&mut self, table: &TableRef, documents: &ArrowDocuments, iids: Option<&[Iid]>, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+    async fn patch_arrow_documents(&mut self, table: &TableRef, documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         use rtdb_plan::{Binder, Expr, NamedExpr, Relation, RelationNode, Schema};
         let valid = interval(from.unwrap_or(self.tx_key().system_time), to.unwrap_or(Timestamp::MAX))?;
         if documents.array().is_empty() { return Ok(()); }
-        let derived;
-        let _iids;
-        let iids = if let Some(iids) = iids {
-            iids
-        } else {
-            let memory = &self.context.memory;
-            _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>()).ok_or_else(overflow)?)?;
-            let reader = documents.id_reader()?;
-            derived = (0..documents.array().len()).map(|row| documents.iid(row, reader.as_ref(), memory)).collect::<Result<Vec<_>>>()?;
-            &derived
-        };
-        let batch = documents.patch_parameter(iids, &self.context.memory)?;
+        let memory = &self.context.memory;
+        let _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>()).ok_or_else(overflow)?)?;
+        let reader = documents.id_reader()?;
+        let iids = (0..documents.array().len())
+            .map(|row| documents.with_entity_id(row, reader.as_ref(), memory, |id| entity_iid(table, id)))
+            .collect::<Result<Vec<_>>>()?;
+        let batch = documents.patch_parameter(&iids, &self.context.memory)?;
         let ty = rtdb_columnar::from_field(batch.batch().schema_ref().field(0))?;
         let LogicalType::List { element, .. } = &ty else {
             return Err(Anomaly::fault("rtdb.tx/patch-parameters", "Patch argument has no documents"));
@@ -2196,9 +2184,7 @@ impl<'a> OpenTransaction<'a> {
                     Operation::Public(TxOp::OwnedDeclareRelation { .. } | TxOp::OwnedDeclarePath { .. }
                         | TxOp::OwnedInsertDocs { .. } | TxOp::OwnedCheck { .. } | TxOp::OwnedCheckRange { .. }
                         | TxOp::OwnedSweepExpired { .. } | TxOp::OwnedRequireSpatialPath { .. } | TxOp::OwnedRetireRelation { .. })
-                    | Operation::Public(TxOp::OwnedArrowDocs { create_only: true, .. })
-                    | Operation::OwnedArrowIids { create_only: true, .. }
-                    | Operation::OwnedWriteIids { create_only: true, .. } if root.is_none() => (),
+                    | Operation::Public(TxOp::OwnedArrowDocs { create_only: true, .. }) if root.is_none() => (),
                     _ => return Err(lifetime_uncovered()),
                 }
             }
@@ -2230,9 +2216,7 @@ impl<'a> OpenTransaction<'a> {
         });
         if publications.len() + observing_worlds.len() > 8 { return Err(unavailable()); }
         if publications.is_empty() && operations.iter().any(|operation| match operation {
-            Operation::Public(TxOp::OwnedInsertDocs { relation, .. } | TxOp::OwnedReplaceDocs { relation, .. })
-            | Operation::OwnedWriteIids { relation, .. }
-            | Operation::OwnedArrowIids { relation, .. } => relation.world().is_some(),
+            Operation::Public(TxOp::OwnedInsertDocs { relation, .. } | TxOp::OwnedReplaceDocs { relation, .. }) => relation.world().is_some(),
             _ => false,
         }) {
             return Err(unavailable());
@@ -2386,7 +2370,6 @@ impl<'a> OpenTransaction<'a> {
                         | TxOp::OwnedCheckCapacity { relation, .. })
                         if with_root && relation.is_root_data() => {}
                     Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from: None, valid_to: None })
-                    | Operation::OwnedWriteIids { relation, documents, valid_from: None, valid_to: None, create_only: false, .. }
                         if replaces_pin && !proposal_hold && relation.is_root_data() && documents.rows().len() == 1
                             && replacement.is_none() => {
                         let id = crate::source::owned_document_id(&documents.rows()[0], &self.context.memory)?;
@@ -2394,7 +2377,6 @@ impl<'a> OpenTransaction<'a> {
                         root_rows += 1;
                     }
                     Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from: None, valid_to: None })
-                    | Operation::OwnedWriteIids { relation, documents, valid_from: None, valid_to: None, create_only: true, .. }
                         if (sibling_fork || (proposal_hold && !proposal_shorten)) && relation.is_root_data() && documents.rows().len() == 1
                             && replacement.is_none() => {
                         let id = crate::source::owned_document_id(&documents.rows()[0], &self.context.memory)?;
@@ -2402,7 +2384,6 @@ impl<'a> OpenTransaction<'a> {
                         root_rows += 1;
                     }
                     Operation::Public(TxOp::OwnedArrowDocs { relation, documents, valid_from: None, valid_to: None, create_only })
-                    | Operation::OwnedArrowIids { relation, documents, valid_from: None, valid_to: None, create_only, .. }
                         if relation.is_root_data() && documents.array().len() == 1 && replacement.is_none()
                             && if *create_only { sibling_fork || (proposal_hold && !proposal_shorten) }
                                 else { replaces_pin && !proposal_hold } => {
@@ -2635,8 +2616,7 @@ impl<'a> OpenTransaction<'a> {
                 return Err(unavailable());
             }
             for operation in operations {
-                if let Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only: true, .. })
-                    | Operation::OwnedArrowIids { relation, documents, create_only: true, .. } = operation
+                if let Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only: true, .. }) = operation
                 {
                     for row in 0..documents.row_count() {
                         let id = documents.owned_id(row)?;
@@ -2645,8 +2625,7 @@ impl<'a> OpenTransaction<'a> {
                     continue;
                 }
                 let (relation, documents) = match operation {
-                    Operation::Public(TxOp::OwnedInsertDocs { relation, documents, .. })
-                    | Operation::OwnedWriteIids { relation, documents, create_only: true, .. } =>
+                    Operation::Public(TxOp::OwnedInsertDocs { relation, documents, .. }) =>
                         (relation, documents),
                     _ => continue,
                 };
@@ -3708,7 +3687,7 @@ impl<'a> OpenTransaction<'a> {
         let mut projection = OwnedPutProjection::default();
         for row in 0..array.len() {
             let (id, _identity) = read_id(row)?;
-            let iid = iids.map_or_else(|| id.iid(), |iids| iids[row]);
+            let iid = iids.map_or_else(|| entity_iid(&table, (&id).into()), |iids| iids[row]);
             let mut positions = Vec::new();
             let mut kind = OwnedChangeKind::Put;
             for (position, cell) in row_cells(row).enumerate() {
@@ -3885,7 +3864,7 @@ impl<'a> OpenTransaction<'a> {
             let _id = memory.reserve(rtdb_columnar::estimate_copy_cell_bytes(id_cell.field, id_cell.array, row)?.saturating_mul(4))?;
             let id = documents.owned_id(row)?;
             require_root_carrier_id(relation, (&id).into())?;
-            let iid = id.iid();
+            let iid = entity_iid(&table, (&id).into());
             if !cell_is_present(id_cell)? || replay.is_some_and(|iids| iids[row] != iid) {
                 return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
             }
@@ -4013,7 +3992,7 @@ impl<'a> OpenTransaction<'a> {
         let key = if relation.is_world_catalog() {
             None
         } else {
-            if iid != id.iid() {
+            if iid != entity_iid(table, id.into()) {
                 return Err(Anomaly::incorrect("rtdb.owned/invalid-locality", "Owned row locality differs from the canonical key"));
             }
             self.track_unique_mutation(owner, relation, id, valid).await?;
@@ -4114,13 +4093,13 @@ impl<'a> OpenTransaction<'a> {
         };
         let is_content = |name: &str| !matches!(name, "_valid_from" | "_valid_to");
         for (index, document) in documents.rows().iter().enumerate() {
-            let iid = match iids { Some(iids) => iids[index], None => crate::source::owned_document_id(document, &self.context.memory)?.iid() };
+            let id = crate::source::owned_document_id(document, &self.context.memory)?;
+            let iid = match iids { Some(iids) => iids[index], None => entity_iid(table, (&id).into()) };
             let default_from = from.unwrap_or(self.terms_time);
             let default_to = to.unwrap_or(Timestamp::MAX);
             let row_from = document.get("_valid_from").map(|value| timestamp(value, default_from)).transpose()?.unwrap_or(default_from);
             let row_to = document.get("_valid_to").map(|value| timestamp(value, default_to)).transpose()?.unwrap_or(default_to);
             let valid_time = interval(row_from, row_to)?;
-            let id = crate::source::owned_document_id(document, &self.context.memory)?;
             let kind = if relation.world().is_some() && rtdb_types::WorldShadow::is_tombstone(document) {
                 rtdb_types::OwnedChangeKind::Delete
             } else {
@@ -4273,7 +4252,7 @@ impl<'a> OpenTransaction<'a> {
         let header = |row| {
             let iid = match iids {
                 Some(iids) => iids.get(row).copied().ok_or_else(|| Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"))?,
-                None => documents.iid(row, id.as_ref(), &memory)?,
+                None => documents.with_entity_id(row, id.as_ref(), &memory, |id| entity_iid(table, id))?,
             };
             let valid_time = interval(row_time(&row_from, row, from.unwrap_or(system_from))?, row_time(&row_to, row, to.unwrap_or(Timestamp::MAX))?)?;
             Ok(EventHeader { position: None, commit_position: 0, iid, system_from, valid_time, op: EventOp::Put })
@@ -4684,7 +4663,7 @@ fn no_owned_principal() -> Anomaly {
 fn validate_document_operation(operation: &Operation, owner: Option<&str>) -> Result<()> {
     let put_columns = &["_id", "_fn", "_valid_from", "_valid_to"][..];
     let root_columns = &["_id", "_fn", "_valid_from", "_valid_to", ordered_micros::FIELD][..];
-    if let Operation::Public(TxOp::OwnedArrowDocs { relation, documents, .. }) | Operation::OwnedArrowIids { relation, documents, .. } = operation {
+    if let Operation::Public(TxOp::OwnedArrowDocs { relation, documents, .. }) = operation {
         let owner = owner.filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
         let permitted = if relation.world().is_some() {
             &["_id", rtdb_types::WorldShadow::FIELDS][..]
@@ -4695,7 +4674,7 @@ fn validate_document_operation(operation: &Operation, owner: Option<&str>) -> Re
         };
         return validate_document_columns(&relation.table(owner), documents.columns(), "insert", permitted);
     }
-    if let Operation::Public(TxOp::OwnedInsertDocs { relation, documents, .. } | TxOp::OwnedReplaceDocs { relation, documents, .. }) | Operation::OwnedWriteIids { relation, documents, .. } = operation {
+    if let Operation::Public(TxOp::OwnedInsertDocs { relation, documents, .. } | TxOp::OwnedReplaceDocs { relation, documents, .. }) = operation {
         let owner = owner.filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
         let permitted = if relation.world().is_some() {
             &["_id", rtdb_types::WorldShadow::FIELDS][..]
@@ -4707,17 +4686,17 @@ fn validate_document_operation(operation: &Operation, owner: Option<&str>) -> Re
         return validate_document_columns(&relation.table(owner), documents.columns(), "insert", permitted);
     }
     let (table, columns, verb, permitted) = match operation {
-        Operation::Public(TxOp::InsertDocs { table, documents, .. }) | Operation::InsertIids { table, documents, .. } =>
+        Operation::Public(TxOp::InsertDocs { table, documents, .. }) =>
             (table, documents.columns(), "insert", put_columns),
-        Operation::InsertArrowIids { table, documents, .. } =>
+        Operation::Public(TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Insert, .. }) =>
             (table, documents.columns(), "insert", put_columns),
-        Operation::Public(TxOp::PutDocs { table, documents, .. }) | Operation::PutIids { table, documents, .. } =>
+        Operation::Public(TxOp::PutDocs { table, documents, .. }) =>
             (table, documents.columns(), "put", put_columns),
-        Operation::Public(TxOp::PutArrowDocs { table, documents } | TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Put, .. }) | Operation::PutReplayArrow { table, documents, .. } =>
+        Operation::Public(TxOp::PutArrowDocs { table, documents } | TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Put, .. }) =>
             (table, documents.columns(), "put", put_columns),
-        Operation::Public(TxOp::PatchDocs { table, documents, .. }) | Operation::PatchIids { table, documents, .. } =>
+        Operation::Public(TxOp::PatchDocs { table, documents, .. }) =>
             (table, documents.columns(), "patch", &["_id", "_fn"][..]),
-        Operation::Public(TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Patch, .. }) | Operation::PatchArrowIids { table, documents, .. } =>
+        Operation::Public(TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Patch, .. }) =>
             (table, documents.columns(), "patch", &["_id", "_fn"][..]),
         _ => return Ok(()),
     };
@@ -5438,7 +5417,7 @@ mod tests {
                 let bytes = source.encode()?;
                 let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
                 let replay = SourceTransaction::decode(&message, &memory)?;
-                let [op @ Operation::OwnedArrowIids { documents, iids, .. }] = replay.operations.as_slice() else {
+                let [op @ Operation::Public(TxOp::OwnedArrowDocs { documents, .. })] = replay.operations.as_slice() else {
                     panic!("expected a retained legacy scalar mutation");
                 };
                 let rows = documents.read_owned_row_layout(&memory)?;
@@ -5450,7 +5429,7 @@ mod tests {
                         tx.terms_time = Timestamp(3);
                     }
                 }
-                let expected = baseline.write_owned(&relation, &rows, Some(iids), from, to, true).await;
+                let expected = baseline.write_owned(&relation, &rows, None, from, to, true).await;
                 let observed = typed.apply_inner(op).await;
                 if coefficient == 10000 {
                     let error = expected.unwrap_err();
@@ -5513,7 +5492,7 @@ mod tests {
             let bytes = source.encode()?;
             let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
             let replay = SourceTransaction::decode(&message, &memory)?;
-            let [op @ Operation::OwnedArrowIids { documents, iids, .. }] = replay.operations.as_slice() else {
+            let [op @ Operation::Public(TxOp::OwnedArrowDocs { documents, .. })] = replay.operations.as_slice() else {
                 panic!("expected a retained legacy union mutation");
             };
             assert!(matches!(documents.column_type("choice"), Some(LogicalType::Union(_))));
@@ -5524,7 +5503,7 @@ mod tests {
             let mut typed = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
             baseline.terms_time = Timestamp(18);
             typed.terms_time = Timestamp(18);
-            let expected = baseline.write_owned(&relation, &rows, Some(iids), from, to, true).await;
+            let expected = baseline.write_owned(&relation, &rows, None, from, to, true).await;
             let observed = typed.apply_inner(op).await;
             if reject {
                 let error = expected.unwrap_err();
@@ -5582,12 +5561,12 @@ mod tests {
         let bytes = source.encode()?;
         let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
         let replay = SourceTransaction::decode(&message, &memory)?;
-        let [operation @ Operation::OwnedArrowIids { documents, iids, .. }] = replay.operations.as_slice() else {
+        let [operation @ Operation::Public(TxOp::OwnedArrowDocs { documents, .. })] = replay.operations.as_slice() else {
             panic!("expected an Arrow lifetime mutation");
         };
         let rows = documents.read_owned_row_layout(&memory)?;
         let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
-        baseline.write_owned(&relation, &rows, Some(iids), None, None, true).await?;
+        baseline.write_owned(&relation, &rows, None, None, None, true).await?;
         let mut typed = OpenTransaction::new(snapshot, key, &options, &context)?;
         typed.apply(operation).await?;
         let baseline = baseline.buffer.stage()?;
@@ -6364,7 +6343,7 @@ mod tests {
         let bytes = source.encode()?;
         let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
         let replay = SourceTransaction::decode(&message, &memory)?;
-        let [Operation::OwnedArrowIids { .. }] = replay.operations.as_slice() else {
+        let [Operation::Public(TxOp::OwnedArrowDocs { .. })] = replay.operations.as_slice() else {
             panic!("expected an Arrow world shadow");
         };
         assert_eq!(replay.body_digest()?, source.body_digest()?);
@@ -7185,11 +7164,11 @@ mod tests {
         let base = rtdb_index::PartitionState::empty(Default::default())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
-        tx.append_arrow_deletes(&table, (0u8..64).map(|id| Ok(Iid([id; 16]))))?;
+        tx.append_arrow_deletes(&table, (0u8..64).map(|id| Ok(EntityIdRef::Uuid([id; 16]))))?;
 
         let bad_page = (64u8..67).map(|id| {
             if id == 65 { Err(Anomaly::invalid_entity_id("Invalid source ID")) }
-            else { Ok(Iid([id; 16])) }
+            else { Ok(EntityIdRef::Uuid([id; 16])) }
         });
         let hold = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 1024)?;
         let error = tx.append_arrow_deletes(&table, bad_page.clone()).unwrap_err();
@@ -7201,12 +7180,12 @@ mod tests {
 
         let owned = OwnedRelation::new("items")?.table("owner");
         assert!(owned.is_owned_event_data());
-        let error = tx.append_arrow_deletes(&owned, std::iter::once(Ok(Iid([65; 16])))).unwrap_err();
+        let error = tx.append_arrow_deletes(&owned, std::iter::once(Ok(EntityIdRef::Uuid([65; 16])))).unwrap_err();
         assert_eq!(error.code, "xtdb/forbidden-table");
 
         let cancelling_page = (65u8..68).map(|id| {
             if id == 66 { context.cancellation.cancel(); }
-            Ok(Iid([id; 16]))
+            Ok(EntityIdRef::Uuid([id; 16]))
         });
         let error = tx.append_arrow_deletes(&table, cancelling_page).unwrap_err();
         assert_eq!(error.code, "xtdb/transaction-cancelled");
@@ -7217,7 +7196,7 @@ mod tests {
         for id in 0..66u8 {
             let event = events.header(usize::from(id))?;
             assert_eq!(event.position.unwrap().ordinal, u64::from(id));
-            assert_eq!(event.iid, Iid([id; 16]));
+            assert_eq!(event.iid, entity_iid(&table, EntityIdRef::Uuid([id; 16])));
             assert_eq!(event.op, EventOp::Delete);
             assert_eq!(event.valid_time, Interval::new(key.system_time, Timestamp::MAX)?);
         }

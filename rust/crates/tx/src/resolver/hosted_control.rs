@@ -632,7 +632,7 @@ impl OpenTransaction<'_> {
                         | TxOp::OwnedArrowDocs { .. }
                         | TxOp::OwnedDelete { .. }
                         | TxOp::HostedControl(_)
-                ) | Operation::OwnedWriteIids { .. } | Operation::OwnedArrowIids { .. }
+                )
             ) || ((family_fence || replay.is_some()) && matches!(operation, Operation::Public(TxOp::OwnedErase { .. })))
                 || matches!(operation, Operation::Public(TxOp::OwnedErase { relation, .. })
                     if relation.name() == SHARED_COLUMN_CARRIERS || crate::hosted_control::family_root_erase(relation))
@@ -700,7 +700,6 @@ impl OpenTransaction<'_> {
                     )) && !(publishing_world && matches!(operation,
                         Operation::Public(TxOp::OwnedPublishWorld { .. } | TxOp::OwnedPublishRoot { .. }
                             | TxOp::OwnedInsertDocs { .. } | TxOp::OwnedReplaceDocs { .. } | TxOp::OwnedArrowDocs { .. } | TxOp::OwnedDelete { .. })
-                            | Operation::OwnedWriteIids { .. } | Operation::OwnedArrowIids { .. }
                     )) && !(family_fence && publishing_world && matches!(operation,
                         Operation::Public(TxOp::OwnedErase { .. })
                     )) {

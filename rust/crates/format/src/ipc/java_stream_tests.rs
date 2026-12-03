@@ -291,7 +291,6 @@ fn native_streams_match_the_rewritten_arrow_rs_stream_byte_for_byte() {
 fn native_streams_match_for_log_shaped_schemas() {
     let mut rng = Rng(7);
     let put = Field::new("put-docs", DataType::Struct(vec![
-        Arc::new(Field::new("iids", DataType::List(Arc::new(Field::new("$data$", DataType::FixedSizeBinary(16), false))), false)),
         Arc::new(Field::new("documents", DataType::Union(UnionFields::try_new(vec![0], vec![
             Arc::new(Field::new("docs", DataType::List(Arc::new(Field::new("$data$", DataType::Struct(vec![
                 Arc::new(Field::new("_id", DataType::Utf8, false).with_metadata(HashMap::from([("ARROW:extension:name".to_owned(), "xt.keyword".to_owned())]))),
