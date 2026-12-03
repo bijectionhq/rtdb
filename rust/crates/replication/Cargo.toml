@@ -42,6 +42,7 @@ sha2 = "0.11"
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-maintenance.workspace = true
 
 [lints]
 workspace = true

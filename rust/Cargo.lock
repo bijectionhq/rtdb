@@ -5764,6 +5764,7 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-maintenance",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-storage",

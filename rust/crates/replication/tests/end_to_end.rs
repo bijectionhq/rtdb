@@ -1,0 +1,152 @@
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use futures::TryStreamExt;
+use rtdb_format::{
+    database::proto::DatabaseConfig,
+    envelope::{SourceBody, SourceMessage},
+    keys::CURRENT_STORAGE_VERSION,
+    log::proto,
+    PublishRecord,
+};
+use rtdb_index::{PartitionState, catalog::{BoundedCatalog, Decision}};
+use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionPublisher, MergeConfig, SegmentCompactor};
+use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, ReplicationHandle};
+use rtdb_temporal::time_map::batches_table;
+use rtdb_types::{Result, StorageEpoch, kernel::Pos};
+use support::{Harness, docs, documents};
+use tokio_util::sync::CancellationToken;
+
+fn attached(meta: &rtdb_index::fold_meta::FoldMeta) -> Vec<String> {
+    meta.attached_databases().map(|(name, _)| name.to_owned()).collect()
+}
+
+#[tokio::test]
+async fn with_native_serving_an_attached_database_and_the_format_floor_survive_a_flush_and_reopen() {
+    let harness = Harness::new();
+    let running = harness.start_with(true).await;
+    running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'kept')").await.unwrap();
+    let attach = SourceMessage::Protobuf(SourceBody::AttachDatabase(proto::AttachDatabase {
+        db_name: Some("secondary".into()), config: Some(DatabaseConfig::default()),
+    }));
+    let last = running.submit(&harness, &attach).await.unwrap();
+    running.flush(&harness, last).await;
+    let flushed = running.head();
+    assert_eq!(attached(&flushed.meta), ["secondary"]);
+    let rows = documents(&flushed, &running.storage, &harness.memory, &docs()).await;
+    running.stop().await;
+
+    let reopened = harness.open().await.unwrap();
+    assert!(reopened.announced.as_ref().is_some_and(|announced| announced.announce.through.0 >= u64::try_from(last.tx_id.0).unwrap()));
+    let head = reopened.partition.value().head().unwrap();
+    assert_eq!(attached(&head.meta), ["secondary"], "the root carries the fold's metadata");
+    assert_eq!(head.meta.format_floor(), flushed.meta.format_floor());
+    assert!(head.meta.format_floor() <= rtdb_format::FORMAT_VERSION);
+    assert_eq!(documents(&head, &harness.storage(), &harness.memory, &docs()).await, rows);
+    drop(reopened);
+
+    let serving = harness.start_with(true).await;
+    assert_eq!(attached(&serving.head().meta), ["secondary"], "serving rebases onto the reopened metadata");
+    serving.stop().await;
+}
+
+#[tokio::test]
+async fn a_flush_cut_ending_at_an_interactive_transaction_is_announced_and_reopens_from_its_root() {
+    let harness = Harness::new().interactive();
+    let running = harness.start().await;
+    running.write_interactive(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'first')").await.unwrap();
+    let last = running.write_interactive(&harness, "INSERT INTO docs (_id, text) VALUES (2, 'second')").await.unwrap();
+    running.flush(&harness, last).await;
+    let announced = running.handle.status().announced.unwrap();
+    assert_eq!(announced.announce.through, Pos(u64::try_from(last.tx_id.0).unwrap()), "the cut ends at the interactive transaction");
+    let rows = documents(&running.head(), &running.storage, &harness.memory, &docs()).await;
+    assert_eq!(rows.len(), 2);
+    running.stop().await;
+
+    let reopened = harness.open().await.unwrap();
+    assert_eq!(reopened.announced.unwrap().announce.through, announced.announce.through);
+    let value = reopened.partition.value();
+    assert_eq!(value.live_row_count(), 0, "both rows were read from the root's files");
+    assert_eq!(documents(&value.head().unwrap(), &harness.storage(), &harness.memory, &docs()).await, rows);
+}
+
+struct HeadCatalog(Arc<PartitionState>);
+impl CatalogSource for HeadCatalog {
+    fn catalog(&self) -> Arc<BoundedCatalog> { self.0.value().head().unwrap().catalog }
+}
+struct LeaderPublisher(ReplicationHandle);
+#[async_trait]
+impl CompactionPublisher for LeaderPublisher {
+    async fn publish(&self, publication: PublishRecord) -> Result<Decision> {
+        self.0.term().expect("the driver leads").publish(publication).await
+    }
+}
+
+/// The batches of `(from, to]`, once the serving view has flushed through `to`.
+async fn changes(serving: &NativeServingHandle, from: Pos, to: Pos) -> Vec<ChangedBatch> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match serving.changes_from_files(from, to).try_collect::<Vec<_>>().await {
+                Ok(batches) => break batches,
+                Err(error) if error.code == "rtdb/change-feed-unflushed" => tokio::time::sleep(Duration::from_millis(5)).await,
+                Err(error) => panic!("{error:?}"),
+            }
+        }
+    }).await.expect("the serving view reaches the flush")
+}
+
+#[tokio::test]
+async fn the_change_feed_from_files_reads_the_same_batches_across_a_compaction() {
+    let harness = Harness::new();
+    let running = harness.start_with(true).await;
+    let mut written = Vec::new();
+    for id in 1..=2 {
+        let key = running.write(&harness, &format!("INSERT INTO docs (_id, text) VALUES ({id}, 'row')")).await.unwrap();
+        running.flush(&harness, key).await;
+        written.push(Pos(u64::try_from(key.tx_id.0).unwrap()));
+    }
+
+    let executor = Arc::new(SegmentCompactor::new(Arc::clone(&harness.store) as _, Arc::clone(&running.partition) as _,
+        Arc::clone(&harness.memory), CURRENT_STORAGE_VERSION, StorageEpoch(0), MergeConfig::default()).unwrap());
+    let (compaction, compactions) = CompactionDriver::new(Arc::new(HeadCatalog(Arc::clone(&running.partition))), executor,
+        Arc::new(LeaderPublisher(running.handle.clone())), 1, 1, false).unwrap();
+    let cancellation = CancellationToken::new();
+    let task = tokio::spawn(compaction.run(cancellation.clone()));
+    compactions.compact_all().await.unwrap();
+    cancellation.cancel();
+    task.await.unwrap().unwrap();
+    let tries = running.head().snapshot.trie_entries(&batches_table()).into_iter().map(|trie| trie.key.level()).collect::<Vec<_>>();
+    assert!(!tries.is_empty() && tries.iter().all(|level| *level > 0), "the batch-time tries were compacted out of L0: {tries:?}");
+
+    // A third flush after the compaction moves the serving view past it.
+    let key = running.write(&harness, "INSERT INTO docs (_id, text) VALUES (3, 'row')").await.unwrap();
+    running.flush(&harness, key).await;
+    written.push(Pos(u64::try_from(key.tx_id.0).unwrap()));
+    let serving = running.serving.as_ref().unwrap();
+    let all = changes(serving, Pos(0), written[2]).await;
+    assert_eq!(all.iter().map(|batch| Pos(batch.cut.basis.position())).collect::<Vec<_>>(), written);
+    let after_first = changes(serving, written[0], written[2]).await;
+    assert_eq!(after_first.iter().map(|batch| Pos(batch.cut.basis.position())).collect::<Vec<_>>(), written[1..]);
+    assert_eq!(after_first[0].previous, all[0].cut, "the cut before the range is the first batch's, read from the compacted file");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_root_whose_catalog_cannot_be_read_is_refused_at_its_announcement_on_reopen() {
+    let harness = Harness::new();
+    let running = harness.start().await;
+    let last = running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'poisoned')").await.unwrap();
+    let before = harness.object_keys().await;
+    running.flush(&harness, last).await;
+    let announced = running.handle.status().announced.unwrap();
+    running.stop().await;
+
+    harness.corrupt_objects_except(&before).await;
+    let refused = harness.open().await.err().expect("the root is refused");
+    assert_eq!(refused.code, INSTALL_REFUSED);
+    assert_eq!(refused.context["position"], serde_json::json!(announced.at.offset() + 1), "the refusal names the announcement");
+    assert!(refused.context.contains_key("reason"));
+}
