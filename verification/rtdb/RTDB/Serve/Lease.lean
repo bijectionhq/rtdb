@@ -24,6 +24,19 @@ structure Rate (error : Nat) where
   upper (a b : Nat) : a ≤ b →
     (reading b - reading a) * scale ≤ (b - a) * (scale + error)
 
+def toServingRate (errorPpm : Nat) (reading : Nat → Nat)
+    (bounded : ∀ start finish, start ≤ finish →
+      (finish - start) * (scale - errorPpm) ≤ (reading finish - reading start) * scale ∧
+        (reading finish - reading start) * scale ≤ (finish - start) * (scale + errorPpm)) :
+    Rate errorPpm where
+  reading := reading
+  lower start finish ordered := (bounded start finish ordered).1
+  upper start finish ordered := (bounded start finish ordered).2
+
+example : (toServingRate 0 (fun t => t + 7) (by
+    intro start finish _
+    simp [Nat.add_sub_add_right])).reading 3 = 10 := rfl
+
 theorem stale_service_bounded {error requested now window : Nat} (clock : Rate error)
     (permitted : valid (clock.reading requested) (clock.reading now) window)
     (ordered : requested ≤ now) :
