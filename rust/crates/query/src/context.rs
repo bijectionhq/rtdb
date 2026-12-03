@@ -665,7 +665,10 @@ impl QueryContext {
     pub(crate) fn accelerators_for<'a>(&'a self, database: &str)
         -> Result<impl Iterator<Item = &'a Arc<dyn crate::ScanAccelerator>> + Clone + use<'a>> {
         let admitted = self.catalog.read_admission(database)?.is_some();
-        Ok(self.accelerators.iter().filter(move |accelerator| !admitted || accelerator.supports_captured_admission()))
+        // A derived index answers from every event of its files, so a fork reading an ancestor's files under a cap
+        // resolves them in the primary scan until compaction has rewritten them.
+        let capped = self.catalog.database_capture(database)?.snapshot().partitions.iter().any(|partition| partition.trie_catalog().fork_capped());
+        Ok(self.accelerators.iter().filter(move |accelerator| !capped && (!admitted || accelerator.supports_captured_admission())))
     }
 
     /// Holds the selected catalogs from before the first read through answer production.

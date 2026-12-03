@@ -58,6 +58,7 @@ async fn batches(
             visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     let event = events.read_event(row)?;
+                    if trie.hides(&event.header()) { continue; }
                     let (Some(position), StoredOperation::Put(cells)) = (batch_pos(event.iid), &event.operation) else { continue };
                     if position <= from.0 || position > to.0 { continue; }
                     admission.charge(ROW_BYTES)?;

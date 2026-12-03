@@ -171,6 +171,9 @@ async fn capped_cut(
         LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()))?;
     let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES));
     let position = batch_at(&head, &storage, time).await?;
+    if position < parent_meta.store_history_floor() {
+        return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's store history floor"));
+    }
     Ok(Cut { basis: Basis::new(parent, position), system_time: time })
 }
 
@@ -181,6 +184,25 @@ async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) 
     reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
         AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
     ))
+}
+
+/// The time of `head`'s first batch at or above `position`, `Timestamp::MIN` for position 0, or `None` when no batch
+/// through the head is at or above it.
+pub(crate) async fn first_batch_time_from(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
+    if position == 0 { return Ok(Some(Timestamp::MIN)); }
+    let last = head.cut().basis.position();
+    if position > last { return Ok(None); }
+    let below = batch_time(head, storage, position - 1).await?;
+    let at = batch_time(head, storage, position).await?;
+    if at > below { return Ok(Some(at)); }
+    // No batch at `position`: bisect `(position, last]` for the first whose time moves past it.
+    let (mut low, mut high) = (position + 1, last);
+    if low > high || batch_time(head, storage, high).await? <= at { return Ok(None); }
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if batch_time(head, storage, middle).await? > at { high = middle } else { low = middle + 1 }
+    }
+    batch_time(head, storage, low).await.map(Some)
 }
 
 /// The last of `head`'s batches at or before `time`. Batch times rise with position, so this bisects `[0, head]`.

@@ -620,7 +620,6 @@ impl MultiServing {
     /// `head` with a guard on its root, for a read that finishes within the call.
     async fn leased(&self, head: impl Future<Output = Result<HeadReply>>) -> Result<(HeadState, u64, Option<RootLease>)> {
         let reply = head.await?;
-        require_materialized(&reply.head)?;
         let lease = self.lease(&reply);
         Ok((reply.head, reply.generation, lease))
     }
@@ -765,7 +764,6 @@ impl MultiServing {
     ) -> Result<Receipt> {
         self.serve(async {
             require_ordinary_request(&request)?;
-            require_materialized(&self.coalesced_head().await?.head)?;
             if request.uses_custody() || request.uses_erasure() {
             }
             if let Some(scope) = scope {
@@ -1388,14 +1386,6 @@ fn interrupted() -> Anomaly {
     )
 }
 
-
-/// A fork at a cut below its basis root serves nothing until its compaction has rewritten every file the cut caps:
-/// until then its files still hold the parent's events above the cut. Retryable, and bounded by that compaction.
-fn require_materialized(head: &HeadState) -> Result<()> {
-    if head.meta.fork_caps().is_empty() { return Ok(()); }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/fork-materializing",
-        "The database is a fork still rewriting the files it inherited; retry"))
-}
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};

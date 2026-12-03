@@ -110,6 +110,7 @@ async fn read_history(
                     let page = range.read(arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes)))?;
                     for row in page.rows(keys) {
                         let (header, origin) = page.event(row)?;
+                        if trie.hides(&header) { continue; }
                         visit(LocatedHistoryEvent { header, origin, witness: None,
                             location: SearchRowLocation::Persisted { trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32 } },
                             page.entity_key(row))?;
@@ -208,7 +209,7 @@ pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_for
         let page = range.read(arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes)))?;
         for row in 0..range.rows as usize {
             let (header, origin) = page.event(row)?;
-            if scope.is_some_and(|keys| !keys.contains(&header.iid)) { continue; }
+            if scope.is_some_and(|keys| !keys.contains(&header.iid)) || trie.hides(&header) { continue; }
             let event = LocatedHistoryEvent { header, origin, witness: None, location: SearchRowLocation::Persisted {
                 trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32,
             }};

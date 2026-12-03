@@ -262,7 +262,7 @@ pub enum Record {
         cap: Option<i64>,
     },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: the child has rewritten every file
-    /// its caps named, and serves.
+    /// its caps named, so its reads skip nothing more.
     ForkMaterialized {
         at: u64,
     },

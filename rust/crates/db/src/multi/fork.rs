@@ -110,11 +110,16 @@ impl MultiDatabase {
         }
     }
 
-    /// The system times a fork or restore of this database may be taken at: from its history floor through its head.
-    /// Reads the folded head, with no flush and no hold.
-    pub fn restorable_range(&self) -> RestorableRange {
-        let head = self.state().transactions.head();
-        RestorableRange { from: head.catalog.fold().read_floor(), through: head.meta.head().system_time }
+    /// The system times a fork or restore of this database may be taken at, through its head, from the later of its
+    /// history floor and the time of its first batch at or above its store history floor: a fork earlier than either
+    /// would claim history its files no longer hold.
+    /// Reads the folded head and its batch times, with no flush and no hold.
+    pub async fn restorable_range(&self) -> Result<RestorableRange> {
+        let head = self.state().transactions.head().clone();
+        let through = head.meta.head().system_time;
+        let floor = self.state().store_purge_floor.max(head.meta.store_history_floor());
+        let store_from = crate::head::first_batch_time_from(&head, &self.options.buffers, floor).await?.unwrap_or(through);
+        Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
     }
 
     /// Where a fork or restore at system time `time` starts: the newest root, flushed and announced through the head
@@ -123,7 +128,7 @@ impl MultiDatabase {
     /// [`MultiDatabase::fork`]. Refuses `basis-retired` below [`MultiDatabase::restorable_range`].
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<ForkPoint> {
         Box::pin(async move {
-            if time < self.restorable_range().from {
+            if time < self.restorable_range().await?.from {
                 return Err(basis_retired());
             }
             let (at, root) = self.retained_root(None).await?;
@@ -133,7 +138,8 @@ impl MultiDatabase {
     }
 
     /// Once no current file is a fork ancestor's under a cap any more, appends `ForkMaterialized` for the highest such
-    /// cap: the child has rewritten what its caps named, and serves. Answers whether the database still materializes.
+    /// cap: the child has rewritten what its caps named, and its reads have nothing left to skip. Answers whether any capped
+    /// file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
             let Some(at) = self.state().transactions.head().meta.fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };

@@ -301,7 +301,7 @@ impl MultiDatabase {
         match reply {
             JobReply::Built(record) => {
                 let decision = self.publish_derived(record).await?;
-                // A compaction that rewrote a fork ancestor's last capped file lets the fork serve; a failure here
+                // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
                 // leaves that to the next job or reclaim pass, and does not undo the publication.
                 if decision == Decision::Applied
                     && let Err(error) = self.settle_fork_caps().await

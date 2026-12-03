@@ -52,9 +52,10 @@ impl HeadState {
         for table in catalog.tables() {
             if catalog.retirement(table).is_some() { continue; }
             if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries)?, meta.head().system_time)?;
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
             }
         }
+        let view = view.with_fork_capped(!meta.fork_caps().is_empty());
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live));
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta })
     }
@@ -102,8 +103,9 @@ impl HeadState {
             requested.contains(&table) || self.catalog.is_resident(table) || self.catalog.retirement(table).is_some()
         });
         for tries in &loaded {
-            view = view.with_live_tries(tries.table().clone(), scan_tries(tries)?, self.cut().system_time)?;
+            view = view.with_live_tries(tries.table().clone(), scan_tries(tries, &self.meta)?, self.cut().system_time)?;
         }
+        let view = view.with_fork_capped(!self.meta.fork_caps().is_empty());
         let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
         Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
     }
@@ -145,7 +147,8 @@ impl HeadState {
                 let table = &record.publication().table;
                 let tries = catalog.resident_tries(table)
                     .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
-                Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries)?, self.cut().system_time)?)
+                Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?, self.cut().system_time)?
+                    .with_fork_capped(!self.meta.fork_caps().is_empty()))
             }
             CatalogEvent::RetireTables(batch) => {
                 let retirements = batch.tables().iter().filter_map(|table| Some((table, catalog.retirement(table)?.as_of)));
@@ -181,9 +184,12 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Optio
     live.absorb(TransactionKey { tx_id, system_time }).map(Some)
 }
 
-fn scan_tries(tries: &TableTries) -> Result<Vec<CatalogTrie>> {
-    tries.descriptors().iter().zip(tries.firsts())
-        .map(|(descriptor, first)| Ok(CatalogTrie::published(descriptor)?.with_first(*first)))
+/// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.
+fn scan_tries(tries: &TableTries, meta: &FoldMeta) -> Result<Vec<CatalogTrie>> {
+    tries.descriptors().iter().zip(tries.firsts()).zip(tries.admitted())
+        .map(|((descriptor, first), admitted)| {
+            Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.inherited_cap(*admitted)))
+        })
         .collect()
 }
 

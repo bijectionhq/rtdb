@@ -275,6 +275,9 @@ impl OpenTransaction<'_> {
         // positioned events. The authenticated file census and journal check
         // must still cover every Original event before the successor is staged.
         for trie in catalog.current_tries(table) {
+            if trie.fork_cap.is_some() {
+                return Err(uncovered("The source holds a fork ancestor's file not yet rewritten under the fork's cap"));
+            }
             *files = files.checked_sub(1).ok_or_else(|| uncovered("The source exceeds its file count bound"))?;
             let entry = base.table_entry(table).ok_or_else(|| uncovered("The trie has no admitted table entry"))?;
             let path = ObjectKey::new(entry.slug.data_key(&trie.key))?;

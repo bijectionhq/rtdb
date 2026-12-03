@@ -29,7 +29,7 @@ use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, Obj
 use rtdb_temporal::AdmittedPolygonCalculator;
 use rtdb_types::{AnomalyKind, EventOp, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
-use crate::{CompactionExecutor, CompactionInput, CompactionJob, RecencyMode, SnapshotSource};
+use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
 use compact::step::{EntityStates, SameTimeState, needs_same_time_resolution};
@@ -67,7 +67,8 @@ impl SegmentCompactor {
     }
 }
 
-struct InputSegment { key: TrieKey, data: PrimaryReader }
+/// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
+struct InputSegment { key: TrieKey, data: PrimaryReader, cap: Option<Timestamp> }
 
 struct InputMetadata {
     file: MetadataFile,
@@ -760,7 +761,7 @@ impl SegmentCompactor {
                     metadata_size, &self.memory, retained_metadata, cancellation, publication).await?,
             });
             let data = data.read(&self.memory, cancellation, Ok)?;
-            inputs.push(InputSegment { key, data });
+            inputs.push(InputSegment { key, data, cap: input.cap() });
         }
         let keyed = job.table.is_owned_event_data();
         let topology = job.table.is_owned_world_topology();
@@ -829,10 +830,11 @@ impl SegmentCompactor {
                 let batch = read_page(&mut input.data.reader, page.page, &self.memory)?;
                 let _decoded = self.memory.reserve(decoded_bound(batch.batch())?)?;
                 let mut events = EventBatch::new(batch.batch().clone())?.page_events()?;
-                // A fork ancestor's file shows the fork nothing above its cap; the erases the cap hides reach the fork as
-                // notices. This runs before every other rule, so none of them sees a capped event.
-                if let Some(cap) = job.inputs.get(page.segment).and_then(CompactionInput::cap) {
-                    events.retain(|event| event.system_from <= cap);
+                // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
+                // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
+                // capped event.
+                if let Some(cap) = input.cap {
+                    events.retain(|event| event.op == EventOp::Erase || event.system_from <= cap);
                 }
                 if input.key.level() == 0 && !positioned_history && needs_same_time_resolution(&events) {
                     let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
@@ -1143,7 +1145,7 @@ mod tests {
             (TableRef::new("public", "docs"), RecencyMode::Partition),
         ] {
             let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-            let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))? }];
+            let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap: None }];
             let job = CompactionJob {
                 table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
@@ -1166,6 +1168,11 @@ mod tests {
 
     /// The events one `Preserve` merge of `rows`, as a single level-0 input, writes under `horizon`.
     async fn merged_under(rows: &[StoredEvent], horizon: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
+        merged_capped(rows, horizon, None).await
+    }
+
+    /// [`merged_under`], with the input a fork ancestor's file read under `cap`.
+    async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
         use rtdb_types::kernel::Pos;
 
         let memory = MemoryBudget::new(8 << 20);
@@ -1187,7 +1194,7 @@ mod tests {
         let schema = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: false,
             topology: false, include_origins: false, include_positions: false, redacted_leg: false };
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
-        let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))? }];
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap }];
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Pos(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -1223,6 +1230,20 @@ mod tests {
         assert_eq!(merged_under(&rows, Some(Timestamp(20))).await?, rows[..2],
             "the version from 10 is in force until 20 exclusive, so a horizon at its successor's time drops it");
         assert_eq!(merged_under(&rows, Some(Timestamp(19))).await?, rows, "a read at 19 still sees the version from 10");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_capped_input_merges_as_if_its_assertions_above_the_cap_were_never_written_and_keeps_its_erases() -> Result<()> {
+        let rows = versions(&[
+            (50, StoredOperation::Delete), (40, StoredOperation::Erase), (20, StoredOperation::Delete), (10, StoredOperation::Delete),
+        ]);
+        for horizon in [None, Some(Timestamp(45)), Some(Timestamp(15))] {
+            assert_eq!(merged_capped(&rows, horizon, Some(Timestamp(20))).await?, merged_under(&rows[1..], horizon).await?,
+                "under {horizon:?}, the assertion at 50 is the parent's after the cut and the erase at 40 still reaches the fork");
+        }
+        assert_eq!(merged_capped(&rows, None, Some(Timestamp(5))).await?, merged_under(&rows[1..2], None).await?,
+            "a cap below every assertion leaves only the erase");
         Ok(())
     }
 

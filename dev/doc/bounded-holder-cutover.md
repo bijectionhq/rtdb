@@ -300,10 +300,11 @@ In the Multi holder the journal `Lsn` is already reserved this way (`Append { at
 
 ## 9. Fork and restore at any point in the history window (EG-W4, notes for SPEC r3)
 
-`MultiDatabase::restorable_range() -> RestorableRange { from, through }` gives the system times a database can be forked or restored at: from its read floor through its head system time.
-It reads the folded head, with no flush and no hold.
+`MultiDatabase::restorable_range() -> Result<RestorableRange { from, through }>` gives the system times a database can be forked or restored at, through its head system time.
+`from` is the later of the read floor and the time of the first batch at or above the store history floor, so a restore at `from` never refuses its own point.
+It reads the folded head and its batch times, with no flush and no hold.
 `MultiDatabase::fork_point(time) -> ForkPoint { at, root, cap }` flushes and holds the newest root, as `retained_root(None)` does, and returns `cap = Some(time)` when `time` is below the root's head.
-It refuses `rtdb/basis-retired` below the read floor.
+It refuses `rtdb/basis-retired` below `from`.
 The control plane writes the point into the child's genesis and then pins it with `fork(child, at)`.
 
 The genesis `ForkBasis` gains `cap: Option<i64>`, in microseconds, which is `Timestamp`'s encoding; `None` is an uncapped fork at the root.
@@ -313,16 +314,19 @@ Until the pinned logkeeper carries the field, `begin_fork` records `cap: None`, 
 The child resolves the cap to the parent's last batch at or before it by bisecting the root's `rtdb$batches` times, and builds its fold metadata with `FoldMeta::fork_child` at that cut.
 Its definitions and custody groups are those set by the cut.
 Custody placements used, the store history floor and last reading, and the format floor are unversioned, so it takes the root's.
+The store floor never drops below what the root's files hold, which is why `from` respects it; the last store reading only keeps the child's store clock from going back, and the child's own readings are later than the root's anyway.
 `FoldMeta.fork_caps` records each cap, `ForkCap { at, position, system_time }`, and a grandchild keeps its parent's caps beside its own.
 
 A file is an ancestor's when the child's catalog admitted it at or before a cap's `at`, and it is read under the lowest such cap.
 The cap goes by origin, and the child's own files are never capped.
 Compaction drops an inherited input's events above its cap as each page decodes, before every other merge rule.
 A capped file above level 0 that no merge takes is rewritten alone at the next epoch.
-Reads are not filtered per event.
-Buffer-pool pages are keyed by file and shared with the parent, and page pruning and point directories see the hidden events.
-Instead, a capped child refuses reads and client writes with `rtdb/fork-materializing` (Unavailable) until `ForkMaterialized { at }` (wire tag 32) drops its caps.
-The holder appends `ForkMaterialized` after a job or a reclaim pass leaves no inherited file.
+Reads apply the cap per event, from the fork's first record: `CatalogTrie.fork_cap` carries it, and `CatalogTrie::hides` skips an assertion above it, never an erase.
+The scan, primary point reads, entity-history reads, transaction reads (`ReadSet`) and both change feeds skip hidden events before temporal resolution, so a point read continues to the older version.
+Buffer-pool pages stay keyed by file and shared with the parent: the filter runs in resolution, never on a cached page.
+Page and file statistics over hidden events only widen, but a capped file's recency counts versions its hidden events closed, so a capped file's summaries carry no recency and selection prunes nothing by time while one is current.
+Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`), and relation adoption refuses a capped source.
+`ForkMaterialized { at }` (wire tag 32) is background cleanup: the holder appends it after a job or a reclaim pass leaves no inherited file.
 
 The child's ancestor cursor starts at the cut's position.
 So the child applies every parent erasure notice after the cut, those inside the pinned root included, whose markers the cap hides.

@@ -138,7 +138,9 @@ pub(crate) async fn read(
         for trie in snapshot.trie_entries_covering(&table, Pos(window.after), Pos(window.upper)) {
             rtdb_query::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
-                    keep(events.read_event(row)?)?;
+                    let event = events.read_event(row)?;
+                    if trie.hides(&event.header()) { continue; }
+                    keep(event)?;
                 }
                 Ok(())
             }).await?;

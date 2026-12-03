@@ -3234,10 +3234,13 @@ rule ForkReincarnatesCatalog {
     -- It starts its head at the fork cut, its lineage at the parent cut, and its ancestors from the parent's; everything bound to the parent's incarnation or tenure starts empty: Store writer fences, custody transfers, scoped holds, attached databases, anchored grants and fork pins.
     -- The fork cut is the pinned root's `through`, so the child inherits exactly the state that root holds; a retained root for the head is cut through the head first, so it holds the definitions and control records since the last flush.
     -- A child refuses a pinned root whose format floor is above what its node reads, or whose fold metadata runs past the fork cut.
-    -- A fork at a parent system time c below the root's head, with the root's history floor at or below c, is capped at c: `Forked` carries the cap, and the child resolves it to the parent's last batch at or before c by its batch times.
+    -- A fork at a parent system time c below the root's head, with the root's history floor at or below c and its first batch at or above the Store history floor at or before c, is capped at c: `Forked` carries the cap, and the child resolves it to the parent's last batch at or before c by its batch times.
     -- Its definitions and custody groups are those set by c; the placements used, the Store history floor and last reading, and the format floor are not versioned, so it takes the root's.
     -- Every file the child's catalog admitted at or before the root's position is an ancestor's, and its events above the cap belong to no state of the child; the child's own files are never capped, and a grandchild holds every cap above it.
-    -- A capped child serves no read and no client write, refusing `rtdb/fork-materializing` retryably, until its compaction has rewritten every file a cap names; `ForkMaterialized` then drops the caps, and an as-of read in the child at any time in (c, the fork moment] returns the state at c.
+    -- A capped child reads and writes from its first record: every read of an inherited file skips its assertions above the cap as it resolves them, its erases apart, so an as-of read in the child at any time in (c, the fork moment] returns the state at c.
+    -- Shared file pages stay as the parent cached them; the cap applies in resolution, never to a page.
+    -- Statistics over hidden events only widen, but a capped file's recency counts versions its hidden events closed, so selection prunes nothing by time while a capped file is current, and derived indexes stand aside for the primary scan.
+    -- Compaction rewrites each capped file under its cap in the background; once none remains, `ForkMaterialized` drops the caps.
     -- The child's cursor on its parent's erasure notices starts at c's position, so it applies every notice the parent wrote after c, those already folded into the pinned root included, which the cap hides as markers; an ancestor's cursor restarts where the child's parent took it.
     when: ForkReincarnatesCatalog(parent_root, child)
 

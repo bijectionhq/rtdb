@@ -32,6 +32,9 @@ pub struct CatalogTrie {
     /// file's position range. `None` for a trie the catalog did not record one for, which covers every position below
     /// its `through`.
     pub first: Option<Pos>,
+    /// For a fork ancestor's file, the fork's cap: its events above this system time belong to no state of the fork, and
+    /// every read and merge skips them, its erases apart.
+    pub fork_cap: Option<Timestamp>,
 }
 
 /// Where a trie's data, metadata and derived files are stored.
@@ -65,7 +68,7 @@ impl CatalogTrie {
     pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None })
+            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None })
     }
 
     pub fn from_proto(value: &log_pb::TrieDetails) -> Result<Self> {
@@ -83,7 +86,7 @@ impl CatalogTrie {
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
         Ok(Self { key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
             published_files: value.published_files.clone(),
-            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None })
+            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None })
     }
 
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
@@ -105,13 +108,25 @@ impl CatalogTrie {
         };
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
             state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
-            published_files: None, metadata_file_size, run_index, objects, first: None })
+            published_files: None, metadata_file_size, run_index, objects, first: None, fork_cap: None })
     }
 
     /// This trie with the lowest position whose rows it holds.
     pub fn with_first(mut self, first: Pos) -> Self {
         self.first = Some(first);
         self
+    }
+
+    /// This trie read under a fork's cap.
+    pub fn with_fork_cap(mut self, cap: Option<Timestamp>) -> Self {
+        self.fork_cap = cap;
+        self
+    }
+
+    /// Whether a read of this trie skips `header`: an assertion above the fork's cap. An erase is never skipped, so
+    /// the parent's erases after the cap still reach the fork.
+    pub fn hides(&self, header: &rtdb_types::EventHeader) -> bool {
+        self.fork_cap.is_some_and(|cap| header.op != rtdb_types::EventOp::Erase && header.system_from > cap)
     }
 
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
@@ -380,14 +395,23 @@ impl TableTries {
 }
 
 #[derive(Clone, Debug)]
-pub struct TrieCatalog { tables: imbl::OrdMap<TableRef, Arc<TableTries>>, file_size_target: i64, naming_epoch: u64 }
+pub struct TrieCatalog {
+    tables: imbl::OrdMap<TableRef, Arc<TableTries>>,
+    file_size_target: i64,
+    naming_epoch: u64,
+    /// Whether any file in the view is read under a fork's cap: an access path that answers from a file's metadata or
+    /// a derived index, rather than resolving its events, stands aside while one is.
+    fork_capped: bool,
+}
 
-impl Default for TrieCatalog { fn default() -> Self { Self { tables: imbl::OrdMap::new(), file_size_target: 100 * 1024 * 1024, naming_epoch: 0 } } }
+impl Default for TrieCatalog {
+    fn default() -> Self { Self { tables: imbl::OrdMap::new(), file_size_target: 100 * 1024 * 1024, naming_epoch: 0, fork_capped: false } }
+}
 
 impl TrieCatalog {
     pub fn new(file_size_target: i64) -> Result<Self> {
         if file_size_target <= 0 { return Err(invalid("Trie file size target must be positive")); }
-        Ok(Self { tables: imbl::OrdMap::new(), file_size_target, naming_epoch: 0 })
+        Ok(Self { tables: imbl::OrdMap::new(), file_size_target, naming_epoch: 0, fork_capped: false })
     }
     fn table_or_default(&mut self, table: TableRef) -> &mut TableTries {
         Arc::make_mut(self.tables.entry(table).or_default())
@@ -396,6 +420,15 @@ impl TrieCatalog {
         self.tables.get_mut(table).map(Arc::make_mut)
     }
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
+
+    /// This view, marked as holding files read under a fork's cap or not.
+    pub fn with_fork_capped(mut self, capped: bool) -> Self {
+        self.fork_capped = capped;
+        self
+    }
+
+    /// Whether any file in this view is read under a fork's cap.
+    pub fn fork_capped(&self) -> bool { self.fork_capped }
 
     /// The view with `table`'s entry replaced by exactly `tries`, each live, and the manifests their derived files record.
     /// No supersession runs: the bounded catalog has already decided which files are live.
@@ -423,7 +456,7 @@ impl TrieCatalog {
     /// The view of only the tables `keep` admits.
     pub fn retaining(&self, keep: impl Fn(&TableRef) -> bool) -> Self {
         let tables = self.tables.iter().filter(|(table, _)| keep(table)).map(|(table, tries)| (table.clone(), Arc::clone(tries))).collect();
-        Self { tables, file_size_target: self.file_size_target, naming_epoch: self.naming_epoch }
+        Self { tables, file_size_target: self.file_size_target, naming_epoch: self.naming_epoch, fork_capped: self.fork_capped }
     }
 
     pub fn file_size_target(&self) -> i64 { self.file_size_target }

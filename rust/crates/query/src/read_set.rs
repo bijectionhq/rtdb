@@ -256,10 +256,11 @@ impl<'a> Reader<'a> {
             && event.position.is_none_or(|position| position.transaction.0 <= self.position)
     }
 
-    /// The live files holding `iid`, or all of them: at the head a historical file holds no version with an open system time.
+    /// The live files holding `iid`, or all of them: at the head a historical file holds no version with an open system time,
+    /// unless a fork's cap hides the version that closed it.
     fn files(&self, table: &TableRef, iid: Option<Iid>) -> Vec<&CatalogTrie> {
         self.snapshot.trie_entries(table).into_iter().filter(|trie| {
-            (!self.at_head || trie.key.level() == 0 || trie.key.recency().is_none())
+            (!self.at_head || trie.key.level() == 0 || trie.key.recency().is_none() || trie.fork_cap.is_some())
                 && iid.is_none_or(|iid| crate::entity_history::contains(trie.key.part(), iid))
         }).collect()
     }
@@ -278,7 +279,8 @@ impl<'a> Reader<'a> {
         }
         let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
         for trie in self.files(table, (lower == upper).then_some(lower)) {
-            crate::scan::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, (lower, upper), &mut admitted).await?;
+            let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
+            crate::scan::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, (lower, upper), &mut uncapped).await?;
         }
         Ok(())
     }

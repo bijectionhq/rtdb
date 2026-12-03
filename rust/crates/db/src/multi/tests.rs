@@ -993,6 +993,18 @@ async fn materialize(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8
     panic!("the fork's capped files were not all rewritten");
 }
 
+/// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
+async fn visible_docs(writer: &MultiDatabase) -> u64 {
+    use rtdb_index::catalog::{Limits, UnannouncedBudget};
+    use rtdb_query::{CountRange, ReadKey};
+    let head = writer.head();
+    let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
+    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    let reads = rtdb_query::prefetch(&head, &writer.options.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+        .await.unwrap();
+    reads.count(&key).expect("the count was prefetched")
+}
+
 /// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
 async fn capped_fork(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp) -> MultiDatabase {
     let point = parent.fork_point(time).await.unwrap();
@@ -1011,20 +1023,44 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     parent.flush().await.unwrap();
     let cut = parent.head().cut().system_time;
     parent.transact(&put(2, 2, "after the cut")).await.unwrap();
-    let range = parent.restorable_range();
+    let range = parent.restorable_range().await.unwrap();
     assert!(range.from <= cut && cut < range.through, "the cut is inside the window");
 
     let mut child = capped_fork(&cell, &mut parent, cut).await;
-    assert_eq!(child.head().meta.fork_caps().len(), 1, "the child serves nothing until it has rewritten what it inherits");
+    assert_eq!(child.head().meta.fork_caps().len(), 1, "the child reads its inherited files under the cap until it rewrites them");
+    assert_eq!(visible_docs(&child).await, 1, "before any compaction the child reads the row written before the cut, and not the one after");
+    assert!(child.tx_status(&[1; 16]).await.is_ok() && child.tx_status(&[2; 16]).await.is_err());
     child.transact(&put(3, 3, "the child's own")).await.unwrap();
+    assert_eq!(visible_docs(&child).await, 2, "the child writes at once");
     materialize(&cell, CHILD, &mut child, 10).await;
 
     assert!(child.head().meta.fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
+    assert_eq!(visible_docs(&child).await, 3, "the same rows after compaction, with the one it wrote while materializing");
     assert!(child.tx_status(&[1; 16]).await.is_ok(), "the write before the cut is the child's");
     assert!(child.tx_status(&[2; 16]).await.is_err(), "the write after the cut is not");
     assert!(child.tx_status(&[3; 16]).await.is_ok(), "the child's own write survives its compaction");
     assert!(child.tx_status(&[10; 16]).await.is_ok(), "and so does the one after its fork");
     assert!(parent.tx_status(&[2; 16]).await.is_ok(), "the parent keeps its own");
+}
+
+#[tokio::test]
+async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let first = parent.transact(&put(1, 1, "first")).await.unwrap();
+    parent.flush().await.unwrap();
+    parent.transact(&put(2, 2, "second")).await.unwrap();
+    let range = parent.restorable_range().await.unwrap();
+    let floor = parent.state().store_purge_floor.max(parent.head().meta.store_history_floor());
+    assert!(floor == 0 || range.from > Timestamp::MIN, "a store floor bounds the range from below");
+    let cut = range.from.max(first.system_time);
+    assert!(parent.fork_point(Timestamp(range.from.0.saturating_sub(1))).await.is_err() || range.from == Timestamp::MIN,
+        "a time below the range is refused");
+
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+    assert!(child.enter_local_store_read(At::AsOf(cut)).await.is_ok(), "the child serves store reads at its restore point");
+    assert_eq!(visible_docs(&child).await, 1);
 }
 
 #[tokio::test]
@@ -1070,7 +1106,7 @@ async fn an_erase_between_the_cut_and_the_fork_moment_never_reaches_the_child_as
 
     let mut child = capped_fork(&cell, &mut parent, cut).await;
     assert!(applied(&child, DATABASE) < erased, "the child's cursor starts at the cut, below the erase inside its root");
-    assert!(!child.head().meta.fork_caps().is_empty(), "before its compaction the child serves nothing");
+    assert!(!child.head().meta.fork_caps().is_empty(), "before its compaction the child reads its inherited files under the cap");
     child.reclaim_keys().await.unwrap();
     assert!(applied(&child, DATABASE) >= erased, "the child applied the notice its cap would hide");
     materialize(&cell, CHILD, &mut child, 10).await;

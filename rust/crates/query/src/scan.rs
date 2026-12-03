@@ -1008,6 +1008,7 @@ pub(crate) async fn primary_point_events(
             if let Some(filter) = filter
                 && !filter.contains(&iids.get(row)?) { continue; }
             let header = match cached { Some(cached) => cached.batch.header(row)?, None => batch.header(row)? };
+            if trie.hides(&header) { continue; }
             matched_put |= header.op == EventOp::Put;
             let event = crate::LocatedHistoryEvent { header, origin: batch.origin(row)?, witness: None,
                 location: crate::SearchRowLocation::Persisted { trie: trie.key.clone(), page,
@@ -1118,7 +1119,8 @@ impl FileDescriptors {
     }
 }
 
-enum PageSource { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File { file: usize, page: usize, trie: Arc<TrieKey> } }
+/// A file page carries its trie's fork cap, if the file is a fork ancestor's: the scan skips its events above it.
+enum PageSource { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File { file: usize, page: usize, trie: Arc<TrieKey>, cap: Option<Timestamp> } }
 /// `unread` names the metadata node whose statistics have not been tested yet: until they are, the page counts as matching and has no temporal bounds.
 struct Page { lower: Iid, upper: Iid, priority: usize, source: PageSource, summary: PageSummary, content_matches: bool, unread: Option<usize> }
 
@@ -3177,8 +3179,11 @@ impl PartitionScan {
                 min_valid_from: Timestamp(metadata.min_valid_from.unwrap_or(i64::MIN)), max_valid_to: Timestamp(metadata.max_valid_to.unwrap_or(i64::MAX)),
                 min_system_from: Timestamp(metadata.min_system_from.unwrap_or(i64::MIN)), max_system_from: Timestamp(metadata.max_system_from.unwrap_or(i64::MAX)),
             });
+            // A capped file's recency counts the versions its hidden events closed, which the fork still reads as open:
+            // without a recency, the selection prunes nothing by time.
+            let trie_recency = if trie.fork_cap.is_some() { None } else { Some(recency(trie.key.recency())?) };
             combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid("file-count", error))?, temporal,
-                recency: Some(recency(trie.key.recency())?), iid_range: Some(path_range(trie.key.part())?) });
+                recency: trie_recency, iid_range: Some(path_range(trie.key.part())?) });
         }
         let slug = self.snapshot.table_entry(table).map(|entry| entry.slug.clone());
         let mut pages = PageDescriptors::default();
@@ -3322,8 +3327,9 @@ impl PartitionScan {
                             (self.leaf_matches(columns, &page_test)?, page_temporal(columns), None)
                         };
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches, unread,
-                            source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key) }, summary: PageSummary { page_index: 0, temporal,
-                                recency: Some(visit.recency), iid_range: Some((lower, upper)) } }, &self.execution.context.memory)?
+                            source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap },
+                            summary: PageSummary { page_index: 0, temporal,
+                                recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)) } }, &self.execution.context.memory)?
                     }
                 }
             }
@@ -3728,6 +3734,10 @@ impl PartitionScan {
         let mut identities = BTreeMap::<&[u8], (HistoryResolver, Arc<MemoryReservation>)>::new();
         let mut visited = 0usize;
         let active: Vec<&ActiveRows> = selected.iter().map(|index| &self.loaded[index].rows).collect();
+        let caps: Vec<Option<Timestamp>> = selected.iter().map(|index| match self.pages.entries[*index].source {
+            PageSource::File { cap, .. } => cap,
+            PageSource::Live { .. } => None,
+        }).collect();
         // Resolved rows name their batch by its place here, so a row costs no handle on its batch.
         let mut batches: Vec<Arc<IndexBatch>> = Vec::new();
         let mut file_pages = Vec::new();
@@ -3764,6 +3774,10 @@ impl PartitionScan {
                 continue;
             }
             if let Some(cut) = transaction_cut && !rtdb_temporal::event_applies_at_cut(&head.header, cut)? {
+                continue;
+            }
+            // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
+            if caps[head.active].is_some_and(|cap| head.header.op != EventOp::Erase && head.header.system_from > cap) {
                 continue;
             }
             // The masked commit is named by its position: a tied commit
@@ -6108,6 +6122,49 @@ mod tests {
             assert_eq!(recorded, [(0, 0, Some(origins[0]), vec![1]), (0, 1, Some(origins[1]), vec![2])]);
             assert!(crate::table_point_rows(&request, &keys).await.unwrap().is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_cap_and_reaches_the_older_version() {
+        let (state, table, events) = live_table();
+        let value = state.value();
+        let entry = value.table_catalog().entry(&table).unwrap();
+        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let older = events[0].clone();
+        let newer = StoredEvent { system_from: Timestamp(175), ..older.clone() };
+        let erase = StoredEvent { system_from: Timestamp(180), operation: StoredOperation::Erase, ..older.clone() };
+        let puts = value.live().tables()[&table].column_types().clone();
+        let page = build_event_batch(&[erase, newer, older], Some(puts), None).unwrap();
+        let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
+        let mut builder = MetadataBuilder::new(false, false);
+        builder.write_leaf(&page).unwrap();
+        let (metadata, summary) = builder.finish().unwrap();
+        let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
+        let store = Arc::new(MemoryStore::default());
+        store.put(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap(), data.into()).await.unwrap();
+        store.put(&ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
+        state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
+        let storage = Arc::new(BufferPool::new(store, 16 << 20));
+        let snapshot = state.snapshot();
+        let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
+        let search_queries = SearchQueries::default();
+        let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants, pushdowns: None, partition: &snapshot,
+            storage: &storage, canonical_entity_iids: false, counts: Default::default(), ranked_projection_memory: None };
+        let point = Interval::at(Timestamp(190)).unwrap();
+        let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
+            bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
+            current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
+            constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+        let keys = [events[0].iid].into();
+        let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(Timestamp(150)));
+        let mut visited = Vec::new();
+        primary_point_events(&request, &entry.slug, &capped, Some(crate::IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
+            visited.push((event.header.system_from, event.header.op));
+            Ok(true)
+        }).await.unwrap();
+        assert_eq!(visited, [(Timestamp(180), EventOp::Erase), (Timestamp(100), EventOp::Put)],
+            "the put at 175 is the parent's after the cut; its erase at 180 still reaches the fork");
     }
 
     #[test]
