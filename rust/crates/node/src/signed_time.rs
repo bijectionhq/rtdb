@@ -28,9 +28,17 @@ impl StampSource for KeeperStamps {
         let stamps = self.0.stamp(challenge).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", format!("No signed time: {error:?}"))
         })?;
-        let (lower, upper) = stamps.bound();
-        Ok(SignedTime { lower: Timestamp(lower), upper: Timestamp(upper) })
+        signed_over(&challenge, stamps.challenge(), stamps.bound())
     }
+}
+
+/// The interval the keepers signed, but only over the challenge drawn for it: the bound proves nothing about now
+/// unless it answers a fresh challenge.
+fn signed_over(challenge: &[u8; 32], stamped: &[u8; 32], (lower, upper): (i64, i64)) -> Result<SignedTime> {
+    if stamped != challenge || lower > upper {
+        return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The keepers' stamp does not answer the drawn challenge"));
+    }
+    Ok(SignedTime { lower: Timestamp(lower), upper: Timestamp(upper) })
 }
 
 /// A stamp source that always signs the same interval.
@@ -83,6 +91,12 @@ mod tests {
     }
 
     fn cutoff(before: i64) -> TimedJournalCutoff { TimedJournalCutoff::new(Timestamp(before), [9; 32]).unwrap() }
+
+    #[test]
+    fn a_stamp_over_another_challenge_is_refused() {
+        assert_eq!(signed_over(&[1; 32], &[1; 32], (10, 20)).unwrap(), SignedTime { lower: Timestamp(10), upper: Timestamp(20) });
+        assert_eq!(signed_over(&[1; 32], &[2; 32], (10, 20)).unwrap_err().code, "rtdb.clock/unanswered-challenge");
+    }
 
     #[tokio::test]
     async fn a_timed_store_is_admitted_only_while_signed_time_precedes_its_decision() {
