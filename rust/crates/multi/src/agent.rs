@@ -367,7 +367,9 @@ impl Agent {
         // Fork and restore children open like any database: their residence appended `Forked`, and the catalog
         // re-incarnates the parent's pages under the child (SPEC §5.7).
         database.open_from_root().await?;
-        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
+        // Readers of this holding register their roots in the domain's ledger, so collection keeps what they read.
+        let leases = Arc::new(rtdb_node::DomainRootLeases::new(Arc::new(self.residences.storage().clone()), inc.0));
+        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())).with_root_leases(leases));
         let placement = ApplicationPlacement { installation: inc.0, directory_epoch: epoch.0 };
         let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(inc, &serving).await;
