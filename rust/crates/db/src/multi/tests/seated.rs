@@ -141,7 +141,7 @@ async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_stat
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked.clone()).await.unwrap();
 
-    let mut restorer = cell.storage.scratch(DATABASE, None).await.unwrap();
+    let mut restorer = cell.storage.scratch(DATABASE).await.unwrap();
     let (sealed, restored) = restorer.restore_cold(&handle, db(), c).await.unwrap();
     assert_eq!(restored.cap, c);
     let Head::Cold { through, .. } = &sealed.head else { panic!("a cold restore leaves the database parked") };
@@ -162,7 +162,7 @@ async fn a_fork_of_a_parked_database_is_born_cold_on_its_root_and_reads_the_pare
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked.clone()).await.unwrap();
 
-    let mut parent = cell.storage.scratch(DATABASE, None).await.unwrap();
+    let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
     let forked = parent.fork_cold(&parked.cold, "child", None).await.unwrap();
     assert_eq!(forked.through, Lsn(0), "the child's own log starts empty");
     assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key("child"),
@@ -233,7 +233,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
     let mut parent = DATABASE;
     for depth in 1..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
         let child = Uuid::from_u128(0x1000 + u128::from(depth));
-        let forked = cell.storage.scratch(parent, None).await.unwrap().fork_cold(&parked.cold, &child.to_string(), None).await.unwrap();
+        let forked = cell.storage.scratch(parent).await.unwrap().fork_cold(&parked.cold, &child.to_string(), None).await.unwrap();
         assert_eq!(forked.depth().unwrap(), depth);
         bear(&cell, &handle, child, &forked).await;
         let mut woken = wake_db(&cell, &handle, child).await;
@@ -244,7 +244,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
         assert_eq!(crate::newest_root(cell.store.as_ref(), child).await.unwrap().map(|root| root.depth), Some(depth));
         parent = child;
     }
-    let refused = cell.storage.scratch(parent, None).await.unwrap().fork_cold(&parked.cold, "ninth", None).await.unwrap_err();
+    let refused = cell.storage.scratch(parent).await.unwrap().fork_cold(&parked.cold, "ninth", None).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/fork-depth");
 }
 
@@ -259,7 +259,7 @@ async fn a_child_forked_again_before_its_first_flush_counts_its_own_fork_and_dep
     writer.seal_parked(parked.clone()).await.unwrap();
 
     let mut id = Uuid::from_u128(0x2001);
-    let forked = cell.storage.scratch(DATABASE, None).await.unwrap().fork_cold(&parked.cold, &id.to_string(), None).await.unwrap();
+    let forked = cell.storage.scratch(DATABASE).await.unwrap().fork_cold(&parked.cold, &id.to_string(), None).await.unwrap();
     bear(&cell, &handle, id, &forked).await;
     let mut current = wake_db(&cell, &handle, id).await;
     assert_eq!(crate::newest_root(cell.store.as_ref(), id).await.unwrap(), None, "the child has cut no root of its own");
@@ -355,7 +355,7 @@ async fn a_loss_successor_carries_its_marker_until_the_loss_names_it() {
     assert_eq!(cell.storage.newest_root(DATABASE).await.unwrap(), Some(parked.cold.clone()));
 
     let successor = Uuid::from_u128(0x3001);
-    let cold = cell.storage.scratch(DATABASE, None).await.unwrap().fork_lost(&parked.cold, successor).await.unwrap();
+    let cold = cell.storage.scratch(DATABASE).await.unwrap().fork_lost(&parked.cold, successor).await.unwrap();
     handle.create(DbId(successor), cold.root.clone()).await.unwrap();
     let woken = wake_db(&cell, &handle, successor).await;
     assert_eq!(woken.lost_parent(), Some(DATABASE));

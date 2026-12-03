@@ -134,7 +134,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         }
         let live = documents(&writer.head(), &buffers, &memory, &docs()).await;
         writer.flush().await.unwrap().expect("live rows are due");
-        let mut reader = storage.scratch(DATABASE, Some(log.clone())).await.unwrap();
+        let mut reader = storage.scratch_on(DATABASE, log.clone()).await.unwrap();
         reader.open_from_root().await.unwrap();
         cuts.push((live, documents(&reader.head(), &buffers, &memory, &docs()).await));
     }

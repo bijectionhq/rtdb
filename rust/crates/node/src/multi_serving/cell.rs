@@ -118,7 +118,7 @@ impl TestCell {
 
     /// A reader of `inc` that never claims.
     pub async fn reader(&self, inc: Uuid, log: &LogHandle) -> MultiDatabase {
-        let mut database = self.storage.scratch(inc, Some(log.clone())).await.unwrap();
+        let mut database = self.storage.scratch_on(inc, log.clone()).await.unwrap();
         database.open_from_root().await.unwrap();
         database
     }

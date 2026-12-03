@@ -166,7 +166,7 @@ impl Cell {
     }
 
     async fn reader(&self, inc: Uuid, log: &LogHandle) -> MultiDatabase {
-        let mut database = self.storage.scratch(inc, Some(log.clone())).await.unwrap();
+        let mut database = self.storage.scratch_on(inc, log.clone()).await.unwrap();
         database.open_from_root().await.unwrap();
         database
     }
@@ -433,7 +433,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     assert!(parent.tx_status(&[2; 16]).await.is_ok());
 
     // The parent goes, and only the child's registered roots name the inherited pages.
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
@@ -517,8 +517,8 @@ async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reac
     assert!(grandchild.state().transactions.head().catalog.fold().sealed_keys()
         .any(|key| key.domain == crate::head::incarnation(DATABASE)), "the grandchild's summary names the parent's generation");
 
-    cell.storage.dispose(DATABASE, None).await.unwrap();
-    cell.storage.dispose(CHILD, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
+    cell.storage.dispose(CHILD).await.unwrap();
     for step in 0..3 {
         cell.at(10 + step * 60_000_005);
         cell.storage.collect().await.unwrap();
@@ -527,7 +527,7 @@ async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reac
     let mut reader = cell.reader(GRANDCHILD, &grandchild_log).await;
     assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the grandchild still reads the files sealed under its ancestor");
 
-    cell.storage.dispose(GRANDCHILD, None).await.unwrap();
+    cell.storage.dispose(GRANDCHILD).await.unwrap();
     for step in 3..6 {
         cell.at(10 + step * 60_000_005);
         cell.storage.collect().await.unwrap();
@@ -550,11 +550,11 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     let before = pages(&cell).await;
     assert!(before > 0);
 
-    cell.storage.dispose(DATABASE, None).await.unwrap();
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
     assert_eq!(pages(&cell).await, before, "the child's pinned root keeps the parent's pages");
 
-    cell.storage.dispose(CHILD, None).await.unwrap();
+    cell.storage.dispose(CHILD).await.unwrap();
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
@@ -570,7 +570,7 @@ async fn a_disposed_child_cannot_be_forked() {
     let mut parent = cell.writer(DATABASE, &log, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.retained_root(None).await.unwrap();
-    cell.storage.dispose(CHILD, None).await.unwrap();
+    cell.storage.dispose(CHILD).await.unwrap();
     assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
 }
 
@@ -656,7 +656,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_announced() 
         async move { store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
     };
     let before = pages(&cell).await;
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, at, root).await.unwrap(), "no needed pin keeps the parent's roots registered");
     cell.storage.collect().await.unwrap();
     assert!(pages(&cell).await < before, "the parent's own pages go in the next pass");
@@ -672,7 +672,7 @@ async fn a_disposed_childs_pin_is_released() {
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.storage.dispose(CHILD, None).await.unwrap();
+    cell.storage.dispose(CHILD).await.unwrap();
     parent.reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
 }
@@ -685,7 +685,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
 
     let pages = |cell: &Cell| {
         let store = cell.store.clone();
@@ -2408,7 +2408,7 @@ async fn a_disposed_incarnations_files_go_in_the_next_pass() {
     let log = cell.log(DATABASE).await;
     let (_writer, root, files) = flushed(&cell, &log).await;
     cell.storage.collect().await.unwrap();
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap());
 
     cell.storage.collect().await.unwrap();
@@ -2438,7 +2438,7 @@ async fn disposal_never_destroys_an_incarnations_unit_keys() {
     let keys = rtdb_store::ObjectKey::new(format!("unit-keys/{incarnation}")).unwrap();
     let before = cell.store.list(Some(&keys)).await.unwrap().len();
     cell.at(1_000_000);
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
     cell.at(1_000_000 + 120_000_010);
     cell.storage.collect().await.unwrap();
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
@@ -2453,7 +2453,7 @@ async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins(
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap_err().code, "rtdb/not-disposed");
     assert!(!incarnation_objects(&cell, DATABASE).await.is_empty());
 
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "no tombstone to wait out");
     assert!(incarnation_objects(&cell, DATABASE).await.is_empty());
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "a repeat finds it gone");
@@ -3302,7 +3302,7 @@ async fn erased_after_the_parent_ended(sibling: bool, parent_epoch: u64)
     }
     assert!(!copies.is_empty(), "the parent published row 1 under its own generation");
     drop(parent);
-    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(DATABASE).await.unwrap();
 
     let erased = child.transact(&erase(2, 1)).await.unwrap();
     child.finish_key_rotation().await.unwrap();
@@ -3404,7 +3404,7 @@ async fn concurrent_copy_erasers_never_delete_a_reachable_copy_and_count_each_de
     assert_eq!(first.unwrap() + second.unwrap(), 0, "the live sibling reaches every copy");
     for key in &copies { assert!(cell.store.head(key).await.is_ok()); }
 
-    cell.storage.dispose(SIBLING, None).await.unwrap();
+    cell.storage.dispose(SIBLING).await.unwrap();
     let (first, second) = tokio::join!(cell.storage.erase_condemned(None), cell.storage.erase_condemned(None));
     assert_eq!(first.unwrap() + second.unwrap(), copies.len(), "each copy's deletion is recorded by one pass");
     for key in &copies { assert!(cell.store.head(key).await.is_err()); }

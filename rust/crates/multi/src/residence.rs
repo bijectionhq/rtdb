@@ -10,7 +10,6 @@ use std::sync::Arc;
 use rtdb_db::{DomainStorage, MultiDatabase};
 use rtdb_directory::{Domain, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
-use rtdb_journal_logkeeper::{Keepers, LogHandle};
 use rtdb_server::config::NodeConfiguration;
 use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{MemoryBudget, Result};
@@ -18,7 +17,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::Residences;
-use crate::peer::{Inc, stream};
+use crate::peer::Inc;
 use crate::worker::JobService;
 
 /// A node's residences, built once the serving node is open. Its writers:
@@ -29,11 +28,9 @@ use crate::worker::JobService;
 ///   `DomainStorage::with_obligation_sink`);
 /// - raise a log's format floor only once every member of the pool reads it (`format_gate::PoolFormatGate` over
 ///   `member/`, as `DomainStorage::with_format_gate`).
-///
-/// Scratch residences use the node's keepers handle only to read a parked log's tail.
 #[allow(clippy::too_many_arguments)]
 pub async fn residences(
-    configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers, memory: &Arc<MemoryBudget>,
+    configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>,
     registers: &Registers, pool: &Pool, erasure_observer: Arc<dyn rtdb_db::ErasureObserver>, cache: Option<&Arc<DiskCache>>,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
 ) -> Result<Arc<dyn Residences>> {
@@ -45,7 +42,7 @@ pub async fn residences(
         .with_waker(waker)
         .with_obligation_sink(obligation_sink)
         .with_format_gate(gate);
-    Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()), signer: Some(identity.signer()) }))
+    Ok(Arc::new(DomainResidences { storage, signer: Some(identity.signer()) }))
 }
 
 /// A worker's job service: compaction jobs from the pool's holders, over the
@@ -62,16 +59,8 @@ pub async fn jobs(
 
 struct DomainResidences {
     storage: DomainStorage,
-    /// Read only: a scratch residence reads a parked log's tail through it, and disposal names the log.
-    keepers: Option<Keepers>,
     /// The tenure key that signs a writer's grants; scratch residences never write and hold none.
     signer: Option<Arc<dyn rtdb_identity::Signer>>,
-}
-
-impl DomainResidences {
-    fn log(&self, inc: Inc) -> Option<LogHandle> {
-        self.keepers.as_ref().map(|keepers| keepers.log(stream(inc)))
-    }
 }
 
 #[async_trait::async_trait]
@@ -88,11 +77,11 @@ impl Residences for DomainResidences {
     }
 
     async fn scratch(&self, inc: Inc) -> Result<MultiDatabase> {
-        self.storage.scratch(inc.0, self.log(inc)).await
+        self.storage.scratch(inc.0).await
     }
 
     async fn dispose(&self, inc: Inc) -> Result<()> {
-        self.storage.dispose(inc.0, self.log(inc)).await
+        self.storage.dispose(inc.0).await
     }
 
     fn storage(&self) -> &DomainStorage {

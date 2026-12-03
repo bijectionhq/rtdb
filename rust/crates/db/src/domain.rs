@@ -176,7 +176,7 @@ impl DomainStorage {
     /// What `inc` owes while parked, folded from its newest root and journal tail by a scratch residence, as an orderly
     /// park at that head would have reported; for a database whose holder did not park.
     pub async fn obligations(&self, inc: Uuid, log: LogHandle) -> Result<crate::ObligationSet> {
-        let mut database = self.scratch(inc, Some(log)).await?;
+        let mut database = self.scratch_on(inc, log).await?;
         database.open_from_root().await?;
         database.obligations().await
     }
@@ -268,10 +268,17 @@ impl DomainStorage {
         Ok(database)
     }
 
-    /// A reader of `inc` that never claims, appends or creates keys. Without a log it has no root to open from:
-    /// `open_from_root` refuses as unavailable.
-    pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase> {
-        self.open(inc, log, None, None).await
+    /// A reader of `inc` that never appends or creates keys, over what storage holds: it restores, forks and closes
+    /// fork edges from `Cold` images, and has no log to open from (`open_from_root` refuses as unavailable).
+    pub async fn scratch(&self, inc: Uuid) -> Result<MultiDatabase> {
+        self.open(inc, None, None, None).await
+    }
+
+    /// A [`Self::scratch`] reader over the keepers log `log`, which `open_from_root` reads the tail of: the claim-based
+    /// path the test cells still drive, until they move onto the head register.
+    #[doc(hidden)]
+    pub async fn scratch_on(&self, inc: Uuid, log: LogHandle) -> Result<MultiDatabase> {
+        self.open(inc, Some(log), None, None).await
     }
 
     /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.
@@ -279,7 +286,7 @@ impl DomainStorage {
     /// registered with its roots, keeps every page of `inc` the child can name: a pin whose child is neither disposed nor
     /// registered stays registered, and collection deregisters it once the child is either. What those roots reached, pages of `inc`'s parent that only `inc` reached, and published files leave
     /// through `collect`.
-    pub async fn dispose(&self, inc: Uuid, _log: Option<LogHandle>) -> Result<()> {
+    pub async fn dispose(&self, inc: Uuid) -> Result<()> {
         let store = self.store.as_ref();
         store.put(&tombstone(inc)?, bytes::Bytes::new()).await?;
         self.finish_disposal(inc).await?;
