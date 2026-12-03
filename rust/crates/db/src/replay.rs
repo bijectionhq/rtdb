@@ -684,7 +684,7 @@ impl Committed {
     pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
         if let Some(event) = crate::head::catalog_event(&entry.record) {
             let head = self.transactions.head();
-            let resident = head.make_resident(&head.touched_tables(&event)).await?;
+            let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
         }
         Ok(())

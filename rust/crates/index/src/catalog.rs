@@ -196,6 +196,21 @@ impl TableCatalog {
         if let Some(meta) = next.tables.get_mut(table) { meta.hlls.clear(); }
         next
     }
+    /// This registry with `sketches` joined into `table`'s column sketches: what a rewrite that absorbed an erase restores
+    /// of those the erase dropped, from files that no longer hold the erased rows.
+    pub fn with_sketches_joined(&self, table: &TableRef, sketches: &BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        let mut next = self.clone();
+        if let Some(meta) = next.tables.get_mut(table) {
+            for (name, sketch) in sketches {
+                let joined = match meta.hlls.get(name) {
+                    Some(previous) => rtdb_format::hll::combine(previous, sketch)?,
+                    None => sketch.clone(),
+                };
+                meta.hlls.insert(name.clone(), joined);
+            }
+        }
+        Ok(next)
+    }
     pub fn with_seeded_table(&self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<Self> {
         let mut next = self.with_entries_for([table.clone()])?;
         next.tables.entry(table).or_insert_with(|| {

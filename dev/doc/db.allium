@@ -3193,6 +3193,10 @@ value CatalogRoot {
     -- Folding a flush's `Publish` folds the statistics of the rows its tail moves out of the live index: their count, column types and sketches, under the lineage's stats seed.
     -- Writer and follower fold the same frozen rows, so their stats pages, and the roots that name them, agree.
     -- A sketch cannot take a value out, so folding an erase drops every sketch of its table, and a flush whose tail began before the table's last erase adds none; rows written after it are sketched again.
+    -- Each sealed meta file carries the union of its pages' column sketches, under the lineage's stats seed, and no log record carries one.
+    -- Folding a `Publish` that absorbs an erase joins the sketches its outputs' sealed meta files carry into its table's, read before the fold on the ordered apply and on replay alike.
+    -- A flush whose tail began before the erase is admitted after it, so it is neither tainted nor rewritten, and the rows it holds stay out of the rebuilt sketch.
+    -- A rebuilt sketch can therefore miss values the table holds, and its distinct estimate come out low, but it never holds an erased value.
     -- A table's row count and column types derive from no value and stay.
     -- Sketches and value blooms hash under the lineage's stats seed, so a register is not a function of a value alone.
     -- Each is a catalog page, stored and sealed like any other; a root without tables or names has no schema page, and one whose tables have counted nothing has no stats page.

@@ -118,6 +118,14 @@ impl HeadState {
         Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
     }
 
+    /// This head with what [`HeadState::step`] reads to fold `event` resident: the leaves of its
+    /// [`HeadState::touched_tables`], and the column sketches of an erase-absorbing publication's outputs.
+    pub async fn make_event_resident(&self, event: &CatalogEvent) -> Result<HeadState> {
+        let resident = self.make_resident(&self.touched_tables(event)).await?;
+        let catalog = resident.catalog.with_absorbed_sketches(event).await?;
+        Ok(Self { catalog: Arc::new(catalog), ..resident })
+    }
+
     /// This head restored in place by `restore`: the fold rolled back, every file admitted before its record read
     /// under its cap, and the catalog advanced to the record, so a job planned on the next root is not taken for one
     /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
@@ -159,7 +167,7 @@ impl HeadState {
         }
     }
 
-    /// Folds one catalog event at `at`, whose [`HeadState::touched_tables`] must be resident.
+    /// Folds one catalog event at `at`, which [`HeadState::make_event_resident`] must have made resident.
     ///
     /// A publication with a tail moves the rows of `(lo, hi]` into files. The live index absorbs them only once every
     /// table holding live rows at or below `hi` has published that tail: a flush cut appends one `Publish` per table,
@@ -245,6 +253,15 @@ impl HeadState {
                 catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
             _ => catalog,
         };
+        let catalog = match (event, &published) {
+            (CatalogEvent::Publish(record), Some(table)) if record.publication().absorbs_erase.is_some() => {
+                let absorbed = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::fault("rtdb.index/head-step",
+                    "An erase-absorbing publication was folded before its outputs' column sketches were read"))?;
+                let registry = catalog.table_catalog().with_sketches_joined(table, absorbed.sketches())?;
+                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry)) }
+            }
+            _ => catalog,
+        }.without_absorbed_sketches();
         let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot.lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
@@ -298,11 +315,14 @@ mod tests {
         empty(&store).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()
     }
 
-    fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: LineageKeys::for_tests().table(table).of(&EntityId::Integer(id)),
+    fn event(table: &TableRef, id: i64) -> StoredEvent {
+        StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: LineageKeys::for_tests().table(table).of(&EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL,
-            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
-        let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None }
+    }
+
+    fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
+        let batch = IndexBatch::copy_events(&[event(table, id)], &StructFields::new(), memory).unwrap();
         let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id) };
         let staged = StagedWrite::new(key, live.latest_completed_tx(), BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
         live.apply(&staged).unwrap()
@@ -489,5 +509,99 @@ mod tests {
         let resident = head.make_resident(&[docs()]).await.unwrap();
         assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1);
         assert!(resident.snapshot.trie_entries(&other()).is_empty());
+    }
+
+    /// An object name under a producer's allocation, which a published object's store key requires.
+    fn allocated(seq: u64) -> ObjectName {
+        let mut incarnation = [0x11; 32];
+        incarnation[..16].fill(0);
+        incarnation[22] = 0x41;
+        incarnation[24] = 0x81;
+        ObjectName { incarnation: Incarnation(incarnation), seq }
+    }
+
+    /// The file `flush(docs(), 3, 10)` publishes.
+    fn flushed_docs() -> ObjectName { ObjectName { incarnation: Incarnation([9; 32]), seq: 10 } }
+
+    /// The head with `docs`' rows 1 to 3 flushed, and that head once an erase of row 2 is folded at 5.
+    fn erased_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
+        let memory = MemoryBudget::new(1 << 24);
+        let live = [1, 2, 3].iter().fold(LiveIndex::new(None, TrieConfig::default()), |live, id| put(&live, &docs(), *id, &memory)).seal();
+        let empty = empty(store);
+        let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
+        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
+        let flushed = head.step(Pos(4), &flush(docs(), 3, 10)).unwrap();
+        let (taints, _notice) = crate::catalog::Taint::erased(Pos(5), vec![(docs(), event(&docs(), 2).iid)]);
+        let erased = flushed.step(Pos(5), &taints[0]).unwrap();
+        (flushed, erased)
+    }
+
+    /// The `Publish` of a rewrite of `docs`' flushed file that masks the erase at 5, whose one output holds the rows
+    /// `ids`, with the output's sealed meta file stored under its key; and that key.
+    async fn masked_rewrite(store: &Arc<dyn ObjectStore>, ids: &[i64]) -> (CatalogEvent, rtdb_storage::ObjectKey) {
+        use sha2::Digest as _;
+
+        let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
+        let page = rtdb_format::data::copy_event_batch_with_recency(&events, None, None, false).unwrap();
+        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, LineageKeys::for_tests().stats_seed());
+        metadata.write_leaf(&page).unwrap();
+        let bytes = metadata.finish().unwrap().0.write().unwrap();
+        let (data, meta) = (allocated(20), allocated(21));
+        let key = rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(meta).unwrap()).unwrap();
+        let digest: [u8; 32] = sha2::Sha256::digest(&bytes).into();
+        let length = bytes.len() as u64;
+        store.put(&key, bytes.into()).await.unwrap();
+        let output = ObjectRef { name: data, digest: [20; 32] };
+        let descriptor = publication::File {
+            data: Some(publication::PhysicalObject { sealed: None, name: Some(data.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
+            metadata: Some(publication::PhysicalObject { sealed: None, name: Some(meta.into()), sha256: Some(digest.to_vec()), length: Some(length), version: None }),
+            trie_key: Some(TrieKey::l0(Pos(20)).unwrap().to_string()),
+            ..Default::default()
+        };
+        let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: Pos(4), inputs: vec![flushed_docs()], tail: None,
+            outputs: vec![output], drop_markers_below: None, absorbs_erase: Some(Pos(5)), horizon: None };
+        (CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()), key)
+    }
+
+    fn sketches(head: &HeadState) -> BTreeMap<String, Vec<u8>> {
+        head.catalog.table_catalog().metadata(&docs()).unwrap().hlls.clone()
+    }
+
+    fn estimate(sketches: &BTreeMap<String, Vec<u8>>, column: &str) -> f64 {
+        rtdb_format::hll::Hll::from_bytes(sketches[column].clone()).unwrap().estimate().round()
+    }
+
+    #[tokio::test]
+    async fn a_masked_rewrite_restores_the_distinct_estimate_from_its_outputs_without_the_erased_values() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (flushed, erased) = erased_head(&store);
+        assert_eq!(estimate(&sketches(&flushed), "_id"), 3.0);
+        assert!(sketches(&erased).is_empty(), "the erase drops the sketches that may hold row 2");
+
+        let (rewrite, key) = masked_rewrite(&store, &[1, 3]).await;
+        assert_eq!(erased.step(Pos(6), &rewrite).unwrap_err().code, "rtdb.index/head-step",
+            "an erase-absorbing publication is folded only once its outputs' sketches are read");
+        let rewritten = erased.make_event_resident(&rewrite).await.unwrap().step(Pos(6), &rewrite).unwrap();
+        let output = rtdb_format::metadata::MetadataFile::read(store.get(&key).await.unwrap().to_vec().into()).unwrap();
+        assert_eq!(Some(sketches(&rewritten)), output.column_sketches().unwrap());
+        assert_eq!(estimate(&sketches(&rewritten), "_id"), 2.0);
+    }
+
+    #[tokio::test]
+    async fn replay_and_the_ordered_apply_fold_the_same_sketches_from_a_masked_rewrite() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (_, erased) = erased_head(&store);
+        let (rewrite, key) = masked_rewrite(&store, &[1, 3]).await;
+        let replayed = erased.make_event_resident(&rewrite).await.unwrap().step(Pos(6), &rewrite).unwrap();
+        let CatalogApplyOutcome::Applied(applied) = erased.apply_catalog_event(Pos(6), &rewrite).await.unwrap() else {
+            panic!("the rewrite absorbs the erase it witnesses");
+        };
+        assert!(!sketches(&applied).is_empty());
+        assert_eq!(sketches(&replayed), sketches(&applied));
+        assert_eq!(replayed.catalog.top_digest(), applied.catalog.top_digest());
+
+        store.delete(&key).await.unwrap();
+        replayed.make_event_resident(&rewrite).await
+            .expect("a rewrite the catalog already records is not read again, as its outputs may since be collected");
     }
 }

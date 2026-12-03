@@ -298,6 +298,20 @@ pub struct BoundedCatalog {
     cache: Arc<PageCache>,
     /// The successors [`BoundedCatalog::tries`] follows from each file to the descriptor a reader opens.
     successors: Arc<dyn super::Successors>,
+    /// The column sketches of an erase-absorbing publication's outputs, read ahead of the synchronous step that folds
+    /// it, as a table's leaves are; not part of the image.
+    absorbed: Option<Arc<AbsorbedSketches>>,
+}
+
+/// The union of the column sketches the sealed meta files of `outputs` carry.
+#[derive(Debug)]
+pub struct AbsorbedSketches {
+    outputs: Vec<ObjectName>,
+    sketches: BTreeMap<String, Vec<u8>>,
+}
+
+impl AbsorbedSketches {
+    pub fn sketches(&self) -> &BTreeMap<String, Vec<u8>> { &self.sketches }
 }
 
 /// The per-table file view handed to scans and point reads: the table's live files.
@@ -362,7 +376,7 @@ impl BoundedCatalog {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
         Self { store: PageStore { objects: Arc::clone(store), names }, incarnation, at: Pos(0), next_page: 0, fold: FoldImage::default(),
             fold_meta: MetaImage::default(), schema: Arc::new(schema), schema_page: SchemaImage::default(),
-            stats_page: StatsImage::default(), tables: OrdMap::new(), cache, successors: Arc::new(super::NoSuccessors) }
+            stats_page: StatsImage::default(), tables: OrdMap::new(), cache, successors: Arc::new(super::NoSuccessors), absorbed: None }
     }
 
     /// Installs the image an `Announce` names: `root` is `root_name(incarnation, announce.through)` and the announced digest.
@@ -441,7 +455,8 @@ impl BoundedCatalog {
             }
         };
         Ok(Self { store, incarnation: root.name.incarnation, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
-            fold_meta, schema: Arc::new(schema), schema_page, stats_page, tables, cache, successors: Arc::new(super::NoSuccessors) })
+            fold_meta, schema: Arc::new(schema), schema_page, stats_page, tables, cache, successors: Arc::new(super::NoSuccessors),
+            absorbed: None })
     }
 
     /// The object key of every page `root` reaches: the top page, its fold-metadata, schema and stats pages, and each
@@ -719,7 +734,66 @@ impl BoundedCatalog {
         if let Some(body) = self.load_resident(table).await? {
             candidate.tables.get_mut(table).expect("loaded table").body = Some(body);
         }
-        Ok(candidate.step(at, event))
+        match candidate.step(at, event) {
+            Ok(next) => match event {
+                CatalogEvent::Publish(record) if record.publication().absorbs_erase.is_some() =>
+                    Ok(Ok(next.reading_absorbed_sketches(record, table).await?)),
+                _ => Ok(Ok(next)),
+            },
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
+    /// This catalog holding the column sketches of `event`'s outputs when it is a `Publish` that absorbs an erase, read
+    /// from their sealed meta files, for [`BoundedCatalog::absorbed_sketches`]; otherwise this catalog unchanged.
+    /// A meta file written without sketches adds none, so the table's estimate can only come out low.
+    /// A publication the table already records is not read again, since its outputs may since have been collected.
+    pub async fn with_absorbed_sketches(&self, event: &CatalogEvent) -> Result<Self> {
+        let CatalogEvent::Publish(record) = event else { return Ok(self.clone()); };
+        if record.publication().absorbs_erase.is_none() || self.absorbed_sketches(record).is_some() { return Ok(self.clone()); }
+        let Ok(table) = self.published_table(record) else { return Ok(self.clone()); };
+        let recorded = self.load_resident(table).await?.is_some_and(|body| {
+            record.publication().outputs.iter().any(|output| body.cat.life_of(&output.name).is_some())
+        });
+        if recorded { return Ok(self.clone()); }
+        self.reading_absorbed_sketches(record, table).await
+    }
+
+    async fn reading_absorbed_sketches(&self, record: &PublishRecord, table: &TableRef) -> Result<Self> {
+        let outputs: Vec<ObjectName> = record.publication().outputs.iter().map(|output| output.name).collect();
+        let slug = &self.schema.entry(table)
+            .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "A published table has no registry entry"))?.slug;
+        let mut sketches = BTreeMap::new();
+        for descriptor in &record.wire().outputs {
+            let trie = crate::CatalogTrie::published(descriptor)?;
+            let key = trie.metadata_key(slug)?;
+            let bytes = match trie.metadata_object() {
+                Some(expected) => self.store.objects.get_expecting_sealed(&key, &expected).await?,
+                None => self.store.objects.get(&key).await?,
+            };
+            let length = bytes.len() as u64;
+            let opened = rtdb_format::metadata::MetadataFile::read_reserved(
+                std::io::Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), &MemoryBudget::new(usize::MAX))?;
+            for (name, sketch) in opened.file.column_sketches()?.into_iter().flatten() {
+                let joined = match sketches.get(&name) {
+                    Some(previous) => rtdb_format::hll::combine(previous, &sketch)?,
+                    None => sketch,
+                };
+                sketches.insert(name, joined);
+            }
+        }
+        Ok(Self { absorbed: Some(Arc::new(AbsorbedSketches { outputs, sketches })), ..self.clone() })
+    }
+
+    /// The column sketches [`BoundedCatalog::with_absorbed_sketches`] read for `record`'s outputs, if it read them.
+    pub fn absorbed_sketches(&self, record: &PublishRecord) -> Option<&AbsorbedSketches> {
+        self.absorbed.as_deref().filter(|absorbed| absorbed.outputs.iter().eq(record.publication().outputs.iter().map(|output| &output.name)))
+    }
+
+    /// This catalog without the sketches [`BoundedCatalog::with_absorbed_sketches`] read, once their event is folded.
+    pub fn without_absorbed_sketches(&self) -> Self {
+        if self.absorbed.is_none() { return self.clone(); }
+        Self { absorbed: None, ..self.clone() }
     }
 
     /// The table's first ordered retirement, available without reading its file pages.
