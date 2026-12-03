@@ -419,8 +419,7 @@ impl ReplicationDriver {
             (Some(slot), Some(terminal), Some(attempt))
                 if slot.reservation.attempt == attempt
                     && slot.reservation.commitment == terminal.commitment
-                    && message.tx_id == Some(attempt.position().0)
-                    && message.src_msg_id == message.tx_id
+                    && message.src_msg_id == Some(attempt.position().0)
                     && message.committed.is_some()
                     && ((!terminal.fenced && slot.term == term)
                         || (terminal.fenced

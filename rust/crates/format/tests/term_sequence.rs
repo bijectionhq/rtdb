@@ -2,7 +2,7 @@ use prost::{Message, bytes::Bytes};
 use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, replica_uses_extension};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 use rtdb_format::generated::xtdb::log::proto as pb;
-use rtdb_types::{PlacedAttemptScope, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use rtdb_types::{PlacedAttemptScope, PlacedReservation, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
 #[test]
 fn arrow_byte_path_every_message_kind_keeps_prost_envelope_bytes() {
@@ -57,7 +57,7 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
     let source = SourcePosition(1);
     let placement = PlacedAttemptScope::new("replica", 1).unwrap().issue()
         .identify(source, Some("owner")).unwrap();
-    let tx = pb::ResolvedTx { tx_id: Some(source.0), system_time_micros: Some(100),
+    let tx = pb::ResolvedTx { tx_id: Some(9), system_time_micros: Some(100),
         src_msg_id: Some(source.0), committed: Some(true), placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(placement).into()),
         acceptance_stage: Some(pb::AcceptanceStage { clock_upper_micros: Some(198), cutoff_micros: Some(200), ..Default::default() }),
         ..Default::default() };
@@ -67,6 +67,7 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
     let ReplicaBody::ResolvedTx(decoded) = &strict.message else {
         panic!("strict committed transaction should decode");
     };
+    assert_eq!(decoded.tx_id, Some(9));
     let stage = decoded.checked_acceptance_stage().unwrap().unwrap();
     assert_eq!(stage.source_position, source);
     assert_eq!(stage.ordered_at, Timestamp(100));
@@ -113,6 +114,14 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
             system_time_micros: Some(200),
             ..tx.clone()
         },
+        pb::ResolvedTx {
+            tx_id: None,
+            ..tx.clone()
+        },
+        pb::ResolvedTx {
+            tx_id: Some(0),
+            ..tx.clone()
+        },
     ] {
         assert_eq!(
             ReplicaEnvelope::decode(&encode(wrong))
@@ -125,6 +134,30 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
     let mut aborted = tx;
     aborted.committed = Some(false);
     assert!(ReplicaEnvelope::decode(&encode(aborted)).is_err());
+}
+
+#[test]
+fn a_direct_placed_commit_keeps_its_source_and_replica_positions_separate() {
+    let source = SourcePosition(1);
+    let attempt = PlacedAttemptScope::new("replica", 1)
+        .unwrap()
+        .issue()
+        .identify(source, Some("owner"))
+        .unwrap();
+    let placed = PlacedReservation::new(attempt, Timestamp(90), b"request");
+    let mut tx = pb::ResolvedTx {
+        tx_id: Some(9),
+        system_time_micros: Some(100),
+        src_msg_id: Some(source.0),
+        committed: Some(true),
+        placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(attempt).into()),
+        placed_direct_admission: Some(placed.encode()),
+        ..Default::default()
+    };
+    tx.table_data.insert("xt/placed_attempt_outcomes".into(), Bytes::new());
+    assert_eq!(tx.checked_direct_placed_admission().unwrap().unwrap().attempt, attempt);
+    tx.src_msg_id = Some(2);
+    assert!(tx.checked_direct_placed_admission().is_err());
 }
 
 #[test]

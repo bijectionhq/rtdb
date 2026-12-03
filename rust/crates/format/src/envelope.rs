@@ -216,7 +216,7 @@ impl crate::log::proto::ResolvedTx {
         let attempt = self.placed_attempt.as_deref().map(decode_replica_outcome_attempt).transpose()?;
         let position = Some(admission.attempt.position().0);
         if attempt != Some(admission.attempt)
-            || self.tx_id != position || self.src_msg_id != position || self.system_time_micros.is_none()
+            || !self.tx_id.is_some_and(|at| at > 0) || self.src_msg_id != position || self.system_time_micros.is_none()
             || self.committed.is_none() || self.placed_slot_terminal.is_some() || self.acceptance_stage.is_some()
             || self.db_op.is_some() || self.external_source_token.is_some()
             || !self.table_data.contains_key("xt/placed_attempt_outcomes")

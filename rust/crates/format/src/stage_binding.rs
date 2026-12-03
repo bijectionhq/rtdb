@@ -34,7 +34,7 @@ pub(crate) fn stage_coordinates(
 impl StageCoordinates {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (committed == Some(true)
-            && tx_id == Some(self.source)
+            && (match tx_id { Some(at) => 0 < at, None => false })
             && attempt_source == self.source
             && !has_control
             && 0 < self.upper < self.cutoff
@@ -48,7 +48,7 @@ impl StageCoordinates {
         has_control: bool,
     ) -> bool {
         committed == Some(true)
-            && tx_id == Some(self.source)
+            && matches!(tx_id, Some(at) if at > 0)
             && attempt_source == self.source
             && !has_control
             && self.upper > 0

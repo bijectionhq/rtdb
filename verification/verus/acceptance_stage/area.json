@@ -1,5 +1,5 @@
 {
-  "summary": "A committed placed outcome carries its exact admission coordinates and optional journal cutoff and certificate.",
+  "summary": "A committed placed outcome carries its exact source admission coordinates, an independent replica position and an optional journal cutoff and certificate.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -104,8 +104,25 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "find": "        committed == Some(true)\n            && tx_id == Some(self.source)\n            && attempt_source == self.source",
-          "replace": "        committed == Some(true)\n            && tx_id == Some(self.source)\n            && attempt_source >= self.source"
+          "find": "            && attempt_source == self.source",
+          "replace": "            && attempt_source >= self.source"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "binds_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equate_replica_and_source_positions": {
+      "defect": "A legitimate placement with different source and replica positions is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "            && matches!(tx_id, Some(at) if at > 0)",
+          "replace": "            && tx_id == Some(self.source)"
         }
       ],
       "expect": [
