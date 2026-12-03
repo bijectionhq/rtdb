@@ -722,15 +722,18 @@ def verify_smt_case(args, scratch, case):
     print(f"{name}: expected SMT results observed")
 
 
-def capture_production(source):
-    source.mkdir()
-    subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", "rust"], cwd=ROOT, check=True)
-    paths = ["rust", "core", "api", "modules", "src", "verification"]
+def archive_sources(source, paths):
     with subprocess.Popen(["git", "archive", "--format=tar", "HEAD", *paths], cwd=ROOT, stdout=subprocess.PIPE) as git:
         with tarfile.open(fileobj=git.stdout, mode="r|") as archive:
             archive.extractall(source, filter="data")
         if git.wait():
             raise ValueError("Could not capture the production source at HEAD")
+
+
+def capture_production(source):
+    source.mkdir()
+    subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", "rust"], cwd=ROOT, check=True)
+    archive_sources(source, ("rust", "core", "api", "modules", "src", "verification"))
 
 
 def verify_replica_boundary(args, source):
@@ -892,33 +895,40 @@ def verify_checkpoint_table_manifest_replay(args, source):
     print("rust-table-manifest: both replays passed and three manifest controls failed")
 
 
-def prepare_repair_checker(args, source):
+def prepare_reclaim_checker(args, source, label, entrypoint, modules):
+    description = label.replace("-", " ")
     env = tool_environment()
     package = source / "verification/rtdb"
     toolchain = (package / "lean-toolchain").read_text().strip()
     wait_for_disk()
-    launcher = source / "rust/crates/reclaim/qualification/TraceMain.lean"
+    launcher = source / "rust/crates/reclaim/qualification" / entrypoint
     selected = run_case([env["RTDB_LAKE"], f"+{toolchain}", "env", "which", "lean", "lake"],
-                        package, args.evidence, "lean-native-repair-tools", env)
+                        package, args.evidence, f"lean-{label}-tools", env)
     paths = selected.stdout.splitlines()
     if selected.returncode or len(paths) != 2 or not all(Path(path).is_absolute() for path in paths):
-        raise ValueError(f"native repair toolchain resolution failed: {selected.stdout}{selected.stderr}")
+        raise ValueError(f"{description} toolchain resolution failed: {selected.stdout}{selected.stderr}")
     lean, lake = (Path(path).resolve(strict=True) for path in paths)
     inputs = [launcher, package / "lean-toolchain", package / "lakefile.lean",
               *sorted((package / "RTDB").rglob("*.lean"))]
-    (args.evidence / "lean-native-repair-inputs.json").write_text(json.dumps({
+    (args.evidence / f"lean-{label}-inputs.json").write_text(json.dumps({
         "toolchain": toolchain,
         "tools": {tool: {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
                   for tool, path in (("lean", lean), ("lake", lake))},
         "inputs": {str(path.relative_to(source)): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs},
     }, indent=2) + "\n")
     checked = run_case_with_timeout(
-        [str(lake), "build", "RTDB.Reclaim.NativeRepair", "RTDB.Reclaim.Native", "RTDB.Reclaim.Trace"],
-        package, args.evidence, "lean-native-repair-build", env, 3600,
+        [str(lake), "build", *modules],
+        package, args.evidence, f"lean-{label}-build", env, 3600,
     )
     if checked.returncode:
-        raise ValueError(f"native repair checker build failed: {checked.stdout}{checked.stderr}")
-    return [str(lake), "env", str(lean), "--run", str(launcher), "--repair-join"]
+        raise ValueError(f"{description} checker build failed: {checked.stdout}{checked.stderr}")
+    return [str(lake), "env", str(lean), "--run", str(launcher)]
+
+
+def prepare_repair_checker(args, source):
+    launcher = prepare_reclaim_checker(args, source, "native-repair", "TraceMain.lean",
+                                        ("RTDB.Reclaim.NativeRepair", "RTDB.Reclaim.Native", "RTDB.Reclaim.Trace"))
+    return [*launcher, "--repair-join"]
 
 
 def verify_inventory_captures(args, source, checker, label, captures, refusal=None):
