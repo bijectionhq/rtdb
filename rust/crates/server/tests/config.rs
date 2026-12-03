@@ -346,6 +346,18 @@ fn a_files_key_service_names_one_local_directory_and_nothing_else() {
 
 #[cfg(feature = "multi")]
 #[test]
+fn a_key_home_bucket_that_is_the_data_bucket_is_refused() {
+    for shared in [
+        DOMAIN_STORAGE.replace("primaryBucket: keys-primary", "primaryBucket: objects"),
+        DOMAIN_STORAGE.replace("replicaBucket: keys-replica", "replicaBucket: objects"),
+    ] {
+        let error = decode(&shared).unwrap_err();
+        assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect, "{shared}");
+    }
+}
+
+#[cfg(feature = "multi")]
+#[test]
 fn a_collection_grace_is_no_longer_accepted() {
     let error = decode(&DOMAIN_STORAGE.replace("  collectionInterval: PT5M\n", "  collectionInterval: PT5M\n  collectionGrace: PT30M\n")).unwrap_err();
     assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);

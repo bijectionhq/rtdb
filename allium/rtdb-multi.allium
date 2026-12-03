@@ -1138,6 +1138,7 @@ deferred PageKeysFromGgmSeed
   -- Each publication's page-level keys derive from a GGM seed in the publication's keyring, and puncturing the seed replaces destroying a whole generation.
   -- A keyring is sealed under its lineage key, one per fork family, which KMS wraps.
   -- Keyrings and lineage keys live only in the key home: two unversioned buckets under keys/<domain>/, separate from the data store, both acknowledging every write and delete.
+  -- A node opens a key-home bucket only once S3 reports it has never had a versioning configuration, and refuses configuration that names the data bucket as either key-home bucket.
   -- No data-store object key names the key home, so no replica, read tier, peer or disk cache holds key material.
   -- A process uses a key at most L_key past reading it from the key home, on a clock that counts through suspend; a plaintext cached from a page expires with that key.
   -- L_key bounds when an erasure is final; no read's correctness depends on it.

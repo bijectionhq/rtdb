@@ -207,14 +207,22 @@ async fn domain_key_home(
         KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } => {
             use keyhome::{AwsKms, ObjectStoreBucket, Versioning};
 
-            fn bucket(name: &str, bucket: &str, key: &crate::config::KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
+            /// The key-home bucket `bucket`, once S3 reports it has never had a versioning configuration: a deleted
+            /// key must not survive as an old version (IDEAL §6), so the bucket is declared unversioned only then.
+            async fn bucket(name: &str, bucket: &str, key: &crate::config::KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
+                let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
+                    .region(aws_config::Region::new(key.region().to_owned())).load().await;
+                let versioning = aws_sdk_s3::Client::new(&aws).get_bucket_versioning().bucket(bucket).send().await
+                    .map_err(|error| rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
+                        format!("The key-home bucket {bucket}'s versioning could not be read: {error}")))?;
+                require_never_versioned(bucket, &versioning)?;
                 let client = object_store::aws::AmazonS3Builder::from_env()
                     .with_bucket_name(bucket)
                     .with_region(key.region())
                     .build()
                     .map_err(|error| rtdb_types::Anomaly::incorrect("rtdb.server/key-home",
                         format!("The key-home bucket {bucket} does not open: {error}")))?;
-                Ok(Arc::new(ObjectStoreBucket::new(name, Arc::new(client), Versioning::Unknown)))
+                Ok(Arc::new(ObjectStoreBucket::new(name, Arc::new(client), Versioning::Unversioned)))
             }
             async fn kms_client(key: &crate::config::KmsKeyArn) -> aws_sdk_kms::Client {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
@@ -223,8 +231,8 @@ async fn domain_key_home(
             }
             let kms = AwsKms::with_replica(kms_client(kms_key).await, kms_key.as_str().to_owned(),
                 kms_client(replica_kms_key).await, replica_kms_key.as_str().to_owned(), settings.domain.as_str());
-            (bucket("primary", primary_bucket, kms_key)?,
-             bucket("secondary", replica_bucket, replica_kms_key)?,
+            (bucket("primary", primary_bucket, kms_key).await?,
+             bucket("secondary", replica_bucket, replica_kms_key).await?,
              Arc::new(kms))
         }
         #[cfg(not(feature = "s3"))]
@@ -233,6 +241,36 @@ async fn domain_key_home(
     };
     let home = KeyHome::open(settings.domain.as_str(), primary, secondary).await.map_err(key_home_error)?;
     Ok((Arc::new(home), kms))
+}
+
+/// Refuses a key-home bucket with any versioning configuration, suspended included: a suspended bucket still holds
+/// the versions it kept while enabled.
+#[cfg(feature = "s3")]
+fn require_never_versioned(bucket: &str, versioning: &aws_sdk_s3::operation::get_bucket_versioning::GetBucketVersioningOutput) -> Result<()> {
+    if versioning.status().is_some() || versioning.mfa_delete().is_some() {
+        return Err(rtdb_types::Anomaly::incorrect("rtdb.server/key-home-versioned",
+            format!("The key-home bucket {bucket} has a versioning configuration; a key home needs a bucket that was never versioned")));
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "s3"))]
+mod key_home_bucket_tests {
+    use aws_sdk_s3::{operation::get_bucket_versioning::GetBucketVersioningOutput, types::{BucketVersioningStatus, MfaDeleteStatus}};
+
+    use super::require_never_versioned;
+
+    #[test]
+    fn a_key_home_bucket_that_was_ever_versioned_is_refused() {
+        assert!(require_never_versioned("keys", &GetBucketVersioningOutput::builder().build()).is_ok());
+        for versioning in [
+            GetBucketVersioningOutput::builder().status(BucketVersioningStatus::Enabled).build(),
+            GetBucketVersioningOutput::builder().status(BucketVersioningStatus::Suspended).build(),
+            GetBucketVersioningOutput::builder().mfa_delete(MfaDeleteStatus::Disabled).build(),
+        ] {
+            assert_eq!(require_never_versioned("keys", &versioning).unwrap_err().code, "rtdb.server/key-home-versioned", "{versioning:?}");
+        }
+    }
 }
 
 fn disk_error(error: std::io::Error) -> rtdb_types::Anomaly {

@@ -87,6 +87,11 @@ impl DomainStorageSettings {
         if job_interval.is_zero() {
             return Err(invalid("domainStorage.jobInterval must be positive"));
         }
+        if let KeyServiceSettings::Buckets { primary_bucket, replica_bucket, .. } = &key_service
+            && (*primary_bucket == bucket || *replica_bucket == bucket)
+        {
+            return Err(invalid("domainStorage.keyService buckets must not be domainStorage.bucket"));
+        }
         Ok(Self { bucket, prefix, domain, collection_interval, job_interval, key_service, plaintext_cache })
     }
 }
