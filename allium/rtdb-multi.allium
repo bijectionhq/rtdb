@@ -149,6 +149,13 @@ contract DomainCollection {
         -- Materialization is background cleanup: once compaction has rewritten every inherited file, the child folds `ForkMaterialized`, and its reads have nothing left to skip.
         -- Erased data never comes back: the child applies every parent erasure notice after c, those already inside the pinned root included, and a notice applied twice changes nothing.
 
+    @invariant PinsHoldTheirTime
+        -- A pin is a named hold on a database as of a system time in its restorable range: a `Fork` pin on the root a fork at that time reads, under a child id derived from the pin's name and time, which no incarnation ever takes.
+        -- The pin keeps that root and every file it names until the pin's own `ForkReleased`, so an export of it reads the state at its time for as long as it is held.
+        -- An export names the pinned root, its cap, the definitions current at its time, its sealed files and their key generations, and copies no plaintext: destroying a generation erases what an export holds.
+        -- A backup is a pin and its export, taken on whatever cadence the control plane schedules.
+        -- A restore at a time replaces the name's incarnation with a fork of itself at that time, its point taken as a fork's is.
+
     @invariant ForkPinsReleased
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.
         -- The parent's holder appends `ForkReleased` for a child once the child has a registered root of its own or has been disposed, and folding it drops the pin.

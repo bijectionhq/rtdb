@@ -328,6 +328,13 @@ Page and file statistics over hidden events only widen, but a capped file's rece
 Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`), and relation adoption refuses a capped source.
 `ForkMaterialized { at }` (wire tag 32) is background cleanup: the holder appends it after a job or a reclaim pass leaves no inherited file.
 
+`Request::RestoreAt { name, as_of }` restores a name at a time: step 0 is the holder's `fork_point(as_of)`, and the rest is `Restore`'s, with the root's position as its cut.
+A repeat resumes the intent whose basis cap is its `as_of`.
+
+`MultiDatabase::pin_time(name, time)` pins the root `fork_point(time)` names with a `Fork` under `pin_id(name, time)`, and `release_pin` appends its `ForkReleased`.
+`export_pin(name, time)` returns an `ExportManifest`: the root, the cap, the definitions at the time, the sealed files and their key generations, never a plaintext copy.
+The Multi serving driver's `export_checkpoint` pins at the basis's batch time under the request's pin id and hands the manifest out as a CBOR ticket, and `release_checkpoint_export` releases the pin.
+
 The child's ancestor cursor starts at the cut's position.
 So the child applies every parent erasure notice after the cut, those inside the pinned root included, whose markers the cap hides.
 `Ancestor.start` records where each cursor began, and a capped fork rewinds every inherited ancestor cursor to its start.
