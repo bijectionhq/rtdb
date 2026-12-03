@@ -36,8 +36,28 @@
 - The command reached Cargo’s build directory lock, then the disk guard stopped it at 29.98 GiB free before any test started.
 - `gate.py` exited 1.
 
-123 library and cell tests passed across the two runs at this SHA.
-The CLI, Flight gateway and footprint targets remain unverified.
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/eg-multi-route-retry-before-tests.sh cargo test --locked -p rtdb-multi --features=dst --test cli --test flight_gateway --test footprint` (rust): exit 143
+- The shared-cache run stopped during compilation at 29.85 GiB and then retried. The retry was cancelled in the queue before Cargo restarted. The registered gate exited 1. No test ran.
+
+### Isolated build and CLI
+
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/eg-multi-route-retry-before-tests.sh cargo test --locked -p rtdb-multi --features=dst --test cli --test flight_gateway --test footprint` (rust): exit 101
+- `python3 verification/rtdb/gate.py EG-W1 3-route-remaining` exited 1.
+- This run and the next set `CARGO_BUILD_BUILD_DIR="$HOME/code/kernel-wave/targets/rtdb-t2/eg-multi-route-build"` inside the assigned target cache.
+- The CLI target reported seven passes and one failure. `hosted_roles_require_application_configuration_before_opening_resources` expected `--config is required`, while the `node` CLI reported `--cell-secret is required` first.
+- Cargo stopped after the CLI target. The gate’s test counter excludes passes in a `FAILED` summary.
+- The direct cutover at `d9fdf7d43d` removed this preview CLI target. This record preserves the result at the historical test SHA.
+
+### Flight gateway and footprint
+
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/eg-multi-route-retry-before-tests.sh cargo test --locked -p rtdb-multi --features=dst --no-fail-fast --test flight_gateway --test footprint` (rust): exit 0
+- `python3 verification/rtdb/gate.py EG-W1 3-route-flight-footprint` exited 0.
+- The host reported `sachas-mini.home` for this run.
+- Five Flight gateway tests passed. The footprint target ran and reported its benchmark as ignored.
+
+Across the listed runs, 135 tests passed, one failed, and three were ignored.
+All unit and integration targets selected by `--features=dst` reported results.
+The full command stopped before rustdoc, and the crate source contains no fenced doctest examples.
 Axioms: none.
 
-Result: FAIL — remaining integration targets have no test verdict.
+Result: FAIL — the historical CLI fixture failed.
