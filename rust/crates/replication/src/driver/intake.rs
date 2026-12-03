@@ -616,6 +616,7 @@ impl ReplicationDriver {
         let clock = Arc::clone(&self.clock);
         let maximum_inline_bytes = self.logs.replica_guarded_append_limit();
         let maximum_timed_original_bytes = self.logs.replica_timed_original_append_limit();
+        let crash_keys = self.serving.as_ref().and_then(NativeServing::checkpoint_authority).cloned();
         let node_id = self.config.node_id.clone();
         let partition = Arc::clone(&self.partition);
         let direct_admission = match source.placement {
@@ -741,6 +742,7 @@ impl ReplicationDriver {
                                     };
                                     crate::crash_log::write(
                                         &**context.storage.object_store(),
+                                        crash_keys.as_ref(),
                                         &node_id,
                                         clock(),
                                         &failure.error,

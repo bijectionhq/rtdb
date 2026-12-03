@@ -11,6 +11,9 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index::{LiveIndex, LiveTable};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, Instant, Result, TableRef, Timestamp, transit_value::{TransitValue, from_json_value}};
+use zeroize::Zeroizing;
+
+use crate::NativeCheckpointAuthority;
 
 /// The context the resolver attaches to a failed put, delete or erase, which is what the reference's `withCrashLog` wraps.
 const DATA_KEYS: [&str; 3] = ["table", "tx-key", "tx-op-idx"];
@@ -42,40 +45,53 @@ pub(crate) struct CrashSite<'a> {
 
 /// A failure to write any part of the log is reported and swallowed, so that it never masks the error being logged.
 /// `crash.edn` is written first; each other file is attempted even when an earlier one failed.
-pub(crate) async fn write(store: &dyn ObjectStore, node_id: &str, now: Timestamp, error: &Anomaly, slices: Slices<'_>, memory: &Arc<MemoryBudget>) {
+pub(crate) async fn write(
+    store: &dyn ObjectStore,
+    keys: Option<&NativeCheckpointAuthority>,
+    node_id: &str,
+    now: Timestamp,
+    error: &Anomaly,
+    slices: Slices<'_>,
+    memory: &Arc<MemoryBudget>,
+) {
+    let Some(keys) = keys else {
+        tracing::warn!(code = %error.code, "Crash log sealing authority is unavailable");
+        return;
+    };
     let directory = match directory(node_id, now) {
         Ok(directory) => directory,
-        Err(failure) => { tracing::warn!("crash log for {error} could not be named: {failure}"); return; }
+        Err(failure) => { tracing::warn!(code = %error.code, %failure, "Crash log could not be named"); return; }
     };
+    let archive = CrashArchive { store, keys, directory: &directory, memory };
     tracing::warn!("writing crash log: {directory}");
     let message = slices.site.as_ref().map_or("error indexing documents", |site| site.message);
-    let mut complete = report(&directory, "crash.edn", put_edn(store, &directory, error, message, memory).await);
+    let mut complete = report(&directory, "crash.edn", put_edn(&archive, error, message).await);
     let table = match &slices.site { Some(site) => Some(site.table.clone()), None => context_table(error) };
     if let Some(table) = table
         && let Some(live) = slices.live.tables().get(&table)
     {
-        complete &= report(&directory, "live-trie.binpb", put_trie(store, &directory, "live-trie.binpb", live, memory).await);
+        complete &= report(&directory, "live-trie.binpb", put_trie(&archive, "live-trie.binpb", live).await);
         if live.row_count() > 0 {
-            complete &= report(&directory, "live-table.arrow", put_rows(store, &directory, "live-table.arrow", live, memory).await);
+            complete &= report(&directory, "live-table.arrow", put_rows(&archive, "live-table.arrow", live).await);
         }
         if let Some(site) = &slices.site {
             match site.open_tx {
                 Ok(open_tx) => {
-                    complete &= report(&directory, "open-tx-table.arrow", put_rows(store, &directory, "open-tx-table.arrow", open_tx, memory).await);
-                    complete &= report(&directory, "open-tx-trie.binpb", put_trie(store, &directory, "open-tx-trie.binpb", open_tx, memory).await);
+                    complete &= report(&directory, "open-tx-table.arrow", put_rows(&archive, "open-tx-table.arrow", open_tx).await);
+                    complete &= report(&directory, "open-tx-trie.binpb", put_trie(&archive, "open-tx-trie.binpb", open_tx).await);
                 }
                 Err(failure) => {
-                    tracing::warn!("crash log {directory}/open-tx-table.arrow and open-tx-trie.binpb could not be written: {failure}");
+                    tracing::warn!(code = %failure.code, "crash log {directory}/open-tx-table.arrow and open-tx-trie.binpb could not be written");
                     complete = false;
                 }
             }
             if let Some(query_rel) = site.query_rel {
-                complete &= report(&directory, "query-rel.arrow", put_batch(store, &directory, "query-rel.arrow", query_rel, memory).await);
+                complete &= report(&directory, "query-rel.arrow", put_batch(&archive, "query-rel.arrow", query_rel).await);
             }
         }
     }
     if let Some(tx_ops) = slices.tx_ops {
-        complete &= report(&directory, "tx-ops.arrow", put_tx_ops(store, &directory, tx_ops, memory).await);
+        complete &= report(&directory, "tx-ops.arrow", put_tx_ops(&archive, tx_ops).await);
     }
     if complete { tracing::warn!("crash log written: {directory}"); }
 }
@@ -110,48 +126,68 @@ fn crash_context(name: &ObjectKey) -> rtdb_crypt::Context {
 struct Payload { bytes: Vec<u8>, _reservation: Arc<MemoryReservation> }
 impl AsRef<[u8]> for Payload { fn as_ref(&self) -> &[u8] { &self.bytes } }
 
-async fn put(store: &dyn ObjectStore, directory: &str, file: &str, bytes: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<()> {
-    let key = ObjectKey::new(format!("{directory}/{file}"))?;
-    let reservation = memory.reserve(bytes.len().saturating_add(4096))?;
-    store.put(&key, Bytes::from_owner(Payload { bytes, _reservation: reservation })).await?;
-    Ok(())
+struct CrashArchive<'a> {
+    store: &'a dyn ObjectStore,
+    keys: &'a NativeCheckpointAuthority,
+    directory: &'a str,
+    memory: &'a Arc<MemoryBudget>,
 }
 
-async fn put_edn(store: &dyn ObjectStore, directory: &str, error: &Anomaly, message: &str, memory: &Arc<MemoryBudget>) -> Result<()> {
-    let _scratch = memory.reserve(4096)?;
-    put(store, directory, "crash.edn", crash_edn(error, message)?.into_bytes(), memory).await
+impl CrashArchive<'_> {
+    async fn put(&self, file: &str, bytes: Vec<u8>) -> Result<()> {
+        let clear = Zeroizing::new(bytes);
+        let key = ObjectKey::new(format!("{}/{file}", self.directory))?;
+        let keys = self.keys.keys.as_ref();
+        let bound = rtdb_crypt::sealed_record_size_bound(keys, clear.len()).ok_or_else(|| {
+            Anomaly::fault("rtdb.crash-log/seal-bound", "The key service cannot bound the crash envelope")
+        })?;
+        let reservation = self.memory.reserve(bound.saturating_add(4096))?;
+        let scratch = self.memory.reserve(clear.capacity().saturating_add(bound.saturating_mul(2)))?;
+        let bytes = seal_crash_payload(keys, self.keys.generation, &key, &clear)
+            .await?
+            .into_bytes();
+        drop(clear);
+        drop(scratch);
+        self.store.put(&key, Bytes::from_owner(Payload { bytes, _reservation: reservation })).await?;
+        Ok(())
+    }
+}
+
+async fn put_edn(archive: &CrashArchive<'_>, error: &Anomaly, message: &str) -> Result<()> {
+    let _scratch = archive.memory.reserve(4096)?;
+    archive.put("crash.edn", crash_edn(error, message)?.into_bytes()).await
 }
 
 /// The reference's `trie.asProto`: the table's in-memory trie with its logs compacted.
-async fn put_trie(store: &dyn ObjectStore, directory: &str, file: &str, table: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<()> {
-    let _scratch = memory.reserve(usize::try_from(table.row_count()).unwrap_or(usize::MAX).saturating_mul(8).saturating_add(4096))?;
+async fn put_trie(archive: &CrashArchive<'_>, file: &str, table: &LiveTable) -> Result<()> {
+    let _scratch = archive.memory.reserve(usize::try_from(table.row_count()).unwrap_or(usize::MAX).saturating_mul(8).saturating_add(4096))?;
     let encoded = rtdb_format::memory_trie::encode(&table.trie().persisted(table)?)?;
-    put(store, directory, file, encoded, memory).await
+    archive.put(file, encoded).await
 }
 
 /// The table's rows in the order they were written, in the layout of a block's data file; a table with no rows writes that layout alone.
-async fn put_rows(store: &dyn ObjectStore, directory: &str, file: &str, table: &LiveTable, memory: &Arc<MemoryBudget>) -> Result<()> {
-    let pages = table.block_pages(memory)?;
+async fn put_rows(archive: &CrashArchive<'_>, file: &str, table: &LiveTable) -> Result<()> {
+    let pages = table.block_pages(archive.memory)?;
     if table.row_count() == 0 {
-        return put_batch(store, directory, file, &arrow_array::RecordBatch::new_empty(Arc::clone(pages.schema())), memory).await;
+        return put_batch(archive, file, &arrow_array::RecordBatch::new_empty(Arc::clone(pages.schema()))).await;
     }
     let rows: Vec<u32> = (0..table.row_count()).collect();
     let page = pages.copy(&rows)?;
-    put_batch(store, directory, file, page.batch(), memory).await
+    put_batch(archive, file, page.batch()).await
 }
 
-async fn put_batch(store: &dyn ObjectStore, directory: &str, file: &str, batch: &arrow_array::RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
+async fn put_batch(archive: &CrashArchive<'_>, file: &str, batch: &arrow_array::RecordBatch) -> Result<()> {
     let encoded = {
-        let _scratch = memory.reserve(batch.get_array_memory_size().saturating_add(65_536))?;
+        let _scratch = archive.memory.reserve(batch.get_array_memory_size().saturating_add(65_536))?;
         rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch))?
     };
-    put(store, directory, file, encoded, memory).await
+    archive.put(file, encoded).await
 }
 
 /// The reference writes the transaction's `tx-ops` vector; a legacy envelope stream also carries the submit options, which are dropped.
-async fn put_tx_ops(store: &dyn ObjectStore, directory: &str, stream: &Bytes, memory: &Arc<MemoryBudget>) -> Result<()> {
+async fn put_tx_ops(archive: &CrashArchive<'_>, stream: &Bytes) -> Result<()> {
     let encoded = {
-        let _decoded = memory.reserve(rtdb_format::ipc::stream_allocation_bound(stream)?.saturating_mul(2))?;
+        let _decoded = archive.memory.reserve(rtdb_format::ipc::stream_allocation_bound(stream)?.saturating_mul(2))?;
         let reader = rtdb_format::ipc::ArrowStream::from_bytes(stream.clone(), None)?;
         let schema = reader.schema();
         let pages = reader.collect::<Result<Vec<_>>>()?;
@@ -165,7 +201,7 @@ async fn put_tx_ops(store: &dyn ObjectStore, directory: &str, stream: &Bytes, me
             _ => rtdb_format::ipc::write_file(&schema, &pages)?,
         }
     };
-    put(store, directory, "tx-ops.arrow", encoded, memory).await
+    archive.put("tx-ops.arrow", encoded).await
 }
 
 /// The failed table, from the `#xt/table` the resolver attached to the error.
@@ -347,6 +383,23 @@ mod tests {
     use rtdb_storage::MemoryStore;
     use rtdb_types::{TableRef, transit_value::to_json_value};
 
+    async fn archive_keys() -> NativeCheckpointAuthority {
+        let keys: Arc<dyn rtdb_crypt::KeyService> = Arc::new(rtdb_crypt::LocalKeyService::default());
+        let generation = rtdb_crypt::ServiceGeneration {
+            domain: rtdb_types::kernel::Incarnation([17; 32]),
+            generation: 1,
+        };
+        keys.create(generation).await.unwrap();
+        NativeCheckpointAuthority { keys, generation }
+    }
+
+    async fn read_archive(store: &MemoryStore, keys: &NativeCheckpointAuthority, name: &ObjectKey) -> Bytes {
+        let encrypted = store.get(name).await.unwrap();
+        let clear = rtdb_crypt::open_in_generation(keys.keys.as_ref(), keys.generation, crash_context(name), &encrypted)
+            .await.unwrap();
+        Bytes::from_owner(clear.bytes)
+    }
+
     fn failed_put(category: AnomalyCategory) -> Anomaly {
         let tx_key = TransitValue::Tagged { tag: "xtdb/tx-key".into(), representation: Box::new(TransitValue::Map(vec![
             (TransitValue::Keyword("tx-id".into()), TransitValue::Integer(1)),
@@ -369,16 +422,32 @@ mod tests {
     #[tokio::test]
     async fn a_failed_document_write_leaves_crash_edn_under_the_node_and_the_second_it_failed() {
         let store = MemoryStore::default();
+        let keys = archive_keys().await;
         let memory = MemoryBudget::new(1 << 20);
         let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default());
-        write(&store, "xtdb-foo-node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: None }, &memory).await;
+        write(&store, Some(&keys), "xtdb-foo-node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: None }, &memory).await;
         assert!(store.get(&ObjectKey::new("crashes/xtdb-foo-node/1970-01-01T00:00:01Z/live-trie.binpb").unwrap()).await.is_err(),
             "a table the live index does not hold has no live trie to write");
-        let edn = store.get(&ObjectKey::new("crashes/xtdb-foo-node/1970-01-01T00:00:01Z/crash.edn").unwrap()).await.unwrap();
+        let name = ObjectKey::new("crashes/xtdb-foo-node/1970-01-01T00:00:01Z/crash.edn").unwrap();
+        let encrypted = store.get(&name).await.unwrap();
+        let message = b"error indexing documents";
+        assert!(!encrypted.windows(message.len()).any(|window| window == message));
+        let edn = read_archive(&store, &keys, &name).await;
         let tx_key = "#xt/tx-key {:tx-id 1, :system-time #xt/instant \"1970-01-01T00:00:00Z\"}";
         assert_eq!(std::str::from_utf8(&edn).unwrap(), format!(
             "{{:table #xt/table foo, :tx-key {tx_key}, :tx-op-idx 0, :msg \"error indexing documents\", \
              :ex #xt/error [:fault :rtdb.live/append \"Live append failed\" {{:table #xt/table foo, :tx-key {tx_key}, :tx-op-idx 0}}]}}\n"));
+    }
+
+    #[tokio::test]
+    async fn seal_crash_log_refuses_to_persist_diagnostics_without_key_authority() {
+        let store = MemoryStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default());
+        let error = failed_put(AnomalyCategory::Fault);
+        write(&store, None, "node", Timestamp(1_500_000), &error, Slices { tx_ops: None, live: &live, site: None }, &memory).await;
+        let name = ObjectKey::new("crashes/node/1970-01-01T00:00:01Z/crash.edn").unwrap();
+        assert!(store.get(&name).await.is_err());
     }
 
     #[tokio::test]
@@ -388,6 +457,7 @@ mod tests {
         use rtdb_types::{EntityId, Interval, StructFields, TransactionKey, TxId, Value};
 
         let store = MemoryStore::default();
+        let keys = archive_keys().await;
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
         let mut live = LiveIndex::new(None, rtdb_trie::TrieConfig::default());
@@ -405,17 +475,17 @@ mod tests {
         ]).unwrap();
         let stream = Bytes::from(rtdb_format::ipc::write_stream(operations.schema_ref(), std::slice::from_ref(&operations)).unwrap());
 
-        write(&store, "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: Some(&stream), live: &live, site: None }, &memory).await;
+        write(&store, Some(&keys), "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: Some(&stream), live: &live, site: None }, &memory).await;
 
         let file = |name: &str| ObjectKey::new(format!("crashes/node/1970-01-01T00:00:01Z/{name}")).unwrap();
         assert!(store.get(&file("crash.edn")).await.is_ok());
         let arrow = |bytes: Bytes| rtdb_format::ipc::ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
-        let mut tx_ops = arrow(store.get(&file("tx-ops.arrow")).await.unwrap());
+        let mut tx_ops = arrow(read_archive(&store, &keys, &file("tx-ops.arrow")).await);
         assert_eq!(tx_ops.schema().fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(), ["tx-ops"]);
         assert_eq!(tx_ops.read_page(0).unwrap().num_rows(), 3);
-        let mut rows = arrow(store.get(&file("live-table.arrow")).await.unwrap());
+        let mut rows = arrow(read_archive(&store, &keys, &file("live-table.arrow")).await);
         assert_eq!(rows.read_page(0).unwrap().num_rows(), 2);
-        let trie = rtdb_format::memory_trie::decode(&store.get(&file("live-trie.binpb")).await.unwrap()).unwrap();
+        let trie = rtdb_format::memory_trie::decode(&read_archive(&store, &keys, &file("live-trie.binpb")).await).unwrap();
         assert_eq!(trie, live.tables()[&table].trie().persisted(live.tables()[&table].as_ref()).unwrap());
         assert!(store.get(&file("open-tx-table.arrow")).await.is_err(), "without the failed operation there is no open transaction to write");
     }
@@ -427,6 +497,7 @@ mod tests {
         use rtdb_types::{EntityId, Interval, StructFields, Value};
 
         let store = MemoryStore::default();
+        let keys = archive_keys().await;
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
         let rows = |ids: std::ops::Range<i64>, system_time: Timestamp| {
@@ -444,17 +515,17 @@ mod tests {
         let live = live.apply(&rtdb_index::StagedWrite::new(rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(0) },
             None, std::collections::BTreeMap::from([(table.clone(), rows(10..11, Timestamp(0)))])).unwrap()).unwrap();
 
-        write(&store, "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
+        write(&store, Some(&keys), "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
 
         let file = |name: &str| ObjectKey::new(format!("crashes/node/1970-01-01T00:00:01Z/{name}")).unwrap();
-        let edn = store.get(&file("crash.edn")).await.unwrap();
+        let edn = read_archive(&store, &keys, &file("crash.edn")).await;
         assert!(std::str::from_utf8(&edn).unwrap().contains(":msg \"error putting documents\""));
         let arrow = |bytes: Bytes| rtdb_format::ipc::ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
-        assert_eq!(arrow(store.get(&file("live-table.arrow")).await.unwrap()).read_page(0).unwrap().num_rows(), 1);
-        assert_eq!(arrow(store.get(&file("open-tx-table.arrow")).await.unwrap()).read_page(0).unwrap().num_rows(), 3);
-        let trie = rtdb_format::memory_trie::decode(&store.get(&file("open-tx-trie.binpb")).await.unwrap()).unwrap();
+        assert_eq!(arrow(read_archive(&store, &keys, &file("live-table.arrow")).await).read_page(0).unwrap().num_rows(), 1);
+        assert_eq!(arrow(read_archive(&store, &keys, &file("open-tx-table.arrow")).await).read_page(0).unwrap().num_rows(), 3);
+        let trie = rtdb_format::memory_trie::decode(&read_archive(&store, &keys, &file("open-tx-trie.binpb")).await).unwrap();
         assert_eq!(trie, open_tx.trie().persisted(&open_tx).unwrap());
-        assert_eq!(arrow(store.get(&file("query-rel.arrow")).await.unwrap()).read_page(0).unwrap().num_rows(), 2);
+        assert_eq!(arrow(read_archive(&store, &keys, &file("query-rel.arrow")).await).read_page(0).unwrap().num_rows(), 2);
     }
 
     #[tokio::test]
@@ -464,6 +535,7 @@ mod tests {
         use rtdb_format::data::{StoredEvent, StoredOperation};
 
         let store = MemoryStore::default();
+        let keys = archive_keys().await;
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(1).iid(),
@@ -475,13 +547,13 @@ mod tests {
         let open_tx = LiveTable::new(table.clone(), rtdb_trie::TrieConfig::default());
         let site = CrashSite { table: table.clone(), message: "error deleting documents", open_tx: Ok(&open_tx), query_rel: None };
 
-        write(&store, "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
+        write(&store, Some(&keys), "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
 
         let file = |name: &str| ObjectKey::new(format!("crashes/node/1970-01-01T00:00:01Z/{name}")).unwrap();
-        let mut rows = rtdb_format::ipc::ArrowFile::open(Arc::from(store.get(&file("open-tx-table.arrow")).await.unwrap().as_ref()), None).unwrap();
+        let mut rows = rtdb_format::ipc::ArrowFile::open(Arc::from(read_archive(&store, &keys, &file("open-tx-table.arrow")).await.as_ref()), None).unwrap();
         assert_eq!((0..rows.page_count()).map(|page| rows.read_page(page).unwrap().num_rows()).sum::<usize>(), 0);
         assert!(rows.schema().field_with_name("_iid").is_ok(), "the empty file has a block data file's layout");
-        let trie = rtdb_format::memory_trie::decode(&store.get(&file("open-tx-trie.binpb")).await.unwrap()).unwrap();
+        let trie = rtdb_format::memory_trie::decode(&read_archive(&store, &keys, &file("open-tx-trie.binpb")).await).unwrap();
         assert_eq!(trie, open_tx.trie().persisted(&open_tx).unwrap());
         assert!(store.get(&file("query-rel.arrow")).await.is_err());
     }
@@ -493,6 +565,7 @@ mod tests {
         use rtdb_format::data::{StoredEvent, StoredOperation};
 
         let store = MemoryStore::default();
+        let keys = archive_keys().await;
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(1).iid(),
@@ -504,10 +577,10 @@ mod tests {
         let unreadable = Anomaly::fault("rtdb.live/append", "segment unavailable");
         let site = CrashSite { table: table.clone(), message: "error erasing documents", open_tx: Err(&unreadable), query_rel: None };
 
-        write(&store, "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
+        write(&store, Some(&keys), "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
 
         let file = |name: &str| ObjectKey::new(format!("crashes/node/1970-01-01T00:00:01Z/{name}")).unwrap();
-        let edn = store.get(&file("crash.edn")).await.unwrap();
+        let edn = read_archive(&store, &keys, &file("crash.edn")).await;
         assert!(std::str::from_utf8(&edn).unwrap().contains(":msg \"error erasing documents\""));
         assert!(store.get(&file("live-trie.binpb")).await.is_ok());
         assert!(store.get(&file("live-table.arrow")).await.is_ok());

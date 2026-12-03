@@ -40,6 +40,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
 tracing.workspace = true
+zeroize = "1"
 
 [dev-dependencies]
 rtdb-maintenance.workspace = true

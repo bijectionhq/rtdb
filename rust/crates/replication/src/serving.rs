@@ -372,7 +372,11 @@ impl NativeServing {
 
     /// The key generation the next `Announce` names.
     pub(crate) fn checkpoint_key(&self) -> Option<ServiceGeneration> {
-        self.authority.checkpoints.as_ref().map(|keys| keys.generation)
+        self.checkpoint_authority().map(|keys| keys.generation)
+    }
+
+    pub(crate) fn checkpoint_authority(&self) -> Option<&NativeCheckpointAuthority> {
+        self.authority.checkpoints.as_ref()
     }
 
     pub(crate) fn source_ready(&self) -> bool {
