@@ -8,9 +8,10 @@ publish.workspace = true
 description = "Deterministic simulations of RTDB Multi gateway sessions over failing backends"
 
 [features]
-dst = ["dep:rtdb-journal-logkeeper", "tokio/test-util"]
+dst = ["dep:rtdb-flight-sql", "dep:rtdb-journal-logkeeper", "dep:serde_json", "tokio/test-util"]
 
 [dependencies]
+rtdb-flight-sql = { workspace = true, features = ["dst"], optional = true }
 rtdb-journal-logkeeper = { path = "../journal-logkeeper", features = ["dst"], optional = true }
 rtdb-multi.workspace = true
 rtdb-node.workspace = true
@@ -18,6 +19,7 @@ rtdb-pgwire.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
+serde_json = { workspace = true, optional = true }
 tokio.workspace = true
 
 [lints]

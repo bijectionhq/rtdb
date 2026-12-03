@@ -5938,11 +5938,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "rtdb-flight-sql",
  "rtdb-journal-logkeeper",
  "rtdb-multi",
  "rtdb-node",
  "rtdb-pgwire",
  "rtdb-types",
+ "serde_json",
  "tokio",
 ]
 
