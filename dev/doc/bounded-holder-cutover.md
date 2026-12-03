@@ -272,3 +272,17 @@ pub struct Parked { pub through: Pos, pub root: ObjectRef, pub announce_at: Pos 
 /// Wake and every open: newest Announce at or below the head, `BoundedCatalog::install(root)`, then replay from `through + 1`.
 pub async fn open_from_root(&mut self) -> Result<Pos>;
 ```
+
+## 7. One position space
+
+Every batch of a database is ordered by its log position, and its transaction id is that position: `tx_id = Pos`.
+This holds for source SQL writes, native decisions and external intake alike, in both modes.
+Flush tails, `last_write`, `flushed`, `through`, `LiveIndex::freeze`/`absorb` and `HeadState::step`'s `hi` are all positions in that one space, so a flush tail absorbs exactly the rows it names.
+No second counter (serving position, source position, block index) orders writes; `BlockIndex` and `NO_BLOCK` are deleted.
+
+## 8. Fold metadata is part of the root
+
+`FoldMeta` is persisted in the catalog's top page (a metadata subtree under it when large) and restored by `BoundedCatalog::install`, so every open, wake and follower catch-up resumes the same custody, store-writer, scoped-hold, lineage and definition state.
+`Announce.fold` is `σ_cat` over the top page digest and the fold metadata (intake high-water mark, history floor, armed keys), never the bare root digest.
+The flush writes the `rtdb$batches` rows `{pos, t, labels}` of its tail from `FrozenLive::batches()`.
+Reads never take an admission from `U`: a serving read reserves from its own read budget.
