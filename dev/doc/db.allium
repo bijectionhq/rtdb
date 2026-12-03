@@ -44,6 +44,7 @@
 -- The catalog image contains the frozen cut's Fold metadata, and open restores it before replay.
 -- Opening an empty database begins at its source log floor.
 -- Every frozen batch publishes a batch-time row with its log position, assigned time and write labels.
+-- The writer announces a flush cut after its exact queued publications have applied and the catalog covers the cut.
 -- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.
 -- The cut binds the clean checkpoint digest, the exclusive offset and the receipt deadline.
 -- Arming requires an exact position census through the observed broker tip and preserves every key in the retained suffix.

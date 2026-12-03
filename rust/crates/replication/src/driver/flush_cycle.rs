@@ -12,7 +12,7 @@ use rtdb_index::{
 };
 use rtdb_storage::reclaim::names::legacy_incarnation;
 use rtdb_types::{
-    ReplicaPosition, Result, SourcePosition, TransactionKey,
+    ReplicaPosition, Result, SourcePosition, TermSequence, TransactionKey,
     kernel::{Announce, Digest, Header, KeyName, Pos, Removed},
     rtdb_v1::Basis,
 };
@@ -163,9 +163,36 @@ impl FrozenCut {
 pub(super) enum Flushing {
     Writing { cut: FrozenCut, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
     /// The cut's publications are appended; its root is written once the last of them is read back.
-    Publishing { cut: FrozenCut, remaining: usize },
+    Publishing { cut: FrozenCut, pending: Vec<Arc<PendingWrite>> },
     Announcing(BoxFuture<'static, Result<()>>),
     AwaitingReadback,
+}
+
+impl Flushing {
+    fn publication_index(
+        &self,
+        sequence: TermSequence,
+        record: &PublishRecord,
+    ) -> Result<Option<usize>> {
+        let Self::Publishing { pending, .. } = self else {
+            return Ok(None);
+        };
+        let Some((index, write)) = pending
+            .iter()
+            .enumerate()
+            .find(|(_, write)| write.sequence() == Some(sequence))
+        else {
+            return Ok(None);
+        };
+        match &write.body {
+            WriteBody::Kernel(ChainedBody::Publication(expected)) if expected == record => {
+                Ok(Some(index))
+            }
+            _ => Err(invalid(
+                "Flush read-back differs from the queued publication",
+            )),
+        }
+    }
 }
 
 pub(super) enum FlushEvent {
@@ -232,10 +259,11 @@ impl ReplicationDriver {
                 let publications = result?;
                 if publications.is_empty() { return Ok(()); }
                 let memory = Arc::clone(&self.resolve.memory);
-                leader.flushing = Some(Flushing::Publishing { cut, remaining: publications.len() });
+                let mut pending = Vec::with_capacity(publications.len());
                 for publication in publications {
-                    leader.enqueue_kernel(ChainedBody::Publication(publication), None, &memory)?;
+                    pending.push(leader.enqueue_kernel(ChainedBody::Publication(publication), None, &memory)?);
                 }
+                leader.flushing = Some(Flushing::Publishing { cut, pending });
             }
             FlushEvent::Announced(result) => {
                 result?;
@@ -270,6 +298,9 @@ impl ReplicationDriver {
                 })
                 .with_fold_meta(&cut.meta)?,
         );
+        if !catalog.image_complete(through) {
+            return Err(invalid("The flush publications do not cover the announced cut"));
+        }
         let since = std::mem::replace(&mut self.fold.root, Arc::clone(&catalog));
         self.fold.head.catalog = Arc::clone(&catalog);
         let chain = self.fold.header().prev;
@@ -307,25 +338,32 @@ impl ReplicationDriver {
         } else {
             match body {
                 ChainedBody::Publication(record) => {
+                    let flush_index = if own {
+                        self.leader.as_ref()
+                            .and_then(|leader| leader.flushing.as_ref())
+                            .map(|flushing| flushing.publication_index(sequence, &record))
+                            .transpose()?.flatten()
+                    } else {
+                        None
+                    };
                     self.fold.head.catalog.tries(&record.publication().table).await?;
                     let decision = self.fold.head.catalog.decide(at, &record);
-                    let tail = record.publication().tail;
                     if decision == Decision::Applied {
                         self.fold.step(at, &CatalogEvent::Publish(record), &self.partition).await?;
                         self.pressure.observe(&self.fold.head.catalog);
                     }
-                    if own && tail.is_some() {
+                    if let Some(index) = flush_index {
                         if decision != Decision::Applied {
                             return Err(invalid(format!("The writer's own flush publication was refused: {decision:?}")));
                         }
                         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-                        if let Some(Flushing::Publishing { cut, remaining }) = &mut leader.flushing {
-                            *remaining = remaining.checked_sub(1)
-                                .ok_or_else(|| invalid("A flush publication applied more than once"))?;
-                            if *remaining == 0 {
-                                let cut = cut.clone();
-                                self.announce_cut(cut)?;
-                            }
+                        let Some(Flushing::Publishing { cut, pending }) = &mut leader.flushing else {
+                            return Err(invalid("Flush read-back has no pending publication"));
+                        };
+                        pending.remove(index);
+                        if pending.is_empty() {
+                            let cut = cut.clone();
+                            self.announce_cut(cut)?;
                         }
                     }
                     Ok(Applied::Publication(decision))
@@ -384,7 +422,7 @@ mod tests {
     use rtdb_index::catalog::PageCache;
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
-    use rtdb_types::{Term, TermSequence, Timestamp, TxId, kernel::Incarnation};
+    use rtdb_types::{Term, Timestamp, TxId, kernel::Incarnation};
 
     #[test]
     fn recovery_readback_rejects_a_substituted_replay_pointer() {
@@ -430,6 +468,94 @@ mod tests {
                 replay_from: expected.replay_from,
             },
         );
+    }
+
+    #[tokio::test]
+    async fn recovery_flush_matches_the_queued_publication_before_advancing() {
+        use crate::appender::ReplicaAppender;
+        use rtdb_columnar::MemoryBudget;
+        use rtdb_storage::{cache::BufferPool, log::MemoryLog};
+        use rtdb_types::{StorageEpoch, TableRef, kernel::Publication};
+        use std::time::Duration;
+        use tokio_util::sync::CancellationToken;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let store = Arc::new(MemoryStore::default());
+        let cache = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+        let logs = crate::PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)),
+            Arc::new(MemoryLog::new(1 << 20)),
+            StorageEpoch(0),
+            StorageEpoch(0),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            store,
+            cache,
+            Arc::clone(&memory),
+        )
+        .unwrap();
+        let cancellation = CancellationToken::new();
+        let (handle, appender) = ReplicaAppender::new(
+            logs,
+            Arc::clone(&memory),
+            Term(1),
+            Pos(1),
+            Duration::from_secs(60),
+            cancellation.clone(),
+            Arc::new(|| Timestamp(42)),
+        );
+        let job = tokio::spawn(appender.with_heartbeat(false).run());
+        let make = |name| {
+            PublishRecord::new(
+                &Publication {
+                    table: TableRef::new("public", name),
+                    base: Pos(1),
+                    inputs: vec![],
+                    tail: Some((Pos(0), Pos(1))),
+                    outputs: vec![],
+                    drop_markers_below: None,
+                    absorbs_erase: None,
+                },
+                vec![],
+            )
+            .unwrap()
+        };
+        let expected = make("inventory");
+        let other = make("accounts");
+        let write = PendingWrite::new(
+            WriteBody::Kernel(ChainedBody::Publication(expected.clone())),
+            None,
+            &memory,
+        )
+        .unwrap();
+        handle
+            .append_durable(handle.reserve().unwrap(), Arc::clone(&write))
+            .await
+            .unwrap();
+        let sequence = write.sequence().unwrap();
+        let hi = TransactionKey {
+            tx_id: TxId(1),
+            system_time: Timestamp(42),
+        };
+        let cut =
+            FrozenCut::capture(hi, Pos(1), SourcePosition(0), &FoldMeta::new([3; 16])).unwrap();
+        let phase = Flushing::Publishing {
+            cut,
+            pending: vec![write],
+        };
+        assert_eq!(
+            phase.publication_index(sequence, &expected).unwrap(),
+            Some(0)
+        );
+        assert!(phase.publication_index(sequence, &other).is_err());
+        assert_eq!(
+            phase
+                .publication_index(sequence.next().unwrap(), &expected)
+                .unwrap(),
+            None
+        );
+        cancellation.cancel();
+        job.await.unwrap().unwrap();
     }
 
     #[test]
