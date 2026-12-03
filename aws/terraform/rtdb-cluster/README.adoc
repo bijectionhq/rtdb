@@ -38,7 +38,7 @@ Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (Logkeeper `docs/
 One module instance is one cell.
 
 WARNING: Applying this version over a revision 3 cell is destructive: it removes the cell's DynamoDB P4 table and the reconcile service, and it needs operator sign-off before `apply`.
-The cell's Logkeeper is a separate Logkeeper `logkeeper-cluster` instance; pass its keeper list (each keeper's `id`, `zone` and `address`, in at least three zones) and the anchor parameters in `multi.logkeeper`, and admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
+The cell's Logkeeper is a separate Logkeeper `logkeeper-cluster` instance; pass its keeper list (each keeper's `id`, `zone` and `address`, in at least three zones) in `multi.logkeeper`, set `log_client_security_group_id` to a security group the Logkeeper cluster admits as a client, or admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
 
 Pass a second AWS provider as `aws.replica`, configured for the recovery region; it must name a region other than the primary's.
 Every caller passes it, in either mode, because the module declares it as a configuration alias.

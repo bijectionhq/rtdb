@@ -94,7 +94,7 @@ variable "kafka_topic" {
   default     = null
 }
 
-variable "journal_client_security_group_id" {
+variable "log_client_security_group_id" {
   description = "Existing security group attached to RTDB nodes and admitted by the Logkeeper module."
   type        = string
   default     = null

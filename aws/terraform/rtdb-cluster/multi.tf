@@ -92,8 +92,7 @@ locals {
   YAML
 
   # Run as `sh -ec SCRIPT rtdb-multi ARGUMENTS...`, so `"$@"` is ARGUMENTS. It writes the trust anchor, the
-  # configuration, the node's client TLS files and the Logkeeper anchors to a private directory, then appends the task's
-  # address and zone for the processes that advertise a member item (RTDB_ADVERTISE=1).
+  # configuration and the node's client TLS files to a private directory, then appends the task's address and zone for the processes that advertise a member item (RTDB_ADVERTISE=1).
   multi_launcher = <<-SH
     umask 077
     cd "$(mktemp -d /tmp/rtdb-multi.XXXXXXXX)"
@@ -103,12 +102,6 @@ locals {
       printf '%s' "$RTDB_TLS_CERTIFICATE" > tls-certificate.pem
       printf '%s' "$RTDB_TLS_PRIVATE_KEY" > tls-private-key.pem
     fi
-    for anchor in $(env | sed -n 's/^RTDB_ANCHOR_\([0-9a-f]*\)=.*/\1/p'); do
-      mkdir -p anchors
-      printenv "RTDB_ANCHOR_$anchor" | base64 -d > "anchors/$anchor"
-      unset "RTDB_ANCHOR_$anchor"
-      export LOGKEEPER_ANCHORS="$PWD/anchors"
-    done
     unset RTDB_TRUST RTDB_CONFIGURATION RTDB_TLS_CERTIFICATE RTDB_TLS_PRIVATE_KEY
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then
       address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
@@ -179,7 +172,6 @@ locals {
     node = merge(
       { RTDB_ROOT_PASSWORD = var.root_password_secret },
       local.multi_config.node_configuration_secret == null ? {} : { RTDB_CONFIGURATION = local.multi_config.node_configuration_secret },
-      { for anchor, arn in local.multi_config.logkeeper.anchor_parameter_arns : "RTDB_ANCHOR_${anchor}" => arn },
       {
         RTDB_TLS_CERTIFICATE = local.multi_config.client_tls.certificate_secret
         RTDB_TLS_PRIVATE_KEY = local.multi_config.client_tls.private_key_secret
@@ -258,7 +250,7 @@ resource "aws_ecs_service" "multi" {
     subnets = var.private_subnet_ids
     security_groups = concat(
       [aws_security_group.multi[each.value.role].id],
-      each.value.role == "node" && var.journal_client_security_group_id != null ? [var.journal_client_security_group_id] : [],
+      each.value.role == "node" && var.log_client_security_group_id != null ? [var.log_client_security_group_id] : [],
     )
     assign_public_ip = false
   }

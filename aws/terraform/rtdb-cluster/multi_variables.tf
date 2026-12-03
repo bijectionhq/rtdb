@@ -24,8 +24,7 @@ variable "multi" {
       keepers publish under `keeper/<cell>/`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
       must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `segment_expiry_secs` must
       equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or the keepers refuse to start.
-      `anchor_parameter_arns` holds the SSM parameter ARNs of the Logkeeper anchors, keyed by Logkeeper JournalId in hex
-      (the cell's and the region anchor's). Nodes also join `journal_client_security_group_id`.
+      Nodes also join `log_client_security_group_id`.
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
       role, the only writer of `route/<cell>/` (multi_registers.tf).
     - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
@@ -81,8 +80,7 @@ variable "multi" {
       # Logkeeper's `Q_CELL_MS`, the keepers' default.
       q_ms = optional(number, 10000)
       # The keepers' `[segments].segment_expiry_secs`, Logkeeper's default of six hours.
-      segment_expiry_secs   = optional(number, 21600)
-      anchor_parameter_arns = map(string)
+      segment_expiry_secs = optional(number, 21600)
     })
     control_principals = optional(list(string), [])
     storage = object({
@@ -165,14 +163,10 @@ variable "multi" {
 
   validation {
     condition = var.multi == null || try(
-      length(var.multi.logkeeper.anchor_parameter_arns) > 0 &&
-      alltrue([for principal in var.multi.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))]) &&
-      alltrue([for anchor, arn in var.multi.logkeeper.anchor_parameter_arns :
-        can(regex("^[0-9a-f]{1,32}$", anchor)) && can(regex("^arn:[a-z0-9-]+:ssm:[a-z0-9-]+:[0-9]{12}:parameter/.+$", arn))
-      ]),
+      alltrue([for principal in var.multi.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))]),
       false
     )
-    error_message = "Supply the anchor parameter ARNs keyed by Logkeeper JournalId in hex, and IAM ARNs in control_principals."
+    error_message = "Give IAM ARNs in control_principals."
   }
 
   validation {

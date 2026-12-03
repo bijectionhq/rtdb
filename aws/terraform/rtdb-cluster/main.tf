@@ -81,9 +81,9 @@ resource "aws_ecs_task_definition" "node" {
     precondition {
       condition = (
         try(length(trimspace(var.kafka_bootstrap)) > 0, false) && try(length(trimspace(var.kafka_topic)) > 0, false) &&
-        var.journal_client_security_group_id == null
+        var.log_client_security_group_id == null
       )
-      error_message = "Default mode requires Kafka bootstrap and topic, and no journal client security group."
+      error_message = "Default mode requires Kafka bootstrap and topic, and no Logkeeper client security group."
     }
   }
   tags = var.tags
