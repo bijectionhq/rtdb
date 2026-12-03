@@ -4,11 +4,10 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame}, log::proto::resolved_tx::DbOp};
 use rtdb_index::{
-    Cut, PartitionState,
+    Cut, PartitionState, Snapshot,
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
     fold_meta::FoldMeta,
     head::{CatalogApplyOutcome, HeadState},
-    snapshot::Snapshot,
 };
 use rtdb_types::{
     ReplicaPosition, Result, SourcePosition, TermSequence, TransactionKey,

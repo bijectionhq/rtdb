@@ -5,7 +5,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::{DataKey, KeyService, ServiceGeneration, tokens::VerifiedClaims};
 use rtdb_format::{envelope::{SourceBody, SourceMessage}, log::proto};
 use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}};
-use rtdb_query::read_set::{prefetch, projected_basis};
+use rtdb_query::{prefetch, projected_basis};
 use rtdb_storage::{ObjectStore, cache::BufferPool};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, Cut, Decision, Erasure, FoldMeta, Frame, FundingInput, GROUPED_COUNT_CONSTRAINT, HeadState, LINEARIZABLE,

@@ -4,7 +4,6 @@ mod appender;
 mod crash_log;
 mod replay_floor;
 mod driver;
-mod fact_history;
 pub mod flush;
 mod applied_prefix;
 mod logs;
