@@ -25,7 +25,9 @@ use rtdb_logkeeper::log::{BoxFuture, CellId, KeeperId, Log, LogLimits, Lsn, Pool
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts, Residences};
 use rtdb_multi::cell::Logs;
 use rtdb_multi::cell::lifecycle::{CellLifecycle, Outcome};
+use rtdb_multi::format_gate::PoolFormatGate;
 use rtdb_multi::peer::{LineageDbId, Verdict, catalog_name};
+use rtdb_multi::residence::MemberWorkers;
 use rtdb_server::config::NodeConfiguration;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_storage::MemoryStore;
@@ -134,17 +136,20 @@ impl Cell {
         let placed = PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, exact_replicas: None };
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed)).await?;
         let node_id = identity.node().to_string();
+        let pool = Self::pool();
+        let workers = MemberWorkers::new(self.registers.clone(), pool.clone());
+        let gate = PoolFormatGate::new(self.registers.clone(), pool.clone(), rtdb_directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
-            .with_obligation_sink(Agent::timer_sink(self.registers.clone(), Self::pool(), &node_id))
-            .with_format_gate(rtdb_multi::format_gate::PoolFormatGate::new(self.registers.clone(), Self::pool(), rtdb_directory::NodeId::new(node_id.clone())));
+            .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))
+            .with_format_gate(gate);
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
             identity: identity.clone(),
             registers: self.registers.clone(),
             logs,
-            residences: Arc::new(DomainResidences { storage: storage.clone() }),
+            residences: Arc::new(DomainResidences { storage: storage.clone(), workers }),
             node: server.node().clone(),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),
@@ -259,6 +264,7 @@ impl RegisterStore for HeadRegisters {
 /// The node's residences over its own opening of the storage domain, as `rtdb_multi::residence::residences` builds them.
 struct DomainResidences {
     storage: DomainStorage,
+    workers: Arc<MemberWorkers>,
 }
 
 #[async_trait::async_trait]
@@ -268,6 +274,7 @@ impl Residences for DomainResidences {
     async fn dispose(&self, inc: LineageDbId) -> Result<()> { self.storage.dispose(inc.0).await }
     async fn newest_root(&self, inc: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(inc.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
+    fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }
 }
 
 /// One running node. Active: its agent and serving engine run on their own tasks until [`Node::kill`].
