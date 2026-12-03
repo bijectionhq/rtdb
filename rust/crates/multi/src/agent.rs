@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, loss_undeclared};
-use crate::cell::seam::{ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
+use crate::cell::seam::{ChildWindow, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use crate::cell::{Logs, rank};
@@ -583,9 +583,14 @@ impl NodeStorage {
 }
 
 impl Storage for NodeStorage {
-    fn empty_root(&self) -> Bytes {
-        // `ColdRoot::Empty` has a fixed encoding; it cannot fail.
-        ColdImage::of(&ColdRoot::Empty).map(|image| image.root).unwrap_or_default()
+    fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes> {
+        Box::pin(async move {
+            let cold = ColdImage::empty(window)?;
+            // Before `Log::create`: a failover finds the birth window only in this object.
+            let buffers = self.agent()?.residences.storage().buffers();
+            rtdb_db::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
+            Ok(cold.root)
+        })
     }
 
     fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Fut<'_, Arc<dyn Writer>> {
@@ -622,11 +627,12 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(Inc(parent.0)).await?;
             let image = ColdImage { root: from.root, through: from.through, last_masking: from.last_masking };
-            let cold = database.fork_cold(&image, &child.to_string(), as_of_micros.map(Timestamp)).await?;
+            let point = database.cold_fork_point(&image, &child.to_string(), as_of_micros.map(Timestamp)).await?;
+            let cold = point.cold(parent.0, window.of(point.window))?;
             // Before the child's `Log::create`: its failover finds the fork root by digest.
             let buffers = self.agent()?.residences.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
@@ -732,13 +738,13 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn fork_root(&self, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint> {
+    fn fork_root(&self, child: Db, as_of_micros: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let from = match as_of_micros { Some(at) => ForkFrom::AsOf(Timestamp(at)), None => ForkFrom::Root(None) };
             let mut database = self.serving.database().lock().await;
             let point = database.fork_root(&child.to_string(), from).await?;
             drop(database);
-            let cold = point.cold(self.inc.0)?;
+            let cold = point.cold(self.inc.0, window.of(point.window))?;
             // Before the child's `Log::create`: its failover finds the fork root by digest. A restore's kept fork comes
             // through here too.
             let buffers = self.agent()?.residences.storage().buffers();

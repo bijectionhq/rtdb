@@ -12,7 +12,7 @@ fn db() -> DbId { DbId(DATABASE) }
 /// A database born `Cold { empty }` in `log`.
 async fn born(log: &MemoryLog) -> (MemoryLogHandle, Versioned) {
     let handle = log.as_writer(KEY);
-    let empty = ColdImage::of(&ColdRoot::Empty).unwrap();
+    let empty = ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     let head = handle.create(db(), empty.root).await.unwrap();
     (handle, head)
 }
@@ -43,7 +43,7 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
     let segment = won.head.segment().expect("the wake installs a Hot head");
     let stale = Won {
         log: Arc::new(handle.clone()), db: db(), version: cold.version, segment,
-        root: ColdImage::of(&ColdRoot::Empty).unwrap(), tail: Vec::new(),
+        root: ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap(), tail: Vec::new(),
     };
     let mut database = residence(&cell).await;
     assert_eq!(database.open_writer(stale.clone()).await.unwrap_err().code, "rtdb/no-writer",
@@ -163,10 +163,12 @@ async fn a_fork_of_a_parked_database_is_born_cold_on_its_root_and_reads_the_pare
     writer.seal_parked(parked.clone()).await.unwrap();
 
     let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
-    let forked = parent.fork_cold(&parked.cold, "child", None).await.unwrap();
+    let forked = parent.fork_cold(&parked.cold, "child", None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     assert_eq!(forked.through, Lsn(0), "the child's own log starts empty");
     assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key("child"),
         "the edge is in the parent's manifest");
+
+    assert_eq!(forked.birth_window().unwrap(), Some(crate::DEFAULT_HISTORY_WINDOW));
 
     let child = DbId(CHILD);
     let born = handle.create(child, forked.root.clone()).await.unwrap();
@@ -233,7 +235,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
     let mut parent = DATABASE;
     for depth in 1..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
         let child = Uuid::from_u128(0x1000 + u128::from(depth));
-        let forked = cell.storage.scratch(parent).await.unwrap().fork_cold(&parked.cold, &child.to_string(), None).await.unwrap();
+        let forked = cell.storage.scratch(parent).await.unwrap().fork_cold(&parked.cold, &child.to_string(), None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
         assert_eq!(forked.depth().unwrap(), depth);
         bear(&cell, &handle, child, &forked).await;
         let mut woken = wake_db(&cell, &handle, child).await;
@@ -244,7 +246,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
         assert_eq!(crate::newest_root(cell.store.as_ref(), child).await.unwrap().map(|root| root.depth), Some(depth));
         parent = child;
     }
-    let refused = cell.storage.scratch(parent).await.unwrap().fork_cold(&parked.cold, "ninth", None).await.unwrap_err();
+    let refused = cell.storage.scratch(parent).await.unwrap().fork_cold(&parked.cold, "ninth", None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/fork-depth");
 }
 
@@ -259,7 +261,7 @@ async fn a_child_forked_again_before_its_first_flush_counts_its_own_fork_and_dep
     writer.seal_parked(parked.clone()).await.unwrap();
 
     let mut id = Uuid::from_u128(0x2001);
-    let forked = cell.storage.scratch(DATABASE).await.unwrap().fork_cold(&parked.cold, &id.to_string(), None).await.unwrap();
+    let forked = cell.storage.scratch(DATABASE).await.unwrap().fork_cold(&parked.cold, &id.to_string(), None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     bear(&cell, &handle, id, &forked).await;
     let mut current = wake_db(&cell, &handle, id).await;
     assert_eq!(crate::newest_root(cell.store.as_ref(), id).await.unwrap(), None, "the child has cut no root of its own");
@@ -299,8 +301,8 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
     let one = segment(&handle).await;
 
     let (mut second, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
-    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty, vec![one]),
-        "with no root object the walk reaches the empty root the database was born with");
+    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: crate::DEFAULT_HISTORY_WINDOW }, vec![one]),
+        "with no root of its own cut, the walk reaches the birth root the first wake wrote");
     assert_eq!(super::visible_docs(&second).await, 1);
     second.transact(&put(2, 2, "flushed")).await.unwrap();
     second.flush().await.unwrap();
@@ -410,7 +412,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let parked = writer.park_cold().await.unwrap();
     let sealed = writer.seal_parked(parked.clone()).await.unwrap();
     let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
-    let forked = parent.fork_cold(&parked.cold, "child", None).await.unwrap();
+    let forked = parent.fork_cold(&parked.cold, "child", None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     bear(&cell, &handle, CHILD, &forked).await;
     parent.close_fork_edge("child").await.unwrap();
 
@@ -580,4 +582,23 @@ async fn a_beacon_folds_the_newest_witness_when_no_write_follows() {
 
     let (second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
     assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.lo), Some(1_000), "the beacon carried it");
+}
+
+#[tokio::test]
+async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_opens() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "parent")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
+
+    let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
+    for window in [Duration::ZERO, crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
+        let refused = parent.fork_cold(&parked.cold, "child", None, window).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.multi/history-window");
+    }
+    assert!(!crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key("child"),
+        "nothing was written for the refused child");
 }

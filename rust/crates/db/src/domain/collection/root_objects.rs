@@ -95,6 +95,6 @@ pub(crate) async fn birth_parent(store: &dyn ObjectStore, inc: Uuid) -> Result<O
     };
     Ok(match ColdRoot::decode(&bytes)? {
         ColdRoot::Fork(fork) => Some(fork.parent),
-        ColdRoot::Empty | ColdRoot::Root(_) => None,
+        ColdRoot::Empty { .. } | ColdRoot::Root(_) => None,
     })
 }

@@ -140,12 +140,12 @@ impl Cell {
     }
 
     async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::Head).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Creates `child` parked on `parent`'s root read as of `cap`.
     async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap)).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Node `node`'s writer of `inc`: it wakes `inc`, or fails it over from the writer that holds it.
@@ -448,7 +448,8 @@ async fn a_fork_child_starts_from_the_parents_history_floor_at_the_pin() {
 }
 
 #[tokio::test]
-async fn a_fork_child_announces_under_its_parents_history_window() {
+async fn a_fork_child_born_with_a_narrower_window_than_its_parents_announces_under_its_own() {
+    let day = Duration::from_secs(86_400);
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -458,17 +459,42 @@ async fn a_fork_child_announces_under_its_parents_history_window() {
     let floor = parent.history_floor();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
 
-    cell.child(DATABASE, at, root).await;
+    cell.logs.bear_fork(CHILD, DATABASE, at, root, ForkCut::Head, day).await.unwrap();
     let mut child = cell.writer(CHILD, 1).await;
-    assert_eq!(child.history_window(), crate::MAX_HISTORY_WINDOW);
+    assert_eq!(child.history_window(), day, "the fork root's window, not the parent's folded 35 days");
     assert_eq!(child.history_floor(), floor, "the child opens at the parent's floor at the pin");
     child.transact(&put(2, 2, "child only")).await.unwrap();
     child.flush().await.unwrap().expect("live rows are due");
     let through = child.state().announces.clone().unwrap().1.announce.t_through;
     let micros = |window: Duration| i64::try_from(window.as_micros()).unwrap();
-    assert_eq!(child.history_floor(), Timestamp(through.0 - micros(crate::MAX_HISTORY_WINDOW)),
-        "with no window record of its own, the child's root trails by the parent's 35 days, not the 7-day default");
-    assert!(child.history_floor() < Timestamp(through.0 - micros(crate::DEFAULT_HISTORY_WINDOW)));
+    assert_eq!(child.history_floor(), Timestamp(through.0 - micros(day)),
+        "the child's first root trails by its birth window, with no window record of its own");
+}
+
+#[tokio::test]
+async fn a_database_born_with_a_one_day_window_has_a_one_day_floor_from_its_first_cut() {
+    let day = Duration::from_secs(86_400);
+    let cell = Cell::new();
+    cell.logs.create_windowed(DATABASE, day).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    assert_eq!(writer.history_window(), day, "the window is folded before the first record");
+    writer.transact(&put(1, 1, "first")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let through = writer.state().announces.clone().unwrap().1.announce.t_through;
+    assert_eq!(writer.history_floor(), Timestamp(through.0 - i64::try_from(day.as_micros()).unwrap()),
+        "the first cut's floor trails by the birth window, not the 7-day default");
+    assert_eq!(cell.reader(DATABASE).await.history_floor(), writer.history_floor(), "a follower folds the same birth window");
+}
+
+#[tokio::test]
+async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
+    let cell = Cell::new();
+    for window in [Duration::ZERO, crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
+        let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.multi/history-window");
+        assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
+        assert!(crate::multi::roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
+    }
 }
 
 #[tokio::test]
@@ -3307,7 +3333,7 @@ async fn a_declared_loss_root_requires_its_exact_successor_record() {
     use crate::{ColdRoot, ForkCut, ForkRoot};
 
     let cell = Cell::new();
-    let fork = ForkRoot { parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1 };
+    let fork = ForkRoot { parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: crate::DEFAULT_HISTORY_WINDOW };
     let ordinary = ColdRoot::Fork(fork);
     let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
     assert!(cell.storage.admits_cold_root(CHILD, &ordinary).await.unwrap());

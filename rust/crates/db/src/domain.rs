@@ -293,7 +293,7 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// The newest root object of `db` in this domain's store: a root it cut, or the `ForkRoot` it was born with.
+    /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.
     pub async fn newest_root(&self, db: Uuid) -> Result<Option<crate::ColdImage>> {
         crate::multi::roots::newest_cold(self.store.as_ref(), db).await?.map(|root| crate::ColdImage::of(&root)).transpose()
     }

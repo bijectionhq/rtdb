@@ -544,7 +544,7 @@ impl DomainStorage {
                 // The parent's root a fork child is born on stays reachable until the child cuts a root of its own,
                 // whether or not the parent's edge and pin remain.
                 crate::ColdRoot::Fork(fork) => roots.push(db_root(fork.parent, fork.at, fork.root)),
-                crate::ColdRoot::Empty => {}
+                crate::ColdRoot::Empty { .. } => {}
             }
         }
         Ok(roots)

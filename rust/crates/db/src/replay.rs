@@ -297,7 +297,11 @@ impl Committed {
     pub(crate) async fn from_cold(database: Uuid, catalogs: &Catalogs, cold: &crate::multi::roots::ColdRoot) -> Result<Self> {
         use crate::multi::roots::ColdRoot;
         match cold {
-            ColdRoot::Empty => Ok(Self::empty_for(database, catalogs, Lsn(1))),
+            ColdRoot::Empty { window } => {
+                let mut state = Self::empty_for(database, catalogs, Lsn(1));
+                state.born_with_window(*window)?;
+                Ok(state)
+            }
             ColdRoot::Root(root) => {
                 let object = crate::head::root(database, &root.announce);
                 let head = crate::head::open(object, &root.announce, catalogs).await?;
@@ -318,11 +322,20 @@ impl Committed {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss());
                 }
                 let mut state = Self::over(head, catalogs, Lsn(1), None);
+                // The child's window is the one its fork root names, not the parent's its fold copied.
+                state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
                 state.require_depth(cold)?;
                 Ok(state)
             }
         }
+    }
+
+    /// Folds the window a database is born with, ahead of its first record, so its first cut's floor trails by it.
+    fn born_with_window(&mut self, window: std::time::Duration) -> Result<()> {
+        let micros = u64::try_from(window.as_micros())
+            .map_err(|_| Anomaly::incorrect("rtdb.multi/history-window", "A history window exceeds the microsecond range"))?;
+        self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros })
     }
 
     /// The fork depth a root states is the one its fold carries: a fork child's fold is one deeper than the parent

@@ -38,8 +38,23 @@ pub struct Owed {
 /// `through ≥` the cut is chosen, flushing if the cut is above the newest root (SPEC r4 §9 Q15).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkPoint {
-    /// The child's head root: `ForkRoot{parent, root, cap, depth}`, encoded by storage.
+    /// The child's head root: `ForkRoot{parent, root, cap, depth, window}`, encoded by storage.
     pub fork_root: Bytes,
+}
+
+/// The history window a fork child is born with: `asked`, else its parent's, at most `cap` either way.
+/// Storage reads the parent's at the fork point and refuses a resolved window of zero or past 35 days before the
+/// child's root is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChildWindow {
+    pub asked: Option<Duration>,
+    pub cap: Duration,
+}
+
+impl ChildWindow {
+    pub fn of(&self, parent: Duration) -> Duration {
+        self.asked.unwrap_or(parent).min(self.cap)
+    }
 }
 
 /// The answer to a restore-points request (O7, SPEC §5.9): how far back an as-of read reaches, and the system times
@@ -91,7 +106,8 @@ pub trait Writer: Send + Sync {
     fn restore_to(&self, as_of_micros: i64) -> Fut<'_, ()>;
     /// The fork edge to `child`, then the root it starts from, as of `as_of_micros` or at the head, flushing when the
     /// cut is above the newest root (storage's `fork_root`). Storage refuses `rtdb/fork-depth` past its limit of 8.
-    fn fork_root(&self, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
+    /// The child is born keeping `window` resolved over the parent's.
+    fn fork_root(&self, child: Db, as_of_micros: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a journalled record).
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
@@ -115,8 +131,9 @@ pub trait Writer: Send + Sync {
 
 /// Storage's side of every lifecycle event that has no writer.
 pub trait Storage: Send + Sync {
-    /// The root of a new, empty database.
-    fn empty_root(&self) -> Bytes;
+    /// The root of a new, empty database `db`, keeping `window` from its first cut, written as its root object before
+    /// its head is created. Refuses `rtdb.multi/history-window` for a zero window or one past 35 days.
+    fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes>;
     /// Installs a writer on `won`, the `Hot` head this node's CAS just installed, from `previous`, the head it sealed:
     /// a `Cold` root, or the predecessor segment (whose newest root storage finds by listing, §9 Q16) and its tail.
     /// The writer appends only to `segment`, only through `log`.
@@ -137,7 +154,7 @@ pub trait Storage: Send + Sync {
     /// after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, ()>;
     /// A cold parent's fork: the edge, then `ForkRoot` over the parked root `from`.
-    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
+    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// A declared-loss successor's root: `ForkRoot{parent, root: newest root of the lost database, cap: none}`, marked
     /// as a loss successor so [`Storage::may_serve`] holds it until `lost/<parent>` names it.
     fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint>;

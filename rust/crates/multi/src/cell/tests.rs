@@ -20,7 +20,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use super::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, Options, Outcome, Timing};
-use super::seam::{ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
+use super::seam::{ChildWindow, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
 
@@ -76,7 +76,7 @@ impl Writer for FakeWriter {
     }
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, ()> { ok(()) }
-    fn fork_root(&self, _child: Db, _as_of: Option<i64>) -> Fut<'_, ForkPoint> { ok(ForkPoint { fork_root: Bytes::from_static(b"fork") }) }
+    fn fork_root(&self, _child: Db, _as_of: Option<i64>, _window: ChildWindow) -> Fut<'_, ForkPoint> { ok(ForkPoint { fork_root: Bytes::from_static(b"fork") }) }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
         *self.window.lock() = window;
         ok(())
@@ -133,7 +133,7 @@ impl FakeStorage {
 }
 
 impl Storage for FakeStorage {
-    fn empty_root(&self) -> Bytes { Bytes::from_static(b"empty") }
+    fn empty_root(&self, _db: Db, _window: Duration) -> Fut<'_, Bytes> { ok(Bytes::from_static(b"empty")) }
 
     fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, _previous: Head) -> Fut<'_, Arc<dyn Writer>> {
         ok(self.writer(db, log, &won))
@@ -155,7 +155,7 @@ impl Storage for FakeStorage {
 
     fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, ()> { ok(()) }
 
-    fn cold_fork_root(&self, _parent: Db, _from: Rooted, _child: Db, _as_of: Option<i64>) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, _parent: Db, _from: Rooted, _child: Db, _as_of: Option<i64>, _window: ChildWindow) -> Fut<'_, ForkPoint> {
         ok(ForkPoint { fork_root: Bytes::from_static(b"fork") })
     }
 
@@ -275,7 +275,7 @@ fn pool(name: &str) -> Pool { Pool::new(name) }
 async fn head(log: &Arc<dyn Log>, db: Db) -> Versioned { log.head(db_id(db)).await.expect("head") }
 
 async fn created(node: &Node, name: &str) -> Db {
-    match node.lifecycle.create(name).await.expect("create") {
+    match node.lifecycle.create(name, rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
         Outcome::Created { db } => db,
         other => panic!("create answered {other:?}"),
     }
@@ -571,7 +571,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     let parent = created(&x, "n").await;
 
     storage.refuse_close.store(true, Ordering::SeqCst);
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert!(storage.closed_edges.lock().is_empty());
     let armed = markers(&registers, &p, child, DueKind::ForkEdge).await;
     assert_eq!(armed.len(), 1, "the edge's timer stays armed while the edge is open");
@@ -596,7 +596,7 @@ async fn a_fork_that_closes_its_own_edge_clears_its_fork_edge_timer() {
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let parent = created(&x, "n").await;
 
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)]);
     assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
 }

@@ -61,23 +61,30 @@ impl LogCell {
         self.handle(OBSERVER).head(DbId(inc)).await.map_err(log_anomaly)
     }
 
-    /// Creates `inc`'s head, born `Cold` on the empty root.
+    /// Creates `inc`'s head, born `Cold` on the empty root with the default window.
     pub async fn create(&self, inc: Uuid) -> Result<Versioned> {
-        let empty = ColdImage::of(&ColdRoot::Empty)?;
-        self.handle(OBSERVER).create(DbId(inc), empty.root).await.map_err(log_anomaly)
+        self.create_windowed(inc, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await
     }
 
-    /// Creates fork child `child` parked on `cold`, as its creator does: its root object first, then its head.
+    /// Creates `inc`'s head, born `Cold` on the empty root keeping `window`, as its creator does: its root object
+    /// first, then its head.
+    pub async fn create_windowed(&self, inc: Uuid, window: std::time::Duration) -> Result<Versioned> {
+        self.bear(inc, &ColdImage::empty(window)?).await
+    }
+
+    /// Creates `child` parked on its birth root `cold`, as its creator does: its root object first, then its head.
     pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned> {
         super::roots::put_birth_root(self.store.as_ref(), child, cold).await?;
         self.handle(OBSERVER).create(DbId(child), cold.root.clone()).await.map_err(log_anomaly)
     }
 
     /// Creates `child` parked on `parent`'s root announced through `at` with top-page digest `root`, read as `cut`, one
-    /// fork deeper than `parent`.
-    pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_lineage::Digest, cut: ForkCut) -> Result<ColdImage> {
+    /// fork deeper than `parent`, keeping `window` from its first cut.
+    pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_lineage::Digest, cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
         let parent_depth = super::roots::newest_cold(self.store.as_ref(), parent).await?.map_or(0, |root| root.depth());
-        let cold = ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at, root, cut, depth: parent_depth + 1 }))?;
+        let cold = ColdImage::of(&ColdRoot::Fork(ForkRoot {
+            parent, at, root, cut, depth: parent_depth + 1, window: super::roots::birth_window(window)?,
+        }))?;
         self.bear(child, &cold).await?;
         Ok(cold)
     }

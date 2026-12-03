@@ -8,18 +8,20 @@
 //! A fork child's `ForkRoot` is its root object at position zero, written before its head exists: a failover's genesis
 //! walk names a root by digest alone, so the bytes of every root a head ever held have to be found by listing.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::journal::Record;
+use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Lsn, log::Next};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::Announce};
 use uuid::Uuid;
 
-/// The format of a root object and of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut.
-const FORMAT: u8 = 2;
+/// The format of a root object and of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut;
+/// format 2 no birth history window.
+const FORMAT: u8 = 3;
 
 const EMPTY: u8 = 0;
 const ROOT: u8 = 1;
@@ -45,7 +47,8 @@ pub enum ForkCut {
 }
 
 /// A fork child's root: `parent`'s announcement at `at` with top-page digest `root`.
-/// `depth` is the child's, its parent's plus one.
+/// `depth` is the child's, its parent's plus one. `window` is the child's history window from its birth, which its
+/// creator chose; the parent's does not carry over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkRoot {
     pub parent: Uuid,
@@ -53,6 +56,7 @@ pub struct ForkRoot {
     pub root: Digest,
     pub cut: ForkCut,
     pub depth: u32,
+    pub window: Duration,
 }
 
 impl ForkRoot {
@@ -67,8 +71,8 @@ impl ForkRoot {
 /// What a `Cold` head's root bytes decode to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColdRoot {
-    /// A database created empty.
-    Empty,
+    /// A database created empty, keeping superseded versions for `window` from its first cut.
+    Empty { window: Duration },
     Root(RootRef),
     Fork(ForkRoot),
 }
@@ -82,6 +86,13 @@ pub struct ColdImage {
 }
 
 impl ColdImage {
+    /// The `Cold { empty }` head a database is created with, keeping superseded versions for `window` from its first
+    /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
+    /// is written.
+    pub fn empty(window: Duration) -> Result<Self> {
+        Self::of(&ColdRoot::Empty { window: birth_window(window)? })
+    }
+
     pub fn of(root: &ColdRoot) -> Result<Self> {
         Ok(Self { root: root.encode()?, through: root.through(), last_masking: root.last_masking() })
     }
@@ -107,13 +118,19 @@ impl ColdImage {
     pub fn depth(&self) -> Result<u32> {
         Ok(self.decode()?.depth())
     }
+
+    /// The history window a database born on this root keeps from its first cut; `None` for a root of the database's
+    /// own, whose window is in its fold.
+    pub fn birth_window(&self) -> Result<Option<Duration>> {
+        Ok(self.decode()?.birth_window())
+    }
 }
 
 impl ColdRoot {
     /// The position the database's own log continues after: a fork child's log starts empty.
     pub fn through(&self) -> Lsn {
         match self {
-            Self::Empty | Self::Fork(_) => Lsn(0),
+            Self::Empty { .. } | Self::Fork(_) => Lsn(0),
             Self::Root(root) => root.through,
         }
     }
@@ -121,16 +138,25 @@ impl ColdRoot {
     /// The history's last masking position at `through`: a fork child's log starts empty.
     pub fn last_masking(&self) -> Lsn {
         match self {
-            Self::Empty | Self::Fork(_) => Lsn(0),
+            Self::Empty { .. } | Self::Fork(_) => Lsn(0),
             Self::Root(root) => root.last_masking,
         }
     }
 
     pub fn depth(&self) -> u32 {
         match self {
-            Self::Empty => 0,
+            Self::Empty { .. } => 0,
             Self::Root(root) => root.depth,
             Self::Fork(fork) => fork.depth,
+        }
+    }
+
+    /// The window a database born on this root keeps from its first cut.
+    pub fn birth_window(&self) -> Option<Duration> {
+        match self {
+            Self::Empty { window } => Some(*window),
+            Self::Fork(fork) => Some(fork.window),
+            Self::Root(_) => None,
         }
     }
 
@@ -138,7 +164,10 @@ impl ColdRoot {
         let mut bytes = BytesMut::new();
         bytes.put_u8(FORMAT);
         match self {
-            Self::Empty => bytes.put_u8(EMPTY),
+            Self::Empty { window } => {
+                bytes.put_u8(EMPTY);
+                bytes.put_u64(window_micros(*window)?);
+            }
             Self::Root(root) => {
                 bytes.put_u8(ROOT);
                 bytes.put_slice(&root.encode()?);
@@ -149,6 +178,7 @@ impl ColdRoot {
                 bytes.put_u64(fork.at);
                 bytes.put_slice(&fork.root);
                 bytes.put_u32(fork.depth);
+                bytes.put_u64(window_micros(fork.window)?);
                 match fork.cut {
                     ForkCut::Head => bytes.put_u8(0),
                     ForkCut::AsOf(cap) => {
@@ -167,10 +197,10 @@ impl ColdRoot {
         require_format(&mut bytes)?;
         let tag = take_u8(&mut bytes)?;
         match tag {
-            EMPTY if bytes.is_empty() => Ok(Self::Empty),
+            EMPTY if bytes.remaining() == 8 => Ok(Self::Empty { window: decoded_window(bytes.get_u64())? }),
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 32 + 4 + 1 {
+                if bytes.remaining() < 16 + 8 + 32 + 4 + 8 + 1 {
                     return Err(malformed("a fork root is truncated"));
                 }
                 let mut parent = [0; 16];
@@ -179,13 +209,14 @@ impl ColdRoot {
                 let mut root = [0; 32];
                 bytes.copy_to_slice(&mut root);
                 let depth = bytes.get_u32();
+                let window = decoded_window(bytes.get_u64())?;
                 let cut = match (take_u8(&mut bytes)?, bytes.remaining()) {
                     (0, 0) => ForkCut::Head,
                     (1, 8) => ForkCut::AsOf(Timestamp(bytes.get_i64())),
                     (2, 0) => ForkCut::DeclaredLoss,
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
-                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth }))
+                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window }))
             }
             _ => Err(malformed("unknown root kind")),
         }
@@ -238,22 +269,23 @@ pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, root: &RootRef) 
     Ok(())
 }
 
-/// Writes a fork child's `ForkRoot` as its root object at position zero, before its `Cold` head is created: the head
-/// will name the root by digest alone once the child wakes, and a failover that walks back to it finds the bytes here.
+/// Writes a database's birth root, a fork child's `ForkRoot` or an empty database's root, as its root object at position
+/// zero, before its `Cold` head is created: the head will name the root by digest alone once the database wakes, and
+/// a failover that walks back to it finds the bytes, and the window they carry, here.
 /// Like every root object it carries no tenure tag; collection retires it once the child has a root at or below its
 /// read floor, and the child's disposal sweeps it otherwise.
 /// Until the child cuts a root of its own, collection walks the parent's root it names, so the pages it reads through
 /// stay whether or not the parent's fork edge remains.
 /// A repeat with the same bytes is a completed retry.
 pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdImage) -> Result<()> {
-    let ColdRoot::Fork(_) = cold.decode()? else {
-        return Err(Anomaly::incorrect("rtdb/birth-root", "Only a fork child's root is written before its head"));
+    let (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
+        return Err(Anomaly::incorrect("rtdb/birth-root", "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
     store.put(&root_key(child, Lsn(0))?, cold.root.clone()).await?;
     Ok(())
 }
 
-/// The newest root object of `db`, found by one listing: a root it cut, or the `ForkRoot` it was born with.
+/// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
 pub async fn newest_cold(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdRoot>> {
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
     let Some(newest) = listed.into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str())) else {
@@ -270,7 +302,7 @@ pub async fn newest_cold(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Col
 pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<RootRef>> {
     Ok(match newest_cold(store, db).await? {
         Some(ColdRoot::Root(root)) => Some(root),
-        Some(ColdRoot::Empty | ColdRoot::Fork(_)) | None => None,
+        Some(ColdRoot::Empty { .. } | ColdRoot::Fork(_)) | None => None,
     })
 }
 
@@ -303,13 +335,13 @@ pub(crate) fn retired(objects: &[(ObjectKey, ColdRoot)], protected: &BTreeSet<(u
     let candidates = objects.len().saturating_sub(KEPT_NEWEST);
     let below_floor = |root: &ColdRoot| match root {
         ColdRoot::Root(root) => root.announce.t_through <= floor,
-        ColdRoot::Empty | ColdRoot::Fork(_) => true,
+        ColdRoot::Empty { .. } | ColdRoot::Fork(_) => true,
     };
     let floor_root = objects.iter().rposition(|(_, root)| below_floor(root));
     objects[..candidates].iter().enumerate()
         .filter(|(index, (_, root))| Some(*index) != floor_root && below_floor(root) && match root {
             ColdRoot::Root(root) => !protected.contains(&(root.announce.through.0, root.announce.root)),
-            ColdRoot::Empty | ColdRoot::Fork(_) => true,
+            ColdRoot::Empty { .. } | ColdRoot::Fork(_) => true,
         })
         .map(|(_, (key, _))| key.clone())
         .collect()
@@ -320,7 +352,7 @@ pub(crate) fn retired(objects: &[(ObjectKey, ColdRoot)], protected: &BTreeSet<(u
 pub(crate) async fn current_roots(store: &dyn ObjectStore) -> Result<Vec<(Uuid, RootRef)>> {
     Ok(current_colds(store).await?.into_iter().filter_map(|(db, root)| match root {
         ColdRoot::Root(root) => Some((db, root)),
-        ColdRoot::Empty | ColdRoot::Fork(_) => None,
+        ColdRoot::Empty { .. } | ColdRoot::Fork(_) => None,
     }).collect())
 }
 
@@ -382,6 +414,24 @@ fn take_u8(bytes: &mut &[u8]) -> Result<u8> {
     Ok(bytes.get_u8())
 }
 
+/// A window a database may be born with: more than zero and at most [`MAX_HISTORY_WINDOW`]. Only the absolute bound is
+/// storage's; a tier's cap is the control plane's.
+pub(crate) fn birth_window(window: Duration) -> Result<Duration> {
+    if window.is_zero() || window > MAX_HISTORY_WINDOW {
+        return Err(Anomaly::incorrect("rtdb.multi/history-window",
+            "A database is born with a history window of more than zero and at most 35 days"));
+    }
+    Ok(window)
+}
+
+fn window_micros(window: Duration) -> Result<u64> {
+    u64::try_from(birth_window(window)?.as_micros()).map_err(|_| malformed("a birth window exceeds the microsecond range"))
+}
+
+fn decoded_window(micros: u64) -> Result<Duration> {
+    birth_window(Duration::from_micros(micros)).map_err(|_| malformed("a birth window is out of bounds"))
+}
+
 fn malformed(detail: &str) -> Anomaly {
     Anomaly::fault("rtdb/root-malformed", format!("Malformed root: {detail}"))
 }
@@ -402,14 +452,28 @@ mod tests {
     #[test]
     fn cold_roots_round_trip_through_their_head_bytes() {
         let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
-        let fork = ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 4 };
+        let fork = ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 4, window: DAY };
         let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
-        for cold in [ColdRoot::Empty, root, ColdRoot::Fork(fork), as_of, loss] {
+        for cold in [ColdRoot::Empty { window: DAY }, root, ColdRoot::Fork(fork), as_of, loss] {
             let image = ColdImage::of(&cold).unwrap();
             assert_eq!(image.decode().unwrap(), cold);
             assert_eq!(image.depth().unwrap(), cold.depth());
         }
+    }
+
+    const DAY: Duration = Duration::from_secs(86_400);
+
+    #[test]
+    fn a_birth_window_of_zero_or_past_the_bound_is_refused_before_any_bytes() {
+        assert_eq!(ColdImage::empty(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(ColdImage::empty(MAX_HISTORY_WINDOW + Duration::from_micros(1)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(ColdImage::empty(DAY).unwrap().birth_window().unwrap(), Some(DAY));
+    }
+
+    #[test]
+    fn a_root_in_format_two_is_refused() {
+        assert_eq!(ColdRoot::decode(&[2, EMPTY]).unwrap_err().code, "rtdb/root-format");
     }
 
     #[test]
@@ -456,7 +520,7 @@ mod tests {
     #[test]
     fn a_birth_root_stays_until_a_root_of_the_childs_own_is_at_or_below_its_floor() {
         let child = Uuid::from_u128(3);
-        let birth = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1 });
+        let birth = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: DAY });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
         assert!(retired(&objects, &Default::default(), Timestamp(50)).is_empty(), "no root of its own is at or below the floor");

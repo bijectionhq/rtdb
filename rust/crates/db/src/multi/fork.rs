@@ -5,7 +5,7 @@
 //! The parent folds each `Fork` into a pin and registers the pinned root with the domain's collector, until a
 //! `ForkReleased` drops it once the child has a registered root of its own or has been disposed.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 use rtdb_format::journal::{Hold, Record};
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
@@ -39,7 +39,10 @@ impl MultiDatabase {
             let newest = self.newest_retained_announce(None).map(|(_, through, root)| (through, root));
             crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, newest).await?;
             let point = match from {
-                ForkFrom::Root(at) => self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None, depth })?,
+                ForkFrom::Root(at) => {
+                    let window = self.state().transactions.head().meta.readable_window();
+                    self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None, depth, window })?
+                }
                 ForkFrom::AsOf(time) => self.fork_point(time).await?,
             };
             let (lsn, _, _) = self.newest_retained_announce(Some(point.at))
@@ -171,7 +174,8 @@ impl MultiDatabase {
             let through = head.meta.head().system_time;
             // A restore reads a point too, and is no fork: `fork_root` is where the depth is refused.
             let depth = head.meta.fork_depth().saturating_add(1);
-            Ok(ForkPoint { at, root, cap: (time < through).then_some(time), depth })
+            let window = head.meta.readable_window();
+            Ok(ForkPoint { at, root, cap: (time < through).then_some(time), depth, window })
         }).await
     }
 
@@ -236,12 +240,15 @@ impl MultiDatabase {
 }
 
 impl ForkPoint {
-    /// The `Cold` head a fork child of `parent` is born with: `Cold { ForkRoot(root, cap, depth) }`, through zero, since
-    /// the child's own log starts empty (IDEAL §7 step 3).
+    /// The `Cold` head a fork child of `parent` is born with: `Cold { ForkRoot(root, cap, depth, window) }`, through
+    /// zero, since the child's own log starts empty (IDEAL §7 step 3). `window` is the child's from its first cut, which
+    /// its creator resolved from the parent's [`ForkPoint::window`] and the child's tier; refuses
+    /// `rtdb.multi/history-window` for a zero window or one past [`rtdb_index::fold_meta::MAX_HISTORY_WINDOW`].
     /// Its creator writes it as the child's root object with [`super::roots::put_birth_root`] before creating the head.
-    pub fn cold(&self, parent: Uuid) -> Result<ColdImage> {
+    pub fn cold(&self, parent: Uuid, window: Duration) -> Result<ColdImage> {
         let cut = self.cap.map_or(ForkCut::Head, ForkCut::AsOf);
-        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: self.at, root: self.root, cut, depth: self.depth }))
+        let window = super::roots::birth_window(window)?;
+        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: self.at, root: self.root, cut, depth: self.depth, window }))
     }
 }
 
@@ -253,21 +260,27 @@ impl MultiDatabase {
     /// its restorable range, and `rtdb/fork-depth` when the child would be deeper than eight forks.
     /// Its creator writes the result as the child's root object with [`super::roots::put_birth_root`] before creating
     /// the child's head.
-    pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ColdImage> {
-        self.cold_fork_point(parent, child, cap).await?.cold(self.options.database)
+    /// `window` is the child's from its first cut, refused as [`ForkPoint::cold`] refuses it before the edge opens.
+    pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>, window: Duration) -> Result<ColdImage> {
+        let window = super::roots::birth_window(window)?;
+        self.cold_fork_point(parent, child, cap).await?.cold(self.options.database, window)
     }
 
     /// Writes the declared-loss successor's fork root before the cell publishes its head.
     pub async fn fork_lost(&mut self, parent: &ColdImage, child: Uuid) -> Result<ColdImage> {
         let point = self.cold_fork_point(parent, &child.to_string(), None).await?;
+        // The successor continues the lost database's history, so it keeps its window.
         let cold = ColdImage::of(&ColdRoot::Fork(ForkRoot {
             parent: self.options.database, at: point.at, root: point.root, cut: ForkCut::DeclaredLoss, depth: point.depth,
+            window: point.window,
         }))?;
         super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
         Ok(cold)
     }
 
-    async fn cold_fork_point(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ForkPoint> {
+    /// [`MultiDatabase::fork_cold`] up to the child's root: the edge and the point, whose `window` is this database's,
+    /// for a creator that resolves the child's window over it and then calls [`ForkPoint::cold`].
+    pub async fn cold_fork_point(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ForkPoint> {
         Box::pin(async move {
             let ColdRoot::Root(root) = parent.decode()? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", "A database forks once it has a root of its own"));
@@ -283,19 +296,22 @@ impl MultiDatabase {
             if cap.is_some_and(|cap| cap < range.from) {
                 return Err(basis_retired());
             }
-            Ok(ForkPoint { at: point.0, root: point.1, cap: cap.filter(|cap| *cap < range.through), depth })
+            let window = self.state().transactions.head().meta.readable_window();
+            Ok(ForkPoint { at: point.0, root: point.1, cap: cap.filter(|cap| *cap < range.through), depth, window })
         }).await
     }
 }
 
 /// What a fork or restore at a system time pins: the root announced at `at`, whose top-page digest is `root`, read as of
-/// `cap` when the time is below the root's head. `depth` is the child's: the parent's plus one.
+/// `cap` when the time is below the root's head. `depth` is the child's: the parent's plus one. `window` is the
+/// parent's history window in effect, from which the child's creator resolves the child's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForkPoint {
     pub at: u64,
     pub root: Digest,
     pub cap: Option<Timestamp>,
     pub depth: u32,
+    pub window: Duration,
 }
 
 /// The system times a database can be forked or restored at, `from` its history floor `through` its head.

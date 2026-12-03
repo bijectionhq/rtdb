@@ -57,14 +57,11 @@ impl Won {
                     tail.push(older.clone());
                     segment = older;
                 }
-                (Predecessor::Root { digest, through }, None) => {
-                    let empty = ColdRoot::Empty;
-                    if *through != Lsn(0) || root_digest(&empty.encode()?) != *digest {
-                        return Err(Anomaly::fault("rtdb/root-missing", "The root a genesis continues has no root object"));
-                    }
-                    break empty;
+                // A database's birth root carries its window, so only its root object, written before its first append,
+                // can stand for it.
+                (Predecessor::Root { .. } | Predecessor::Empty, None) => {
+                    return Err(Anomaly::fault("rtdb/root-missing", "The root a genesis continues has no root object"));
                 }
-                (Predecessor::Empty, None) => break ColdRoot::Empty,
             }
         };
         tail.reverse();
@@ -123,7 +120,7 @@ impl MultiDatabase {
             return Err(super::no_writer());
         }
         self.tenure = Some(tenure);
-        if matches!(cold, ColdRoot::Fork(_)) && self.state().head == Lsn(0) {
+        if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && self.state().head == Lsn(0) {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
             super::roots::put_birth_root(self.store.as_ref(), self.options.database, &won.root).await?;
         }

@@ -20,7 +20,7 @@ use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Re
 use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::seam::{RestorePoints, Rooted, Storage, Writer};
+use super::seam::{ChildWindow, RestorePoints, Rooted, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id, pool_of};
 use rtdb_directory::now_ms;
@@ -204,15 +204,18 @@ impl CellLifecycle {
     // ---------------------------------------------------------------------------------------------
     // Create
 
-    /// Create (born `Cold{empty}`): `unbound` timer, then the head, then the name, then a re-read of the head.
-    pub async fn create(&self, name: &str) -> Result<Outcome> {
+    /// Create (born `Cold{empty}` keeping `window` from its first cut): `unbound` timer, then the head, then the name,
+    /// then a re-read of the head. Storage refuses a window of zero or past 35 days before the head; the tier's cap is
+    /// the caller's.
+    pub async fn create(&self, name: &str, window: Duration) -> Result<Outcome> {
         rtdb_lineage::validate_deployment_name(name)?;
         let db = Db(uuid::Uuid::new_v4());
         // Step 1: a creator that crashes after step 2 leaves one unbound head, which this timer ends.
         let timer = self.timer(DueKind::Unbound, db, self.options.timing.bind);
         self.arm(&timer, Some(name)).await?;
         // Step 2: the decision. `DbId` is fresh, so the create-only put cannot meet another database.
-        let created = self.own.create(db_id(db), self.storage.empty_root()).await.map_err(log_error)?;
+        let root = self.storage.empty_root(db, window).await?;
+        let created = self.own.create(db_id(db), root).await.map_err(log_error)?;
         // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
         self.bind(name, db).await?;
         // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database.
@@ -562,7 +565,8 @@ impl CellLifecycle {
     /// Fork `parent → child` at `as_of_micros`, or at the head: `fork` timer, then storage's edge and root (which wakes
     /// or flushes the parent when the cut is above its newest root, §9 Q15), then `Cold{ForkRoot}`, then the name,
     /// then the edge closes.
-    pub async fn fork(&self, parent: &str, child: &str, as_of_micros: Option<i64>) -> Result<Outcome> {
+    /// The child is born keeping `window` resolved over the parent's.
+    pub async fn fork(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: ChildWindow) -> Result<Outcome> {
         rtdb_lineage::validate_deployment_name(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
         let (parent_db, _) = match self.bound(parent).await? {
@@ -586,10 +590,10 @@ impl CellLifecycle {
                 Head::Hot { .. } => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
                     let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-                    writer.fork_root(db, as_of_micros).await?
+                    writer.fork_root(db, as_of_micros, window).await?
                 }
                 Head::Cold { root, through, last_masking } => {
-                    self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, as_of_micros).await?
+                    self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, as_of_micros, window).await?
                 }
             }
         };
@@ -628,7 +632,7 @@ impl CellLifecycle {
         };
         // Step 0: keep the undone head as a fork, name included.
         let kept = match keep_as {
-            Some(keep_as) => match self.fork(name, keep_as, None).await? {
+            Some(keep_as) => match self.fork(name, keep_as, None, ChildWindow { asked: None, cap: self.tier(keep_as).await?.max_history_window() }).await? {
                 Outcome::Created { db } => Some(db),
                 other => return Ok((other, None)),
             },
@@ -680,7 +684,7 @@ impl CellLifecycle {
     /// (waking it here), applying from its birth.
     pub async fn create_windowed(&self, name: &str, window: Option<Duration>) -> Result<Outcome> {
         let window = create_window(self.tier(name).await?, window)?;
-        let outcome = self.create(name).await?;
+        let outcome = self.create(name, window.unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)).await?;
         if let (Outcome::Created { .. }, Some(window)) = (&outcome, window) { self.apply_window(name, window).await?; }
         Ok(outcome)
     }
@@ -691,7 +695,7 @@ impl CellLifecycle {
     pub async fn fork_windowed(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: Option<Duration>) -> Result<Outcome> {
         let tier = self.tier(child).await?;
         if let Some(window) = window { check_window(tier, window)?; }
-        let outcome = self.fork(parent, child, as_of_micros).await?;
+        let outcome = self.fork(parent, child, as_of_micros, ChildWindow { asked: window, cap: tier.max_history_window() }).await?;
         if !matches!(outcome, Outcome::Created { .. }) { return Ok(outcome); }
         match window {
             Some(window) => self.apply_window(child, window).await?,
