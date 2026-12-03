@@ -48,16 +48,19 @@ impl ChangeStream {
         }
     }
     pub(crate) async fn acknowledge(&mut self, permit: &UpstreamAcknowledgement) -> Result<()> {
-        let confirmed = permit.through();
         let time = chrono::Utc::now().timestamp_micros().checked_sub(PG_EPOCH_MICROS).ok_or_else(|| protocol("Standby status timestamp overflow"))?;
-        let mut bytes = Vec::with_capacity(34); bytes.push(b'r');
-        // Write, flush, and apply share the recoverable source position.
-        for _ in 0..3 {
-            bytes.extend_from_slice(&confirmed.0.to_be_bytes());
-        }
-        bytes.extend_from_slice(&time.to_be_bytes()); bytes.push(0);
-        self.connection.send(b'd', &bytes).await
+        self.connection.send(b'd', &standby_status(permit, time)).await
     }
+}
+
+fn standby_status(permit: &UpstreamAcknowledgement, time: i64) -> [u8; 34] {
+    let mut bytes = [0; 34];
+    bytes[0] = b'r';
+    for field in bytes[1..25].chunks_exact_mut(8) {
+        field.copy_from_slice(&permit.through().0.to_be_bytes());
+    }
+    bytes[25..33].copy_from_slice(&time.to_be_bytes());
+    bytes
 }
 
 fn require_replayable_slot(requested: Lsn, confirmed: Lsn) -> Result<()> {
@@ -84,5 +87,32 @@ mod tests {
         assert_eq!(refused.code, "xtdb.postgres/slot-ahead");
         assert_eq!(refused.context["requested-lsn"].as_str(), Some("0/64"));
         assert_eq!(refused.context["slot-confirmed-lsn"].as_str(), Some("0/65"));
+    }
+
+    #[test]
+    fn write_feedback_reports_only_the_recoverable_submitted_extent() {
+        use crate::ConfirmationState;
+
+        fn assert_feedback(state: &ConfirmationState, expected: u64) {
+            let bytes = standby_status(&state.acknowledgement(), 1);
+            let mut fields = Input::new(&bytes);
+            assert_eq!(fields.u8().unwrap(), b'r');
+            for _ in 0..3 {
+                assert_eq!(fields.u64().unwrap(), expected);
+            }
+            assert_eq!(fields.i64().unwrap(), 1);
+            assert_eq!(fields.u8().unwrap(), 0);
+            fields.end().unwrap();
+        }
+
+        let mut state = ConfirmationState::new(Lsn(80), Some(Lsn(70)));
+        state.received_through(Lsn(1000));
+        state.submitted(Lsn(90));
+        state.recovered_by_replay(Lsn(95));
+        assert_feedback(&state, 70);
+        state.recovered_by_replay(Lsn(85));
+        assert_feedback(&state, 85);
+        state.adopted(Some(Lsn(95)));
+        assert_feedback(&state, 90);
     }
 }
