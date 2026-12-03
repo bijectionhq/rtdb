@@ -45,6 +45,19 @@ struct State {
     heads: HashMap<DbId, Versioned>,
     segments: HashMap<SegmentId, Segment>,
     next_segment: u128,
+    /// Writers the keepers have not heard from for `q`: any caller may fence their segments (SPEC r4 §2.6, S1).
+    silent: std::collections::HashSet<WriterKey>,
+}
+
+impl State {
+    /// S1: the writer may fence at any time; anyone else only after the writer's silence.
+    fn may_fence(&self, segment: SegmentId, caller: WriterKey) -> LogResult<()> {
+        let writer = self.segments.get(&segment).ok_or(LogError::Unknown)?.writer;
+        match writer {
+            Some(writer) if writer != caller && !self.silent.contains(&writer) => Err(LogError::Unauthorized),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The shared log; [`MemoryLog::as_writer`] gives the handle one writer key calls through.
@@ -73,6 +86,11 @@ impl MemoryLog {
         }
     }
 
+    /// The keepers have not heard from `writer` for `q`: from now on any caller may fence its segments.
+    pub fn silence(&self, writer: WriterKey) {
+        self.state.lock().unwrap().silent.insert(writer);
+    }
+
     fn locked<T>(&self, f: impl FnOnce(&mut State) -> LogResult<T>) -> LogResult<T> {
         f(&mut self.state.lock().unwrap())
     }
@@ -99,6 +117,9 @@ impl Log for MemoryLogHandle {
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         ready(self.log.locked(|state| {
             let current = state.heads.get(&db).cloned().ok_or(LogError::Unknown)?;
+            if let Head::Hot { segment, .. } = &current.head {
+                state.may_fence(*segment, self.key)?;
+            }
             let (end, masking) = match &current.head {
                 Head::Hot { segment, .. } => {
                     let segment = state.segments.get_mut(segment).ok_or(LogError::Unknown)?;
@@ -177,6 +198,7 @@ impl Log for MemoryLogHandle {
 
     fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> {
         ready(self.log.locked(|state| {
+            state.may_fence(segment, self.key)?;
             state.segments.get_mut(&segment).map(|segment| Lsn(segment.fence())).ok_or(LogError::Unknown)
         }))
     }
@@ -220,6 +242,20 @@ mod tests {
         assert_eq!(other.append(segment, Lsn(1), record()).await, Err(LogError::Unauthorized));
         assert_eq!(writer.fence(segment).await, Ok(Lsn(0)));
         assert_eq!(writer.append(segment, Lsn(1), record()).await, Err(LogError::Fenced));
+        assert!(writer.query(segment).await.unwrap().fenced);
+    }
+
+    #[tokio::test]
+    async fn another_node_fences_or_seals_a_live_writer_only_after_its_silence() {
+        let log = MemoryLog::default();
+        let (writer, segment, version) = awake(&log, WriterKey([1; 32])).await;
+        let other = log.as_writer(WriterKey([2; 32]));
+        assert_eq!(other.fence(segment).await, Err(LogError::Unauthorized));
+        assert_eq!(other.seal(db(), version, Next::Hot { writer: WriterKey([2; 32]) }).await.map(|_| ()), Err(LogError::Unauthorized));
+        assert!(!writer.query(segment).await.unwrap().fenced);
+        log.silence(WriterKey([1; 32]));
+        let failed_over = other.seal(db(), version, Next::Hot { writer: WriterKey([2; 32]) }).await.unwrap();
+        assert!(matches!(failed_over.head, Head::Hot { writer: WriterKey([2, ..]), .. }));
         assert!(writer.query(segment).await.unwrap().fenced);
     }
 }
