@@ -151,7 +151,7 @@ pub async fn open_from_root(
             replay_from: None,
         });
         let (announced, fence) = if after < observed {
-            newest_announce(logs, after, observed, replay_through.is_some(), replay_header, logs.memory()).await?
+            newest_announce(logs, after, observed, replay_header, logs.memory()).await?
         } else if trimmed {
             return Err(missing_retained_announcement());
         } else {
@@ -329,7 +329,6 @@ async fn newest_announce(
     logs: &PartitionLogs,
     after: ReplicaPosition,
     head: ReplicaPosition,
-    bounded: bool,
     start: Option<Header>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Option<Announced>, TermFence)> {
@@ -343,9 +342,8 @@ async fn newest_announce(
         let needs_anchor = start.is_none() && read == after;
         let previous = read;
         let next = recovery_head(replay.as_mut()).await?;
-        // A replay bound need not be a record boundary, as on a log whose positions are byte offsets.
-        if bounded && ReplicaPosition::from_epoch_offset(logs.replica_epoch, next.metadata.offset.0)? > head {
-            break;
+        if ReplicaPosition::from_epoch_offset(logs.replica_epoch, next.metadata.offset.0)? > head {
+            return Err(Anomaly::fault("rtdb/journal-regressed", "The retained scan skipped its required last record"));
         }
 
         let reservation = memory.reserve(next.allocation_bound)?;
@@ -661,7 +659,6 @@ mod tests {
             &logs,
             logs.retained_replica_start().await.unwrap(),
             logs.latest_replica_position().unwrap(),
-            false,
             None,
             logs.memory(),
         ).await.unwrap();
@@ -678,7 +675,6 @@ mod tests {
             &logs,
             logs.retained_replica_start().await.unwrap(),
             logs.latest_replica_position().unwrap(),
-            false,
             None,
             logs.memory(),
         ).await.err().unwrap();
@@ -698,6 +694,70 @@ mod tests {
             SourcePosition(5)
         );
         assert!(installed_source_position(floor, Some(u64::MAX)).is_err());
+    }
+
+    #[tokio::test]
+    async fn fold_clock_independence_installs_only_the_announced_root_and_its_recorded_time() {
+        use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, log::proto};
+        use rtdb_storage::{cache::BufferPool, log::{Log, MemoryLog}};
+        use rtdb_types::{StorageEpoch, rtdb_v1::Basis};
+
+        let incarnation = [3; 16];
+        let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 20);
+        let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
+        let pages = PageCache::new(Arc::clone(&memory));
+        let replica = Arc::new(MemoryLog::new(1 << 20));
+        let epoch = StorageEpoch(0);
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)), replica.clone(), epoch, epoch,
+            rtdb_format::keys::CURRENT_STORAGE_VERSION, epoch, Arc::clone(&store), cache, Arc::clone(&memory),
+        ).unwrap();
+        let through = Pos(2);
+        let recorded_time = Timestamp(i64::MAX - 1);
+        let meta = FoldMeta::new(incarnation).advance(rtdb_index::Cut {
+            basis: Basis::new(incarnation, through.0), system_time: recorded_time,
+        }).unwrap();
+        let empty = BoundedCatalog::empty(kernel, TableCatalog::default(), &store, Arc::clone(&pages));
+        let candidate = empty.with_fold(FoldImage { t_through: recorded_time.0, ..Default::default() })
+            .with_fold_meta(&meta).unwrap();
+        let root = crate::flush::write_root(&candidate, &empty, through, &store).await.unwrap();
+        let claim = ReplicaEnvelope { term: Term(1), term_sequence: Some(TermSequence(0)), message: ReplicaBody::NoOp(Default::default()) };
+        let transaction = ReplicaEnvelope {
+            term: Term(1), term_sequence: Some(TermSequence(1)),
+            message: ReplicaBody::ResolvedTx(proto::ResolvedTx {
+                tx_id: Some(2), src_msg_id: Some(0), committed: Some(true),
+                system_time_micros: Some(recorded_time.0), ..Default::default()
+            }),
+        };
+        for record in [claim, transaction] {
+            replica.enqueue(record.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
+        }
+        let cancel = CancellationToken::new();
+        let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), Replay::All, &cancel);
+        let before_announce = reopen(Arc::clone(&pages)).await.unwrap();
+        assert!(before_announce.announced.is_none());
+        assert!(before_announce.progress.tx_key.is_none());
+
+        let seed = rtdb_fold::digest::chain_seed(kernel);
+        let frame = ChainedReplicaFrame {
+            header: Header { prev: seed, replay_from: None },
+            term: Term(1), sequence: TermSequence(2),
+            body: ChainedBody::Announce(Announce {
+                through, root: root.digest, codec: 1, keys: vec![], chain: seed,
+                fold: candidate.fold_digest(), t_through: recorded_time,
+            }),
+        };
+        replica.enqueue(frame.encode().unwrap().into(), Timestamp(8)).await.unwrap().durable().await.unwrap();
+        let first = reopen(pages).await.unwrap();
+        let clean_cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let second = reopen(clean_cache).await.unwrap();
+        let key = TransactionKey { tx_id: TxId(2), system_time: recorded_time };
+        assert_eq!(first.progress.tx_key, Some(key));
+        assert_eq!(second.progress.tx_key, Some(key));
+        assert_eq!(first.announced, second.announced);
+        assert_eq!(first.catalog.top_digest(), root.digest);
     }
 
     #[tokio::test]
