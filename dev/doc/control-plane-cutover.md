@@ -103,6 +103,19 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   That function reads the `domainStorage:` section (`{bucket, prefix, domain, collectionInterval, collectionGrace, retiredGenerationGrace, jobInterval, keyService}`).
   The ledger-cipher parameter it briefly took is gone: storage seals the key ledgers under a domain data key it derives from the domain's `KeyService` (`3b8e647e12`), so the control plane passes no cipher.
   The `--domain` flag stays until the configuration carries the domain everywhere; `reconcile --domains` stays, because one reconciler serves several domains.
+- **Fork depth (SPEC §8 limit 18).** `NameItem.depth` is the number of fork edges from the name's database to a root database with no basis.
+  It is fixed when `Creating` is written: 0 for a create, and the parent's `depth + 1` for a fork.
+  Every later transition keeps it, and `names::admits` refuses a transition that changes it or a `Creating` whose depth disagrees with its basis.
+  A fork therefore reads its parent's depth from the parent's `Live` item and never walks the lineage.
+  A fork, or a restore of `from`, is refused with `rtdb.multi/fork-depth` (category incorrect) when the parent's depth has reached `D_fork`; the check runs before any intent is written.
+  A restore's successor keeps `from`'s depth instead of adding one.
+  It takes `from`'s place, and `from` is ended at step 3 and can gain no other child, so the extra edge lasts only until the successor detaches and `from`'s disposal completes.
+  Adding one per restore would lock out a database that was restored `D_fork` times.
+  The check stays for restores because, while `from` is disposing, the walks still cross that extra edge.
+  A declared-loss salvage forks nothing and is not checked; its successor keeps `from`'s depth.
+  `D_fork` is `application::LifecycleOptions.fork_depth` (default `FORK_DEPTH = 8`), carried by `NodeSettings.lifecycle` and set by `rtdb-multi node --fork-depth N`.
+  The lifecycle timings (`Timing`) now travel in the same options but keep their defaults; no flag sets them yet.
+  A name item written before this field reads as depth 0, so a fork child that existed before the cutover counts as a root.
 
 ### Cell-scoped roles
 

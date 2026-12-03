@@ -127,6 +127,25 @@ impl Default for Timing {
     }
 }
 
+/// `D_fork` by default (SPEC §8 limit 18).
+pub const FORK_DEPTH: u32 = 8;
+
+/// The options of a node's lifecycle handler.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub timing: Timing,
+    /// `D_fork` (SPEC §8 limit 18): a fork or restore is refused when the
+    /// parent's fork depth ([`NameItem::depth`]) reaches it. This bounds the
+    /// collection walks and the disposal delay across fork edges.
+    pub fork_depth: u32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { timing: Timing::default(), fork_depth: FORK_DEPTH }
+    }
+}
+
 /// The lifecycle handler of one node of `pool`, in `cell` and storage `domain`.
 pub struct Lifecycle {
     table: Arc<dyn Table>,
@@ -136,13 +155,14 @@ pub struct Lifecycle {
     cell: Cell,
     pool: Pool,
     timing: Timing,
+    fork_depth: u32,
 }
 
 impl Lifecycle {
-    pub fn new(table: Arc<dyn Table>, keepers: Keepers, holders: Arc<dyn Holders>, domain: Domain, timing: Timing) -> Self {
+    pub fn new(table: Arc<dyn Table>, keepers: Keepers, holders: Arc<dyn Holders>, domain: Domain, options: Options) -> Self {
         let cell = Cell::new(keepers.scope().cell.as_str());
         let pool = Pool::new(keepers.scope().pool.as_str());
-        Self { table, keepers, holders, domain, cell, pool, timing }
+        Self { table, keepers, holders, domain, cell, pool, timing: options.timing, fork_depth: options.fork_depth }
     }
 
     pub fn cell(&self) -> &Cell {
@@ -176,7 +196,7 @@ impl Lifecycle {
         }
         let genesis = self.genesis(fresh_nonce(), &pool)?;
         let inc = incarnation(&genesis);
-        let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, None, pool, self.cell.clone())?;
+        let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, None, 0, pool, self.cell.clone())?;
         self.begin(name, observed.as_ref(), next, self.timing.lifecycle).await?;
         self.drive(name, inc, Driver::Request, Some(genesis)).await
     }
@@ -197,6 +217,9 @@ impl Lifecycle {
         {
             return Ok(pending(child, observed));
         }
+        // SPEC §8 limit 18, before any intent: the parent's own item carries
+        // its depth, so no walk is needed.
+        self.within_fork_depth(parent, &parent_item.value)?;
         // Steps 1 and 2 before the intent: a basis-retired refusal or a holder
         // elsewhere leaves nothing to undo. `retained_root` stays although
         // `fork` pins: `fork` pins only a root announced exactly at its `at`,
@@ -212,7 +235,10 @@ impl Lifecycle {
         let genesis = self.genesis(fresh_nonce(), &self.pool)?;
         let inc = incarnation(&genesis);
         let basis = Basis { parent: parent_inc, at, root };
-        let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, Some(basis), self.pool.clone(), self.cell.clone())?;
+        let depth = parent_item.value.depth.saturating_add(1);
+        let next = NameItem::creating(
+            observed.as_ref().map(|observed| &observed.value), inc, Some(basis), depth, self.pool.clone(), self.cell.clone(),
+        )?;
         self.begin(child, observed.as_ref(), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
         // Step 3, `fork` on the parent and the child's detach, is the drive's:
         // it runs before the genesis, and again before binding.
@@ -249,6 +275,17 @@ impl Lifecycle {
         let from = match observed.value.state {
             NameState::Restoring { from, cut: recorded, lost: None, .. } if recorded == cut => from,
             NameState::Live { inc: from } => {
+                // SPEC §8 limit 18, before any write. The successor keeps
+                // `from`'s depth (`NameItem::restoring` keeps the item's): it
+                // takes `from`'s place, and `from` is ended at step 3 and can
+                // gain no other child, so its edge to the successor lasts only
+                // until the successor detaches and `from`'s disposal completes.
+                // Counting it would grow the depth by one per restore for
+                // good and lock out a database that was restored `D_fork`
+                // times. The check stays: while `from` is disposing, the walks
+                // still cross that one extra edge, so a parent already at
+                // `D_fork` would put them at `D_fork + 1`.
+                self.within_fork_depth(name, &observed.value)?;
                 // Step 0 keeps `retained_root`, although `fork` pins: it
                 // refuses `basis-retired` before any write, so a retired cut
                 // costs no intent and no revert, it finds the newest
@@ -272,7 +309,9 @@ impl Lifecycle {
     }
 
     /// SPEC §5.9 declared-loss salvage: the same state with `lost`, whose
-    /// precondition is the salvaged successor's log.
+    /// precondition is the salvaged successor's log. It is not bounded by
+    /// `D_fork`: the successor is built from the archive, not forked, and
+    /// keeps `from`'s depth.
     async fn salvage(&self, name: &str, to: Incarnation, cut: u64, lost: LossEvidence) -> Result<Outcome> {
         let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
         if observed.value.pool != self.pool {
@@ -614,6 +653,23 @@ fn pending(name: &str, observed: &Versioned<NameItem>) -> Outcome {
 
 fn millis(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+impl Lifecycle {
+    /// Refuses `rtdb.multi/fork-depth` when `parent`, whose item is `item`,
+    /// is already `D_fork` fork edges deep.
+    fn within_fork_depth(&self, parent: &str, item: &NameItem) -> Result<()> {
+        if item.depth < self.fork_depth {
+            return Ok(());
+        }
+        Err(Anomaly::incorrect(
+            "rtdb.multi/fork-depth",
+            format!(
+                "{parent} is {} fork edges from its root, and a fork or restore is refused at depth {} (D_fork)",
+                item.depth, self.fork_depth,
+            ),
+        ))
+    }
 }
 
 fn unknown(name: &str) -> Anomaly {

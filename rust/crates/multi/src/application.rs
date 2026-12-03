@@ -26,7 +26,7 @@ use rtdb_identity::NodeIdentity;
 use rtdb_journal_logkeeper::Keepers;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-pub use lifecycle::{Lifecycle, Outcome, Request, Timing};
+pub use lifecycle::{FORK_DEPTH, Lifecycle, Options as LifecycleOptions, Outcome, Request, Timing};
 pub use port::{Activation, Holders, Holding};
 pub use residence::{RosterWorkers, jobs, residences, scratch_residences, worker_client_tls};
 
@@ -44,8 +44,10 @@ impl Holders for Agent {
 }
 
 /// The lifecycle handler of a node of `domain`, acting through `agent`.
-pub fn lifecycle(table: Arc<dyn Table>, keepers: Keepers, agent: Arc<Agent>, domain: rtdb_directory::Domain) -> Arc<Lifecycle> {
-    Arc::new(Lifecycle::new(table, keepers, agent, domain, Timing::default()))
+pub fn lifecycle(
+    table: Arc<dyn Table>, keepers: Keepers, agent: Arc<Agent>, domain: rtdb_directory::Domain, options: LifecycleOptions,
+) -> Arc<Lifecycle> {
+    Arc::new(Lifecycle::new(table, keepers, agent, domain, options))
 }
 
 /// The RT reconciler's lifecycle handler (SPEC §5.13): its only effects are

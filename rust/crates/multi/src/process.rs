@@ -51,6 +51,8 @@ pub struct NodeSettings {
     /// Whether this node's holders compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
     pub agent: AgentOptions,
+    /// The lifecycle handler's timings and `D_fork`.
+    pub lifecycle: crate::application::LifecycleOptions,
 }
 
 /// A running node. Dropping it does not stop it; call `shutdown` (drain, then stop) or `kill`.
@@ -94,7 +96,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.identity.clone(), Arc::clone(&settings.table), settings.keepers.clone(), settings.residences,
         server.node().clone(), addr, settings.standing, settings.agent,
     )?;
-    let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain);
+    let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain, settings.lifecycle);
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();
     let mut tasks = JoinSet::new();

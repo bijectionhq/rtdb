@@ -101,6 +101,17 @@ pub struct NameItem {
     pub cell: Cell,
     /// Every incarnation this name bound or intended before, oldest first. Never shrinks.
     pub lineage: Vec<Incarnation>,
+    /// The fork depth of the name's database (SPEC §8 limit 18): the number of fork edges from it to a root database
+    /// with no basis. Fixed when `Creating` is written (0 for a create, the parent's depth plus one for a fork) and kept
+    /// by every later transition, so a fork reads its parent's depth from the parent's item without a walk. A restore
+    /// or salvage keeps it: the successor takes `from`'s place, and `from` is ended. An item written before this field
+    /// reads as depth 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub depth: u32,
+}
+
+fn is_zero(depth: &u32) -> bool {
+    *depth == 0
 }
 
 /// What ingress does with a name (SPEC 5.1, A1).
@@ -133,10 +144,13 @@ impl NameItem {
             }
     }
 
-    /// absent | Dropped → Creating(inc), with the parent root of a fork child.
-    pub fn creating(previous: Option<&NameItem>, inc: Incarnation, basis: Option<Basis>, pool: Pool, cell: Cell) -> Result<Self> {
+    /// absent | Dropped → Creating(inc), with the parent root of a fork child. `depth` is 0 without a basis and the
+    /// parent's depth plus one with one.
+    pub fn creating(
+        previous: Option<&NameItem>, inc: Incarnation, basis: Option<Basis>, depth: u32, pool: Pool, cell: Cell,
+    ) -> Result<Self> {
         let lineage = previous.map(|previous| previous.lineage.clone()).unwrap_or_default();
-        checked(previous, Self { state: NameState::Creating { inc, basis }, pool, cell, lineage })
+        checked(previous, Self { state: NameState::Creating { inc, basis }, pool, cell, lineage, depth })
     }
 
     /// Creating(inc) → Live(inc): the genesis exists.
@@ -191,14 +205,20 @@ impl NameItem {
     /// Moving{inc, A, B} → Live(inc) in pool B.
     pub fn moved(&self) -> Result<Self> {
         let NameState::Moving { inc, to_pool, .. } = &self.state else { return Err(illegal(self, "finish moving")) };
-        let next = Self { state: NameState::Live { inc: *inc }, pool: to_pool.clone(), cell: self.cell.clone(), lineage: self.lineage.clone() };
+        let next = Self {
+            state: NameState::Live { inc: *inc },
+            pool: to_pool.clone(),
+            cell: self.cell.clone(),
+            lineage: self.lineage.clone(),
+            depth: self.depth,
+        };
         checked(Some(self), next)
     }
 
     fn next(&self, state: NameState, retire: Option<Incarnation>) -> Result<Self> {
         let mut lineage = self.lineage.clone();
         lineage.extend(retire);
-        checked(Some(self), Self { state, pool: self.pool.clone(), cell: self.cell.clone(), lineage })
+        checked(Some(self), Self { state, pool: self.pool.clone(), cell: self.cell.clone(), lineage, depth: self.depth })
     }
 }
 
@@ -217,9 +237,15 @@ fn illegal(item: &NameItem, operation: &str) -> Anomaly {
 /// The transitions of T7 and T13: whether `previous` (absent when `None`) may become `next`.
 pub fn admits(previous: Option<&NameItem>, next: &NameItem) -> bool {
     use NameState::*;
+    // A `Creating` without a basis is a root (depth 0); a fork child is at least one edge deep.
+    let depth_fits = |item: &NameItem| matches!(&item.state, Creating { basis, .. } if basis.is_none() == (item.depth == 0));
     let Some(previous) = previous else {
-        return matches!(next.state, Creating { .. }) && next.lineage.is_empty();
+        return depth_fits(next) && next.lineage.is_empty();
     };
+    // Only a new `Creating` sets the depth; every other transition keeps it.
+    if !matches!(next.state, Creating { .. }) && previous.depth != next.depth {
+        return false;
+    }
     let same_place = previous.pool == next.pool && previous.cell == next.cell;
     let same_lineage = previous.lineage == next.lineage;
     let retires = |inc: Incarnation| {
@@ -228,7 +254,7 @@ pub fn admits(previous: Option<&NameItem>, next: &NameItem) -> bool {
             && next.lineage.last() == Some(&inc)
     };
     match (&previous.state, &next.state) {
-        (Dropped, Creating { inc, .. }) => same_lineage && !previous.mentions(*inc),
+        (Dropped, Creating { inc, .. }) => same_lineage && !previous.mentions(*inc) && depth_fits(next),
         (Creating { inc: was, .. }, Live { inc }) => was == inc && same_place && same_lineage,
         (Creating { inc, .. }, Dropped) => same_place && retires(*inc),
         (Live { inc: was }, Dropping { inc }) => was == inc && same_place && same_lineage,

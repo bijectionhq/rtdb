@@ -16,6 +16,7 @@ use rtdb_directory::{Domain, FileTable, Table};
 use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_journal_logkeeper::{CellLimits, JournalId, Keepers};
 use rtdb_multi::agent::AgentOptions;
+use rtdb_multi::application::LifecycleOptions;
 use rtdb_multi::ingress::IngressOptions;
 use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
 use rtdb_multi::process::{self, IngressSettings, NodeSettings, ReconcileProcess};
@@ -33,6 +34,7 @@ Usage: rtdb-multi --build-info\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
                   [--zone ZONE] [--formats N,N] [--park-after SECONDS] [--w-serve SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
+                  [--fork-depth N]\n\
        rtdb-multi worker IDENTITY --table TABLE --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE] [--formats N,N]\n\
        rtdb-multi ingress IDENTITY --table TABLE --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
@@ -134,6 +136,12 @@ async fn node(arguments: &Arguments) -> Result<()> {
                 .domain.as_str(),
         ),
     };
+    // `D_fork` (SPEC §8 limit 18): `--fork-depth`, else 8.
+    let lifecycle_defaults = LifecycleOptions::default();
+    let lifecycle = LifecycleOptions {
+        fork_depth: arguments.number("fork-depth", lifecycle_defaults.fork_depth)?,
+        ..lifecycle_defaults
+    };
     let running = process::start_node(NodeSettings {
         identity, table, keepers, standing, residences, configuration, allocation_limit_bytes, memory,
         domain,
@@ -142,6 +150,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
         agent,
+        lifecycle,
     }).await?;
     let exit = running.exit();
     tokio::select! {
@@ -375,7 +384,7 @@ impl Arguments {
             "node" => &[
                 "table", "domain", "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
                 "max-batch-bytes", "zone", "formats", "park-after", "w-serve", "member-ttl", "max-holdings", "activations",
-                "drain-per-second", "no-local-compaction", "memory-limit",
+                "drain-per-second", "no-local-compaction", "memory-limit", "fork-depth",
             ],
             "worker" => &["table", "config", "listen", "advertise-host", "zone", "formats", "memory-limit"],
             "ingress" => &[
