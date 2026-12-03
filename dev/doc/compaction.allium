@@ -135,6 +135,7 @@ entity CompactionJob {
     table: trie_cat/TableRef
     input_trie_keys: List<trie_cat/TrieKey>
     output_tries: List<trie_cat/TrieDetails>
+    horizon: Timestamp?   -- the compaction horizon the planner passed in (db.allium), recorded in the job's Publish
 }
 
 ------------------------------------------------------------
@@ -197,6 +198,17 @@ entity CompactionJob {
 --     Recency is never recomputed above L1H.
 --     A historical output preserves each stored recency bound.
 --     A historical input without a stored row bound supplies its inclusive partition ceiling.
+--
+-- == Compaction horizon ==
+--
+-- A job planned under a horizon drops every version whose recency is at or before it: its successors cover every valid-time slice it held from a system time at or before the horizon, so no read at or after the horizon resolves to it.
+-- The version in force at the horizon has a recency after it and is kept.
+-- A version's recency is the bound the merge computes over the job's inputs, which can only be later than its true one; a historical input's stored bound is taken where it is earlier, since a lone historical input holds none of the successors that bound was computed from.
+-- Erase markers, and the events that share an erase marker's entity key and system time, are never dropped: the read-time mask needs a marker until every file holding an earlier event of its entity has been rewritten, which the marker floor already decides.
+-- A delete or tombstone is dropped only on the same recency test as any version, never because nothing below it survives.
+-- Positioned history, owned event data and world topology are planned with no horizon.
+-- An output the horizon empties is not published.
+-- An untainted historical file whose whole partition ceiling is at or before the horizon, and which no other job takes, is rewritten alone to nothing, at most sixteen per table per plan, after every other job.
 --
 -- At the end of each merge task (i.e. for each IID path prefix), accumulated rows for a spilled output are flushed to a temporary file on disk.
 -- A retention candidate that exceeds the row or byte ceiling spills after writing the retained prefix in merge-task order.

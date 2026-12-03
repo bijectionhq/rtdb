@@ -230,7 +230,7 @@ mod tests {
             ..Default::default()
         };
         let publication = Publication { table, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
-            drop_markers_below: None, absorbs_erase: None };
+            drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
     }
 

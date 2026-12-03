@@ -511,7 +511,7 @@ mod tests {
             tail: None,
             outputs: vec![],
             drop_markers_below: None,
-            absorbs_erase: None,
+            absorbs_erase: None, horizon: None,
         };
         let frame = ChainedReplicaFrame {
             header: header(state.cursor()),

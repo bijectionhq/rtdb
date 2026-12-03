@@ -208,7 +208,8 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
         let labels = scope.ok_or_else(invalid_scoped_hold)?;
         let publication = scoped_publication(view, command, labels)?;
         view.meta().check_scoped_hold(command, now, publication.as_ref()).map(|()| {
-            (Outcome::Then, vec![Effect::Meta(FoldMetaEffect::ScopedHold { command: command.clone(), observed_at: now })])
+            let floor = view.head.catalog.fold().read_floor();
+            (Outcome::Then, vec![Effect::Meta(FoldMetaEffect::ScopedHold { command: command.clone(), observed_at: now, floor })])
         })
     } else if let Some(outcome) = workload.and_then(workload::Admission::settlement) {
         Ok((outcome, Vec::new()))

@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Anomaly, Result, TableRef, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{keys::TrieKey, log::proto::{self, publication}};
@@ -252,7 +252,7 @@ impl Eq for PublishRecord {}
 impl PublishRecord {
     /// The record publishing `outputs` under `publication`, whose kernel outputs must be the descriptors' data objects, in order.
     pub fn new(publication: &kernel::Publication, outputs: Vec<publication::File>) -> Result<Self> {
-        let kernel::Publication { table, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase } = publication;
+        let kernel::Publication { table, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
         let record = Self::try_from(proto::Publication {
             table: Some(publication::Table { schema: Some(table.schema.clone()), name: Some(table.table.clone()) }),
             base: Some(base.0),
@@ -261,6 +261,7 @@ impl PublishRecord {
             outputs,
             drop_markers_below: drop_markers_below.map(|position| position.0),
             absorbs_erase: absorbs_erase.map(|position| position.0),
+            horizon: horizon.map(|horizon| horizon.0),
             derivations: Vec::new(),
             retirements: Vec::new(),
         })?;
@@ -303,7 +304,7 @@ impl TryFrom<proto::Publication> for PublishRecord {
         let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
         let retirements = wire.retirements.iter().map(Retirement::try_from_wire).collect::<Result<Vec<_>>>()?;
         if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
-            && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none())
+            && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none() && publication.horizon.is_none())
         {
             return Err(invalid_publication("A derived publication has inputs, a tail, outputs or an erasure field"));
         }
@@ -344,6 +345,7 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
             outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: wire.drop_markers_below.map(Pos),
             absorbs_erase: wire.absorbs_erase.map(Pos),
+            horizon: wire.horizon.map(Timestamp),
         })
     }
 }
@@ -448,7 +450,7 @@ mod tests {
             tail: Some((Pos(4), Pos(9))),
             outputs: outputs().iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),
             drop_markers_below: Some(Pos(2)),
-            absorbs_erase: None,
+            absorbs_erase: None, horizon: None,
         }
     }
 

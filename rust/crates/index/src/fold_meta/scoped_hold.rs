@@ -21,6 +21,13 @@ pub struct ScopedHold {
     pub publication_written: Basis,
 }
 
+/// A folded scoped hold, with the history floor when it was decided.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct HeldScope {
+    hold: ScopedHold,
+    floor: Timestamp,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopedHoldCommand {
     Retain(ScopedHold),
@@ -45,7 +52,13 @@ impl ScopedHoldCommand {
 
 impl FoldMeta {
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
-        self.scoped_holds.get(&(owner, id))
+        self.scoped_holds.get(&(owner, id)).map(|held| &held.hold)
+    }
+
+    /// The lowest history floor any folded scoped hold was decided under, expired or not: the compaction horizon stays
+    /// at or below it, so every version a held basis reads survives compaction.
+    pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> {
+        self.scoped_holds.values().map(|held| held.floor).min()
     }
 
     /// `publication` is the hold's publication row as the holder's label scope sees it at the hold's basis and valid
@@ -53,7 +66,7 @@ impl FoldMeta {
     pub fn open_scoped_hold(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
     ) -> Result<&ScopedHold> {
-        let hold = self.scoped_holds.get(&(owner, id)).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
+        let hold = self.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)?;
         Ok(hold)
     }
@@ -61,7 +74,7 @@ impl FoldMeta {
     pub fn check_scoped_hold_view(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {
-        let hold = self.scoped_holds.get(&(owner, id))
+        let hold = self.scoped_hold(id, owner)
             .filter(|hold| now < hold.expires_at && hold.basis == basis)
             .ok_or_else(unavailable)?;
         self.check_scoped_publication(hold, publication)
@@ -78,9 +91,9 @@ impl FoldMeta {
                 {
                     return Err(unavailable());
                 }
-                let live_count = self.scoped_holds.values().filter(|prior| now < prior.expires_at).count();
+                let live_count = self.scoped_holds.values().filter(|prior| now < prior.hold.expires_at).count();
                 let scope_count = self.scoped_holds.values()
-                    .filter(|prior| prior.owner == hold.owner && now < prior.expires_at).count();
+                    .filter(|prior| prior.hold.owner == hold.owner && now < prior.hold.expires_at).count();
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
                 }
@@ -101,15 +114,15 @@ impl FoldMeta {
         Ok(())
     }
 
-    pub(super) fn apply_scoped_hold(&mut self, command: ScopedHoldCommand, observed_at: Timestamp) {
-        let expired = self.scoped_holds.iter().filter(|(_, hold)| hold.expires_at <= observed_at)
+    pub(super) fn apply_scoped_hold(&mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp) {
+        let expired = self.scoped_holds.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
             self.scoped_holds.remove(&id);
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
-                self.scoped_holds.insert((hold.owner, hold.id), hold);
+                self.scoped_holds.insert((hold.owner, hold.id), HeldScope { hold, floor });
             }
             ScopedHoldCommand::Release { id, owner } => {
                 self.scoped_holds.remove(&(owner, id));

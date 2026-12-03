@@ -29,7 +29,7 @@ fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Pos(index as u64);
         let publication = Publication { table: table.clone(), base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
-            outputs: vec![ObjectRef::try_from(&file).unwrap()], drop_markers_below: None, absorbs_erase: None };
+            outputs: vec![ObjectRef::try_from(&file).unwrap()], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let record = PublishRecord::new(&publication, vec![file]).unwrap();
         catalog = catalog.step(Pos(flushed.0 + 2), &CatalogEvent::Publish(record)).unwrap();
     }
@@ -84,7 +84,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let recent = file(4, 0, &[]);
     let publication = Publication {
         table: table.clone(), base: Pos(5), inputs: Vec::new(), tail: Some((Pos(3), Pos(6))),
-        outputs: vec![ObjectRef::try_from(&recent).unwrap()], drop_markers_below: None, absorbs_erase: None,
+        outputs: vec![ObjectRef::try_from(&recent).unwrap()], drop_markers_below: None, absorbs_erase: None, horizon: None,
     };
     let publish = PublishRecord::new(&publication, vec![recent]).unwrap();
     let current = erased.step(Pos(7), &CatalogEvent::Publish(publish)).unwrap();

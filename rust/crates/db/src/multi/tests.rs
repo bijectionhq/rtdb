@@ -1741,6 +1741,36 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 }
 
 #[tokio::test]
+async fn holder_and_worker_publish_a_compaction_under_the_horizon_the_holder_planned() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    for key in 1..=3u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.transact(&put(key, 1, "superseded")).await.unwrap();
+        writer.flush().await.unwrap().expect("live rows are due");
+    }
+    let root = writer.job_root().expect("an announced root");
+    assert_eq!(root.horizon, writer.state().compaction_horizon());
+    assert!(root.compaction_horizon().is_some(), "the narrowed window put the floor above the first versions");
+    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
+        .expect("the flushed files are offered for compaction");
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
+    let again = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
+    let planned = |record: &rtdb_format::PublishRecord| rtdb_types::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
+    assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
+    assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
+    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(cell.reader(DATABASE, &log).await.state().compaction_horizon(), writer.state().compaction_horizon(),
+        "a follower folds the same horizon its holder checked the publication against");
+}
+
+#[tokio::test]
 async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_collected() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
@@ -2574,7 +2604,7 @@ async fn a_holder_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
         async move { storage.serve_jobs(listener, tls, cancellation).await }
     });
     let request = JobRequest {
-        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], generation: 1 },
+        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], generation: 1, horizon: Timestamp::MIN },
         job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
     assert!(matches!(holder_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),

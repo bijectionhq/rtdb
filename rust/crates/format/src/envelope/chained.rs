@@ -374,7 +374,7 @@ mod tests {
                 tail: Some((Pos(12), Pos(14))),
                 outputs: vec![output],
                 drop_markers_below: None,
-                absorbs_erase: None,
+                absorbs_erase: None, horizon: None,
             },
             vec![proto::publication::File {
                 data: Some(proto::publication::PhysicalObject { sealed: None,

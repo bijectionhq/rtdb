@@ -15,7 +15,7 @@
 
 use async_trait::async_trait;
 use rtdb_format::{PublishRecord, journal::Record};
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -32,6 +32,13 @@ pub struct JobRoot {
     pub through: u64,
     pub digest: [u8; 32],
     pub generation: u64,
+    /// The holder's compaction horizon when it planned the job, which the job drops superseded versions under.
+    pub horizon: Timestamp,
+}
+
+impl JobRoot {
+    /// The horizon a job planned at this root drops under; `None` while nothing is below the history floor.
+    pub fn compaction_horizon(&self) -> Option<Timestamp> { (self.horizon > Timestamp::MIN).then_some(self.horizon) }
 }
 
 /// A job, by its identity at its root.
@@ -120,11 +127,13 @@ pub trait JobBuilder: Send + Sync {
     async fn build(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<PublishRecord>>;
 }
 
-/// The compaction `output` of `table` among the jobs `catalog` offers.
+/// The compaction `output` of `table` among the jobs `catalog` offers under `horizon`.
 pub async fn offered_compaction(
     catalog: &rtdb_index::catalog::BoundedCatalog, erasures: &std::sync::Arc<dyn crate::ErasedSource>, table: &TableRef, output: &str,
+    horizon: Option<Timestamp>,
 ) -> Result<Option<CompactionJob>> {
-    Ok(crate::available_jobs_erasing(catalog, erasures).await?.into_iter().find(|job| &job.table == table && job.output.to_string() == output))
+    Ok(crate::available_jobs_erasing(catalog, erasures, horizon).await?.into_iter()
+        .find(|job| &job.table == table && job.output.to_string() == output))
 }
 
 /// Serves one worker connection until its peer closes it or `cancellation`.
@@ -209,7 +218,7 @@ mod tests {
 
     fn request(output: &str) -> JobRequest {
         JobRequest {
-            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], generation: 1 },
+            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], generation: 1, horizon: Timestamp::MIN },
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }

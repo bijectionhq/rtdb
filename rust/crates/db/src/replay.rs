@@ -161,6 +161,16 @@ struct Decoded {
 }
 
 impl Committed {
+    /// The compaction horizon: the history floor, lowered to the floor any folded scoped or Store hold was decided
+    /// under. It reads folded values alone, so replay checks a `Publish` against the same value its holder planned
+    /// under. It never falls: the floor only rises, a new hold records a floor no lower than the current one, and a
+    /// released hold only raises the minimum.
+    pub(crate) fn compaction_horizon(&self) -> Timestamp {
+        let head = self.transactions.head();
+        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), self.store_holds.oldest_floor()]
+            .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
+    }
+
     /// Whether the head's catalog is still the newest root's, with that root's own announcement folded.
     pub(crate) fn names_newest_root(&self) -> Result<bool> {
         let (Some((_, newest)), Some(root)) = (&self.announces, &self.root_catalog) else { return Ok(false) };
@@ -683,6 +693,9 @@ impl Committed {
             }
             Record::Publish(publication) => {
                 if !self.rooted_catalog(lsn) {
+                    if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
+                        return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
+                    }
                     self.step_catalog(lsn, CatalogEvent::Publish(publication.clone()))?;
                 }
                 self.generation
@@ -829,7 +842,8 @@ impl Committed {
                         return Err(store_delivery_expired());
                     }
                 }
-                self.store_holds.apply(*change, *lower_bound_micros)?;
+                let floor = head.catalog.fold().read_floor();
+                self.store_holds.apply(*change, *lower_bound_micros, floor)?;
                 self.generation
             }
             Record::KeyRotate { generation, at } => {

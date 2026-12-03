@@ -3137,7 +3137,12 @@ value Announce {
     -- Widening the window therefore cannot bring back history below the floor, nor a definition already evicted against it; narrowing it raises the floor at the next root.
     -- A replica that opens from a root folds that root's own announcement as it opens, and a fork child starts from its parent's floor at the pinned root, with that root's announcement folded.
     -- The floor is a function of `Announce` and `HistoryWindow` records alone, never of a clock or a replica's retained journal, so the holder, every follower and every root agree on it.
-    -- It is held in one place, the image, and an old-cut read's gate and definition eviction both read it; compaction's drop test is to read it too.
+    -- It is held in one place, the image, and an old-cut read's gate, definition eviction and compaction's drop test all read it.
+    -- The compaction horizon is the floor lowered to the floor recorded with each folded scoped hold and each folded Store hold, the floor when that hold was decided or applied.
+    -- A held basis was readable when its hold was taken, so its system time is at or above that recorded floor.
+    -- The horizon never falls: the floor only rises, a new hold records a floor no lower than the current one, and a released or expired hold only raises the minimum.
+    -- Fork-basis holds are not counted: a child reads the files its pinned or registered root names, which collection keeps, and a parent's compaction writes new files.
+    -- The holder plans each compaction job under its current horizon, the job's `Publish` records it, and the holder and replay refuse a `Publish` whose horizon is above their own.
     -- A new data root's `through` is the position of its pending cut's `FlushCut`, a catalog-only root's the position of the record before its Announce, and a re-announcement keeps the original's; replay refuses any other, and any root that covers a live row.
     -- A re-announcement names the newest root's `through` and digest together, and its `t_through` too; an equal image announced at a later `through` is a new root.
     through: trie_cat/Position
@@ -3171,7 +3176,7 @@ rule HolderFlushCut {
     -- Once the upload completes, the holder appends one Publish per table as one acknowledged group between later groups; replay folds each (rule FoldPublish), and the live index absorbs only the frozen segment once every table has.
     -- The holder then writes the pages changed since its previous root, registers the new root, appends the Announce through the `FlushCut`, trims the journal through its recovery roots and registers what it retains.
     -- From `FlushCut` to its Announce the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
-    -- In the gap after each Announce, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own and each ancestor notice it applied; then a catalog-only root that re-seals pages; then compactions and the rest; arrival order breaks ties.
+    -- In the gap after each Announce, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own and each ancestor notice it applied; then a catalog-only root that re-seals pages; then compactions and the rest; then horizon rewrites, which only free storage; arrival order breaks ties.
     -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unannounced budget with the rows written since.
     -- A writer that stops between `FlushCut` and its Announce leaves the cut pending in the journal; its successor uploads the frozen rows not yet published and announces it.
     -- L0 files and pages are sealed under the holder's current generation; a job's outputs under the generation its request names, whose unit key the holder created first.

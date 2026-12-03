@@ -248,6 +248,10 @@ impl MultiDatabase {
         }
         let state = self.state();
         let at = Pos(state.coordinates.position(next(state.head)?)?);
+        if record.publication().horizon.is_some_and(|horizon| horizon > state.compaction_horizon()) {
+            return Err(Anomaly::incorrect("rtdb/horizon-above-holds",
+                "The publication drops versions a hold or the history floor still keeps"));
+        }
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             self.append_group(tenure, vec![Record::Publish(record)]).await?;

@@ -153,6 +153,8 @@ message Publication {
     repeated Derivation derivations = 8;
     // Set only on a derived publication; applied before its derivations.
     repeated DerivedRetirement retirements = 9;
+    // The compaction horizon, in microseconds: versions superseded at or before it are dropped.
+    optional int64 horizon = 10;
 }
 
 // Files garbage collection deleted, folded only by the catalog.

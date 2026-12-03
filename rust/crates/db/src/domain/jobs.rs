@@ -85,7 +85,8 @@ impl DomainStorage {
     /// The compactions `root` of `inc` offers, as requests a worker can build.
     pub async fn compaction_requests(&self, inc: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(Vec::new()); };
-        Ok(available_jobs_erasing(&catalog, &(Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>)).await?.iter()
+        let erasures = Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
+        Ok(available_jobs_erasing(&catalog, &erasures, root.compaction_horizon()).await?.iter()
             .map(|job| JobRequest::compaction(*inc.as_bytes(), root, job)).collect())
     }
 
@@ -128,7 +129,8 @@ impl DomainStorage {
         &self, inc: Uuid, root: JobRoot, table: &rtdb_types::TableRef, output: &str, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
-        let Some(job) = offered_compaction(&catalog, &(Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>), table, output).await? else { return Ok(None); };
+        let erasures = Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
+        let Some(job) = offered_compaction(&catalog, &erasures, table, output, root.compaction_horizon()).await? else { return Ok(None); };
         let Some(value) = self.root_partition(inc, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(self.sealing(inc, root), Arc::new(AtRoot(value)),
             Arc::clone(&self.options.memory), CURRENT_STORAGE_VERSION, StorageEpoch(0), MergeConfig::default())?;
@@ -287,7 +289,10 @@ impl MultiDatabase {
     /// The root a holder plans jobs at: its newest announced one.
     pub fn job_root(&self) -> Option<JobRoot> {
         self.state().newest_root()
-            .map(|root| JobRoot { through: root.announce.through.0, digest: root.announce.root, generation: self.state().generation })
+            .map(|root| JobRoot {
+                through: root.announce.through.0, digest: root.announce.root, generation: self.state().generation,
+                horizon: self.state().compaction_horizon(),
+            })
     }
 
     /// Decides a worker's reply and appends it through the write pipeline when the catalog applies it.

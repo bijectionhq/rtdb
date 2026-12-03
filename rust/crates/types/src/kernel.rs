@@ -253,6 +253,8 @@ pub struct Publication {
     pub outputs: Vec<ObjectRef>,
     pub drop_markers_below: Option<Pos>,
     pub absorbs_erase: Option<Pos>,
+    /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
+    pub horizon: Option<Timestamp>,
 }
 
 /// Files garbage collection deleted; folded only by the catalog.

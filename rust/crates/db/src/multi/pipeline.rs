@@ -823,6 +823,8 @@ pub(super) enum DerivedClass {
     /// A rewrite that moves files to the current key generation, one for one.
     Reseal,
     Compaction,
+    /// A rewrite that removes one file the compaction horizon emptied, which frees storage and nothing else.
+    Horizon,
 }
 
 impl DerivedClass {
@@ -835,6 +837,10 @@ impl DerivedClass {
                 Timestamp::MIN
             });
             Self::Erasure { deadline }
+        } else if publication.horizon.is_some() && publication.tail.is_none() && publication.inputs.len() == 1
+            && publication.outputs.is_empty()
+        {
+            Self::Horizon
         } else if publication.tail.is_none() && publication.drop_markers_below.is_none()
             && publication.inputs.len() == publication.outputs.len()
         {
@@ -1878,7 +1884,7 @@ mod waiting_tests {
             tail: None,
             outputs: Vec::new(),
             drop_markers_below: None,
-            absorbs_erase,
+            absorbs_erase, horizon: None,
         };
         Box::new(PublishRecord::new(&publication, Vec::new()).unwrap())
     }
@@ -1915,6 +1921,16 @@ mod waiting_tests {
             (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Pos(4))),
             (DerivedClass::Erasure { deadline: Timestamp(20) }, Some(Pos(1))),
         ], "an unknown deadline is due now, then earliest deadline first, arrival order within a tie");
+    }
+
+    #[test]
+    fn a_horizon_rewrite_is_admitted_after_a_compaction() {
+        let mut waiting = Waiting::default();
+        let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
+        offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
+        offer(&mut waiting, record(2, None), None);
+        let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
+        assert_eq!(classes, [DerivedClass::Compaction, DerivedClass::Horizon]);
     }
 
     #[test]

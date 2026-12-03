@@ -34,6 +34,7 @@ pub use custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPla
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use scoped_hold::{ScopedHold, ScopedHoldCommand};
+use scoped_hold::HeldScope;
 pub use crate::head::Cut;
 pub use crate::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use crate::store::StoreWriterState;
@@ -316,7 +317,8 @@ pub enum FoldMetaEffect {
     ActivateDerivedCustodyOccurrence { group: CustodyGroupId, occurrence: CustodyOccurrence, reservation: DerivedCustodyReservation },
     CustodyRelease(CustodyRelease),
     NativeCustodyTransfer { custody: NativeCheckpointCustody, destination: Option<Basis> },
-    ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp },
+    /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
+    ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp },
     NativeDependentCustody(NativeDependentCustodyOrder),
     StoreWriterFence { incarnation: [u8; 16], fence: StoreWriterFence },
     StoreWriterHandoff { incarnation: [u8; 16], handoff: StoreWriterHandoff },
@@ -419,7 +421,7 @@ pub struct FoldMeta {
     #[serde(default, skip_serializing_if = "imbl::OrdSet::is_empty")]
     used_custody_placements: imbl::OrdSet<CustodyPlacementId>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    scoped_holds: Map<([u8; 32], [u8; 16]), ScopedHold>,
+    scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
     /// The secondary databases attached to this one, restored with the root that records them.
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     attached: Map<String, AttachedConfig>,
@@ -560,7 +562,7 @@ impl FoldMeta {
             }
             FoldMetaEffect::CustodyRelease(release) => self.apply_custody_release(release)?,
             FoldMetaEffect::NativeCustodyTransfer { custody, destination } => self.apply_native_custody_transfer(custody, destination)?,
-            FoldMetaEffect::ScopedHold { command, observed_at } => self.apply_scoped_hold(command, observed_at),
+            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor),
             FoldMetaEffect::NativeDependentCustody(order) => self.apply_native_dependent_custody(order)?,
             FoldMetaEffect::StoreWriterFence { incarnation, fence } => self.apply_store_writer_fence(incarnation, fence)?,
             FoldMetaEffect::StoreWriterHandoff { incarnation, handoff } => self.apply_store_writer_handoff(incarnation, handoff)?,
@@ -981,6 +983,23 @@ mod tests {
         let meta = FoldMeta::new([1; 16]).advance(cut(2))?;
         assert!(meta.advance(cut(2)).is_err());
         assert!(meta.advance(Cut { basis: Basis::new([2; 16], 3), system_time: Timestamp(3) }).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_scoped_hold_keeps_the_floor_it_was_decided_under_until_it_is_released() -> Result<()> {
+        let hold = ScopedHold {
+            id: [1; 16], owner: [2; 32], basis: Basis::new([1; 16], 1), valid_at: Timestamp(1), expires_at: Timestamp(1_000),
+            publication_table: TableRef::new("public", "docs"), publication_id: rtdb_types::EntityId::Integer(1),
+            publication_written: Basis::new([1; 16], 1),
+        };
+        let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
+        let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply(retain)?;
+        assert_eq!(meta.oldest_scoped_hold_floor(), Some(Timestamp(5)), "the horizon stays at or below the hold's floor");
+        let release = FoldMetaEffect::ScopedHold {
+            command: ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] }, observed_at: Timestamp(20), floor: Timestamp(50),
+        };
+        assert_eq!(meta.apply(release)?.oldest_scoped_hold_floor(), None);
         Ok(())
     }
 }

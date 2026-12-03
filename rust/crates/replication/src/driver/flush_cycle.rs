@@ -611,7 +611,7 @@ mod tests {
                     tail: Some((Pos(0), Pos(1))),
                     outputs: vec![],
                     drop_markers_below: None,
-                    absorbs_erase: None,
+                    absorbs_erase: None, horizon: None,
                 },
                 vec![],
             )

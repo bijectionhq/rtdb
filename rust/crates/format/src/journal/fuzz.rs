@@ -50,7 +50,7 @@ fn seeded_checkpoint_envelopes() {
             inputs: inputs.clone(),
             outputs,
             drop_markers_below: (seed % 5 == 0).then_some(kernel::Pos(lower / 2)),
-            absorbs_erase: (seed % 3 == 0).then_some(kernel::Pos(lower)),
+            absorbs_erase: (seed % 3 == 0).then_some(kernel::Pos(lower)), horizon: None,
         }, files).unwrap();
         let announce = Record::Announce(kernel::Announce {
             through: kernel::Pos(seed | 1),

@@ -25,6 +25,10 @@ impl SegmentCompactor {
         for output in &mut outputs {
             output.finish(&self.config, &self.memory, cancellation)?;
         }
+        // A file the horizon emptied is dropped rather than published, or a horizon rewrite would offer it again.
+        if job.horizon.is_some() {
+            outputs.retain(|output| !output.leaves.is_empty());
+        }
         let mut outputs = outputs.into_iter().enumerate();
         let initial = outputs.next();
         let mut files = Vec::new();
@@ -76,6 +80,7 @@ impl SegmentCompactor {
             outputs: files.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: None,
             absorbs_erase: job.erasure.as_ref().map(|mask| mask.witness()),
+            horizon: job.horizon,
         };
         PublishRecord::new(&publication, files)
     }

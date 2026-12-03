@@ -371,11 +371,11 @@ mod tests {
     fn table() -> TableRef { TableRef::new("public", "docs") }
     fn flush(lo: u64, hi: u64, out: u64) -> Publication {
         Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))), outputs: vec![object(out)],
-            drop_markers_below: None, absorbs_erase: None }
+            drop_markers_below: None, absorbs_erase: None, horizon: None }
     }
     fn compact(base: u64, inputs: &[u64], out: u64) -> Publication {
         Publication { table: table(), base: Pos(base), inputs: inputs.iter().map(|seq| name(*seq)).collect(), tail: None,
-            outputs: vec![object(out)], drop_markers_below: None, absorbs_erase: None }
+            outputs: vec![object(out)], drop_markers_below: None, absorbs_erase: None, horizon: None }
     }
 
     #[test]

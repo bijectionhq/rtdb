@@ -47,7 +47,7 @@ fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: pub
     let catalog = BoundedCatalog::empty(Incarnation([1; 32]), tables, store, PageCache::new(MemoryBudget::new(1 << 20)));
     let flush = Publication { table: TableRef::new("public", "foo"), base: Pos(1), inputs: Vec::new(),
         tail: Some((Pos(0), Pos(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
-        drop_markers_below: None, absorbs_erase: None };
+        drop_markers_below: None, absorbs_erase: None, horizon: None };
     let record = PublishRecord::new(&flush, vec![file]).unwrap();
     Arc::new(FixedCatalog(Arc::new(catalog.step(Pos(2), &CatalogEvent::Publish(record)).unwrap())))
 }
@@ -239,7 +239,7 @@ struct SuccessfulJob;
 impl CompactionExecutor for SuccessfulJob {
     async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         PublishRecord::new(&Publication { table: job.table.clone(), base: job.base, inputs: job.names().collect(),
-            tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None }, Vec::new())
+            tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None }, Vec::new())
     }
 }
 

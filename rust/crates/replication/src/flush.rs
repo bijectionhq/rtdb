@@ -112,7 +112,7 @@ pub async fn flush_cut(
             tail: Some((flushed, through)),
             outputs: vec![ObjectRef::try_from(&file)?],
             drop_markers_below: None,
-            absorbs_erase: None,
+            absorbs_erase: None, horizon: None,
         };
         publications.push(PublishRecord::new(&publication, vec![file])?);
     }

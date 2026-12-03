@@ -100,7 +100,7 @@ fn publication() -> kernel::Publication {
         tail: Some((Pos(3), Pos(8))),
         outputs: vec![ObjectRef { name: name(4), digest: [5; 32] }],
         drop_markers_below: None,
-        absorbs_erase: Some(Pos(2)),
+        absorbs_erase: Some(Pos(2)), horizon: None,
     }
 }
 

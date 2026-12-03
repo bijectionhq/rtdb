@@ -1185,7 +1185,7 @@ mod tests {
     }
     fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent {
         let publication = Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
-            outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None };
+            outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
     }
 
@@ -1210,7 +1210,7 @@ mod tests {
         let publication = Publication {
             table: table(), base: Pos(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
             outputs: outputs.iter().copied().map(output).collect(), tail: tail.map(|(lo, hi)| (Pos(lo), Pos(hi))),
-            drop_markers_below: prune.map(Pos), absorbs_erase: witness.map(Pos),
+            drop_markers_below: prune.map(Pos), absorbs_erase: witness.map(Pos), horizon: None,
         };
         let mut descriptors: Vec<_> = outputs.into_iter().map(l0).collect();
         if at == 7 { descriptors[0].data.as_mut().unwrap().length = Some(2); }
@@ -1281,7 +1281,7 @@ mod tests {
         let later = TableRef::new("public", "later");
         let publication = Publication {
             table: later.clone(), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
-            outputs: vec![output(200)], drop_markers_below: None, absorbs_erase: None,
+            outputs: vec![output(200)], drop_markers_below: None, absorbs_erase: None, horizon: None,
         };
         let record = rtdb_format::PublishRecord::new(&publication, vec![l0(200)]).unwrap();
         let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap()
@@ -1373,7 +1373,7 @@ mod tests {
             });
             let publication = Publication {
                 table: table(), base, inputs, tail, outputs: vec![output(sequence)],
-                drop_markers_below: None, absorbs_erase: None,
+                drop_markers_below: None, absorbs_erase: None, horizon: None,
             };
             CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
         };
@@ -1425,7 +1425,7 @@ mod tests {
         };
         for seq in 1..=200u64 {
             let publication = Publication { table: table(), base: Pos(seq), inputs: vec![], tail: Some((Pos(seq - 1), Pos(seq))),
-                outputs: vec![output(seq)], drop_markers_below: None, absorbs_erase: None };
+                outputs: vec![output(seq)], drop_markers_below: None, absorbs_erase: None, horizon: None };
             let record = rtdb_format::PublishRecord::new(&publication, vec![sealed(seq, 1 + seq / 101)]).unwrap();
             catalog = catalog.step(Pos(seq + 1), &CatalogEvent::Publish(record)).unwrap();
         }
@@ -1505,7 +1505,7 @@ mod tests {
             tail: Some((Pos(0), Pos(1))),
             outputs: vec![output(200)],
             drop_markers_below: None,
-            absorbs_erase: None,
+            absorbs_erase: None, horizon: None,
         };
         let live = CatalogEvent::Publish(rtdb_format::PublishRecord::new(&live, vec![l0(200)]).unwrap());
         let catalog = empty
@@ -1604,7 +1604,7 @@ mod tests {
         let mut catalog = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: names.clone(), at: Pos(1) }).unwrap();
         for (offset, table) in names.iter().enumerate() {
             let publication = Publication { table: table.clone(), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
-                outputs: vec![output(100 + offset as u64)], drop_markers_below: None, absorbs_erase: None };
+                outputs: vec![output(100 + offset as u64)], drop_markers_below: None, absorbs_erase: None, horizon: None };
             let record = rtdb_format::PublishRecord::new(&publication, vec![l0(100 + offset as u64)]).unwrap();
             catalog = catalog.step(Pos(2 + offset as u64), &CatalogEvent::Publish(record)).unwrap();
         }

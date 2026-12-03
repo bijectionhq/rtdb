@@ -887,10 +887,18 @@ impl SegmentCompactor {
                     recency
                 };
                 // Splitting an erase from same-time events lets trie precedence override operation order.
-                if event.op == EventOp::Erase || erase_times.contains_key(&same_time_key(event)) {
+                let marker = event.op == EventOp::Erase || erase_times.contains_key(&same_time_key(event));
+                if marker {
                     recency = Timestamp::MAX;
                 } else if event.position.is_some() || event.commit_position != 0 || event.op == EventOp::Redacted {
                     recency = recency.max(event.system_from);
+                }
+                if let Some(horizon) = job.horizon && !marker {
+                    // A lone historical input sees none of the successors its stored recency was computed from.
+                    let stored = inputs[task.pages[stream].segment].key.recency().and(event.recency);
+                    if stored.map_or(recency, |stored| stored.min(recency)) <= horizon {
+                        continue;
+                    }
                 }
                 let date = if job.recency_mode == RecencyMode::Partition {
                     historical_partition(recency, self.config.recency_partition)?
@@ -950,7 +958,7 @@ fn revoked_custody(event: &PageEvent, revoked: &std::collections::BTreeSet<[u8; 
     })
 }
 
-fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
+pub(crate) fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
     if date.year() < 0 {
         return None;
     }
@@ -1134,7 +1142,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                revoked_custody: Default::default(), erasure: None,
+                revoked_custody: Default::default(), erasure: None, horizon: None,
             };
             let path = directory.path().join(format!("{}.arrow", job.table.table));
             let initial = MergeOutput::pending(path, None, &[], schema.clone());
@@ -1148,6 +1156,86 @@ mod tests {
             assert_eq!(events.read_event(0)?, rows[0]);
             assert_eq!(events.read_event(1)?, rows[1]);
         }
+        Ok(())
+    }
+
+    /// The events one `Preserve` merge of `rows`, as a single level-0 input, writes under `horizon`.
+    async fn merged_under(rows: &[StoredEvent], horizon: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
+        use rtdb_types::kernel::Pos;
+
+        let memory = MemoryBudget::new(8 << 20);
+        let directory = tempfile::tempdir().map_err(crate::invalid)?;
+        let compactor = SegmentCompactor::new(
+            Arc::new(rtdb_storage::MemoryStore::default()),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default())?),
+            Arc::clone(&memory),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            MergeConfig::default(),
+        )?;
+        let batch = build_event_batch(rows, None, None)?;
+        let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+        let plan = MergePlan {
+            tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+            source_precedence: vec![0],
+        };
+        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: false,
+            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))? }];
+        let job = CompactionJob {
+            table: TableRef::new("xt", "idempotency_receipts"), base: Pos(4), inputs: Vec::new(), part: Vec::new(),
+            output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
+            revoked_custody: Default::default(), erasure: None, horizon,
+        };
+        let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+        let [current] = output.as_slice() else { panic!("expected one current output") };
+        let MergePages::Retained(pages) = &current.pages else { return Ok(Vec::new()) };
+        let mut events = Vec::new();
+        for page in &pages.batches {
+            let batch = EventBatch::new(page.batch().clone())?;
+            for index in 0..batch.len() {
+                events.push(batch.read_event(index)?);
+            }
+        }
+        Ok(events)
+    }
+
+    fn versions(operations: &[(i64, StoredOperation)]) -> Vec<StoredEvent> {
+        operations.iter().map(|(time, operation)| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([0; 16]), system_from: Timestamp(*time), valid_time: Interval::ALL, recency: None, operation: operation.clone(),
+        }).collect()
+    }
+
+    #[tokio::test]
+    async fn a_version_superseded_at_or_before_the_horizon_is_dropped_and_the_one_in_force_there_is_kept() -> Result<()> {
+        let rows = versions(&[(40, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+        assert_eq!(merged_under(&rows, None).await?, rows, "without a horizon every version is kept");
+        assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows[..2],
+            "a read at 25 or later sees the version from 20 or the one from 40, never the one from 10");
+        assert_eq!(merged_under(&rows, Some(Timestamp(20))).await?, rows[..2],
+            "the version from 10 is in force until 20 exclusive, so a horizon at its successor's time drops it");
+        assert_eq!(merged_under(&rows, Some(Timestamp(19))).await?, rows, "a read at 19 still sees the version from 10");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_horizon_lowered_to_a_holds_floor_keeps_the_versions_the_hold_reads() -> Result<()> {
+        let rows = versions(&[(40, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+        assert_eq!(merged_under(&rows, Some(Timestamp(15))).await?, rows,
+            "under a history floor of 25 and a hold decided under a floor of 15, the version a read at 15 sees survives");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_horizon_above_an_erase_keeps_its_marker() -> Result<()> {
+        let rows = versions(&[(30, StoredOperation::Delete), (20, StoredOperation::Erase), (10, StoredOperation::Delete)]);
+        let merged = merged_under(&rows, Some(Timestamp(35))).await?;
+        assert!(merged.contains(&rows[1]), "the erase marker masks older files' versions until they are rewritten");
+        assert!(merged.contains(&rows[0]), "the version in force at the horizon is kept");
+        assert!(!merged.contains(&rows[2]));
         Ok(())
     }
 

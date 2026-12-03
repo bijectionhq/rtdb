@@ -163,7 +163,13 @@ pub enum StoreVersionHoldReply {
 
 /// The settled writer's byte promises are replayed with its journal.
 #[derive(Default)]
-pub(crate) struct StoreHolds(BTreeMap<[u8; 16], OrderedStoreHold>);
+pub(crate) struct StoreHolds(BTreeMap<[u8; 16], StoreHeld>);
+
+/// An admitted Store hold, with the history floor when it was applied.
+struct StoreHeld {
+    hold: OrderedStoreHold,
+    floor: Timestamp,
+}
 
 fn retains(hold: &OrderedStoreHold, lower: i64) -> bool {
     hold.watch_turn.is_some() || lower < hold.expires_at_micros
@@ -175,16 +181,25 @@ fn valid_read_admission(hold: &OrderedStoreHold) -> bool {
 }
 
 impl StoreHolds {
+    fn holds(&self) -> impl Iterator<Item = &OrderedStoreHold> {
+        self.0.values().map(|held| &held.hold)
+    }
+
     pub(crate) fn expire(&mut self, lower: i64) {
-        self.0.retain(|_, hold| retains(hold, lower));
+        self.0.retain(|_, held| retains(&held.hold, lower));
+    }
+
+    /// The lowest history floor any folded Store hold was applied under: the compaction horizon stays at or below it.
+    pub(crate) fn oldest_floor(&self) -> Option<Timestamp> {
+        self.0.values().map(|held| held.floor).min()
     }
 
     pub(crate) fn has_live_readers(&self, lower: i64) -> bool {
-        self.0.values().any(|hold| retains(hold, lower))
+        self.holds().any(|hold| retains(hold, lower))
     }
 
     pub(crate) fn check_floor(&self, keep_from: u64, lower: i64) -> Result<()> {
-        if self.0.values().any(|hold| retains(hold, lower) && hold.basis.position() < keep_from) {
+        if self.holds().any(|hold| retains(hold, lower) && hold.basis.position() < keep_from) {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-retention",
                 "An admitted Store reader still retains history"));
         }
@@ -192,12 +207,12 @@ impl StoreHolds {
     }
 
     fn retains_changes_before(&self, through: u64, lower: i64) -> bool {
-        self.0.values().any(|hold| hold.change_history
+        self.holds().any(|hold| hold.change_history
             && hold.basis.position() < through && retains(hold, lower))
     }
 
     fn count_for(&self, reader: [u8; 32], lower: i64) -> usize {
-        self.0.values().filter(|hold| hold.reader == reader && retains(hold, lower)).count()
+        self.holds().filter(|hold| hold.reader == reader && retains(hold, lower)).count()
     }
 
     fn check_new(&self, hold: OrderedStoreHold, lower: i64) -> Result<()> {
@@ -213,7 +228,7 @@ impl StoreHolds {
                 return Err(invalid_hold("A Store read turn must match its exact live receipt"));
             }
         }
-        if self.0.values().filter(|hold| retains(hold, lower)).count() >= MAX_DATABASE_HOLDS
+        if self.holds().filter(|hold| retains(hold, lower)).count() >= MAX_DATABASE_HOLDS
             || self.count_for(hold.reader, lower) >= MAX_READER_HOLDS
         {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/hold-quota",
@@ -222,11 +237,12 @@ impl StoreHolds {
         Ok(())
     }
 
-    pub(crate) fn apply(&mut self, change: StoreHoldChange, lower: i64) -> Result<()> {
+    /// `floor` is the history floor where `change` applies.
+    pub(crate) fn apply(&mut self, change: StoreHoldChange, lower: i64, floor: Timestamp) -> Result<()> {
         match change {
             StoreHoldChange::Retain(hold) => {
                 self.check_new(hold, lower)?;
-                self.0.insert(hold.id, hold);
+                self.0.insert(hold.id, StoreHeld { hold, floor });
             },
             StoreHoldChange::Release(hold) => self.release(hold, lower)?,
             StoreHoldChange::DrainedWatch { turn, signature } => {
@@ -241,7 +257,7 @@ impl StoreHolds {
     }
 
     fn release(&mut self, hold: OrderedStoreHold, lower: i64) -> Result<()> {
-        if self.0.get(&hold.id) != Some(&hold) || !retains(&hold, lower) {
+        if self.0.get(&hold.id).map(|held| &held.hold) != Some(&hold) || !retains(&hold, lower) {
             return Err(invalid_hold("A Store hold release must name its exact ordered admission"));
         }
         self.0.remove(&hold.id);
@@ -277,7 +293,7 @@ impl StoreHolds {
             },
             StoreVersionHoldRequest::DrainWatch { key, proof } => {
                 let mut changes = Vec::new();
-                for hold in self.0.values().filter(|hold| hold.reader == reader && hold.basis == key.basis) {
+                for hold in self.holds().filter(|hold| hold.reader == reader && hold.basis == key.basis) {
                     let Some(watch) = hold.watch_turn.filter(|turn|
                         turn.receipt == key.id && turn.receiver.session == proof.receiver)
                     else { continue; };
@@ -290,11 +306,11 @@ impl StoreHolds {
     }
 
     fn in_flight(&self, key: StoreVersionHoldKey) -> Option<OrderedStoreHold> {
-        self.0.get(&key.id).filter(|hold| hold.watch_turn.is_some() && hold.basis == key.basis).copied()
+        self.0.get(&key.id).map(|held| &held.hold).filter(|hold| hold.watch_turn.is_some() && hold.basis == key.basis).copied()
     }
 
     fn find(&self, key: StoreVersionHoldKey, reader: [u8; 32], now: i64) -> Result<OrderedStoreHold> {
-        self.0.get(&key.id)
+        self.0.get(&key.id).map(|held| &held.hold)
             .filter(|hold| hold.watch_turn.is_none() && hold.reader == reader && hold.basis == key.basis && now < hold.expires_at_micros)
             .copied().ok_or_else(unavailable)
     }

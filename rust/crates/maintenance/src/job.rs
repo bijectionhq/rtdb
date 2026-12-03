@@ -3,7 +3,7 @@ use rtdb_format::{keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
 use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
+use rtdb_types::{Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 
 use crate::erase_mask::{EraseMask, ErasedSource, NoErasures};
 
@@ -77,10 +77,19 @@ pub struct CompactionJob {
     /// For a job that consumes a file admitted before the table's latest erase: the erases its merge applies to such
     /// files, which its publication witnesses.
     pub erasure: Option<EraseMask>,
+    /// The compaction horizon the planner passed in: the merge drops every version whose successor's system time is at
+    /// or before it, and the publication records it.
+    pub horizon: Option<Timestamp>,
 }
 
 impl CompactionJob {
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
+    /// Whether this job only removes one historical file the horizon expired: the lowest priority of all.
+    pub fn is_horizon_rewrite(&self) -> bool {
+        self.horizon.is_some() && self.erasure.is_none() && self.inputs.len() == 1
+            && self.inputs[0].meta.class == FileClass::Historical
+    }
+
     /// The names the job's `Publish` retires.
     pub fn names(&self) -> impl Iterator<Item = ObjectName> + '_ { self.inputs.iter().map(|input| input.meta.object.name) }
 
@@ -99,11 +108,14 @@ impl CompactionJob {
 /// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with an
 /// erase source.
 pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJob>> {
-    available_jobs_erasing(catalog, &(Arc::new(NoErasures) as Arc<dyn ErasedSource>)).await
+    available_jobs_erasing(catalog, &(Arc::new(NoErasures) as Arc<dyn ErasedSource>), None).await
 }
 
-/// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, erasure rewrites first.
-pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn ErasedSource>) -> Result<Vec<CompactionJob>> {
+/// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, erasure rewrites first
+/// and horizon rewrites last, and every job dropping what `horizon` makes unreachable.
+pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn ErasedSource>, horizon: Option<Timestamp>)
+    -> Result<Vec<CompactionJob>>
+{
     let base = catalog.at();
     let meta = catalog.fold_meta()?;
     let revoked: BTreeSet<[u8; 16]> = meta.as_ref().map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
@@ -118,9 +130,9 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
             },
             _ => None,
         };
-        jobs.extend(table_jobs(&tries, base, &revoked, mask.as_ref())?);
+        jobs.extend(table_jobs(&tries, base, &revoked, mask.as_ref(), horizon)?);
     }
-    jobs.sort_by_key(|job| job.erasure.is_none());
+    jobs.sort_by_key(|job| (job.erasure.is_none(), job.is_horizon_rewrite()));
     Ok(jobs)
 }
 
@@ -131,7 +143,47 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
 /// takes one applies the mask and witnesses the erase, and a tainted file above level 0 that no other job takes is
 /// rewritten alone at its own level and partition under the next epoch of its trie key, at most
 /// [`ERASURE_REWRITES_PER_PLAN`] of them.
-pub fn table_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>) -> Result<Vec<CompactionJob>> {
+/// Under a `horizon`, every job drops what it makes unreachable, and an untainted historical file whose whole recency
+/// partition ends at or before it, which no other job takes, is rewritten alone to nothing, at most
+/// [`HORIZON_REWRITES_PER_PLAN`] of them.
+pub fn table_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>, horizon: Option<Timestamp>)
+    -> Result<Vec<CompactionJob>>
+{
+    let horizon = horizon.filter(|_| horizon_applies(tries.table()));
+    let mut jobs = masked_jobs(tries, base, revoked, mask)?;
+    for job in &mut jobs {
+        job.horizon = horizon;
+    }
+    let Some(horizon) = horizon else { return Ok(jobs) };
+    let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
+    let expired = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted()).zip(tries.tainted())
+        .filter(|(((meta, _), _), tainted)| !*tainted && meta.class == FileClass::Historical && !taken.contains(&meta.object.name));
+    let mut rewrites = 0;
+    for (((meta, descriptor), admitted), _) in expired {
+        if rewrites == HORIZON_REWRITES_PER_PLAN { break; }
+        let input = CompactionInput::from_descriptor(meta, descriptor, *admitted)?;
+        let ceiling = input.trie.key.recency().and_then(crate::merge::partition_ceiling);
+        if ceiling.is_none_or(|ceiling| ceiling > horizon) { continue; }
+        let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+        jobs.push(CompactionJob {
+            table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+            inputs: vec![input], revoked_custody: revoked.clone(), erasure: None, horizon: Some(horizon),
+        });
+        rewrites += 1;
+    }
+    Ok(jobs)
+}
+
+/// The most expired historical files of one table that horizon rewrites take alone per plan.
+pub const HORIZON_REWRITES_PER_PLAN: usize = 16;
+
+/// Positioned history, owned event data and world topology keep every version: their reads do not resolve by system
+/// time alone.
+fn horizon_applies(table: &TableRef) -> bool {
+    !TableRef::owned_schema(&table.schema) && !table.is_owned_event_data() && !table.is_owned_world_topology()
+}
+
+fn masked_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>) -> Result<Vec<CompactionJob>> {
     let tainted: BTreeSet<ObjectName> = tries.files().iter().zip(tries.tainted())
         .filter(|(_, tainted)| *tainted).map(|(meta, _)| meta.object.name).collect();
     let mut jobs = merge_jobs(tries, base, revoked, mask.is_some())?;
@@ -148,7 +200,7 @@ pub fn table_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, m
         let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
         jobs.push(CompactionJob {
             table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-            inputs: vec![input], revoked_custody: revoked.clone(), erasure: Some(mask.clone()),
+            inputs: vec![input], revoked_custody: revoked.clone(), erasure: Some(mask.clone()), horizon: None,
         });
     }
     Ok(jobs)
@@ -178,6 +230,7 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, revoked_custody: revoked.clone(), erasure: None,
+            horizon: None,
         });
         return Ok(jobs);
     }
@@ -192,7 +245,7 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve, revoked_custody: revoked.clone(),
-            erasure: None,
+            erasure: None, horizon: None,
         });
     }
     Ok(jobs)

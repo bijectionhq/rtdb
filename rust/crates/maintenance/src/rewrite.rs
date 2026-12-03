@@ -83,7 +83,7 @@ pub async fn rewrite(
         tail: None,
         outputs: outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
         drop_markers_below: None,
-        absorbs_erase: None,
+        absorbs_erase: None, horizon: None,
     };
     PublishRecord::new(&publication, outputs).map(Some)
 }
