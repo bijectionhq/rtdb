@@ -547,6 +547,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-acmpca"
+version = "1.130.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ccfe67b49686273f3bbe1d4c2ef664f99b7c1befed6b5c85f50c340cd941c71"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-cbor",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-cloudwatch"
 version = "1.136.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -602,10 +626,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-sdk-dynamodbstreams"
-version = "1.126.0"
+name = "aws-sdk-kms"
+version = "1.133.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc5ad565860536b461a21264e06ad6f35c6befa56b469f6a9c63da2128f3e0da"
+checksum = "f4b7155f6147d4f78cb4600e142de8cf390818f3b49d12d7a815f08e9cd24577"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
@@ -619,9 +643,7 @@ dependencies = [
  "aws-smithy-schema",
  "aws-smithy-types",
  "aws-types",
- "bytes",
  "fastrand",
- "http 1.5.0",
  "regex-lite",
  "tracing",
 ]
@@ -748,14 +770,19 @@ dependencies = [
  "aws-smithy-runtime-api",
  "aws-smithy-types",
  "bytes",
+ "crypto-bigint",
+ "ecdsa",
  "form_urlencoded",
  "hex",
  "hmac 0.13.0",
  "http 1.5.0",
+ "p256",
  "percent-encoding",
  "sha2 0.11.1",
+ "subtle",
  "time",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -1143,6 +1170,12 @@ dependencies = [
  "rustc-demangle",
  "windows-link",
 ]
+
+[[package]]
+name = "base16ct"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
 
 [[package]]
 name = "base64"
@@ -1645,6 +1678,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "cpubits"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1688,6 +1727,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
+name = "crypto-bigint"
+version = "0.7.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82"
+dependencies = [
+ "cpubits",
+ "ctutils",
+ "getrandom 0.4.3",
+ "hybrid-array",
+ "num-traits",
+ "rand_core 0.10.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1704,7 +1759,9 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
+ "getrandom 0.4.3",
  "hybrid-array",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -1723,6 +1780,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
 dependencies = [
  "cmov",
+ "subtle",
 ]
 
 [[package]]
@@ -1772,6 +1830,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd2735a791158376708f9347fe8faba9667589d82427ef3aed6794a8981de3d9"
 dependencies = [
  "generic-array",
+]
+
+[[package]]
+name = "der"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+dependencies = [
+ "const-oid",
+ "pem-rfc7468",
+ "zeroize",
 ]
 
 [[package]]
@@ -1872,10 +1941,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
+name = "ecdsa"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+dependencies = [
+ "der",
+ "digest 0.11.3",
+ "elliptic-curve",
+ "rfc6979",
+ "signature 3.0.0",
+ "spki",
+ "zeroize",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "elliptic-curve"
+version = "0.14.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
+dependencies = [
+ "base16ct",
+ "crypto-bigint",
+ "crypto-common 0.2.2",
+ "digest 0.11.3",
+ "ff",
+ "group",
+ "hybrid-array",
+ "pem-rfc7468",
+ "pkcs8",
+ "rand_core 0.10.1",
+ "sec1",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "email_address"
@@ -1955,6 +2060,16 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "ff"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1f686ab92a9fb0eaf188f6c6c87b89490baa6fdb0db4544ba4dc47f7942489f"
+dependencies = [
+ "rand_core 0.10.1",
+ "subtle",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -2305,6 +2420,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "group"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4"
+dependencies = [
+ "ff",
+ "rand_core 0.10.1",
+ "subtle",
+]
+
+[[package]]
 name = "h2"
 version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2487,7 +2613,9 @@ version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
 dependencies = [
+ "subtle",
  "typenum",
+ "zeroize",
 ]
 
 [[package]]
@@ -3085,17 +3213,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
-dependencies = [
- "bytes",
- "serde",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "journal-contract"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824#c0810e085c4ee23aeb9e11b619e1084a5a267824"
+source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#57444a46a27132e053660c9cba33ca2d1c7f9a4e"
 dependencies = [
  "bytes",
  "serde",
@@ -3105,20 +3223,9 @@ dependencies = [
 [[package]]
 name = "journal-history"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
+source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#57444a46a27132e053660c9cba33ca2d1c7f9a4e"
 dependencies = [
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "ring",
- "serde",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "journal-history"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824#c0810e085c4ee23aeb9e11b619e1084a5a267824"
-dependencies = [
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824)",
+ "journal-contract",
  "ring",
  "serde",
  "sha2 0.10.9",
@@ -3147,7 +3254,7 @@ dependencies = [
  "js-sys",
  "serde",
  "serde_json",
- "signature",
+ "signature 2.2.0",
  "zeroize",
 ]
 
@@ -3302,41 +3409,16 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
+source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#57444a46a27132e053660c9cba33ca2d1c7f9a4e"
 dependencies = [
+ "aws-config",
+ "aws-sdk-s3",
  "bytes",
  "crc32fast",
  "fs2",
  "futures",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "libc",
- "parking_lot",
- "prost",
- "rcgen",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tokio-rustls 0.26.6",
- "tokio-util",
- "uuid",
- "x509-parser",
-]
-
-[[package]]
-name = "logkeeper"
-version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824#c0810e085c4ee23aeb9e11b619e1084a5a267824"
-dependencies = [
- "bytes",
- "crc32fast",
- "fs2",
- "futures",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824)",
+ "journal-contract",
+ "journal-history",
  "libc",
  "parking_lot",
  "prost",
@@ -3886,6 +3968,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
+name = "p256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a"
+dependencies = [
+ "ecdsa",
+ "elliptic-curve",
+ "primefield",
+ "primeorder",
+ "sha2 0.11.1",
+]
+
+[[package]]
 name = "page_size"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3949,6 +4044,15 @@ checksum = "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120"
 dependencies = [
  "base64 0.23.1",
  "serde_core",
+]
+
+[[package]]
+name = "pem-rfc7468"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
+dependencies = [
+ "base64ct",
 ]
 
 [[package]]
@@ -4032,6 +4136,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
+name = "pkcs8"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
+dependencies = [
+ "der",
+ "spki",
+]
+
+[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4113,6 +4227,33 @@ checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
 dependencies = [
  "proc-macro2",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "primefield"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4"
+dependencies = [
+ "crypto-bigint",
+ "crypto-common 0.2.2",
+ "ff",
+ "rand_core 0.10.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "primeorder"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
+dependencies = [
+ "elliptic-curve",
+ "once_cell",
+ "primefield",
+ "serdect",
+ "wnaf",
 ]
 
 [[package]]
@@ -4679,6 +4820,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfc6979"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
+dependencies = [
+ "crypto-bigint",
+ "hmac 0.13.0",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4880,6 +5031,8 @@ version = "0.1.0"
 dependencies = [
  "aes-siv",
  "async-trait",
+ "aws-sdk-kms",
+ "aws-sdk-s3",
  "parking_lot",
  "ring",
  "rtdb-reclaim",
@@ -4905,6 +5058,7 @@ dependencies = [
  "ring",
  "rtdb-crypt",
  "rtdb-directory",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-journal-logkeeper",
@@ -4933,15 +5087,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "aws-sdk-dynamodb",
- "aws-sdk-dynamodbstreams",
  "aws-types",
  "parking_lot",
- "prost",
  "rtdb-types",
  "serde",
  "serde_json",
  "tokio",
- "tokio-util",
  "uuid",
 ]
 
@@ -5146,6 +5297,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-identity"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-credential-types",
+ "aws-sdk-acmpca",
+ "aws-sigv4",
+ "aws-smithy-runtime-api",
+ "base64 0.22.1",
+ "parking_lot",
+ "rcgen",
+ "reqwest 0.13.4",
+ "rtdb-types",
+ "rustls 0.23.46",
+ "rustls-webpki 0.103.17",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
+ "x509-parser",
+ "zeroize",
+]
+
+[[package]]
 name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
@@ -5188,18 +5367,11 @@ name = "rtdb-journal-logkeeper"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824)",
- "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=c0810e085c4ee23aeb9e11b619e1084a5a267824)",
- "rtdb-fold",
- "rtdb-reclaim",
+ "journal-contract",
+ "journal-history",
+ "logkeeper",
+ "rtdb-identity",
  "rtdb-tenure",
- "rtdb-types",
- "serde",
- "serde_json",
  "sha2 0.10.9",
  "tokio",
  "uuid",
@@ -5263,33 +5435,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-keystore-file"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "ring",
- "rtdb-crypt",
- "rtdb-reclaim",
- "rtdb-types",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
 name = "rtdb-lineage"
 version = "0.1.0"
 dependencies = [
- "bytes",
- "rtdb-journal-logkeeper",
+ "rtdb-directory",
  "rtdb-types",
  "serde",
- "serde_json",
  "sha2 0.10.9",
- "tokio",
  "uuid",
 ]
 
@@ -5350,49 +5502,27 @@ dependencies = [
 name = "rtdb-multi"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
- "arrow-flight",
  "async-trait",
  "aws-config",
- "aws-sdk-dynamodb",
- "base64 0.22.1",
  "bytes",
- "futures",
- "http 1.5.0",
- "http-body-util",
- "hyper 1.12.0",
- "hyper-util",
- "openssl",
  "parking_lot",
- "prost",
- "ring",
  "rtdb-affinity",
- "rtdb-auth",
  "rtdb-columnar",
- "rtdb-crypt",
  "rtdb-db",
  "rtdb-directory",
- "rtdb-flight-sql",
- "rtdb-format",
+ "rtdb-identity",
  "rtdb-journal-logkeeper",
  "rtdb-lineage",
- "rtdb-maintenance",
  "rtdb-node",
  "rtdb-pgwire",
- "rtdb-plan",
- "rtdb-s3",
  "rtdb-server",
  "rtdb-storage",
- "rtdb-store",
  "rtdb-types",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
- "tokio-postgres",
  "tokio-rustls 0.26.6",
  "tokio-util",
- "tonic",
  "tracing",
  "uuid",
 ]
@@ -5742,6 +5872,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-flight-sql",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-java-date",
  "rtdb-journal-logkeeper",
  "rtdb-kafka",
@@ -5784,7 +5915,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
- "rtdb-directory",
  "rtdb-journal-logkeeper",
  "rtdb-multi",
  "rtdb-node",
@@ -6354,6 +6484,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sec1"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d"
+dependencies = [
+ "base16ct",
+ "ctutils",
+ "der",
+ "hybrid-array",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6506,6 +6650,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "serdect"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
+dependencies = [
+ "base16ct",
+ "serde",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6607,6 +6761,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "signature"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
+dependencies = [
+ "digest 0.11.3",
+ "rand_core 0.10.1",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6671,6 +6835,16 @@ name = "spin"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
+
+[[package]]
+name = "spki"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
+dependencies = [
+ "base64ct",
+ "der",
+]
 
 [[package]]
 name = "sqlparser"
@@ -7767,6 +7941,18 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wnaf"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa"
+dependencies = [
+ "ff",
+ "group",
+ "hybrid-array",
+ "primefield",
+]
 
 [[package]]
 name = "write16"
