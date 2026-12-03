@@ -142,7 +142,7 @@ impl TableCatalog {
                 _ => { next.entries.insert(entry.table.clone(), entry.clone()); }
             }
         }
-        next.next_oid = next.next_oid()?.max(allocated.next_oid()?);
+        next.next_oid = next.next_oid.max(allocated.next_oid);
         Ok(next)
     }
     pub fn tables(&self) -> &BTreeMap<TableRef, TableMeta> { &self.tables }
