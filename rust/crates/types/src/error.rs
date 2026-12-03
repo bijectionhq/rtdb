@@ -4,6 +4,27 @@ use std::{collections::BTreeMap, fmt};
 
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
+/// Why admission refused a batch: the database's unannounced bytes are full, or a table's level-0 backlog is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OverloadCause {
+    UnannouncedBytes,
+    CompactionBacklog,
+}
+
+impl OverloadCause {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::UnannouncedBytes => "rtdb/overloaded-unannounced-bytes",
+            Self::CompactionBacklog => "rtdb/overloaded-compaction-backlog",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        [Self::UnannouncedBytes, Self::CompactionBacklog].into_iter().find(|cause| cause.code() == code)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AnomalyCategory {
@@ -173,6 +194,19 @@ impl Anomaly {
         Self::new(AnomalyCategory::Fault, code, message)
     }
 
+    pub fn overloaded(cause: OverloadCause) -> Self {
+        let message = match cause {
+            OverloadCause::UnannouncedBytes => "the database's unannounced bytes are at their limit; retry once a flush completes",
+            OverloadCause::CompactionBacklog => "a table's level-0 file count is at its limit; retry once compaction catches up",
+        };
+        Self::new(AnomalyCategory::Busy, cause.code(), message)
+    }
+
+    pub fn overload_cause(&self) -> Option<OverloadCause> {
+        if self.category != AnomalyCategory::Busy { return None; }
+        OverloadCause::from_code(&self.code)
+    }
+
     pub fn with_context(mut self, key: impl Into<String>, value: Value) -> Self {
         self.context.insert(key.into(), value);
         self
@@ -281,6 +315,19 @@ mod tests {
             assert_eq!(serde_json::to_value(kind).unwrap(), name);
             assert_eq!(serde_json::from_value::<AnomalyKind>(name.into()).unwrap(), kind);
         }
+    }
+
+    #[test]
+    fn an_overload_round_trips_its_cause_through_category_and_code() {
+        for (cause, code) in [(OverloadCause::UnannouncedBytes, "rtdb/overloaded-unannounced-bytes"),
+            (OverloadCause::CompactionBacklog, "rtdb/overloaded-compaction-backlog")] {
+            let anomaly = Anomaly::overloaded(cause);
+            assert_eq!(anomaly.category, AnomalyCategory::Busy);
+            assert_eq!(anomaly.code, code);
+            assert_eq!(anomaly.overload_cause(), Some(cause));
+        }
+        assert_eq!(Anomaly::fault("rtdb/overloaded-unannounced-bytes", "").overload_cause(), None);
+        assert_eq!(Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").overload_cause(), None);
     }
 
     #[test]
