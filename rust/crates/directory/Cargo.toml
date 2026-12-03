@@ -5,13 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The RTDB multi cell directory: deployment placement, writer epochs, member liveness"
+description = "The RTDB P4 table: names, route hints, members and deadlines, each key a compare-and-set register"
 
 [features]
-# Serves any directory over TCP, and the client that reaches it.
-network = ["dep:tokio-util"]
 # The production backend.
-dynamodb = ["dep:aws-sdk-dynamodb", "dep:aws-sdk-dynamodbstreams", "dep:aws-types", "dep:prost"]
+dynamodb = ["dep:aws-sdk-dynamodb", "dep:aws-types"]
 
 [dependencies]
 rtdb-types.workspace = true
@@ -21,11 +19,5 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 tokio.workspace = true
-tokio-util = { workspace = true, optional = true }
 aws-sdk-dynamodb = { workspace = true, optional = true }
-aws-sdk-dynamodbstreams = { workspace = true, optional = true }
 aws-types = { workspace = true, optional = true }
-prost = { workspace = true, optional = true }
-
-[dev-dependencies]
-tokio.workspace = true
