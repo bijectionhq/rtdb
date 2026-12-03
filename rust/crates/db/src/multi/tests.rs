@@ -3509,6 +3509,23 @@ async fn a_live_sibling_that_still_reaches_an_ended_parents_copy_keeps_it_and_is
 }
 
 #[tokio::test]
+async fn an_erase_in_a_lost_databases_successor_reaches_the_forks_taken_before_the_loss() {
+    let (cell, mut child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true, 1).await;
+    let mut sibling = sibling.expect("the sibling");
+    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
+    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
+    assert!(cell.storage.declare_lost(DATABASE, SIBLING).await.is_err(), "a lost database has one successor");
+    assert_eq!(visible_docs(&sibling).await, 1, "the sibling reads the row it forked with");
+    sibling.reclaim_keys().await.unwrap();
+    assert_eq!(visible_docs(&sibling).await, 0, "the successor's erase reaches the fork taken before the loss");
+    drain(&cell, SIBLING, &mut sibling, 20).await;
+    cell.at(destroy_at);
+    child.reclaim_keys().await.unwrap();
+    for key in &copies { assert!(cell.store.head(key).await.is_err(), "{key} goes by the successor's erasure deadline"); }
+    assert!(cell.forced.retained().is_empty(), "the sibling is in the successor's family, so no copy is held outside it");
+}
+
+#[tokio::test]
 async fn a_copy_held_only_through_a_lease_the_registry_does_not_back_is_reported_as_a_miss() {
     let (cell, mut child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true, 1).await;
     let mut sibling = sibling.expect("the sibling");

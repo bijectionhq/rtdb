@@ -190,17 +190,26 @@ pub(crate) async fn generation_namers(store: &dyn ObjectStore) -> Result<BTreeMa
     Ok(namers)
 }
 
-/// The incarnations whose newest registered root records `ancestor` among its fork ancestors with fewer of its erasure
-/// notices applied than through `through`.
+/// The incarnations whose newest registered root records `ancestor` among its fork ancestors, or descends from a lost
+/// incarnation `ancestor` succeeded, with fewer of its erasure notices applied than through `through`.
 pub(crate) async fn notice_laggards(
     store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, through: u64,
 ) -> Result<BTreeSet<Uuid>> {
     let mut laggards = BTreeSet::new();
+    let links = crate::domain::lost_successors(store.as_ref()).await?;
     for (inc, registry) in registries(store.as_ref()).await? {
+        if inc == ancestor { continue; }
         let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) else { continue };
         let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, Arc::clone(&cache)).await?;
-        let lags = catalog.fold_meta()?.is_some_and(|meta| meta.ancestors().iter()
-            .any(|entry| entry.incarnation == *ancestor.as_bytes() && entry.applied < through));
+        let lags = catalog.fold_meta()?.is_some_and(|meta| {
+            let as_ancestor = meta.ancestors().iter().find(|entry| entry.incarnation == *ancestor.as_bytes());
+            match as_ancestor {
+                Some(entry) => entry.applied < through,
+                None => meta.ancestors().iter()
+                    .any(|entry| crate::domain::successor_chain(&links, Uuid::from_bytes(entry.incarnation)).contains(&ancestor))
+                    && meta.successor_applied(*ancestor.as_bytes()) < through,
+            }
+        });
         if lags {
             laggards.insert(inc);
         }
@@ -240,9 +249,19 @@ pub(crate) async fn owes_notices(
     let Some((at, digest, _)) = decode_registry(&bytes)?.live.into_iter().max_by_key(|(at, _, _)| *at) else { return Ok(false) };
     let catalog = BoundedCatalog::install(root_ref(inc, at, digest), store, cache).await?;
     let Some(meta) = catalog.fold_meta()? else { return Ok(false) };
+    let links = crate::domain::lost_successors(store.as_ref()).await?;
+    let mut lines: Vec<(Uuid, u64)> = meta.ancestors().iter()
+        .map(|ancestor| (Uuid::from_bytes(ancestor.incarnation), ancestor.applied)).collect();
     for ancestor in meta.ancestors() {
-        let listed = crate::multi::notices::listed(store.as_ref(), domain, Uuid::from_bytes(ancestor.incarnation)).await?;
-        if listed.last().is_some_and(|(position, _)| *position > ancestor.applied) {
+        for successor in crate::domain::successor_chain(&links, Uuid::from_bytes(ancestor.incarnation)) {
+            if successor != inc && !lines.iter().any(|(line, _)| *line == successor) {
+                lines.push((successor, meta.successor_applied(*successor.as_bytes())));
+            }
+        }
+    }
+    for (line, applied) in lines {
+        let listed = crate::multi::notices::listed(store.as_ref(), domain, line).await?;
+        if listed.last().is_some_and(|(position, _)| *position > applied) {
             return Ok(true);
         }
     }

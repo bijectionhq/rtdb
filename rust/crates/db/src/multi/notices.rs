@@ -254,46 +254,65 @@ impl MultiDatabase {
     }
 
     /// Applies, in order, every ancestor's notice after the last one this fold applied, each as an erase of this
-    /// incarnation's copies followed by the `NoticeApplied` that advances its cursor. Reports how many it applied.
+    /// incarnation's copies followed by the `NoticeApplied` that advances its cursor; then the notices of each lost
+    /// ancestor's successor, which reach this incarnation as the lost ancestor's own would. Reports how many it applied.
     pub(super) async fn apply_erasure_notices(&mut self) -> Result<usize> {
         let tenure = self.authority()?;
-        let ancestors = self.state().transactions.head().meta.ancestors().to_vec();
-        let mut applied = 0;
-        for ancestor in ancestors {
-            let inc = Uuid::from_bytes(ancestor.incarnation);
-            let pending = listed(self.store.as_ref(), &self.options.domain, inc).await?.into_iter()
-                .filter(|(position, _)| *position > ancestor.applied);
-            for (position, generation) in pending {
-                let header = read_notice(self.store.as_ref(), &self.options.domain, inc, position, generation).await?;
-                let Some(Notice { tables, erase_by }) = header else {
-                    tracing::error!(
-                        metric = "rtdb_erasure_forced_unreadable", inc = %self.options.database, ancestor = %inc, position,
-                        "An ancestor's erasure deadline destroyed a notice this incarnation had not applied; its copies of the rows remain",
-                    );
-                    break;
-                };
-                let mut erased = Vec::new();
-                for (index, (table, pages)) in tables.into_iter().enumerate() {
-                    let mut ids = Vec::new();
-                    for page in 0..pages {
-                        ids.extend(read_page(self.store.as_ref(), &self.options.domain, inc, position, generation, index, page).await?);
-                    }
-                    erased.push((table, ids));
-                }
-                self.applying_erase_by = Some(erase_by);
-                let committed = self.transact(&erase_request(inc, position, erased)).await;
-                self.applying_erase_by = None;
-                match committed {
-                    // An erase waits while the previous erase's generation is not yet destroyed; the notice is applied
-                    // by a later pass.
-                    Err(error) if error.category == rtdb_types::AnomalyCategory::Busy => return Ok(applied),
-                    result => { result?; }
-                }
-                self.append_control(tenure, Record::NoticeApplied { ancestor: inc, position, erase_by: erase_by.0 }).await?;
-                applied += 1;
+        let meta = self.state().transactions.head().meta.clone();
+        let mut lines: Vec<(Uuid, u64)> = meta.ancestors().iter()
+            .map(|ancestor| (Uuid::from_bytes(ancestor.incarnation), ancestor.applied)).collect();
+        let links = crate::domain::lost_successors(self.store.as_ref()).await?;
+        let own = self.options.database;
+        for ancestor in meta.ancestors() {
+            for successor in crate::domain::successor_chain(&links, Uuid::from_bytes(ancestor.incarnation)) {
+                if successor == own || lines.iter().any(|(inc, _)| *inc == successor) { continue; }
+                lines.push((successor, meta.successor_applied(*successor.as_bytes())));
             }
         }
+        let mut applied = 0;
+        for (inc, after) in lines {
+            let (count, stopped) = self.apply_notices_of(tenure, inc, after).await?;
+            applied += count;
+            if stopped { return Ok(applied); }
+        }
         Ok(applied)
+    }
+
+    /// Applies `inc`'s notices after `after`; reports how many, and whether a busy erase stopped the pass.
+    async fn apply_notices_of(&mut self, tenure: super::Tenure, inc: Uuid, after: u64) -> Result<(usize, bool)> {
+        let mut applied = 0;
+        let pending = listed(self.store.as_ref(), &self.options.domain, inc).await?.into_iter()
+            .filter(|(position, _)| *position > after);
+        for (position, generation) in pending {
+            let header = read_notice(self.store.as_ref(), &self.options.domain, inc, position, generation).await?;
+            let Some(Notice { tables, erase_by }) = header else {
+                tracing::error!(
+                    metric = "rtdb_erasure_forced_unreadable", inc = %self.options.database, ancestor = %inc, position,
+                    "An ancestor's erasure deadline destroyed a notice this incarnation had not applied; its copies of the rows remain",
+                );
+                break;
+            };
+            let mut erased = Vec::new();
+            for (index, (table, pages)) in tables.into_iter().enumerate() {
+                let mut ids = Vec::new();
+                for page in 0..pages {
+                    ids.extend(read_page(self.store.as_ref(), &self.options.domain, inc, position, generation, index, page).await?);
+                }
+                erased.push((table, ids));
+            }
+            self.applying_erase_by = Some(erase_by);
+            let committed = self.transact(&erase_request(inc, position, erased)).await;
+            self.applying_erase_by = None;
+            match committed {
+                // An erase waits while the previous erase's generation is not yet destroyed; the notice is applied
+                // by a later pass.
+                Err(error) if error.category == rtdb_types::AnomalyCategory::Busy => return Ok((applied, true)),
+                result => { result?; }
+            }
+            self.append_control(tenure, Record::NoticeApplied { ancestor: inc, position, erase_by: erase_by.0 }).await?;
+            applied += 1;
+        }
+        Ok((applied, false))
     }
 }
 

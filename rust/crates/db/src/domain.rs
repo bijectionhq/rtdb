@@ -294,6 +294,20 @@ impl DomainStorage {
         Ok(())
     }
 
+    /// Records that `from` was declared lost and succeeded by `successor`, a fork of it. Erasure then treats `from`'s
+    /// descendants as `successor`'s: its erases reach the forks taken of `from` before the loss, and their copies count
+    /// as its family's. Repeatable; a different successor for the same `from` is refused.
+    pub async fn declare_lost(&self, from: Uuid, successor: Uuid) -> Result<()> {
+        let store = self.store.as_ref();
+        let key = lost(from)?;
+        match store.get_fresh(&key).await {
+            Ok(bytes) if bytes.as_ref() == successor.as_bytes() => Ok(()),
+            Ok(_) => Err(rtdb_types::Anomaly::incorrect("rtdb.multi/lost-successor", format!("{from} already has another successor"))),
+            Err(rtdb_storage::Error::MissingObject(_)) => Ok(store.put(&key, bytes::Bytes::copy_from_slice(successor.as_bytes())).await?),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.
     /// `tls` requires and verifies each peer's certificate; every connection is a holder of this domain's databases.
     pub async fn serve_jobs(
@@ -324,6 +338,37 @@ impl DomainStorage {
             }
         }
     }
+}
+
+const LOST: &str = "lost";
+
+fn lost(inc: Uuid) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{LOST}/{}", inc.simple()))?)
+}
+
+/// Every declared loss in the domain: each lost incarnation's successor.
+pub(crate) async fn lost_successors(store: &dyn ObjectStore) -> Result<std::collections::BTreeMap<Uuid, Uuid>> {
+    let mut links = std::collections::BTreeMap::new();
+    for object in store.list(Some(&ObjectKey::new(LOST)?)).await? {
+        let Some(from) = object.key.as_str().rsplit('/').next().and_then(|inc| Uuid::try_parse(inc).ok()) else { continue };
+        let bytes = store.get_fresh(&object.key).await?;
+        let successor = Uuid::from_slice(&bytes)
+            .map_err(|_| rtdb_types::Anomaly::fault("rtdb.multi/lost-successor", format!("The successor of {from} is malformed")))?;
+        links.insert(from, successor);
+    }
+    Ok(links)
+}
+
+/// The successors `inc`'s declared loss leads to, nearest first: its successor, that one's if it was lost too, and so on.
+pub(crate) fn successor_chain(links: &std::collections::BTreeMap<Uuid, Uuid>, inc: Uuid) -> Vec<Uuid> {
+    let mut chain = Vec::new();
+    let mut at = inc;
+    while let Some(next) = links.get(&at).copied() {
+        if next == inc || chain.contains(&next) { break; }
+        chain.push(next);
+        at = next;
+    }
+    chain
 }
 
 fn tombstone(inc: Uuid) -> Result<ObjectKey> {

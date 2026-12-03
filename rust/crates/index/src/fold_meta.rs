@@ -414,6 +414,14 @@ pub struct Ancestor {
     pub start: u64,
 }
 
+/// The successor of a lost ancestor, and the position of the last of its erasure notices this incarnation's fold has
+/// applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuccessorCursor {
+    pub incarnation: [u8; 16],
+    pub applied: u64,
+}
+
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
 /// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.
 /// A file the incarnation admitted later is its own and uncapped; its compaction applies the cap while reading the
@@ -476,6 +484,10 @@ pub struct FoldMeta {
     /// This incarnation's fork ancestors, parent first, each with the last of its erasure notices applied here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
+    /// The successors of lost ancestors, each with the last of its erasure notices applied here: an ancestor declared
+    /// lost is succeeded by a fork of it, whose erases reach this incarnation as the ancestor's own would.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    successors: Vec<SuccessorCursor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     fork_pins: Map<[u8; 16], PinnedRoot>,
     /// The named holds on this database's own history, each at the system time it holds from, until it expires.
@@ -506,7 +518,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -548,10 +560,20 @@ impl FoldMeta {
                 false => *ancestor,
             }))
             .collect();
+        self.successors = parent_meta.successors.iter()
+            .map(|cursor| SuccessorCursor { applied: if rewind { 0 } else { cursor.applied }, ..*cursor })
+            .collect();
         self
     }
 
     pub fn ancestors(&self) -> &[Ancestor] { &self.ancestors }
+
+    pub fn successors(&self) -> &[SuccessorCursor] { &self.successors }
+
+    /// The last of `successor`'s erasure notices this fold applied; zero for one it has applied none of.
+    pub fn successor_applied(&self, successor: [u8; 16]) -> u64 {
+        self.successors.iter().find(|cursor| cursor.incarnation == successor).map_or(0, |cursor| cursor.applied)
+    }
 
     pub fn fork_caps(&self) -> &[ForkCap] { &self.fork_caps }
 
@@ -659,9 +681,16 @@ impl FoldMeta {
                 self.history_window_micros = micros;
             }
             FoldMetaEffect::NoticeApplied { ancestor, position, erase_by } => {
-                let entry = self.ancestors.iter_mut().find(|entry| entry.incarnation == ancestor)
-                    .ok_or_else(|| Anomaly::incorrect("rtdb.multi/notice-ancestor", "An erasure notice names no ancestor of this incarnation"))?;
-                entry.applied = entry.applied.max(position);
+                if let Some(entry) = self.ancestors.iter_mut().find(|entry| entry.incarnation == ancestor) {
+                    entry.applied = entry.applied.max(position);
+                } else if let Some(cursor) = self.successors.iter_mut().find(|cursor| cursor.incarnation == ancestor) {
+                    cursor.applied = cursor.applied.max(position);
+                } else if self.ancestors.is_empty() {
+                    return Err(Anomaly::incorrect("rtdb.multi/notice-ancestor", "An erasure notice names no ancestor of this incarnation"));
+                } else {
+                    // The holder applies a non-ancestor's notice only for the successor of a lost ancestor.
+                    self.successors.push(SuccessorCursor { incarnation: ancestor, applied: position });
+                }
                 self.adopt_erase_by(erase_by);
             }
             FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,

@@ -251,6 +251,9 @@ It lasts as long as the child needs it: until the child's own registered root ta
 Erasure reaches it both ways, and this is implemented.
 The parent's erases reach it by descent, and a forced destruction names a child that has only its pin among the readers it makes unreadable (`rust/crates/db/src/multi/key_reclaim.rs:91`, `:143`).
 The child's own erases reach it by the child's condemnation: its holder condemns the inherited files its rewrite supersedes, and a pinned root counts as the child's, not as a holder outside the eraser's family (`rust/crates/db/src/domain/collection/condemned.rs:78`, `:104`).
+A database declared lost is succeeded by a fork of it, so the forks taken of it before the loss are its successor's siblings by lineage.
+For erasure they count as the successor's descendants: the domain records each loss (`lost/<from>` names the successor, `DomainStorage::declare_lost`), a fork applies the notices of every lost ancestor's successor as it applies its ancestors', and the family the ancestor-copy condemnation and the notice laggards are computed over follows the same links.
+The control plane's declared-loss salvage must call `declare_lost` before the successor serves.
 It is billed to the child: a parked fork's bytes include the inherited files its basis pin holds.
 Not implemented yet: nothing counts any database's bytes for billing today (the Store's `StorageSizes` reports key and value balances, not files), so neither a parked fork's own files nor its inherited ones are counted to it; it lands with the billing of parked forks.
 

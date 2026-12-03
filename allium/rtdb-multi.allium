@@ -984,6 +984,7 @@ deferred SharedKeyringSuccessors
   -- Replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
   -- This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
   -- A descendant sees an ancestor's custody revocation by reference, as it sees an ancestor's erase, whether made before or after the fork.
+  -- A database declared lost is succeeded by a fork of it; the scope walk follows that link, so the forks taken of the lost database before the loss are in its successor's scope.
   -- Second, after PageKeysFromGgmSeed.
 
 deferred ErasureVerification

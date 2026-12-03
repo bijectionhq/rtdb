@@ -108,7 +108,8 @@ pub(crate) async fn copies_owed(store: &dyn ObjectStore, eraser: Uuid) -> Result
 /// lease. A pin is its child's, not the registry's.
 struct Owned {
     roots: Vec<(Uuid, ObjectRef)>,
-    /// Each incarnation's fork ancestors: those its newest registered root records, and the registry that pins it.
+    /// Each incarnation's fork ancestors: those its newest registered root records, the registry that pins it, and the
+    /// successors of any of them declared lost.
     ancestors: BTreeMap<Uuid, BTreeSet<Uuid>>,
 }
 
@@ -186,6 +187,16 @@ impl DomainStorage {
                 }
             }
             if !grown { break; }
+        }
+        // A lost ancestor's successor is a fork of it, so the lost ancestor's descendants are the successor's too.
+        let links = crate::domain::lost_successors(store).await?;
+        if !links.is_empty() {
+            for (inc, inherited) in ancestors.iter_mut() {
+                let successors: Vec<Uuid> = inherited.iter()
+                    .flat_map(|ancestor| crate::domain::successor_chain(&links, *ancestor))
+                    .filter(|successor| successor != inc).collect();
+                inherited.extend(successors);
+            }
         }
         let expired = self.lease_expiry();
         for inc in self.leased().await? {
