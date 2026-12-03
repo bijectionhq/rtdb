@@ -30,7 +30,7 @@ use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
-use tokio::sync::watch;
+use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
 use crate::residence::{MemberWorkers, worker_client_tls};
@@ -174,7 +174,7 @@ pub struct Agent {
     addr: String,
     options: AgentOptions,
     /// The certificate's renewal standing (P6): `Release` moves everything away and refuses wakes until `Serving`.
-    standing: watch::Receiver<Standing>,
+    standing: Receiver<Standing>,
     holdings: Mutex<BTreeMap<LineageDbId, Tenancy>>,
     admission: Admission,
     draining: AtomicBool,
@@ -189,7 +189,7 @@ pub struct AgentParts {
     pub residences: Arc<dyn Residences>,
     pub node: Node,
     pub addr: String,
-    pub standing: watch::Receiver<Standing>,
+    pub standing: Receiver<Standing>,
     pub options: AgentOptions,
 }
 

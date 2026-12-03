@@ -221,7 +221,7 @@ impl ControlPlane {
                 if let (Some(lost), Reply::Created { db: successor, .. }) = (db, &reply)
                     && let Err(error) = lifecycle_api::name_loss(self.registers(), &self.control.cell, &pool, lost, *successor, &name).await
                 {
-                    tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "The loss is declared, but named/ does not record it; a lifecycle request for the lost database answers Gone{REBOUND}");
+                    tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "The loss is declared, but named/ does not record it; a lifecycle request for the lost database answers Gone{{REBOUND}}");
                 }
                 Ok(reply)
             }
