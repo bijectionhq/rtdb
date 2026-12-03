@@ -223,6 +223,20 @@ fn presence_reuse_drops_only_a_settled_predecessor_of_the_same_address() {
     assert(pending == PriorPresence::Refuse && foreign == PriorPresence::Refuse && regress == PriorPresence::Refuse);
 }
 
+fn epoch_cleanup_requires_the_exact_settlement() {
+    let physical = epoch_presence::permits_owned_cleanup(true, true);
+    let unsettled = epoch_presence::permits_owned_cleanup(true, false);
+    let inline_close = epoch_presence::permits_owned_cleanup(false, true);
+    assert(physical && !unsettled && !inline_close);
+}
+
+fn a_material_backfill_cannot_discard_its_epoch_owner() {
+    let ordinary = epoch_presence::permits_unenrolled_rewrite(false, false);
+    let metadata = epoch_presence::permits_unenrolled_rewrite(true, true);
+    let material = epoch_presence::permits_unenrolled_rewrite(true, false);
+    assert(ordinary && metadata && !material);
+}
+
 fn an_empty_marker_scan_is_terminal_only() {
     let exhausted = marker_scan_page::admits_marker_scan_page(0, false, false);
     let nonterminal = marker_scan_page::admits_marker_scan_page(0, true, true);

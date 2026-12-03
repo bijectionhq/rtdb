@@ -543,8 +543,18 @@ pub(super) fn check_contribution_record(index: &super::BranchIndex, tx: &super::
     // the predecessor, including the absence of an unsupported certificate.
     let may_certify = !writes.is_empty() && !append.derives.is_empty()
         && tx.receipt.outcome == Outcome::Then;
-    Ok((may_certify || assertion || scan::has_custody_observation(append) || settlement::has_settlement(append)
-        || presence_fold::requested(append)).then_some(request))
+    if may_certify || assertion || scan::has_custody_observation(append) || settlement::has_settlement(append)
+        || presence_fold::requested(append)
+    {
+        return Ok(Some(request));
+    }
+    let raw = append.derives.iter().chain(append.alternative.iter().flat_map(|denial| &denial.derives));
+    let derives = raw.map(|raw| ::store::derive::Derive::decode(raw).map_err(|_| invalid_record()))
+        .collect::<Result<Vec<_>>>()?;
+    if derives.is_empty() { return Ok(None); }
+    let cut = index.head();
+    let view = index.view(MAIN_BRANCH, super::At::Exactly(cut.basis), super::Layer::Merged, cut.system_time)?;
+    Ok(rtdb_index::branches::store::has_epoch_presence_maintenance(&view, &derives)?.then_some(request))
 }
 
 pub(super) struct NoStoreClaims;

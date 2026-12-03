@@ -42,6 +42,10 @@
     "proof::marker_emission::presence_disposition": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::a_presence_delta_requires_the_original_or_a_receipt": "verification/verus/erase_kernel/proof.rs",
     "proof::epoch_presence::prior_presence": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+    "proof::epoch_presence::permits_owned_cleanup": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+    "proof::epoch_presence::permits_unenrolled_rewrite": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+    "proof::epoch_cleanup_requires_the_exact_settlement": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_material_backfill_cannot_discard_its_epoch_owner": "verification/verus/erase_kernel/proof.rs",
     "proof::presence_reuse_drops_only_a_settled_predecessor_of_the_same_address": "verification/verus/erase_kernel/proof.rs",
     "proof::presence_fold::exact_fold": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
     "proof::presence_fold::admits_folded_delta": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
@@ -440,6 +444,38 @@
         {
           "file": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
           "function": "admits_folded_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "presence_cleanup_purges_before_settlement": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "find": "    purge && exact_settlement\n}",
+          "replace": "    purge\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "function": "permits_owned_cleanup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "presence_backfill_may_drop_the_owner": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "find": "    !owned || metadata_only_backfill\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "function": "permits_unenrolled_rewrite",
           "category": "postcondition not satisfied"
         }
       ]

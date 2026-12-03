@@ -1290,8 +1290,8 @@ fn a_reused_epoch_presence_count_is_counted_again_after_settlement() {
 }
 
 fn reused_epoch_is_counted_again(with_presence: bool) {
-    use ::store::{derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind}, keys};
-    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, EPOCH_PRESENCE_OWNER};
+    use ::store::{derive::{self, BaseLayout, CountedBase, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind, Lane}, keys};
+    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, EPOCH_PRESENCE_OWNER, PRESENCE_FOLD_REQUEST};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -1362,25 +1362,63 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
         let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
         assert_eq!(view.store_value(&count_at(20, 2)).unwrap(), Some(1i64.to_be_bytes().as_slice()));
     }
+    let row = keys::fact(place, relation, &keys::FactId::Binary(vec![1]));
+    let manifest = [row.as_slice(), &[4]].concat();
+    let maintenance = |key, mode, levels| admit(request(key, vec![Op::Store(StoreAppend {
+        writes: vec![], bounds: vec![], derives: vec![Derive { manifest_prefix: manifest.clone(), levels, mode }.encode()],
+        window: Window::default(), alternative: None,
+    })]));
+    let bases = vec![CountedBase { records: count_path.clone(), lanes: vec![Lane::Sum(8)],
+        layout: BaseLayout::Latest { prefix: keys::presence_bases(place, relation, "all").start } }];
+    let purge = |key| maintenance(key, DeriveMode::Purge { bases: bases.clone() }, vec![]);
+    let count_base = keys::presence_base(place, relation, "all", ::store::Stamp { micros: 20, version: ::store::Version(2) });
+    let head = if with_presence {
+        assert_eq!(refused(&state, &purge(20), 3, 30), "rtdb.store/epoch-presence-maintenance");
+        let levels = vec![DeriveLevel { prefix: manifest.clone(), through: None }];
+        let backfill = maintenance(21, DeriveMode::Backfill {
+            writes: vec![(count_at(20, 2), 1i64.to_be_bytes().to_vec())],
+        }, levels);
+        assert_eq!(refused(&state, &backfill, 3, 30), "rtdb.store/epoch-presence-maintenance");
+        let marker = StoreWrite { key: PRESENCE_FOLD_REQUEST.to_vec(), value: Some(count_base.clone()),
+            key_stamp: None, value_stamp: None };
+        let delta = StoreWrite { key: count_at(20, 2), value: None, key_stamp: None, value_stamp: None };
+        let base = StoreWrite { key: count_base.clone(), value: Some(1i64.to_be_bytes().to_vec()), key_stamp: None, value_stamp: None };
+        let (key, offset) = keys::pending_place_journal(place);
+        let journal = StoreWrite { key, value: Some(Vec::new()), key_stamp: Some(offset), value_stamp: None };
+        let fold = admit(store_append(22, 2, vec![], vec![marker, delta, base, journal], Window::default()));
+        commit(&mut state, 3, &fold);
+        3
+    } else {
+        2
+    };
+
+    let close_version = head + 1;
+    let close_micros = close_version as i64 * 10;
+    let scan_version = head + 2;
+    let scan_micros = scan_version as i64 * 10;
+    let observed_version = head + 3;
+    let settled_version = head + 4;
+    let successor_version = head + 5;
+    let successor_micros = successor_version as i64 * 10;
     let close = admit(request(3, vec![Op::StoreAddressCloses {
         append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
         closes: vec![StoreAddressClose { family_token, source: route, routes: vec![route],
             excluded_epochs: vec![], hold_window_micros: 120_000_000 }],
     }]));
-    commit(&mut state, 3, &close);
-    assert_eq!(refused(&state, &put(4, 1, 1, 40), 4, 40), "rtdb.store/derivative-building");
-    let mut pipeline = TransactPipeline::new(state.clone(), 4, 1).unwrap();
-    let Some(Decision::Append { record, .. }) = pipeline.decide_closure_scan(route, writer, Timestamp(40)).unwrap()
+    commit(&mut state, close_version, &close);
+    assert_eq!(refused(&state, &put(4, 1, 1, scan_micros), scan_version, scan_micros), "rtdb.store/derivative-building");
+    let mut pipeline = TransactPipeline::new(state.clone(), scan_version, 1).unwrap();
+    let Some(Decision::Append { record, .. }) = pipeline.decide_closure_scan(route, writer, Timestamp(scan_micros)).unwrap()
         else { panic!("expected a claim closure page"); };
     let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected a scan"); };
     assert_eq!(address_close::scan::native_completed_count(&scanned), Some(1));
-    state.apply(4, TransactionRecord::Tx(scanned)).unwrap();
+    state.apply(scan_version, TransactionRecord::Tx(scanned)).unwrap();
 
-    let order: [u8; 24] = [StoreStamp { micros: 30, version: 3 }.encode().as_slice(), &(1u64 << 63).to_be_bytes()]
+    let order: [u8; 24] = [StoreStamp { micros: close_micros, version: close_version }.encode().as_slice(), &(1u64 << 63).to_be_bytes()]
         .concat().try_into().unwrap();
     let mut close = EpochCloseRetirementRequest {
-        original: INCARNATION, source: route, family_token, epoch: 0, close_micros: 30, close_version: 3,
-        close_ordinal: 1 << 63, hold_window_micros: 120_000_000, at: 4, retire_ns: 130_000_000_000,
+        original: INCARNATION, source: route, family_token, epoch: 0, close_micros, close_version,
+        close_ordinal: 1 << 63, hold_window_micros: 120_000_000, at: scan_version, retire_ns: 130_000_000_000,
     };
     let original = OriginalEpochClose::authenticate(state.index(), close.clone()).unwrap().unwrap();
     let predecessors = EpochPredecessorRoster::empty(INCARNATION);
@@ -1388,27 +1426,44 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
         original.policy_sha256(), original.routes_sha256(), predecessors).unwrap();
     let write = |key, value| StoreWrite { key, value: Some(value), key_stamp: None, value_stamp: None };
     let point = |key: &[u8]| KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) };
-    commit(&mut state, 5, &admit(store_append(5, 4, vec![point(&observed_key)],
+    commit(&mut state, observed_version, &admit(store_append(5, scan_version, vec![point(&observed_key)],
         vec![write(observed_key, digest.to_vec())], Window::default())));
-    close.at = 5;
+    close.at = observed_version;
     let close = OriginalClosureRequest::Epoch(close);
-    let ready = close.native_readiness(state.index(), 5, route.partition).unwrap().unwrap();
+    let ready = close.native_readiness(state.index(), observed_version, route.partition).unwrap().unwrap();
     let receipt_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &order, &route.partition].concat();
     let report = serde_json::to_vec(&serde_json::json!({"close": close, "partition": route.partition,
         "native_commitment": ready.coverage.commitment, "predecessors": predecessors,
         "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32], "selection_version": 1,
         "presenter": {"written": basis(1).to_bytes(), "store_generation": generation}})).unwrap();
-    commit(&mut state, 6, &admit(store_append(6, 5, vec![point(&receipt_key)], vec![write(receipt_key, report)], Window::default())));
+    commit(&mut state, settled_version, &admit(store_append(6, observed_version,
+        vec![point(&receipt_key)], vec![write(receipt_key, report)], Window::default())));
 
-    let stale = if with_presence { "rtdb.store/epoch-presence-owner" } else { "rtdb.store/epoch-claim-owner" };
-    assert_eq!(refused(&state, &put(7, 1, 0, 70), 7, 70), stale);
-    assert_eq!(commit(&mut state, 7, &put(7, 1, 1, 70)).outcome, Outcome::Then);
     if with_presence {
-        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(70)).unwrap();
-        assert!(view.store_value(&count_at(20, 2)).unwrap().is_none());
-        assert_eq!(view.store_value(&count_at(70, 7)).unwrap(), Some(1i64.to_be_bytes().as_slice()));
+        let mut cleaned = state.clone();
+        let planned = plan(&cleaned, &purge(23), successor_version, successor_micros, DEFAULT);
+        let TransactionRecord::Tx(tx) = planned.record() else { panic!("expected settled physical purge"); };
+        let mut omitted = tx.clone();
+        let n = omitted.effects.len();
+        omitted.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+            if matches!(&event.id, EntityId::Binary(key) if key.starts_with(EPOCH_PRESENCE_OWNER))));
+        assert_eq!(omitted.effects.len() + 1, n);
+        assert!(cleaned.clone().apply(successor_version, TransactionRecord::Tx(omitted)).is_err());
+        apply(&mut cleaned, successor_version, planned.record()).unwrap();
+        let view = cleaned.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(successor_micros)).unwrap();
+        assert_eq!(view.store_value(&count_base).unwrap(), Some(0i64.to_be_bytes().as_slice()));
     }
-    let second = plan(&state, &put(8, 2, 1, 80), 8, 80, DEFAULT);
+    let stale = if with_presence { "rtdb.store/epoch-presence-owner" } else { "rtdb.store/epoch-claim-owner" };
+    assert_eq!(refused(&state, &put(7, 1, 0, successor_micros), successor_version, successor_micros), stale);
+    assert_eq!(commit(&mut state, successor_version, &put(7, 1, 1, successor_micros)).outcome, Outcome::Then);
+    if with_presence {
+        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(successor_micros)).unwrap();
+        assert!(view.store_value(&count_at(20, 2)).unwrap().is_none());
+        assert_eq!(view.store_value(&count_at(successor_micros, successor_version)).unwrap(), Some(1i64.to_be_bytes().as_slice()));
+        assert_eq!(refused(&state, &purge(24), successor_version + 1, successor_micros + 10),
+            "rtdb.store/epoch-presence-maintenance");
+    }
+    let second = plan(&state, &put(8, 2, 1, successor_micros + 10), successor_version + 1, successor_micros + 10, DEFAULT);
     let TransactionRecord::Tx(tx) = second.record() else { panic!("expected a duplicate claim decision"); };
     assert!(matches!(tx.receipt.outcome, Outcome::Refused { error } if error.code == STORE_CLAIM));
     assert!(tx.effects.is_empty());

@@ -15,7 +15,7 @@ use rtdb_index::branches::store::{
     DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND,
     StoreStamp, StoreWriterClaim, StoreWriterFence, StoreWriterHandoff, VALUE_COLUMN, check_bounds,
     check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value,
-    closure_fence::{is_contribution_key, owns_address_key}, resolve_derives, resolve_derives_capturing, stamp_writes, store_table,
+    closure_fence::{is_contribution_key, owns_address_key}, resolve_derives_capturing, resolve_derives_with_maintenance, stamp_writes, store_table,
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, ReplicaPosition, Result, SourcePosition, StructFields, TableRef,
@@ -23,6 +23,8 @@ use rtdb_types::{
     rtdb_v1::{At, Basis, Branch, Claim, ClaimVerifier, LabelScope, Layer, MAIN_BRANCH, NativeCheckpointCustody, NativeCustodyFence, NativeDependentCustodyOrder, NativeDependentCustodyScope, valid_branch_name},
 };
 pub use rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound};
+#[cfg(test)]
+use rtdb_index::branches::store::resolve_derives;
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
@@ -1485,12 +1487,14 @@ impl TransactState {
             // derivation failure nor an ordinary claim observes their state.
             let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
             let denial = append.alternative.as_ref().expect("A grouped check has a denial");
+            let mut denial_epoch_writes = Vec::new();
             let denial_plan = match derive_work.as_mut() {
-                Some(work) => resolve_derives(
+                Some(work) => resolve_derives_with_maintenance(
                     &prior_view,
                     denial_derives.as_deref().expect("A grouped check has a denial plan"),
                     stamp,
                     work,
+                    &mut denial_epoch_writes,
                 )?,
                 None => Vec::new(),
             };
@@ -1520,16 +1524,19 @@ impl TransactState {
                 stamped_group = Some(primary);
             } else {
                 derived = denial_plan;
+                epoch_presence_writes = denial_epoch_writes;
                 stamped_group = Some(alternative);
             }
         } else if !store_apply::should_apply_primary_bounds(selected_denial) {
+            epoch_presence_writes.clear();
             if let Some(work) = derive_work.as_mut() {
                 let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
-                derived = resolve_derives(
+                derived = resolve_derives_with_maintenance(
                     &prior_view,
                     denial_derives.as_deref().expect("A selected denial has a plan"),
                     stamp,
                     work,
+                    &mut epoch_presence_writes,
                 )?;
             } else {
                 derived.clear();
@@ -1644,7 +1651,11 @@ impl TransactState {
                     let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
                     fold.stage(&prior, stamp, &stamped)?
                 } else { Vec::new() };
-                if is_denial { epoch_presence_writes.clear(); }
+
+                if !epoch_presence_writes.is_empty() {
+                    if !writer.is_some_and(|(_, _, generation, _)| generation > 0) { return Err(store_append_shape()); }
+                    view.index.require_local_custody()?;
+                }
                 let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
                 for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes)
                     .chain(seed_writes).chain(marker_writes).chain(settlement_writes).chain(presence_writes).chain(epoch_presence_writes)

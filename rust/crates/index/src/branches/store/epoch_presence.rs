@@ -17,14 +17,13 @@ fn owner_key(manifest_key: &[u8]) -> Vec<u8> {
     [EPOCH_PRESENCE_OWNER, &digest].concat()
 }
 
-fn prior_owner(
+pub(super) fn prior_owner(
     view: &BranchView<'_>, work: &mut DeriveWorkBudget, manifest: &[u8], key: &[u8],
 ) -> Result<Option<EpochOwner>> {
     let control = owner_key(key);
     let at = view.cut().system_time;
     let table = store_table();
     let Some(owner) = view.row(&table, &EntityId::Binary(control.clone()), at) else {
-        work.record_entry(&control, 0)?;
         return Ok(None);
     };
     let value = value_of(owner)?;
@@ -79,11 +78,7 @@ pub(super) fn prepare(
     let same_address = predecessor[..80] == input[..80];
     let earlier = epoch(&predecessor);
     let next = epoch(input);
-    let mut retired = false;
-    if same_address && earlier < next && let Some((stamp, ordinal)) = epoch_close(view, work, &predecessor)? {
-        let partition = predecessor[..16].try_into().expect("fixed partition");
-        retired = view.has_exact_survivor_selection(stamp, ordinal, partition)?;
-    }
+    let retired = same_address && earlier < next && settled(view, work, &predecessor)?;
     match prior_presence(same_address, earlier, next, retired) {
         PriorPresence::Keep => Ok(()),
         PriorPresence::Drop => {
@@ -96,6 +91,34 @@ pub(super) fn prepare(
     }
 }
 
+pub(super) fn settled(view: &BranchView<'_>, work: &mut DeriveWorkBudget, owner: &EpochOwner) -> Result<bool> {
+    let Some((stamp, ordinal)) = epoch_close(view, work, owner)? else { return Ok(false); };
+    let partition = owner[..16].try_into().expect("fixed partition");
+    view.has_exact_survivor_selection(stamp, ordinal, partition)
+}
+
+pub(super) fn retire_manifest(
+    work: &mut DeriveWorkBudget, key: &[u8], manifest: &mut Manifest, epoch_writes: &mut Vec<Write>,
+) -> Result<()> {
+    // All contributions of this publication have already passed the exact
+    // Original settlement. The ordinary purge can remove its content and
+    // manifest without replaying the settled derivative removals.
+    let control = owner_key(key);
+    work.record_entry(&control, 0)?;
+    manifest.segments.clear();
+    manifest.written_keys.clear();
+    epoch_writes.push((control, None));
+    Ok(())
+}
+
+pub(super) fn owns_manifest(view: &BranchView<'_>, key: &[u8]) -> bool {
+    view.row(&store_table(), &EntityId::Binary(owner_key(key)), view.cut().system_time).is_some()
+}
+
+pub(super) fn refuse_maintenance() -> Anomaly {
+    Anomaly::incorrect("rtdb.store/epoch-presence-maintenance", "Epoch-owned derivatives require their exact closure or publication")
+}
+
 fn epoch(input: &EpochOwner) -> u64 {
     u64::from_be_bytes(input[80..].try_into().expect("fixed epoch"))
 }
@@ -106,3 +129,10 @@ fn invalid() -> Anomaly {
 
 mod admission;
 use admission::{PriorPresence, prior_presence};
+pub(super) fn permits_unenrolled_rewrite(owned: bool, derive: &Derive) -> bool {
+    admission::permits_unenrolled_rewrite(owned, matches!(&derive.mode, DeriveMode::Backfill { writes } if writes.is_empty()))
+}
+
+pub(super) fn permits_owned_cleanup(purge: bool, exact_settlement: bool) -> bool {
+    admission::permits_owned_cleanup(purge, exact_settlement)
+}

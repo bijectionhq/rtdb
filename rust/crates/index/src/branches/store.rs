@@ -386,7 +386,17 @@ pub fn resolve_derives(
     stamp: StoreStamp,
     work: &mut DeriveWorkBudget,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
-    resolve_derives_capturing(view, derives, stamp, work, &BTreeMap::new(), &mut Vec::new(), |_, _, _, _| {})
+    let mut native = Vec::new();
+    let writes = resolve_derives_with_maintenance(view, derives, stamp, work, &mut native)?;
+    if !native.is_empty() { return Err(epoch_presence::refuse_maintenance()); }
+    Ok(writes)
+}
+
+pub fn resolve_derives_with_maintenance(
+    view: &BranchView<'_>, derives: &[derive::Derive], stamp: StoreStamp, work: &mut DeriveWorkBudget,
+    native: &mut Vec<(Vec<u8>, Option<Vec<u8>>)>,
+) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
+    resolve_derives_capturing(view, derives, stamp, work, &BTreeMap::new(), native, |_, _, _, _| {})
 }
 
 pub fn resolve_derives_capturing(
@@ -409,14 +419,16 @@ pub fn resolve_derives_capturing(
     let mut overlay = has_removal.then(BTreeMap::<Vec<u8>, usize>::new);
     let mut ordinal = derive::DERIVE_ORDINAL_BASE;
     let mut pending_manifests: BTreeMap<Vec<u8>, Vec<(Vec<u8>, derive::Manifest)>> = BTreeMap::new();
+    let mut staged_owners: BTreeMap<Vec<u8>, EpochOwner> = BTreeMap::new();
     let mut purged_prefixes = std::collections::BTreeSet::<Vec<u8>>::new();
 
     for derive in derives {
         match &derive.mode {
             derive::DeriveMode::Replace { .. } | derive::DeriveMode::Backfill { .. } => {
                 let mut previous = derive::Manifest::empty();
-                let epoch_owner = epoch_presence_owners.get(&derive.manifest_prefix);
+                let enrolled_owner = epoch_presence_owners.get(&derive.manifest_prefix).copied();
                 let mut previous_key = None;
+                let mut staged_prior_owner = None;
                 for level in &derive.levels {
                     if level.through.is_none() {
                         if let Some(list) = pending_manifests.get(&level.prefix)
@@ -425,6 +437,7 @@ pub fn resolve_derives_capturing(
                             work.record_entry(key, last.encoded_len())?;
                             previous = last.clone();
                             previous_key = Some(key.as_slice());
+                            staged_prior_owner = staged_owners.get(key).copied();
                             break;
                         }
                         if purged_prefixes.contains(&level.prefix) {
@@ -445,9 +458,20 @@ pub fn resolve_derives_capturing(
                         break;
                     }
                 }
-                if let Some(owner) = epoch_owner {
-                    epoch_presence::prepare(view, work, derive, previous_key, &mut previous, owner)?;
-                }
+                let epoch_owner = if let Some(owner) = enrolled_owner {
+                    epoch_presence::prepare(view, work, derive, previous_key, &mut previous, &owner)?;
+                    Some(owner)
+                } else {
+                    let owner = match (previous_key, staged_prior_owner) {
+                        (_, Some(owner)) => Some(owner),
+                        (Some(key), None) => epoch_presence::prior_owner(view, work, &derive.manifest_prefix, key)?,
+                        (None, None) => None,
+                    };
+                    if !epoch_presence::permits_unenrolled_rewrite(owner.is_some(), derive) {
+                        return Err(epoch_presence::refuse_maintenance());
+                    }
+                    owner
+                };
                 // A closed line takes no further write (Bijection
                 // aggregates-close-2): no version is stored over it.
                 if previous.closed {
@@ -470,9 +494,10 @@ pub fn resolve_derives_capturing(
                 retain_emitted(&mut out, overlay.as_mut(), applied.writes, work)?;
                 let manifest_key = derive::stamped_key(&derive.manifest_prefix, &stamp_bytes, ordinal);
                 if let Some(owner) = epoch_owner {
-                    let write = epoch_presence::publication(&manifest_key, owner);
+                    let write = epoch_presence::publication(&manifest_key, &owner);
                     work.record_entry(&write.0, owner.len())?;
                     epoch_presence_writes.push(write);
+                    staged_owners.insert(manifest_key.clone(), owner);
                 }
                 ordinal = ordinal.wrapping_add(1);
                 work.record_entry(&manifest_key, applied.manifest.encoded_len())?;
@@ -502,6 +527,34 @@ pub fn resolve_derives_capturing(
                         work.record_entry(&key, manifest.encoded_len())?;
                         stored.push((key, manifest));
                     }
+                }
+                let mut settled = BTreeMap::new();
+                let mut saw_owned_manifest = false;
+                for (key, manifest) in &mut stored {
+                    let owner = match staged_owners.remove(key) {
+                        Some(owner) => Some(owner),
+                        None => epoch_presence::prior_owner(view, work, &derive.manifest_prefix, key)?,
+                    };
+                    let Some(owner) = owner else {
+                        // An unowned successor may contain effects that did
+                        // not participate in the protected retirement.
+                        if saw_owned_manifest { return Err(epoch_presence::refuse_maintenance()); }
+                        continue;
+                    };
+                    saw_owned_manifest = true;
+                    let purge = matches!(derive.mode, derive::DeriveMode::Purge { .. });
+                    let retired = match settled.get(&owner) {
+                        Some(&retired) => retired,
+                        None => {
+                            let retired = purge && epoch_presence::settled(view, work, &owner)?;
+                            settled.insert(owner, retired);
+                            retired
+                        },
+                    };
+                    if !epoch_presence::permits_owned_cleanup(purge, retired) {
+                        return Err(epoch_presence::refuse_maintenance());
+                    }
+                    epoch_presence::retire_manifest(work, key, manifest, epoch_presence_writes)?;
                 }
                 purged_prefixes.insert(derive.manifest_prefix.clone());
                 let overlay_ref = overlay.as_ref().expect("removal derives build an overlay index");
@@ -554,6 +607,35 @@ pub fn resolve_derives_capturing(
         }
     }
     Ok(out)
+}
+
+/// Replay an ordinary Store maintenance request if it can touch a native
+/// epoch owner, even if the retained record omits the protected effect.
+pub fn has_epoch_presence_maintenance(view: &BranchView<'_>, derives: &[derive::Derive]) -> Result<bool> {
+    if derives.is_empty() { return Ok(false); }
+    let table = store_table();
+    let Some(rows) = view.data.tables.get(&table) else { return Ok(false); };
+    let now = view.cut.system_time;
+    for derive in derives {
+        let removal = matches!(derive.mode, derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. });
+        for level in derive.levels.iter().map(|level| (level.prefix.as_slice(), level.through.as_ref()))
+            .chain(removal.then_some((derive.manifest_prefix.as_slice(), None)))
+        {
+            let (prefix, through) = level;
+            let end = match through {
+                None => prefix_successor(prefix),
+                Some(through) => Some([prefix, through.as_slice(), &[0xff; 8], &[0x00]].concat()),
+            };
+            let range = KeyRange { start: prefix.to_vec(), end };
+            for (id, _) in rows.events.range(range.ids(None, true)).rev() {
+                let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
+                if view.row(&table, id, now).is_none() { continue; }
+                if epoch_presence::owns_manifest(view, key) { return Ok(true); }
+                if !removal { break; }
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Why a derived removal (`derive::close`, `derive::purge`)
