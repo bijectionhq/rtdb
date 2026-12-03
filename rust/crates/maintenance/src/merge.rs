@@ -26,14 +26,12 @@ use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_sc
     log::proto, metadata::MetadataFile};
 use rtdb_index::PartitionValue;
 use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
-use rtdb_temporal::AdmittedPolygonCalculator;
-use rtdb_types::{AnomalyKind, EventOp, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
+use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
-use compact::horizon_step::system_cell_closed;
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
-use compact::step::{EntityStates, SameTimeState, needs_same_time_resolution};
+use compact::step::{MergeStep, needs_same_time_resolution, resolve_same_time};
 
 #[derive(Clone, Debug)]
 pub struct MergeConfig {
@@ -636,50 +634,6 @@ fn merged_put_schema(inputs: &[InputSegment]) -> Result<Option<StructFields<Logi
     Ok(Some(fields))
 }
 
-fn resolve_same_time(events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result<(Vec<PageEvent>, Vec<Arc<MemoryReservation>>)> {
-    let mut result = Vec::new();
-    let mut charges = Vec::new();
-    let mut states = EntityStates::new();
-    for event in events {
-        let state = states.get(event, memory, || SameTimeState {
-            calculator: AdmittedPolygonCalculator::new(None, Arc::clone(memory)),
-            system_from: None, erased: false,
-        })?;
-        if state.erased { continue; }
-        let header = event.header();
-        if state.system_from != Some(event.system_from) {
-            state.calculator.reset();
-            state.system_from = Some(event.system_from);
-        }
-        if header.op == EventOp::Erase {
-            state.calculator.visit(&header, |_| Ok(()))?;
-            state.erased = true;
-            charges.push(memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Resolved row allocation overflow"))?)?);
-            let mut marker = event.clone();
-            marker.valid_time = Interval::ALL;
-            result.push(marker);
-            continue;
-        }
-        state.calculator.visit(&header, |polygon| {
-            if header.position.is_some() || header.commit_position != 0 || header.op == EventOp::Redacted {
-                charges.push(memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Resolved row allocation overflow"))?)?);
-                result.push(event.clone());
-                return Ok(());
-            }
-            for (valid_from, valid_to, system_to) in polygon.ranges() {
-                if system_to > event.system_from {
-                    charges.push(memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Resolved row allocation overflow"))?)?);
-                    let mut event = event.clone();
-                    event.valid_time = Interval::new(valid_from, valid_to)?;
-                    result.push(event);
-                }
-            }
-            Ok(())
-        })?;
-    }
-    Ok((result, charges))
-}
-
 #[async_trait]
 impl CompactionExecutor for SegmentCompactor {
     async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
@@ -873,42 +827,12 @@ impl SegmentCompactor {
             }
             erase_times.retain(|_, (_, events)| *events > 1);
             let mut heap = planner::RowHeap::new(&rows)?;
-            let mut states = EntityStates::new();
+            let mut step = MergeStep::new(positioned_history, job.horizon);
             let mut buckets: BTreeMap<usize, Vec<PageEvent>> = BTreeMap::new();
             let mut bucket_charges = Vec::new();
-            let mut previous = None;
             while let Some((stream, row)) = heap.next() {
                 let event = &rows[stream].events[row];
-                let (mut recency, superseded_at_horizon) = if positioned_history {
-                    if event.op == EventOp::Erase {
-                        return Err(crate::invalid("Owned erasure requires its ordered custody successor"));
-                    }
-                    let coordinate = event.position.map(|position| (event.iid, position));
-                    // The receiver checks the contents of every occurrence at
-                    // this coordinate before it can select the replacement.
-                    if coordinate.is_some() && previous == coordinate { continue; }
-                    previous = coordinate;
-                    (Timestamp::MAX, false)
-                } else {
-                    let calculator = states.get(event, &self.memory, || AdmittedPolygonCalculator::new(None, Arc::clone(&self.memory)))?;
-                    let Some(bounds) = calculator.visit(&event.header(), |polygon| {
-                        let superseded = job.horizon.is_some_and(|horizon| {
-                            polygon.ranges().all(|(lower, upper, system_to)| {
-                                system_cell_closed(lower.0, upper.0, system_to.0, horizon.0)
-                            })
-                        });
-                        Ok((polygon.recency(), superseded))
-                    })? else { continue; };
-                    bounds
-                };
-                // Splitting an erase from same-time events lets trie precedence override operation order.
-                let marker = event.op == EventOp::Erase || erase_times.contains_key(&same_time_key(event));
-                if superseded_at_horizon && !marker { continue; }
-                if marker {
-                    recency = Timestamp::MAX;
-                } else if event.position.is_some() || event.commit_position != 0 || event.op == EventOp::Redacted {
-                    recency = recency.max(event.system_from);
-                }
+                let Some(recency) = step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)? else { continue; };
                 let date = if job.recency_mode == RecencyMode::Partition {
                     historical_partition(recency, self.config.recency_partition)?
                 } else {
@@ -945,7 +869,7 @@ impl SegmentCompactor {
                 };
                 buckets.entry(target).or_default().push(event);
             }
-            drop(states);
+            drop(step);
             for (index, events) in buckets {
                 outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
             }
@@ -1083,7 +1007,7 @@ mod tests {
     use super::*;
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
-    use rtdb_types::{Iid, Value};
+    use rtdb_types::{Iid, Interval, Value};
 
     #[test]
     fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
