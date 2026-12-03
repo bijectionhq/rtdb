@@ -90,6 +90,8 @@ The [authenticated reclamation ledger](../rust/crates/storage/src/reclaim/ledger
 Ledger admission rejects cuts owned by a different incarnation.
 The [source interval encoding](../rust/crates/reclaim/src/name.rs) preserves the source time and ordinal when it reconstructs the shared coordinate.
 The [first activation audit](rtdb/evidence/W3-first-activation-audit.md) records the requirement for a fresh v2 ledger and a separately commissioned file key vault.
+The [deployment settlement law](rtdb/RTDB/System/Compose/Deployment.lean) requires confirmed absence of the exact provider object before a settlement advances its ledger.
+The [settlement audit](rtdb/evidence/W0-W10-settlement-consumers.md) covers the composed storage, isolation and session consumers.
 
 **Earlier evidence:** Provider leases (hosted journal, sealed delivery) used bounded deadlines on monotonic clocks, checked when each provider request was admitted.
 Superseded tries and search runs were retained through the legacy garbage window.
@@ -290,9 +292,9 @@ The [retained receipt law](rtdb/RTDB/System/Execution/CatalogReceipts.lean) chec
 CL-21 states compaction progress under fair scheduling.
 Placement, scheduling and encoded output can vary while answers at admissible cuts agree.
 The [catalog range refinement](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean) preserves erasure refusals and the IID, committed coordinate and image observed at each admitted point in the query window.
-The [selected-version theorem](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean#L62) preserves canonical valid spans and their system ends when both successful projections start at the version’s committed system coordinate.
-It requires the read-cap ceiling bounds and a query window that contains the observed points before the cap.
-The [range version audit](rtdb/evidence/W5-range-version-landed.md) covers the theorem through the representation and RTDB roots.
+The [selected-version theorem](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean#L62) preserves canonical valid spans and their system ends under the admission, canonical output and query-window premises.
+For ordered input spans, the [range system-time law](rtdb/RTDB/Repr/Range.lean) derives each successful projection’s start at the committed version coordinate and its end below the read cap or at the unbounded sentinel.
+The [earlier range version audit](rtdb/evidence/W5-range-version-landed.md) covers the theorem before the system-time derivation.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
 
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
