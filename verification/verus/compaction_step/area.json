@@ -1,0 +1,80 @@
+{
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file.",
+  "flags": ["--no-external-by-default", "--verify-module", "decision_step", "--verify-module", "laws", "--rlimit", "40"],
+  "required_functions": {
+    "proof::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "proof::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "proof::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::ordered_keys_are_transitive": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs"
+  },
+  "controls": {
+    "ignore_ordinal": {
+      "defect": "Distinct same-time events ignore their ordinal when determining order.",
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "find": "prior.2 > current.2",
+        "replace": "false"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "function": "advance",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "accept_duplicate": {
+      "defect": "Equal keys reuse the last fragment as a new occurrence.",
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "find": "prior.3 < current.3",
+        "replace": "prior.3 <= current.3"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "function": "advance",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "route_erase_to_history": {
+      "defect": "A retained erase can be placed in a historical output.",
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "find": "return Disposition::Current;",
+        "replace": "return Disposition::RouteAt(0);"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "function": "emission",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_erase_before_bound": {
+      "defect": "A bounded erase drops newer writes that lie outside the erased time range.",
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "find": "Some(bound) => event.0 < bound,",
+        "replace": "Some(_) => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "function": "erase_masks",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "retain_cell_at_floor": {
+      "defect": "A cell ending at the floor is retained as visible.",
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "find": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start < end",
+        "replace": "pub fn retains_cell(lower: i64, upper: i64, start: i64, end: i64) -> bool {\n    lower < upper && start <= end"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+        "function": "retains_cell",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

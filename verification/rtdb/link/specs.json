@@ -219,5 +219,13 @@
       "minimum_bound": "RTDB.Repr.Summary.lowerBound",
       "range_position_covers": "RTDB.Repr.Summary.includesPositionRange"
     }
+  },
+  "compaction_step": {
+    "rust/crates/maintenance/src/compact/decision_step.rs": {
+      "earlier": "RTDB.Repr.Prec.before",
+      "marker_may_elide": "RTDB.Repr.Merge.markerWithinFloor",
+      "precedes": "RTDB.Repr.keyFieldsBefore",
+      "visible_cell": "RTDB.Repr.Merge.canReadCell"
+    }
   }
 }

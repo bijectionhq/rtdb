@@ -1,0 +1,16 @@
+[
+  {
+    "name": "marker_at_floor_retained",
+    "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "find": "pos <= bound",
+    "replace": "pos < bound",
+    "theorem": "link_marker_may_elide"
+  },
+  {
+    "name": "lower_precedence_first",
+    "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "find": "left_ordinal > right_ordinal",
+    "replace": "left_ordinal < right_ordinal",
+    "theorem": "link_precedes"
+  }
+]
