@@ -142,7 +142,7 @@ pub async fn open_from_root(
             replay_from: None,
         });
         let (announced, fence) = if after < observed {
-            newest_announce(logs, after, observed, replay_header, logs.memory()).await?
+            newest_announce(logs, after, observed, replay_through.is_some(), replay_header, logs.memory()).await?
         } else if trimmed {
             return Err(missing_retained_announcement());
         } else {
@@ -316,6 +316,7 @@ async fn newest_announce(
     logs: &PartitionLogs,
     after: ReplicaPosition,
     head: ReplicaPosition,
+    bounded: bool,
     start: Option<Header>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Option<Announced>, TermFence)> {
@@ -329,6 +330,10 @@ async fn newest_announce(
         let needs_anchor = start.is_none() && read == after;
         let previous = read;
         let next = recovery_head(replay.as_mut()).await?;
+        // A replay bound need not be a record boundary, as on a log whose positions are byte offsets.
+        if bounded && ReplicaPosition::from_epoch_offset(logs.replica_epoch, next.metadata.offset.0)? > head {
+            break;
+        }
 
         let reservation = memory.reserve(next.allocation_bound)?;
         let stored = replay
@@ -646,6 +651,7 @@ mod tests {
             &logs,
             logs.retained_replica_start().await.unwrap(),
             logs.latest_replica_position().unwrap(),
+            false,
             None,
             logs.memory(),
         ).await.unwrap();
@@ -662,6 +668,7 @@ mod tests {
             &logs,
             logs.retained_replica_start().await.unwrap(),
             logs.latest_replica_position().unwrap(),
+            false,
             None,
             logs.memory(),
         ).await.err().unwrap();

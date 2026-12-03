@@ -147,6 +147,8 @@ pub struct DriverStatus {
     pub last_flush_epoch_seconds: i64,
     pub flush_cuts: u64,
     pub interactive_ready: bool,
+    /// A `Replay::Through` driver has read the first record above its bound and folds nothing more.
+    pub replay_held: bool,
 }
 
 #[derive(Clone)]
@@ -207,7 +209,7 @@ impl ReplicationHandle {
         let required = self.replay_through.map_or(latest, |through| latest.min(through));
         let mut status = self.watch_status();
         let reached = cancellation.run_until_cancelled(status.wait_for(|status| {
-            status.role == Role::Stopped || status.installed.is_some_and(|prefix| prefix.replica >= required)
+            status.role == Role::Stopped || status.replay_held || status.installed.is_some_and(|prefix| prefix.replica >= required)
         })).await.ok_or_else(serving::interrupted)?.map_err(|_| serving::unavailable())?;
         if reached.role == Role::Stopped { return Err(serving::unavailable()); }
         Ok(())
@@ -546,6 +548,7 @@ pub struct ReplicationDriver {
     fence: TermFence, read_position: ReplicaPosition,
     /// Set by a `Replay::Through` open: the last replica position this driver folds.
     replay_through: Option<ReplicaPosition>,
+    replay_held: bool,
     claim: Option<AwaitedClaim>, claiming: Option<Claim>,
     replica_tail: Option<PartitionReplay>, replica_poll: Option<Poll>, replica_head: Option<ReplayHead>,
     leader: Option<LeaderState>, commands: mpsc::Receiver<Command>, status: watch::Sender<DriverStatus>,
@@ -586,7 +589,7 @@ impl ReplicationDriver {
         let track_catalog_cut = config.enabled;
         let initial = DriverStatus { role: Role::Following, highest_term: recovered.fence.highest_term(), replica_position: read_position,
             installed: None, first_erasure: None, announced: recovered.announced.clone(), promotion_failure: None,
-            last_flush_epoch_seconds: 0, flush_cuts: 0, interactive_ready: false };
+            last_flush_epoch_seconds: 0, flush_cuts: 0, interactive_ready: false, replay_held: false };
         let (status, receiver) = watch::channel(initial);
         let (sender, commands) = mpsc::channel(128);
         let fold = CatalogFold::open(&recovered)?;
@@ -600,7 +603,7 @@ impl ReplicationDriver {
         let restart = if config.enabled { progress.prepare_driver_restart() } else { None };
         Ok((handle, Self { config, logs, partition: recovered.partition, progress, fold, flush_policy, pressure,
             restart, resolve, effects, cancellation, clock, track_catalog_cut, recognized_prefix: true, applied_prefix, installed: None, first_erasure: None, fence: recovered.fence,
-            read_position, replay_through, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, required_append_bytes: None, placed_slot: None }))
+            read_position, replay_through, replay_held: false, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, required_append_bytes: None, placed_slot: None }))
     }
 
     pub fn with_serving_search(mut self, builder: Arc<dyn ServingSearchBuilder>) -> Self {
@@ -794,6 +797,8 @@ impl ReplicationDriver {
                 // Dropping the tail stops every later poll: nothing past the bound is read, so nothing is folded.
                 self.replica_head = None;
                 self.replica_tail = None;
+                self.replay_held = true;
+                self.publish_status(self.role());
                 return Ok(true);
             }
             let tail = self.replica_tail.as_mut().ok_or_else(|| invalid("Prepared replica head has no tail"))?;
@@ -908,7 +913,8 @@ impl ReplicationDriver {
                 .map_or(previous_interactive_ready, TxResolver::receipt_clock_ready);
         self.status.send_replace(DriverStatus { role, highest_term: self.fence.highest_term(), replica_position: self.read_position,
             interactive_ready, installed: self.installed, first_erasure: self.first_erasure,
-            announced: self.fold.announced().cloned(), promotion_failure, last_flush_epoch_seconds, flush_cuts });
+            announced: self.fold.announced().cloned(), promotion_failure, last_flush_epoch_seconds, flush_cuts,
+            replay_held: self.replay_held });
     }
     #[cfg(test)]
     async fn consume(&mut self, raw: LogRecord) -> Result<()> {

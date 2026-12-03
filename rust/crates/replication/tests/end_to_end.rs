@@ -161,6 +161,26 @@ async fn a_quarantined_open_serves_the_state_before_its_poisoned_record_and_refu
 }
 
 #[tokio::test]
+async fn a_bounded_open_over_a_byte_offset_log_serves_through_the_last_record_below_a_bound_between_records() {
+    let directory = tempfile::tempdir().unwrap();
+    let harness = Harness::new().local_replica(directory.path().join("REPLICA_LOG"));
+    let running = harness.start().await;
+    let rooted = running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'in the root')").await.unwrap();
+    running.flush(&harness, rooted).await;
+    running.write(&harness, "INSERT INTO docs (_id, text) VALUES (2, 'after the root')").await.unwrap();
+    let good = documents(&running.head(), &running.storage, &harness.memory, &docs()).await;
+    running.stop().await;
+
+    let poison = harness.replica_log().enqueue(bytes::Bytes::from_static(b"not a replica record"), harness.tick()).await.unwrap()
+        .durable().await.unwrap();
+    let poison = Pos::from_zero_based_offset(poison.offset.0).unwrap();
+    let quarantined = harness.follow_through(Pos(poison.0 - 1)).await;
+    assert!(quarantined.handle.status().replay_held, "the bound falls inside the record before the poison");
+    assert_eq!(documents(&quarantined.head(), &quarantined.storage, &harness.memory, &docs()).await, good);
+    quarantined.stop().await;
+}
+
+#[tokio::test]
 async fn a_root_whose_catalog_cannot_be_read_is_refused_at_its_announcement_on_reopen() {
     let harness = Harness::new();
     let running = harness.start().await;

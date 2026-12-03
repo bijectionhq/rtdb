@@ -97,6 +97,18 @@ impl Harness {
         }
     }
 
+    /// Appends its replica records to a local log at `path`, whose positions are byte offsets, not record counts.
+    pub fn local_replica(mut self, path: impl AsRef<std::path::Path>) -> Self {
+        let (log, driver) = rtdb_storage::log::LocalLog::open(path,
+            rtdb_storage::log::LocalLogOptions { maximum_message_bytes: 1 << 26, queue_capacity: 64 }).unwrap();
+        tokio::spawn(driver.run(CancellationToken::new()));
+        self.replica_log = log;
+        self
+    }
+
+    /// The replica log the driver appends to and reads back.
+    pub fn replica_log(&self) -> &Arc<dyn Log> { &self.replica_log }
+
     /// Takes interactive sources, which only a volatile intake log admits.
     pub fn interactive(mut self) -> Self {
         self.source = Arc::new(IntakeLog::new(1 << 26, LogOffset(0)));
@@ -145,7 +157,10 @@ impl Harness {
         let mut status = running.handle.watch_status();
         let replica = ReplicaPosition::from_epoch_offset(StorageEpoch(0), i64::try_from(through.0).unwrap() - 1).unwrap();
         tokio::time::timeout(WAIT, async {
-            while !status.borrow_and_update().installed.is_some_and(|installed| installed.replica >= replica) {
+            while !{
+                let current = status.borrow_and_update();
+                current.replay_held || current.installed.is_some_and(|installed| installed.replica >= replica)
+            } {
                 status.changed().await.unwrap();
             }
         }).await.expect("the driver folds through its bound");
