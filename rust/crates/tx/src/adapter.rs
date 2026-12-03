@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_types::kernel::{Cut, Digest, Pos};
 use rtdb_types::{TableRef, Timestamp};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -14,8 +14,10 @@ use crate::{
 };
 
 mod bounded_add;
+mod frame;
+pub use frame::SubmitFrame;
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Key {
     pub table: TableRef,
     pub bytes: Bytes,
@@ -128,7 +130,7 @@ pub struct Head {
     pub time: Option<Timestamp>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Branch {
     Primary,
     Alternative,
@@ -177,7 +179,7 @@ pub enum RetainedReceipt {
     Expired,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Value {
     Bytes(Bytes),
     Counter(i64),
@@ -212,7 +214,7 @@ pub trait Predecessor {
     fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal>;
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Write {
     pub key: Key,
     pub value: Option<Value>,

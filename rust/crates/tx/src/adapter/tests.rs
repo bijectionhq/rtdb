@@ -612,3 +612,138 @@ fn a_refused_batch_replays_its_original_cut_after_the_requested_time_becomes_adm
         Ok(Resolution::Replay(recorded))
     );
 }
+
+#[test]
+fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
+    let mut view = View::default();
+    view.values.insert(key(b"present"), Value::Counter(0));
+    let mut request = submit();
+    request.ops.push(put(b"primary"));
+    request.alternative = Some(Alternative {
+        condition: Condition::Assert(Guard::Absent(key(b"present"))),
+        on_false: vec![
+            put(b"alternative"),
+            Op::Add(bounded(7, 0, 9)),
+            Op::Delete(key(b"present")),
+        ],
+    });
+    let prepared = append(decide(&view, &request));
+    let bytes = prepared.encode_frame().unwrap();
+    assert_eq!(prepared.encode_frame().unwrap(), bytes);
+    let frame = SubmitFrame::decode(&bytes).unwrap();
+    assert_eq!(frame.predecessor(), view.head);
+    assert_eq!(frame.head(), head(6, Some(110)));
+    assert_eq!(frame.observed(), Timestamp(120));
+    assert_eq!(frame.principal(), &PRINCIPAL);
+    assert_eq!(frame.retry_key(), request.retry_key);
+    assert_eq!(
+        frame.outcome(),
+        &BatchOutcome::Writes {
+            branch: Branch::Alternative,
+            writes: vec![
+                Write {
+                    key: key(b"alternative"),
+                    value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3])))
+                },
+                Write {
+                    key: key(b"counter"),
+                    value: Some(Value::Counter(7))
+                },
+                Write {
+                    key: key(b"present"),
+                    value: None
+                },
+            ],
+        }
+    );
+    let stored_frame_digest = [32; 32];
+    view.receipt = Some(
+        frame
+            .retained_receipt(head(6, Some(110)), stored_frame_digest)
+            .unwrap(),
+    );
+    view.head = head(9, Some(200));
+    assert_eq!(
+        decide(&view, &request),
+        Ok(Resolution::Replay(Recorded::Applied {
+            head: head(6, Some(110)),
+            branch: Branch::Alternative,
+            batch_digest: stored_frame_digest,
+        }))
+    );
+    request.ops.push(put(b"different"));
+    assert_eq!(decide(&view, &request), Err(Refusal::KeyConflict));
+}
+
+#[test]
+fn submit_frame_recovers_each_recorded_time_refusal() {
+    for (requested, lead, cause) in [
+        (
+            100,
+            0,
+            Refusal::NotAfterPredecessor {
+                predecessor: Timestamp(100),
+            },
+        ),
+        (111, 10, Refusal::LeadsTooFar),
+        (i64::MAX, u64::MAX, Refusal::ClockExhausted),
+    ] {
+        let mut view = View::default();
+        let mut request = submit();
+        request.requested = Timestamp(requested);
+        request.ops.push(put(b"x"));
+        let prepared = append(resolve(&view, PRINCIPAL, &request, Timestamp(100), lead));
+        let bytes = prepared.encode_frame().unwrap();
+        let frame = SubmitFrame::decode(&bytes).unwrap();
+        assert_eq!(frame.outcome(), &BatchOutcome::Refused(cause));
+        let applied = head(6, Some(101));
+        view.receipt = Some(frame.retained_receipt(applied, [4; 32]).unwrap());
+        view.head = head(9, Some(210));
+        assert_eq!(
+            decide(&view, &request),
+            Ok(Resolution::Replay(Recorded::Refused {
+                head: applied,
+                cause
+            }))
+        );
+    }
+}
+
+#[test]
+fn submit_frame_refuses_invalid_bytes_and_mismatched_application_identity() {
+    let mut request = submit();
+    request.ops.push(put(b"body"));
+    let mut bytes = append(decide(&View::default(), &request))
+        .encode_frame()
+        .unwrap();
+    let frame = SubmitFrame::decode(&bytes).unwrap();
+    let foreign = Head {
+        cut: Cut {
+            incarnation: Incarnation([7; 32]),
+            through: Pos(6),
+        },
+        time: Some(Timestamp(110)),
+    };
+    for wrong_head in [
+        foreign,
+        head(5, Some(110)),
+        head(6, Some(111)),
+        head(6, None),
+    ] {
+        assert_eq!(
+            frame
+                .retained_receipt(wrong_head, [4; 32])
+                .unwrap_err()
+                .code,
+            "rtdb.adapter/invalid-submit-frame"
+        );
+    }
+    for end in 0..bytes.len() {
+        assert!(SubmitFrame::decode(&bytes[..end]).is_err());
+    }
+    bytes.push(0);
+    assert!(SubmitFrame::decode(&bytes).is_err());
+    bytes.pop();
+    bytes[0] = 2;
+    assert!(SubmitFrame::decode(&bytes).is_err());
+}
