@@ -273,16 +273,18 @@ pub(crate) fn stage(
         Effect::Meta(change) => change.addressed_table(),
         _ => None,
     }).collect();
-    if addressed.iter().all(|table| catalog.entry(table).is_some()) {
+    let renewed = renewed_tables(&base.meta, effects);
+    if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
         return stage_over(base, catalog, cut, effects, receipt, memory);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
-    let estimate = catalog.with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
+    let estimate = catalog.with_renewed_oids(&renewed)?
+        .with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
     let staged = stage_over(base, &estimate, cut, effects, receipt.clone(), memory)?;
-    let written = catalog.with_entries_for(staged.write.tables().keys().cloned())?;
+    let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
     let restaged = stage_over(base, &written, cut, effects, receipt, memory)?;
-    if oids(&catalog.with_entries_for(restaged.write.tables().keys().cloned())?) != oids(&written) {
+    if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
     }
     Ok(restaged)
@@ -350,7 +352,18 @@ fn stage_over(
     }
     system.write(before, &meta, cut, &mut buffer)?;
     if let Some(row) = receipt { row.append(cut, &mut buffer)?; }
-    Ok(Staged { write: Arc::new(buffer.stage()?.with_labels(labels)), meta: Arc::new(meta) })
+    let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed_tables(before, effects));
+    Ok(Staged { write: Arc::new(write), meta: Arc::new(meta) })
+}
+
+/// The tables `effects` redeclare after their drop, each of which takes a fresh oid, so that what named the dropped
+/// table by its oid, a custody address or an erasure notice, names no table rather than the redeclared one.
+fn renewed_tables(before: &FoldMeta, effects: &[Effect]) -> BTreeSet<TableRef> {
+    effects.iter().filter_map(|effect| match effect {
+        Effect::Meta(FoldMetaEffect::Define { table, definition })
+            if !definition.dropped && before.table(table).is_some_and(|previous| previous.dropped) => Some(table.clone()),
+        _ => None,
+    }).collect()
 }
 
 /// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read.

@@ -389,8 +389,8 @@ impl Snapshot {
                 for (table, segment) in write.staged_segments()? {
                     visible.layered.entry(table.clone()).or_default().push(Arc::clone(segment));
                 }
-                if write.tables().keys().any(|table| visible.table_catalog.entry(table).is_none()) {
-                    visible.table_catalog = Arc::new(visible.table_catalog.with_entries_for(write.tables().keys().cloned())?);
+                if write.registers_tables(&visible.table_catalog) {
+                    visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
                 }
                 visible.basis = Some(write.tx_key());
                 visible.system_time_cap = Some(write.tx_key().system_time);

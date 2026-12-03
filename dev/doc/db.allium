@@ -2314,6 +2314,16 @@ contract TableEntries {
         -- Two nodes reach the same oid for a table without it passing between them.
         -- - Allocation follows the order tables first appear in the log, and the tables of one transaction are allocated in name order, so replaying the same log is enough to agree.
 
+    @invariant OneOidAllocator
+        -- A Multi database has one oid allocator, its table registry, which a transaction's staged write advances, holder and follower alike.
+        -- The catalog adopts the registry's oids before it folds a `Publish`, and a `Publish` naming a table no transaction registered is refused.
+        -- Installing a root restores every oid unchanged, so no oid moves between a head and its image.
+
+    @invariant OidNeverReused
+        -- The registry's high-water mark only rises and is recorded in the schema page, so no oid is given to a second table.
+        -- A table redeclared after its drop takes a fresh oid, so what named the dropped table by its oid, a custody address or an erasure notice, names no table.
+        -- A restore keeps the registry, so a table registered after the restore's cap keeps its oid reserved.
+
     @invariant EveryTableTheBlockNamesHasAnEntry
         -- A block records an entry for each table it names, taking the entry from the preceding block wherever that block held one.
 
@@ -3183,7 +3193,8 @@ value CatalogRoot {
     -- An erase does not recompute a sketch, whose registers keep the erased values' hashes; sketches and value blooms hash under one stats seed, which is to be keyed per lineage so that a register is not a function of a value alone.
     -- Each is a catalog page, stored and sealed like any other; a root without tables or names has no schema page, and one whose tables have counted nothing has no stats page.
     -- Statistics change with every flush and column types seldom do, so a flush renames the stats page alone.
-    -- A table takes its oid when the catalog first folds an event that names it, from the schema's allocator, so holder and replay allocate alike.
+    -- A table takes its oid when the first transaction that writes it is staged, from the one allocator holder and replay share, and the catalog adopts it before folding the table's first `Publish`.
+    -- The schema page records the allocator's high-water mark, so an installed catalog never gives an oid again.
     -- Installing a root reads the schema and stats pages, so planning resolves table names, column types, definitions, row counts and sketches through them.
     -- Definitions and their constraint literals are not entity data, so no erasure rewrites the schema page.
     -- Each table page lists its leaf pages, and each leaf page holds the live descriptors and file lifetimes of one IID partition prefix.

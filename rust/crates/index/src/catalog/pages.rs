@@ -42,7 +42,7 @@ use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 4;
+const PAGE_FORMAT: u32 = 5;
 
 /// The most page bytes one announce re-seals under its generation.
 pub const RESEAL_BYTES: usize = if cfg!(test) { 256 } else { 8 << 20 };
@@ -445,7 +445,7 @@ impl BoundedCatalog {
         if by_oid.len() != entries.len() {
             return Err(corrupt("The schema page names one table oid twice"));
         }
-        let schema = TableCatalog::from_schema(entries, stats)?;
+        let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid);
         let tables = top.tables.into_iter().map(|wire| {
             let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;
             let scalars = Scalars {
@@ -693,6 +693,16 @@ impl BoundedCatalog {
     /// Whether this catalog is `root`'s but for the history floor folded since.
     pub fn is_unchanged_since(&self, root: &Self) -> bool {
         root.with_fold(FoldImage { readable_from: self.fold.readable_from, ..root.fold.clone() }).top_digest() == self.top_digest()
+    }
+    /// This catalog with the oids `allocated` gave since it was folded, by the transactions its head has staged, so a
+    /// table's oid is the one its first transaction took rather than one a `Publish` would allocate.
+    pub fn with_allocations_of(&self, allocated: &TableCatalog) -> Result<Self> {
+        let schema = self.schema.with_allocations_of(allocated)?;
+        if schema == *self.schema { return Ok(self.clone()); }
+        let mut next = Self { schema: Arc::new(schema), ..self.clone() };
+        next.rename_schema();
+        next.rename_stats();
+        Ok(next)
     }
     pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self {
         let mut next = Self { schema, ..self.clone() };
@@ -1074,6 +1084,7 @@ impl BoundedCatalog {
                 }),
             }).collect(),
             names: self.schema_page.names.as_ref().clone(),
+            next_oid: self.schema.next_oid().unwrap_or(u32::MAX),
         };
         let bytes = if page.tables.is_empty() && page.names.is_empty() { Bytes::new() }
             else { encode(&page).expect("catalog pages are plain data and always encode") };
@@ -1309,6 +1320,8 @@ struct TopPage {
 struct SchemaPage {
     tables: Vec<SchemaTable>,
     names: Vec<u8>,
+    /// The oid allocator's high-water mark, which no oid a table held or was renewed away from reaches.
+    next_oid: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2301,6 +2314,29 @@ mod tests {
         let delta = next.write_delta(&catalog, Pos(0)).unwrap();
         let written: Vec<_> = delta.pages.iter().map(|(name, _)| *name).collect();
         assert_eq!(written, [next.stats_page.page.unwrap().name, root_name(incarnation(), Pos(0))]);
+    }
+
+    #[tokio::test]
+    async fn an_oid_survives_install_and_a_renewed_tables_old_oid_is_never_given_again() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let other = TableRef::new("public", "other");
+        let allocated = TableCatalog::default().with_entries_for([table(), other.clone()]).unwrap();
+        let held = allocated.entry(&other).unwrap().oid;
+        let renewed = allocated.with_renewed_oids([&other]).unwrap();
+        let catalog = empty.with_allocations_of(&renewed).unwrap().step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&catalog, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0))).await.unwrap();
+        for table in [table(), other.clone()] {
+            assert_eq!(installed.table_catalog().entry(&table).map(|entry| entry.oid), renewed.entry(&table).map(|entry| entry.oid),
+                "install restores the oid its transaction allocated");
+        }
+        assert_eq!(installed.table_catalog().table_of(held), None, "the oid a redeclared table left names no table");
+        let later = TableRef::new("public", "later");
+        let next = installed.table_catalog().with_entries_for([later.clone()]).unwrap();
+        assert!(next.entry(&later).unwrap().oid > renewed.entry(&other).unwrap().oid,
+            "the installed allocator resumes above every oid it gave, the renewed-away one included");
     }
 
     #[test]

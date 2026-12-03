@@ -76,10 +76,17 @@ impl TableMeta {
 }
 
 /// The table registry and per-table statistics, restored from the catalog's schema and stats pages.
+///
+/// The registry is the database's one oid allocator. A table takes its oid when the first transaction that writes it
+/// is staged, holder and follower alike, so oids follow transaction order; the catalog adopts them before it folds
+/// the table's first `Publish`, and install restores them unchanged.
+/// `next_oid` only rises, so an oid is never given to a second table: not after a drop, whose redeclared table takes
+/// a fresh one, and not after a restore, which keeps the registry.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCatalog {
     tables: BTreeMap<TableRef, TableMeta>,
     entries: BTreeMap<TableRef, TableEntry>,
+    next_oid: u32,
 }
 
 impl TableCatalog {
@@ -91,7 +98,52 @@ impl TableCatalog {
         if tables.keys().any(|table| !entries.contains_key(table)) {
             return Err(invalid("Table statistics name a table the registry does not hold"));
         }
-        Ok(Self { tables, entries })
+        Ok(Self { tables, entries, next_oid: 0 })
+    }
+    /// This registry with its allocator at least at `next_oid`, the high-water mark a schema page recorded.
+    pub fn with_next_oid(mut self, next_oid: u32) -> Self {
+        self.next_oid = self.next_oid.max(next_oid);
+        self
+    }
+    /// The oid the next table registered takes: above every oid this registry ever gave, held or renewed away.
+    pub fn next_oid(&self) -> Result<u32> {
+        let above_held = match self.entries.values().map(|entry| entry.oid).max() {
+            Some(oid) => oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?,
+            None => FIRST_TABLE_OID,
+        };
+        Ok(self.next_oid.max(above_held).max(FIRST_TABLE_OID))
+    }
+    /// This registry with each of `tables` it holds given a fresh oid, as a table redeclared after its drop takes:
+    /// what named the dropped table by its oid then names no table, so it fails closed rather than reach the new one.
+    pub fn with_renewed_oids<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Result<Self> {
+        let mut renewed: Vec<_> = tables.into_iter().filter(|table| self.entries.contains_key(*table))
+            .collect::<BTreeSet<_>>().into_iter().map(|table| (table.schema_and_table(), table.clone())).collect();
+        if renewed.is_empty() { return Ok(self.clone()); }
+        sort_relation_names(&mut renewed);
+        let mut next = self.clone();
+        for (_, table) in renewed {
+            let oid = next.next_oid()?;
+            next.entries.get_mut(&table).expect("a renewed table is held").oid = oid;
+            next.next_oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
+        }
+        Ok(next)
+    }
+    /// This registry with every entry of `allocated` it lacks, or holds under an older oid, taken from it: the oids
+    /// the transactions staged since this registry's catalog was folded allocated, which the catalog adopts before
+    /// it folds a `Publish`.
+    /// `allocated` descends from this registry, so an oid it holds was never given to another table here.
+    pub fn with_allocations_of(&self, allocated: &TableCatalog) -> Result<Self> {
+        let mut next = self.clone();
+        for entry in allocated.entries.values() {
+            match next.entries.get(&entry.table) {
+                Some(held) if held.oid == entry.oid => {}
+                Some(held) if held.oid > entry.oid =>
+                    return Err(invalid(format!("Table {} would move back to an older oid", entry.table))),
+                _ => { next.entries.insert(entry.table.clone(), entry.clone()); }
+            }
+        }
+        next.next_oid = next.next_oid()?.max(allocated.next_oid()?);
+        Ok(next)
     }
     pub fn tables(&self) -> &BTreeMap<TableRef, TableMeta> { &self.tables }
     pub fn entries(&self) -> impl Iterator<Item = &TableEntry> { self.entries.values() }
@@ -109,9 +161,9 @@ impl TableCatalog {
         if fresh.is_empty() { return Ok(self.clone()); }
         sort_relation_names(&mut fresh);
         let mut next = self.clone();
-        let mut oid = self.entries.values().map(|entry| entry.oid).max().map_or(Ok(FIRST_TABLE_OID), |oid| oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted")))?;
+        let mut oid = self.next_oid()?;
         let mut used_slugs: BTreeSet<_> = self.entries.values().map(|entry| entry.slug.clone()).collect();
-        for (index, (_, table)) in fresh.iter().enumerate() {
+        for (_, table) in &fresh {
             let mut entry = TableEntry::new(oid, table.clone())?;
             if !used_slugs.insert(entry.slug.clone()) {
                 let base = entry.slug.as_str();
@@ -124,8 +176,9 @@ impl TableCatalog {
                 }
             }
             next.entries.insert(table.clone(), entry);
-            if index + 1 < fresh.len() { oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?; }
+            oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
         }
+        next.next_oid = oid;
         Ok(next)
     }
     pub fn with_seeded_table(&self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<Self> {

@@ -144,7 +144,7 @@ impl HeadState {
 
     /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
     pub async fn apply_catalog_event(&self, at: Pos, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
-        match self.catalog.step_loaded(at, event).await? {
+        match self.registered_for(event)?.step_loaded(at, event).await? {
             Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),
             Err(refusal) => Ok(CatalogApplyOutcome::Unchanged(refusal)),
         }
@@ -157,9 +157,22 @@ impl HeadState {
     /// and absorbing on the first would hide the other tables' rows until theirs is folded.
     /// Live positions are journal positions, so `hi` is the transaction the cut ends at.
     pub fn step(&self, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
-        let catalog = self.catalog.step(at, event)
+        let catalog = self.registered_for(event)?.step(at, event)
             .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;
         self.with_catalog_event(catalog, event)
+    }
+
+    /// The catalog with the oids this head's staged transactions allocated, which the database's one allocator gave in
+    /// transaction order; a `Publish` of a table no transaction registered is refused rather than given an oid.
+    fn registered_for(&self, event: &CatalogEvent) -> Result<BoundedCatalog> {
+        let catalog = self.catalog.with_allocations_of(self.snapshot.table_catalog())?;
+        if let CatalogEvent::Publish(record) = event
+            && catalog.table_catalog().entry(&record.publication().table).is_none()
+        {
+            return Err(Anomaly::fault("rtdb.index/unregistered-publication",
+                format!("A publication names {}, which no transaction registered", record.publication().table)));
+        }
+        Ok(catalog)
     }
 
     fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {

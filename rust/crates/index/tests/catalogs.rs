@@ -193,3 +193,30 @@ fn table_oid_allocation_is_sorted_and_recorded_slugs_stay_frozen() {
     assert_eq!(next.entry(&table()).unwrap().oid, 20_001);
     assert_eq!(next.entry(&zeta).unwrap().oid, 20_002);
 }
+
+#[test]
+fn a_redeclared_table_takes_a_fresh_oid_and_no_later_table_takes_its_old_one() {
+    let (docs, other, later) = (TableRef::new("public", "docs"), TableRef::new("public", "other"), TableRef::new("public", "later"));
+    let catalog = TableCatalog::default().with_entries_for([docs.clone(), other.clone()]).unwrap();
+    let old = catalog.entry(&other).unwrap().oid;
+    assert!(old > catalog.entry(&docs).unwrap().oid, "the dropped table held the highest oid");
+    let renewed = catalog.with_renewed_oids([&other]).unwrap();
+    let fresh = renewed.entry(&other).unwrap().oid;
+    assert!(fresh > old);
+    assert_eq!(renewed.table_of(old), None);
+    assert_eq!(renewed.entry(&docs), catalog.entry(&docs), "a table not redeclared keeps its oid");
+    let next = renewed.with_entries_for([later.clone()]).unwrap();
+    assert_eq!(next.entry(&later).unwrap().oid, fresh + 1);
+    assert!(next.entries().all(|entry| entry.oid != old));
+}
+
+#[test]
+fn a_catalog_adopts_the_oids_its_transactions_allocated_and_refuses_to_move_one_back() {
+    let (docs, other) = (TableRef::new("public", "docs"), TableRef::new("public", "other"));
+    let folded = TableCatalog::default().with_entries_for([docs.clone()]).unwrap();
+    let staged = folded.with_entries_for([other.clone()]).unwrap().with_renewed_oids([&docs]).unwrap();
+    let adopted = folded.with_allocations_of(&staged).unwrap();
+    assert_eq!(adopted.entry(&docs), staged.entry(&docs));
+    assert_eq!(adopted.entry(&other), staged.entry(&other));
+    assert!(staged.with_allocations_of(&folded).is_err(), "an oid never moves back to an older one");
+}

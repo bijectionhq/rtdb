@@ -1069,6 +1069,7 @@ pub struct StagedWrite {
     predecessor: Option<TransactionKey>,
     tables: BTreeMap<TableRef, TableWrite>,
     labels: Vec<Vec<u8>>,
+    renewed: std::collections::BTreeSet<TableRef>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -1120,7 +1121,7 @@ impl StagedWrite {
         if !adopted.is_empty() && (adopted.len() != 1 || adopted.values().next() != Some(&(true, true))) {
             return Err(invalid("An adoption requires one data and journal pair"));
         }
-        Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), segments: OnceLock::new() })
+        Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), renewed: Default::default(), segments: OnceLock::new() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
@@ -1132,6 +1133,23 @@ impl StagedWrite {
         self
     }
     pub fn labels(&self) -> &[Vec<u8>] { &self.labels }
+
+    /// Records the tables this batch redeclares after their drop, which take a fresh oid as it is applied.
+    pub fn with_renewed_tables(mut self, renewed: std::collections::BTreeSet<TableRef>) -> Self {
+        self.renewed = renewed;
+        self
+    }
+
+    /// `catalog` with the oids applying this batch allocates: a fresh one for each table it redeclares after its
+    /// drop, then one for each table it writes first, in that order wherever it is applied.
+    pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
+        catalog.with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())
+    }
+
+    /// Whether applying this batch changes `catalog`'s oids.
+    pub fn registers_tables(&self, catalog: &crate::catalog::TableCatalog) -> bool {
+        !self.renewed.is_empty() || self.tables.keys().any(|table| catalog.entry(table).is_none())
+    }
 
     pub fn assign_interactive_position(mut self, key: TransactionKey, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if self.tx_key.system_time != key.system_time || self.predecessor.is_some_and(|predecessor| key.tx_id <= predecessor.tx_id)

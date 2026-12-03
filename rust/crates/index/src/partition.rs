@@ -113,7 +113,7 @@ pub struct PreparedWrite {
     predecessor: Arc<LiveIndex>,
     predecessor_catalog: Arc<TableCatalog>,
     next: PartitionValue,
-    written: Vec<TableRef>,
+    write: StagedWrite,
 }
 
 impl PreparedWrite {
@@ -221,7 +221,7 @@ impl PartitionState {
         let captured = self.value();
         let built = captured.live.apply(write).and_then(|mut live| {
             live.search = None;
-            Ok((live, with_entries_for(&captured.table_catalog, write.tables().keys())?))
+            Ok((live, register_tables(&captured.table_catalog, write)?))
         });
         let mut value = self.value.write();
         let unchanged = Arc::ptr_eq(&value.live, &captured.live) && Arc::ptr_eq(&value.table_catalog, &captured.table_catalog);
@@ -247,7 +247,7 @@ impl PartitionState {
         }
         let mut live = value.live.apply(write)?;
         live.search = None;
-        let table_catalog = with_entries_for(&value.table_catalog, write.tables().keys())?;
+        let table_catalog = register_tables(&value.table_catalog, write)?;
         let mut next = value.as_ref().clone();
         next.live = Arc::new(live);
         next.table_catalog = table_catalog;
@@ -260,11 +260,10 @@ impl PartitionState {
         if write.tables().values().any(crate::TableWrite::is_adopted_history) {
             captured.snapshot().require_virgin_adoption(write)?;
         }
-        let written: Vec<_> = write.tables().keys().cloned().collect();
         let mut next = captured.as_ref().clone();
         next.live = Arc::new(captured.live.apply(write)?);
-        next.table_catalog = with_entries_for(&captured.table_catalog, written.iter())?;
-        Ok(PreparedWrite { predecessor: Arc::clone(&captured.live), predecessor_catalog: Arc::clone(&captured.table_catalog), next, written })
+        next.table_catalog = register_tables(&captured.table_catalog, write)?;
+        Ok(PreparedWrite { predecessor: Arc::clone(&captured.live), predecessor_catalog: Arc::clone(&captured.table_catalog), next, write: write.clone() })
     }
 
     pub fn install_write(&self, mut prepared: PreparedWrite, search: Option<ServingSearch>) -> Result<()> {
@@ -277,7 +276,7 @@ impl PartitionState {
         next.table_catalog = if Arc::ptr_eq(&prepared.predecessor_catalog, &value.table_catalog) {
             prepared.next.table_catalog
         } else {
-            with_entries_for(&value.table_catalog, prepared.written.iter())?
+            register_tables(&value.table_catalog, &prepared.write)?
         };
         next.live = prepared.next.live;
         *value = Arc::new(next);
@@ -374,9 +373,9 @@ impl PartitionState {
 
 /// `catalog` with entries for `tables`, sharing it when every table already has one: a catalog is replaced rather than
 /// changed, and its identity keys the memos built from it.
-fn with_entries_for<'a>(catalog: &Arc<TableCatalog>, tables: impl Iterator<Item = &'a TableRef> + Clone) -> Result<Arc<TableCatalog>> {
-    if tables.clone().all(|table| catalog.entry(table).is_some()) { return Ok(Arc::clone(catalog)); }
-    catalog.with_entries_for(tables.cloned()).map(Arc::new)
+fn register_tables(catalog: &Arc<TableCatalog>, write: &StagedWrite) -> Result<Arc<TableCatalog>> {
+    if !write.registers_tables(catalog) { return Ok(Arc::clone(catalog)); }
+    write.register_tables(catalog).map(Arc::new)
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-partition-transition", message.to_string()) }
