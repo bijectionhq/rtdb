@@ -1,4 +1,5 @@
 import RTDB.Core.Resolve
+import RTDB.Reclaim.Native
 
 namespace RTDB.Erase.Receipts
 
@@ -38,6 +39,66 @@ theorem receipt_deterministic (plan : ErasureReceipt Key) (firstState laterState
   have firstMatches := ((receipt_exact plan firstState first).mp firstIssue).1
   have laterMatches := ((receipt_exact plan laterState later).mp laterIssue).1
   exact firstMatches.trans laterMatches.symm
+
+def committedSettlement (database : String) (key : RTDB.Core.KeyName) :
+    RTDB.Reclaim.Native.Observation → Option Nat
+  | .committed owner cas =>
+    match cas.edit with
+    | .settle identity =>
+      if owner = database ∧ identity = ⟨.key key, none⟩ then some cas.replacement else none
+    | _ => none
+  | _ => none
+
+def firstSettlementRevision (database : String) (observations : List RTDB.Reclaim.Native.Observation)
+    (key : RTDB.Core.KeyName) : Option Nat :=
+  (observations.filterMap (committedSettlement database key)).min?
+
+theorem first_settlement_revision_recorded {database key observations revision}
+    (settled : firstSettlementRevision database observations key = some revision) :
+    ∃ observation ∈ observations, committedSettlement database key observation = some revision := by
+  unfold firstSettlementRevision at settled
+  exact List.mem_filterMap.mp (List.min?_eq_some_iff.mp settled).1
+
+theorem first_settlement_revision_stable {database key observations additional revision}
+    (settled : firstSettlementRevision database observations key = some revision)
+    (later : ∀ next ∈ additional.filterMap (committedSettlement database key), revision ≤ next) :
+    firstSettlementRevision database (observations ++ additional) key = some revision := by
+  unfold firstSettlementRevision at settled ⊢
+  rw [List.filterMap_append, List.min?_eq_some_iff]
+  obtain ⟨recorded, earliest⟩ := List.min?_eq_some_iff.mp settled
+  refine ⟨List.mem_append.mpr (Or.inl recorded), ?_⟩
+  intro next member
+  exact (List.mem_append.mp member).elim (earliest next) (later next)
+
+def attachSettlementVersions (database : String) (observations : List RTDB.Reclaim.Native.Observation)
+    (plan : ErasureReceipt RTDB.Core.KeyName) : Option (ErasureReceipt RTDB.Core.KeyName) :=
+  let versions := plan.destroyed.map (firstSettlementRevision database observations)
+  if versions.all Option.isSome then
+    some { plan with settlementVersions := versions.filterMap id }
+  else none
+
+theorem receipt_settlement_versions_stable {database observations additional}
+    (plan : ErasureReceipt RTDB.Core.KeyName)
+    (ready : ∀ key ∈ plan.destroyed, ∃ revision,
+      firstSettlementRevision database observations key = some revision ∧
+        ∀ next ∈ additional.filterMap (committedSettlement database key), revision ≤ next) :
+    attachSettlementVersions database (observations ++ additional) plan =
+      attachSettlementVersions database observations plan := by
+  unfold attachSettlementVersions
+  have same : plan.destroyed.map (firstSettlementRevision database (observations ++ additional)) =
+      plan.destroyed.map (firstSettlementRevision database observations) := by
+    apply List.map_congr_left
+    intro key included
+    obtain ⟨revision, settled, later⟩ := ready key included
+    rw [first_settlement_revision_stable settled later, settled]
+  rw [same]
+
+theorem settlement_revision_ignores_reply_order_and_other_ledgers (key : RTDB.Core.KeyName) :
+    firstSettlementRevision "ledger" [
+      .committed "ledger" ⟨5, 16, 17, none, 0, .settle ⟨.key key, none⟩⟩,
+      .committed "other" ⟨3,  1,  2, none, 0, .settle ⟨.key key, none⟩⟩,
+      .committed "ledger" ⟨4, 11, 12, none, 0, .settle ⟨.key key, none⟩⟩] key = some 12 := by
+  simp [firstSettlementRevision, committedSettlement]
 
 def receipt_order (eraseAt rotationCut receiptAt : Nat) : Prop :=
   eraseAt ≤ rotationCut ∧ rotationCut < receiptAt
