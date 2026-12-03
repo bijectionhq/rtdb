@@ -2217,6 +2217,34 @@ async fn a_database_reads_as_disposed_only_once_disposed() {
     assert!(cell.storage.disposed(DATABASE).await.unwrap());
 }
 
+/// A pass that deletes what a retirement record retires and fails before puncturing it keeps the record, and the next
+/// pass punctures those objects though they are gone: a copy taken before either pass no longer opens.
+#[tokio::test]
+async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_on_the_next() {
+    use rtdb_storage::sealing::unit_store::UnitStore;
+    let (keyrings, failing) = failing_keyrings().await;
+    let cell = Cell::with_keyrings(Arc::clone(&keyrings));
+    cell.create(DATABASE).await;
+    let (_writer, _root, files) = flushed(&cell).await;
+    let unit = files.iter().find(|file| rtdb_storage::sealing::unit_store::is_unit(file)).expect("the flush sealed a data unit").clone();
+    let copy = Arc::new(MemoryStore::default());
+    copy.put(&unit, cell.store.get(&unit).await.unwrap()).await.unwrap();
+    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_store::ObjectStore>,
+        Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))));
+    assert!(opened().get(&unit).await.is_ok(), "the copy opens while its object is live");
+    let records = rtdb_store::ObjectKey::new(format!("collection/retired/{}", DATABASE.simple())).unwrap();
+
+    failing.store(true, Ordering::SeqCst);
+    assert!(cell.storage.dispose(DATABASE).await.is_err(), "the pass fails once the key home refuses its punctures");
+    assert!(!present(&cell, &files).await, "the failed pass deleted what the record retires");
+    assert!(!cell.store.list(Some(&records)).await.unwrap().is_empty(), "the record stays until its punctures are done");
+
+    failing.store(false, Ordering::SeqCst);
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert!(opened().get(&unit).await.is_err(), "the rerun punctured the object the failed pass deleted");
+    assert!(cell.store.list(Some(&records)).await.unwrap().is_empty());
+}
+
 /// The first pass deletes the disposal record and the pages it retires, then fails on its keyring punctures, leaving the
 /// root objects for the sweep: a second dispose completes from there, and a third changes nothing.
 #[tokio::test]

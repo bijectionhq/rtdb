@@ -447,14 +447,16 @@ impl DomainStorage {
             }
         }
         let mut collected = Collected::default();
-        let mut deleted = Vec::new();
         for (record_key, record) in records {
             if family.holds_before(db, record.at) {
                 collected.pending += 1;
                 continue;
             }
+            let retired = record.retired()?;
+            let seals = retirements::seals(store, &record_key, self.seals_of(&retired)).await?;
             let mut left = false;
-            for key in record.retired()? {
+            let mut deleted = BTreeSet::new();
+            for key in retired {
                 family.refresh(db).await?;
                 if family.holds_before(db, record.at) {
                     left = true;
@@ -464,20 +466,36 @@ impl DomainStorage {
                     left = true;
                     continue;
                 }
-                let seal = self.seal_of(&key).await?;
                 delete_missing_ok(store, &key).await?;
                 if let Some(tags) = tags.get(&key) { super::tags::untag(store, tags).await?; }
-                deleted.push((key, seal));
+                deleted.insert(key);
             }
+            collected.deleted += deleted.len();
+            // Settling punctures every object the record retires, not only this pass's deletions: an earlier pass may
+            // have deleted some and failed before puncturing them.
+            let punctured: Vec<(ObjectKey, Option<UnitSeal>)> = seals.into_iter()
+                .filter(|(key, _)| !left || deleted.contains(key))
+                .map(|(key, seal)| (key, Some(seal))).collect();
+            self.puncture_retired(db, &punctured, BTreeSet::new()).await?;
             if left {
                 collected.pending += 1;
             } else {
+                retirements::remove_seals(store, &record_key).await?;
                 delete_missing_ok(store, &record_key).await?;
             }
         }
-        collected.deleted += deleted.len();
-        self.puncture_retired(db, &deleted, BTreeSet::new()).await?;
         Ok(collected)
+    }
+
+    /// The seals of those of `keys` stored and sealed under a keyring.
+    async fn seals_of(&self, keys: &[ObjectKey]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+        let mut seals = Vec::new();
+        for key in keys {
+            if let Some(seal) = self.seal_of(key).await? {
+                seals.push((key.clone(), seal));
+            }
+        }
+        Ok(seals)
     }
 
     /// The seal of `key` while it is stored, read before the collector deletes it: `None` for an object sealed under
@@ -734,7 +752,7 @@ impl DomainStorage {
         let mut prefixes = vec![
             format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
             super::unrooted::manifest_prefix(inc),
-            super::tags::prefix(inc), retirements::records_prefix(inc),
+            super::tags::prefix(inc), retirements::records_prefix(inc), retirements::seals_prefix(inc),
         ];
         // A descendant reads `inc`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.

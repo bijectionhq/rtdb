@@ -205,7 +205,8 @@ rule CollectionPass {
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member keeps only its pins and edges.
     -- First it removes the tags of what a record's root adds, once the registry records that root as announced.
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
-    -- A record goes once nothing it retires is left.
+    -- A record goes once nothing it retires is left and every object it retires is punctured.
+    -- Before its first deletion, a pass records beside the record the seal of each object it retires, so a pass that failed between its deletions and its punctures has the next puncture them though they are gone.
     -- An object the database uploaded under a tenure that has ended goes once no current root of the lineage reaches it and no `Publish` beyond the database's newest root names it; one a root reaches loses its tag instead.
     -- An erasure patch is the exception: an erase job's keyring compare-and-swap can name it after its tenure has ended, unfenced against the pass, so a pass never deletes a patch by its tag; it goes once a successor names it and no current root reaches that successor, or with its issuer's disposal.
     -- A tenure has ended once its database is disposed or a later tenure has registered roots, which it does only after fencing the earlier one.
@@ -283,6 +284,7 @@ rule RetireRootObject {
 rule DisposalPass {
     -- `collect_disposed`, run by a disposal and by each `dispose` timer until it answers `Gone`.
     -- A disposal writes its final `RetirementRecord` before it deregisters the database's roots, keeping each pin whose child is neither disposed nor registered.
+    -- A marker that outlives that record says it was written, so a repeat after the record settled does not write it again from root objects whose pages are gone.
     -- Once no pin is needed and every record is carried out, the pass sweeps the database's own prefixes, keeping what a lineage member's current root reaches.
     -- The swept database then leaves its parent's children, and a disposed parent left childless and swept leaves its own parent's in turn.
     -- A database's lineage manifest and its BirthRecord go together, once it is swept and childless.
