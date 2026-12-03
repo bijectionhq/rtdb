@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/History.lean` | `bounded_valid_ends_cannot_raise_recency` and `ordered_recency_shortcut_refines_full_fold` keep their names under `RTDB.Repr.Recency`. |
+| Historical point-cut study | `bounded_valid_ends_cannot_raise_recency` and `ordered_recency_shortcut_refines_full_fold` keep their names under `RTDB.Repr.Recency`. |
 -/
 
 namespace RTDB.Repr.Recency
