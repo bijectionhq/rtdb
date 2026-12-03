@@ -181,6 +181,10 @@ A parked restore candidate folds `Restored` into a replacement root at the next 
 It hashes the folded restore locally and has no keeper record at that position.
 Logkeeper's S6 revision specifies one positional advance for one folded restore and starts the next segment at the following position. [Cold seal rule](https://github.com/bijectionhq/logkeeper/commit/8c311e5b)
 Before exposing that cut, J35 and the held-read gate need a verified binding for the Cold-head transition and a definite refusal when that binding is absent. [Parked restore](https://github.com/bijectionhq/rtdb/commit/bae5a911c35ae0d451e563324df36c337bdedb94) · [Position agreement](kernel/DECISIONS.md)
+The same candidate becomes visible in the root listing before the Cold head compare-and-swap decides.
+A Hot failover currently selects the highest listed root that covers the segment base.
+The G9 and G13 recovery gate needs a restore that loses its head update to a wake, then a committed write at the contested position followed by failover.
+Selecting a listed root to shorten replay requires its exact committed-history binding, including when a candidate was written before an `Announce`. [Root publication order](https://github.com/bijectionhq/rtdb/commit/9b3da6e5b290109cb4a22605531caf2eefb61965) · [Failover selection](https://github.com/bijectionhq/rtdb/commit/f7f6db3f61e4c34b8a838ddae520b6c6b9b604ea)
 
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
 Manifest withdrawals apply to the latest confirmed manifest and preserve other committed removals. The reaper withdraws shadowed fallbacks before removing local objects or pending-release records.
@@ -192,6 +196,7 @@ Uploads carry tenure tags, and the collector checks that the tagged tenures have
 The ordinary object candidate ledger and its grace have been removed. [Tenure-tag cutover](https://github.com/bijectionhq/rtdb/commit/0ed9cba9c8fdb092baef3ece56d3ab1bbe978c9b)
 The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
 That pass must keep the published objects until it has walked the root that covers them or verified their retirement. [Fork and publication retention](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
+The exact walked-root refinement proves the handoff and provides a counterexample for replacing that root with an independently advanced cutoff. [Handoff refinement](rtdb/RTDB/Reclaim/Refines/Multi.lean) · [Clean Lean audit](rtdb/evidence/W3-publication-handoff-landed.md)
 Hosted block packs that contain only checkpoint metadata now need complete, mature release coverage for one immutable provider version, a newer published pack in the same store, and no prohibiting recovery hold or reference.
 Their remaining markers settle from exact absence of the retired version.
 L0-bearing and spill packs remain outside this path. Old path-only pack releases and unversioned stores still need a retirement contract.
