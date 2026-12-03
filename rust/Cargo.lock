@@ -5629,6 +5629,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-storage",
  "rtdb-store",
+ "rtdb-temporal",
  "rtdb-tenure",
  "rtdb-trie",
  "rtdb-tx",

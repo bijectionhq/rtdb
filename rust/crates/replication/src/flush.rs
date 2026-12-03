@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,11 +15,17 @@ use rtdb_format::{
     page_directory::PageDirectory,
 };
 use rtdb_index::catalog::{BoundedCatalog, page_key};
-use rtdb_index::{BlockPages, FrozenLive, LiveTable};
+use rtdb_index::{
+    BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
+};
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::names::legacy_incarnation};
-use rtdb_trie::TrieNode;
+use rtdb_temporal::time_map::{
+    BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
+};
+use rtdb_trie::{TrieConfig, TrieNode};
 use rtdb_types::{
-    Anomaly, BlockIndex, Result, TransactionKey,
+    Anomaly, BlockIndex, EventPosition, Interval, Result, StructFields, TimeUnit, TransactionKey,
+    TxId, Value,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
 use sha2::{Digest as _, Sha256};
@@ -58,17 +65,52 @@ pub async fn flush_cut(
     memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<PublishRecord>> {
     let hi = frozen.hi();
+    if u64::try_from(hi.tx_id.0) != Ok(through.0) {
+        return Err(invalid(
+            "The frozen transaction is at a different log position",
+        ));
+    }
+    let batch_table = batches_table();
+    let mut tables = frozen
+        .tables()
+        .filter(|(_, table)| table.row_count() != 0)
+        .map(|(name, table)| (name, table.as_ref()))
+        .collect::<BTreeMap<_, _>>();
+    if tables.contains_key(&batch_table) {
+        return Err(invalid(
+            "The frozen data contains the reserved batch-time table",
+        ));
+    }
+    let batch_rows =
+        if frozen.batches().is_empty() || catalog.flushed(&batch_table) == Some(through) {
+            None
+        } else {
+            Some(batch_time_rows(frozen, memory)?)
+        };
+    if let Some(batch_rows) = &batch_rows {
+        tables.insert(&batch_table, batch_rows);
+    }
+
+    if tables.keys().any(|table| {
+        catalog
+            .flushed(table)
+            .is_some_and(|flushed| flushed > through)
+    }) {
+        return Err(invalid(
+            "The frozen cut precedes a table's flushed position",
+        ));
+    }
     let mut names = FreshNames::new();
     let mut publications = Vec::new();
-    for (table, live) in frozen.tables().filter(|(_, live)| live.row_count() > 0) {
-        let flushed = catalog.flushed(table).unwrap_or(Pos(0));
-        if flushed >= through {
+    for (table, live) in tables {
+        let flushed = catalog.flushed(table).unwrap_or_default();
+        if flushed == through {
             continue;
         }
         let file = write_l0(live, hi, store, memory, &mut names).await?;
         let publication = Publication {
             table: table.clone(),
-            base: flushed,
+            base: through,
             inputs: Vec::new(),
             tail: Some((flushed, through)),
             outputs: vec![ObjectRef::try_from(&file)?],
@@ -78,6 +120,56 @@ pub async fn flush_cut(
         publications.push(PublishRecord::new(&publication, vec![file])?);
     }
     Ok(publications)
+}
+
+fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<LiveTable> {
+    let table = batches_table();
+    let schema = batches_columns();
+    let mut live = LiveTable::new(table, TrieConfig::default());
+    for (&at, batch) in frozen.batches() {
+        let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| {
+            total
+                .checked_add(label.len())?
+                .checked_add(std::mem::size_of::<Value>())
+        });
+        let _labels = memory.reserve(
+            label_bytes.ok_or_else(|| invalid("Batch labels exceed addressable memory"))?,
+        )?;
+        let event =
+            StoredEvent {
+                position: Some(EventPosition {
+                    transaction: TxId(i64::try_from(at).map_err(|_| {
+                        invalid("Batch position exceeds the event coordinate range")
+                    })?),
+                    ordinal: 0,
+                }),
+                origin: None,
+                entity_key: None,
+                iid: batch_iid(at),
+                system_from: batch.t,
+                commit_position: 0,
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([
+                    (BATCH_POS.into(), Value::U64(at)),
+                    (
+                        BATCH_T.into(),
+                        Value::Timestamp {
+                            value: batch.t.0,
+                            unit: TimeUnit::Microsecond,
+                            timezone: Some("UTC".into()),
+                        },
+                    ),
+                    (
+                        BATCH_LABELS.into(),
+                        Value::Set(batch.labels.iter().cloned().map(Value::Binary).collect()),
+                    ),
+                ])),
+                recency: None,
+            };
+        let rows = IndexBatch::copy_events(&[event], &schema, memory)?;
+        live = live.append(&TableWrite::new(schema.clone(), Some(rows)), batch.t)?;
+    }
+    Ok(live)
 }
 
 /// Writes the catalog pages named since `since`, ending with the top page, and returns the root an `Announce` names.
@@ -327,6 +419,93 @@ mod tests {
         assert!(policy.due(500, None));
         assert!(policy.due(0, Some(Duration::from_secs(60))));
         assert!(!policy.due(0, None));
+    }
+
+    #[tokio::test]
+    async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
+        use rtdb_index::{
+            LiveIndex, StagedWrite, TableCatalog,
+            catalog::{CatalogEvent, PageCache},
+        };
+        use rtdb_storage::MemoryStore;
+        use rtdb_types::{Timestamp, kernel::Incarnation};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let catalog = BoundedCatalog::empty(
+            Incarnation([3; 32]),
+            TableCatalog::default(),
+            &store,
+            PageCache::new(1 << 20),
+        );
+        let memory = MemoryBudget::new(1 << 22);
+        let first = TransactionKey {
+            tx_id: TxId(1),
+            system_time: Timestamp(40),
+        };
+        let last = TransactionKey {
+            tx_id: TxId(3),
+            system_time: Timestamp(42),
+        };
+        let first_write = StagedWrite::new(first, None, BTreeMap::new())
+            .unwrap()
+            .with_labels(vec![b"red".to_vec()]);
+        let last_write = StagedWrite::new(last, Some(first), BTreeMap::new())
+            .unwrap()
+            .with_labels(vec![b"blue".to_vec(), b"red".to_vec()]);
+        let frozen = LiveIndex::new(None, TrieConfig::default())
+            .apply(&first_write)
+            .unwrap()
+            .apply(&last_write)
+            .unwrap()
+            .freeze(last)
+            .unwrap();
+        let times = batch_time_rows(&frozen, &memory).unwrap();
+        let last_row = times.row(1).unwrap().event().unwrap();
+        assert_eq!(last_row.iid, batch_iid(3));
+        assert_eq!(last_row.system_from, Timestamp(42));
+        let StoredOperation::Put(values) = last_row.operation else {
+            panic!("a batch time is a stored row");
+        };
+        assert_eq!(values.get(BATCH_POS), Some(&Value::U64(3)));
+        assert_eq!(
+            values.get(BATCH_LABELS),
+            Some(&Value::Set(vec![
+                Value::Binary(b"blue".to_vec()),
+                Value::Binary(b"red".to_vec()),
+            ]))
+        );
+
+        let error = flush_cut(&frozen, Pos(2), &catalog, &store, &memory)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "rtdb.replication/invalid-flush");
+        let records = flush_cut(&frozen, Pos(3), &catalog, &store, &memory)
+            .await
+            .unwrap();
+        assert_eq!(records.len(), 1);
+        let record = records.into_iter().next().unwrap();
+        assert_eq!(record.publication().table, batches_table());
+        assert_eq!(record.publication().tail, Some((Pos(0), Pos(3))));
+        assert_eq!(
+            record.wire().outputs[0]
+                .summary
+                .as_ref()
+                .unwrap()
+                .metadata
+                .as_ref()
+                .unwrap()
+                .row_count,
+            Some(2),
+        );
+        let applied = catalog
+            .step(Pos(4), &CatalogEvent::Publish(record))
+            .unwrap();
+        assert!(
+            flush_cut(&frozen, Pos(3), &applied, &store, &memory)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
