@@ -1013,6 +1013,7 @@ impl Service {
             through: result.through.position(),
             matched_ranges: result.matched_ranges.into_iter().map(u32::try_from)
                 .collect::<Result<_, _>>().map_err(|_| Status::internal("Store watch range ordinal overflow"))?,
+            restored: result.restored.map(store_restored),
             #[cfg(feature = "multi")]
             retention,
             #[cfg(not(feature = "multi"))]
@@ -1065,6 +1066,7 @@ impl Service {
             version: page.version.map(|basis| basis.position()),
             covered_through: page.covered_through.position(),
             more_in_version: page.more_in_version,
+            restored: page.restored.map(store_restored),
             #[cfg(feature = "multi")]
             retention,
             #[cfg(not(feature = "multi"))]
@@ -1281,4 +1283,8 @@ mod read_batch_tests {
             assert_eq!(read_batch_basis(at, INCARNATION, expected_pages, &pages).unwrap_err().code(), code);
         }
     }
+}
+
+fn store_restored(mark: rtdb_index::fold_meta::RestoreMark) -> proto::StoreRestored {
+    proto::StoreRestored { cap: mark.position, at: mark.at, cap_micros: mark.cap.0 }
 }

@@ -160,6 +160,8 @@ The listener runs the linked Derive and Rank engines after the session has agree
 `rtdb.store.v1.Watch`:: Reports the first version after `after` that wrote into one of its ranges, waiting up to a bounded time.
 A touch reply covers through that version.
 A reply without a touch covers all requested ranges through the reported position in the applied prefix, so the caller can resume there.
+A watch whose cursor crosses an in-place restore's record reports the restore's marker, with its cap, record position and cap time, before any touch past the record.
+A watch from below the cap reports no further than the cap.
 
 `rtdb.store.v1.ChangedKeys`:: Pages the effects of a fixed `(after, through]` interval under the session's admitted ranges and incarnation.
 Each page returns the sorted distinct keys of at most one matching commit, including keys deleted by that commit.
@@ -167,12 +169,15 @@ An empty page still reports the journal position it completely inspected.
 A split group reports coverage through the preceding position and resumes with that position and the last returned key.
 Consumers advance their whole-commit watermark only after the final slice and may read affected values at the returned version.
 A cursor below the retained floor returns `rtdb/cursor-expired`.
+A page whose cursor crosses an in-place restore's record carries the restore's marker before any key past the record, and a page from below the cap covers no further than the cap.
+Both feeds decide the marker and the page's end by `FoldMeta::feed_bound`, as the adapter's `changes` does.
 
 == Invariants
 
 * Keys are compared bytewise and ranges are half-open.
 * A version is a commit position within one incarnation of the database.
-  A restore or reset starts a new incarnation, and a request naming another one is refused.
+  A reset starts a new incarnation, and a request naming another one is refused.
+  An in-place restore keeps the incarnation, and the feeds report it with its marker.
 * The conflict condition is range intersection only.
   A write outside every read range never refuses an append.
   The host makes labels key partitions, so a write the reader's label does not admit lies outside the reader's ranges and never refuses it.

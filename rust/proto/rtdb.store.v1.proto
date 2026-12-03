@@ -19,9 +19,11 @@ syntax = "proto3";
 //   rtdb.store.v1.ClaimWriter ClaimWriterRequest -> ClaimWriterReply
 //   rtdb.store.v1.PurgeFloor PurgeFloorRequest -> PurgeFloorReply (Multi writer)
 //
-// A version is a commit position within one store incarnation. A restore or a
-// reset starts a new incarnation; a request naming another incarnation fails
-// with FAILED_PRECONDITION and the caller starts again from a fresh read.
+// A version is a commit position within one store incarnation. A reset starts
+// a new incarnation; a request naming another incarnation fails with
+// FAILED_PRECONDITION and the caller starts again from a fresh read. An
+// in-place restore keeps the incarnation, and Watch and ChangedKeys report it
+// with StoreRestored to every cursor that crosses its record.
 //
 // A stamp is what the store assigns a committing append under its ordering:
 // its version, and its time in microseconds: the writer's clock sampled at the
@@ -426,6 +428,21 @@ message WatchReply {
   // Every range touched by that first version, by zero-based request ordinal.
   // Ascending order. Empty when touched is absent.
   repeated uint32 matched_ranges = 5;
+  // The restore this cursor crosses, reported before any touch past its record.
+  StoreRestored restored = 6;
+}
+
+// The store was restored in place: the versions in (cap, at) read as never
+// written. A cursor at cap continues past at with no rebuild. A cursor in
+// (cap, at) rebuilds from cap, and a request resuming there is refused
+// rtdb/feed-restored. A page from below cap stops at cap.
+message StoreRestored {
+  // The last version visible after the restore.
+  uint64 cap = 1;
+  // The position of the restore's own record.
+  uint64 at = 2;
+  // The system time of the version at cap.
+  sint64 cap_micros = 3;
 }
 
 message ChangedKeysRequest {
@@ -447,6 +464,8 @@ message ChangedKeysReply {
   // Continue from covered_through using the last returned key as after_key.
   bool more_in_version = 5;
   HeldVersionKey retention = 6;
+  // The restore this cursor crosses, reported before any key past its record.
+  StoreRestored restored = 7;
 }
 
 // The linked Store's RankRequest encoding supplies opaque partition prefixes,

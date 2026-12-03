@@ -360,8 +360,8 @@ impl ServingDriver for DefaultServing {
             ));
             super::require_store_closure_ready(&view.head, &self.storage, &watch.ranges, watch.after).await?;
             let touches = super::store_touches(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), watch.after, head).await?;
-            let result = watch.inspect(&touches, floor, head)?;
-            if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
+            let result = watch.inspect_page(&touches, floor)?;
+            if StoreWatch::answers(&result) || tokio::time::Instant::now() >= watch.deadline {
                 return Ok(result);
             }
             drop(view);

@@ -360,8 +360,8 @@ impl MultiServing {
                     let through = head.cut().basis;
                     crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
                     let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), watch.after, through).await?;
-                    let result = watch.inspect(&touches, floor, through)?;
-                    if result.touched.is_some() || Instant::now() >= watch.deadline {
+                    let result = watch.inspect_page(&touches, floor)?;
+                    if StoreWatch::answers(&result) || Instant::now() >= watch.deadline {
                         return Ok((result, generation));
                     }
                     drop(head);

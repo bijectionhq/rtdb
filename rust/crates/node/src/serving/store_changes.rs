@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rtdb_index::store::{KeyRange, MAX_PAGE_ENTRIES};
+use rtdb_index::{fold_meta::RestoreMark, store::{KeyRange, MAX_PAGE_ENTRIES}};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 const MAX_RANGES: usize = 256;
@@ -21,6 +21,9 @@ pub struct StoreChangedKeys {
     pub version: Option<Basis>,
     pub covered_through: Basis,
     pub more_in_version: bool,
+    /// The restore the page's cursor crosses, reported ahead of any key: every version after its cap up to its record
+    /// reads as never written.
+    pub restored: Option<RestoreMark>,
 }
 
 impl StoreChanges {
@@ -57,8 +60,9 @@ impl StoreChanges {
 
     pub fn through(&self) -> Basis { self.through }
 
+    /// One page of `groups`, which a feed bound reads no further than `upper`, at or below `through`.
     pub(crate) fn page<'a, K: Iterator<Item = &'a [u8]>>(
-        &self, floor: Basis, head: Basis, groups: impl IntoIterator<Item = (Basis, usize, K)>,
+        &self, floor: Basis, head: Basis, upper: Basis, groups: impl IntoIterator<Item = (Basis, usize, K)>,
     ) -> Result<StoreChangedKeys> {
         if self.after.incarnation() != head.incarnation() || self.after < floor {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The Store change cursor is below the retained floor"));
@@ -83,7 +87,7 @@ impl StoreChanges {
             effects_seen = effects_seen.saturating_add(effects);
         }
         if self.after_key.is_some() { return Err(invalid_continuation()); }
-        Ok(StoreChangedKeys::covered(self.through))
+        Ok(StoreChangedKeys::covered(upper.min(self.through)))
     }
 
     fn group<'a>(&self, version: Basis, keys: impl Iterator<Item = &'a [u8]>, after_key: Option<&[u8]>) -> Result<StoreChangedKeys> {
@@ -118,13 +122,13 @@ impl StoreChanges {
         } else {
             version
         };
-        Ok(StoreChangedKeys { keys, version: Some(version), covered_through, more_in_version: more })
+        Ok(StoreChangedKeys { keys, version: Some(version), covered_through, more_in_version: more, restored: None })
     }
 }
 
 impl StoreChangedKeys {
     fn covered(covered_through: Basis) -> Self {
-        Self { keys: Vec::new(), version: None, covered_through, more_in_version: false }
+        Self { keys: Vec::new(), version: None, covered_through, more_in_version: false, restored: None }
     }
 }
 

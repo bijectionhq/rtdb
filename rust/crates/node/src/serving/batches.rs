@@ -363,6 +363,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
+        use crate::serving::{StoreChanges, changed_store_keys, store_touches};
+        let (head, storage) = head_without_the_later_docs_file().await;
+        let restore = rtdb_index::fold_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let memory = MemoryBudget::new(1 << 20);
+        let mark = rtdb_index::fold_meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
+        let tip = head.cut().basis;
+        let at = |position| Basis::new(tip.incarnation(), position);
+
+        let touches = store_touches(&head, &storage, &memory, Recent::none(), at(2), tip).await.unwrap();
+        assert_eq!((touches.restored, touches.through), (Some(mark), at(2)),
+            "the record lies past the head, so the watch stays at the cap with the marker");
+        let below = store_touches(&head, &storage, &memory, Recent::none(), at(1), tip).await.unwrap();
+        assert_eq!((below.restored, below.through), (None, at(2)), "a watch from below the cap stops at the cap");
+
+        let ranges = || vec![rtdb_index::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+        let from_cap = StoreChanges::new(ranges(), at(2), tip, None, 10).unwrap();
+        let page = changed_store_keys(&head, &storage, &memory, Recent::none(), &from_cap, at(0)).await.unwrap();
+        assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)));
+        let from_below = StoreChanges::new(ranges(), at(1), tip, None, 10).unwrap();
+        let page = changed_store_keys(&head, &storage, &memory, Recent::none(), &from_below, at(0)).await.unwrap();
+        assert_eq!((page.restored, page.covered_through), (None, at(2)), "a changed-keys page from below the cap ends at the cap");
+    }
+
+    #[tokio::test]
     async fn applied_batches_are_read_without_opening_files_that_start_after_the_upper_bound() {
         let (head, storage) = head_without_the_later_docs_file().await;
         let batches = read(&head, &storage, &MemoryBudget::new(1 << 20), Recent::none(), &BTreeSet::from([docs()]), 0, 2).await.unwrap();

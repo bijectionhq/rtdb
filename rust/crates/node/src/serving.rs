@@ -140,6 +140,17 @@ pub struct StoreWatchResult {
     pub touched: Option<Basis>,
     pub through: Basis,
     pub matched_ranges: Vec<usize>,
+    /// The restore the watch's cursor crosses, reported ahead of any touch: every version after its cap up to its
+    /// record reads as never written. A cursor at the cap watches on without a rebuild.
+    pub restored: Option<RestoreMark>,
+}
+
+/// The store keys each batch of a feed's page touched, the position the page reads through, and the restore marker
+/// [`FoldMeta::feed_bound`] reports for it.
+pub(crate) struct StoreTouches {
+    pub index: StoreWatchIndex,
+    pub through: Basis,
+    pub restored: Option<RestoreMark>,
 }
 
 impl StoreWatch {
@@ -159,13 +170,24 @@ impl StoreWatch {
             store_watch_window::Cursor::Retained => (),
         }
         let Some(touch) = watches.first_touch(&self.ranges, after)? else {
-            return Ok(StoreWatchResult { touched: None, through, matched_ranges: Vec::new() });
+            return Ok(StoreWatchResult { touched: None, through, matched_ranges: Vec::new(), restored: None });
         };
         if !store_watch_window::admits_touch(after, through.position(), touch.position) {
             return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch touch is outside the inspected history"));
         }
         let touched = Basis::new(through.incarnation(), touch.position);
-        Ok(StoreWatchResult { touched: Some(touched), through: touched, matched_ranges: touch.matched_ranges })
+        Ok(StoreWatchResult { touched: Some(touched), through: touched, matched_ranges: touch.matched_ranges, restored: None })
+    }
+
+    /// The watch over one feed page: what [`StoreWatch::inspect`] finds in it, carrying the page's restore marker.
+    pub(crate) fn inspect_page(&self, touches: &StoreTouches, floor: Basis) -> Result<StoreWatchResult> {
+        let result = self.inspect(&touches.index, floor, touches.through)?;
+        Ok(StoreWatchResult { restored: touches.restored, ..result })
+    }
+
+    /// Whether the watch answers now rather than wait for another applied batch.
+    pub(crate) fn answers(result: &StoreWatchResult) -> bool {
+        result.touched.is_some() || result.restored.is_some()
     }
 }
 
@@ -779,13 +801,23 @@ impl StoreReads for WholeStore<'_> {
     }
 }
 
-/// The store keys each batch of `(after, through]` touched.
+/// The store keys each batch of `(after, through]` touched, read through the page [`FoldMeta::feed_bound`] allows: a
+/// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub(crate) async fn store_touches(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: batches::Recent<'_>, after: Basis, through: Basis,
-) -> Result<StoreWatchIndex> {
+) -> Result<StoreTouches> {
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
-    let batches = batches::read(head, storage, memory, recent, &store, after.position(), through.position()).await?;
-    Ok(batches::store_touches(&batches))
+    let bound = if after.position() <= through.position() {
+        head.meta.feed_bound(after.position(), through.position())?
+    } else {
+        rtdb_index::fold_meta::FeedBound { restored: None, through: through.position(), stop: None }
+    };
+    let batches = batches::read(head, storage, memory, recent, &store, after.position(), bound.through).await?;
+    Ok(StoreTouches {
+        index: batches::store_touches(&batches),
+        through: Basis::new(through.incarnation(), bound.through),
+        restored: bound.restored,
+    })
 }
 
 /// One page of the store keys changed in `(changes.after, changes.through]`, retained above `floor`.
@@ -796,8 +828,11 @@ pub(crate) async fn changed_store_keys(
     let through = head.cut().basis;
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
     let upper = changes.through().position().min(through.position());
-    let batches = batches::read(head, storage, memory, recent, &store, changes.after.position(), upper).await?;
-    changes.page(floor, through, batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys())))
+    let bound = head.meta.feed_bound(changes.after.position(), upper.max(changes.after.position()))?;
+    let batches = batches::read(head, storage, memory, recent, &store, changes.after.position(), bound.through).await?;
+    let groups = batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
+    let page = changes.page(floor, through, Basis::new(through.incarnation(), bound.through), groups)?;
+    Ok(StoreChangedKeys { restored: bound.restored, ..page })
 }
 
 /// Every version of the given entities visible at `at`, newest first per entity.
