@@ -365,7 +365,7 @@ impl TransactPipeline {
         let resolve = |request, head: &HeadState, position, timing| -> Result<std::result::Result<Staged, BTreeSet<ReadKey>>> {
             let input = Input { request, position, now, features, claims, authority: None, workload: None, funding: None,
                 timed_store: timing, derive_work_capacity };
-            match state::resolve(head, false, memory, reads, input)? {
+            match state::resolve(head, false, memory, self.durable.adapter_receipt_retention(), reads, input)? {
                 Resolved::NeedReads(keys) => Ok(Err(keys)),
                 Resolved::Answered(_) => Err(timed_store_refused()),
                 Resolved::Decided(prepared, write) => {
@@ -451,7 +451,7 @@ impl TransactPipeline {
         if timed_store.is_none() && funding.is_none() && workload.is_none() && request.validates_only() {
             // A validation answers at the durable head: never reveal an unacknowledged decision.
             let position = self.durable.cut().basis.position();
-            return match state::resolve(self.durable.head(), false, self.durable.memory(), reads, Input { position, ..input })? {
+            return match state::resolve(self.durable.head(), false, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
                 Resolved::Answered(receipt) => Ok(Decision::Answer(receipt)),
                 Resolved::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
                 Resolved::Decided(..) => Err(order_error("A validation cannot append")),
@@ -464,7 +464,7 @@ impl TransactPipeline {
         self.require_after_decided(frame.position)?;
         let position = frame.position;
         let head = self.speculative()?;
-        let (prepared, write) = match state::resolve(&head, false, self.durable.memory(), reads, Input { position, ..input })? {
+        let (prepared, write) = match state::resolve(&head, false, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
             Resolved::Decided(prepared, write) => (prepared, write),

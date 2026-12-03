@@ -75,6 +75,9 @@ pub struct DomainOptions {
     /// Each database's `MultiOptions::erase_ledger_bytes`, and the bound on what one job reads of a chain's ledgers;
     /// [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment names one.
     pub erase_ledger_bytes: u64,
+    /// Each database's `MultiOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
+    /// deployment names one.
+    pub adapter_receipt_retention: Duration,
 }
 
 /// Passive: the domain's collaborators, shared by every residence it opens.
@@ -193,6 +196,7 @@ impl DomainStorage {
             custody_keys: self.families.custody_keys(inc),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,
+            adapter_receipt_retention: self.options.adapter_receipt_retention,
         };
         let stream = Stream::new(inc, options.stream, Arc::clone(&self.options.journal_keys));
         MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock))

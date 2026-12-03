@@ -193,6 +193,10 @@ impl ExactQuorumMirror {
 
 pub use rtdb_index::fold_meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW};
 
+/// How long an adapter receipt answers a retry in a deployment that names none
+/// (`MultiOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
+pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPTER_RECEIPT_RETENTION;
+
 /// The erase backlog a deployment that names none runs with (`MultiOptions::erase_backlog`).
 pub const DEFAULT_ERASE_BACKLOG: usize = 64;
 
@@ -233,6 +237,9 @@ pub struct MultiOptions {
     /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
     /// erases, bring it back under.
     pub erase_ledger_bytes: u64,
+    /// How long an adapter receipt answers a retry, by the keeper-witnessed lower bound on now; the database's readable
+    /// history window caps it.
+    pub adapter_receipt_retention: Duration,
     /// The domain's units, which a writer seals through `sealing`.
     pub units: rtdb_storage::sealing::unit_store::UnitStore,
     /// The storage domain, whose objects the database's erase ledger is named under.
@@ -414,6 +421,7 @@ impl MultiDatabase {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             database: options.database, units: options.units.clone(),
+            adapter_receipt_retention: options.adapter_receipt_retention,
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;

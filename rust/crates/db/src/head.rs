@@ -258,6 +258,7 @@ mod tests {
         Catalogs {
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_types::LineageKeys::for_tests(),
+            adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             database: uuid::Uuid::from_u128(1),
             units: rtdb_storage::sealing::unit_store::UnitStore::new(Arc::new(MemoryStore::default()), rtdb_storage::sealing::keyrings::UnitKeyrings::in_memory()),
         }

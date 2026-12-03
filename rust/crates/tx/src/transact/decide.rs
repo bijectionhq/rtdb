@@ -13,7 +13,7 @@ pub(super) enum Decision {
     Append { position: u64, tx: ResolvedTransact, cut: Cut },
 }
 
-pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decision> {
+pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
     let Input { request, position, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
     view.meta().require_local_custody()?;
     validate_key(&request.key)?;
@@ -56,7 +56,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
             return Err(adapter_resolve::adapter_shape());
         }
         return adapter_resolve::resolve_adapter(view, request, principal, submit, stored.as_ref(), position, now,
-            request.canonical_request()?);
+            request.canonical_request()?, adapter_receipt_retention);
     }
     if let Some(stored) = &stored {
         stored.require_comparable_body()?;

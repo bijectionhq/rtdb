@@ -26,13 +26,13 @@ pub const COUNTER_CELL: &str = "n";
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
 
-/// How long an adapter receipt answers a retry, as the lifecycle's retry keys do, unless the history window is shorter.
+/// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do.
 pub const ADAPTER_RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
-/// The retention of an adapter receipt in a database keeping `history_window`: [`ADAPTER_RECEIPT_RETENTION`], bounded
-/// by the window, past which the guards a retry was judged under are no longer readable.
-pub fn adapter_receipt_retention(history_window: std::time::Duration) -> std::time::Duration {
-    ADAPTER_RECEIPT_RETENTION.min(history_window)
+/// The retention of an adapter receipt configured to `configured` in a database keeping `history_window`: bounded by the
+/// window, past which the guards a retry was judged under are no longer readable.
+pub fn adapter_receipt_retention(configured: std::time::Duration, history_window: std::time::Duration) -> std::time::Duration {
+    configured.min(history_window)
 }
 
 /// Whether a receipt, or a retry, stamped `time` has expired once the folded keeper-witnessed lower bound on now
@@ -95,9 +95,11 @@ struct ViewPredecessor {
 }
 
 impl ViewPredecessor {
-    fn read(view: &View<'_>, key: Vec<u8>, submit: &adapter::Submit, stored: Option<&StoredReceipt>) -> Result<Self> {
+    fn read(
+        view: &View<'_>, key: Vec<u8>, submit: &adapter::Submit, stored: Option<&StoredReceipt>, retention: std::time::Duration,
+    ) -> Result<Self> {
         let head = head(view);
-        let retention = adapter_receipt_retention(view.meta().readable_window());
+        let retention = adapter_receipt_retention(retention, view.meta().readable_window());
         let expired = |time: Timestamp| receipt_expired(time, retention, view.meta().witnessed_lo());
         let receipt = match stored {
             Some(stored) if expired(stored.receipt.system_time) => Some(RetainedReceipt::Expired),
@@ -252,7 +254,7 @@ fn answer(request: &Transact, cut: Cut, evidence: Evidence) -> Receipt {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_adapter(
     view: &View<'_>, request: &Transact, principal: &[u8; 32], submit: &adapter::Submit, stored: Option<&StoredReceipt>,
-    position: u64, now: Timestamp, canonical_request: CanonicalRequest,
+    position: u64, now: Timestamp, canonical_request: CanonicalRequest, receipt_retention: std::time::Duration,
 ) -> Result<Decision> {
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
         || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
@@ -261,7 +263,7 @@ pub(super) fn resolve_adapter(
         return Err(adapter_shape());
     }
     if view.pending { return Err(pending_error()); }
-    let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored)?;
+    let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
     let resolution = match adapter::resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS) {
         Ok(resolution) => resolution,
         Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),
@@ -501,8 +503,9 @@ mod tests {
     #[test]
     fn a_receipt_expires_once_the_witnessed_lower_bound_passes_its_retention() {
         let day = std::time::Duration::from_secs(24 * 3600);
-        assert_eq!(adapter_receipt_retention(day * 7), day);
-        assert_eq!(adapter_receipt_retention(day / 2), day / 2, "bounded by the history window");
+        assert_eq!(adapter_receipt_retention(day, day * 7), day);
+        assert_eq!(adapter_receipt_retention(day, day / 2), day / 2, "bounded by the history window");
+        assert_eq!(adapter_receipt_retention(day * 2, day * 7), day * 2, "a configured retention");
         let stamped = Timestamp(1_000);
         let micros = 3_600_000_000;
         let hour = std::time::Duration::from_secs(3600);

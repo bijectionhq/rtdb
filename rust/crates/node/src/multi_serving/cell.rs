@@ -52,6 +52,7 @@ impl TestCell {
             journal_keys: rtdb_db::KeyHomeJournalKeys::in_memory(),
             erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
+            adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options,

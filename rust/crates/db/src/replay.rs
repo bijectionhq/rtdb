@@ -90,6 +90,8 @@ pub(crate) struct Catalogs {
     pub(crate) database: uuid::Uuid,
     /// The units the database's objects are sealed as, with the keyrings that record their successors.
     pub(crate) units: rtdb_storage::sealing::unit_store::UnitStore,
+    /// How long the transaction state's adapter receipts answer a retry.
+    pub(crate) adapter_receipt_retention: std::time::Duration,
 }
 
 impl Catalogs {
@@ -255,7 +257,8 @@ impl Committed {
             offset: head.meta.edge().map_or(0, |edge| edge.predecessor.through.0),
         };
         Self {
-            transactions: TransactState::new(head, Arc::clone(&catalogs.memory)),
+            transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
+                .with_adapter_receipt_retention(catalogs.adapter_receipt_retention),
             floor,
             journal_floor: floor,
             head: Lsn(floor.0 - 1),

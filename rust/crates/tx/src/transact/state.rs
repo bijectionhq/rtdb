@@ -79,6 +79,8 @@ pub struct TransactState {
     pub(super) pending_erasure: Option<PendingErasure>,
     /// The notice the latest erase folded here owes, which its holder writes before it rotates.
     owed_notice: Option<OwedNotice>,
+    /// How long an adapter receipt answers a retry, before the readable history window caps it.
+    adapter_receipt_retention: std::time::Duration,
 }
 
 /// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
@@ -187,8 +189,19 @@ impl Rows for View<'_> {
 
 impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
-        Self { head, memory, pending: None, pending_erasure: None, owed_notice: None }
+        Self {
+            head, memory, pending: None, pending_erasure: None, owed_notice: None,
+            adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
+        }
     }
+
+    /// This state, keeping adapter receipts for `retention` instead of [`super::ADAPTER_RECEIPT_RETENTION`].
+    pub fn with_adapter_receipt_retention(mut self, retention: std::time::Duration) -> Self {
+        self.adapter_receipt_retention = retention;
+        self
+    }
+
+    pub fn adapter_receipt_retention(&self) -> std::time::Duration { self.adapter_receipt_retention }
 
     pub fn head(&self) -> &HeadState { &self.head }
 
@@ -255,7 +268,7 @@ impl TransactState {
     ) -> Result<Resolved> {
         let input = Input { request, position, now, features, claims, authority, workload: None, funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
-        resolve(&self.head, self.pending.is_some(), &self.memory, reads, input)
+        resolve(&self.head, self.pending.is_some(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
     /// The deadline the pending timed write must be witnessed before, when it is the one at `tx_lsn`.
@@ -591,11 +604,12 @@ pub(super) struct Input<'a> {
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
 /// key it missed instead of its outcome, whatever that outcome would have been.
 pub(super) fn resolve(
-    head: &HeadState, pending: bool, memory: &Arc<MemoryBudget>, set: &ReadSet, input: Input<'_>,
+    head: &HeadState, pending: bool, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
+    input: Input<'_>,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads, pending };
-    let result = super::decide::decide_request(&view, input);
+    let result = super::decide::decide_request(&view, input, adapter_receipt_retention);
     let misses = reads.misses();
     if !misses.is_empty() || matches!(&result, Err(error) if error.code == NEED_READS) {
         return Ok(Resolved::NeedReads(misses));
