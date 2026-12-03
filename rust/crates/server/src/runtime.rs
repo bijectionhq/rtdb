@@ -188,12 +188,14 @@ impl ServerDriver {
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
         let (resources, external_sources, mut registrations, placed_tls, installed_tls): (_, _, _, Option<Tls>, Option<Tls>) = match backend {
             Backend::Configured => {
-                let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics)?;
+                let keys = crate::resources::open_domain_key_service(&config).await?;
+                let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics, keys)?;
                 (resources, sources, registrations, None, None)
             }
             #[cfg(feature = "multi")]
             Backend::PlacedApplication(tls) => {
-                let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics)?;
+                let keys = crate::resources::open_domain_key_service(&config).await?;
+                let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics, keys)?;
                 (resources, sources, registrations, tls, None)
             }
             Backend::Installed { resources, tls } => {

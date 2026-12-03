@@ -579,15 +579,29 @@ fn configured_kafka_erasure_reaches_backend_resource_validation() {
 fn key_vaults_are_captured_from_the_startup_environment() {
     let environment = |name: &str| match name {
         "RTDB_CLASSIC_KEY_VAULT" => Some("/vaults/classic".into()),
-        "RTDB_V1_TOKEN_KEY_VAULT" => Some("/vaults/token".into()),
         "RTDB_V1_CHECKPOINT_KEY_VAULT" => Some("/vaults/checkpoint".into()),
         _ => None,
     };
-    let expected = KeyVaultSettings { classic: Some("/vaults/classic".into()), v1_token: Some("/vaults/token".into()), v1_checkpoint: Some("/vaults/checkpoint".into()) };
+    let expected = KeyVaultSettings { classic: Some("/vaults/classic".into()), v1_checkpoint: Some("/vaults/checkpoint".into()) };
     for ingest in [false, true] {
         assert_eq!(NodeConfiguration::from_yaml_with_environment("", &environment, ingest).unwrap().key_vaults, expected);
     }
     assert_eq!(decode("").unwrap().key_vaults, KeyVaultSettings::default());
+}
+
+#[test]
+fn checkpoint_generations_refuse_without_a_domain_key_service() {
+    let directory = tempfile::tempdir().unwrap();
+    let environment = |name: &str| (name == "RTDB_V1_CHECKPOINT_KEY_VAULT").then(|| directory.path().to_str().unwrap().to_owned());
+    let config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false).unwrap();
+    let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
+    let metrics = rtdb_metrics::Registry::new("fixture", std::sync::Arc::clone(&memory)).unwrap();
+    match rtdb_server::open_backend_resources(&config, &memory, &metrics) {
+        Err(error) => assert_eq!(error.code, "rtdb.server/key-vault"),
+        Ok(_) => panic!("checkpoint generations opened without a key service"),
+    }
+    let keys: std::sync::Arc<dyn rtdb_crypt::KeyService> = std::sync::Arc::new(rtdb_crypt::LocalKeyService::default());
+    assert!(rtdb_server::open_backend_resources_with_keys(&config, &memory, &metrics, Some(keys)).is_ok());
 }
 
 #[test]

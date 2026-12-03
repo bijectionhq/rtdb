@@ -7,13 +7,12 @@ pub use storage::domain_storage;
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_crypt::{BucketKeyService, Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
     use rtdb_db::{DomainOptions, DomainStorage, StampSource};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
     use rtdb_storage::{IoRegion, ObjectKey, cache::BufferPool};
     use rtdb_types::{Anomaly, MemoryBudget, Result, Timestamp};
 
-    use crate::config::{KeyServiceSettings, NodeConfiguration};
+    use crate::config::NodeConfiguration;
 
     const CLOCK_DRIFT_MICROS: i64 = 250_000;
     const LIMITS: Limits = Limits { unannounced_bytes: 256 << 20, l0_files_per_table: 16 };
@@ -35,11 +34,7 @@ mod storage {
         objects.prefix = settings.prefix.clone();
         objects.region = aws.region().map(|region| region.as_ref().to_owned());
         let store = objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?;
-        let keys = BucketKeyService::open(
-            domain.clone(),
-            medium(&aws, &settings.key_service, &settings.key_service.primary_bucket),
-            medium(&aws, &settings.key_service, &settings.key_service.replica_bucket),
-        ).await?;
+        let keys = crate::resources::domain_key_service(&aws, settings).await?;
         let limit = crate::cli::memory_limit(&|name| std::env::var(name).ok())?;
         let options = DomainOptions {
             drift_micros: CLOCK_DRIFT_MICROS,
@@ -54,12 +49,5 @@ mod storage {
             collection_grace: settings.collection_grace,
         };
         Ok(DomainStorage::new(domain, store, Arc::new(keys), options))
-    }
-
-    fn medium(aws: &aws_config::SdkConfig, keys: &KeyServiceSettings, bucket: &str) -> Medium {
-        Medium {
-            bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(aws), bucket)),
-            key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(aws), keys.kms_key_arn.clone())),
-        }
     }
 }

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
+use rtdb_crypt::KeyService;
 use rtdb_metrics::Registry;
 use rtdb_node::{ExternalSources, NativeResources};
 use rtdb_types::Result;
@@ -14,6 +15,14 @@ use crate::config::{NodeConfiguration, RemoteConfig};
 ///   Close the resource factory after its consumers and drivers join, including failed startup.
 /// - Errors: credential resolution and local disk-cache initialization can fail with a provider or configuration anomaly.
 pub fn open_backend_resources(config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>) -> Result<(NativeResources, ExternalSources, Vec<rtdb_metrics::MetricRegistration>)> {
+    open_backend_resources_with_keys(config, memory, metrics, None)
+}
+
+/// As [`open_backend_resources`], with `keys` holding token keys and, where `RTDB_V1_CHECKPOINT_KEY_VAULT` is set, the
+/// default database's checkpoint generation; [`open_domain_key_service`] opens it from `domainStorage`.
+pub fn open_backend_resources_with_keys(
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, keys: Option<Arc<dyn KeyService>>,
+) -> Result<(NativeResources, ExternalSources, Vec<rtdb_metrics::MetricRegistration>)> {
     let mut resources = NativeResources::default()
         .with_apple_sync(config.apple_sync)
         .with_checkpoint_segments(config.checkpoint_segments)
@@ -24,43 +33,26 @@ pub fn open_backend_resources(config: &NodeConfiguration, memory: &Arc<MemoryBud
     if let Some(vault) = &classic_vault {
         resources = resources.with_classic_key_vault(vault.clone());
     }
-    let token_vault = config.key_vaults.v1_token.as_deref();
-    if let Some(path) = token_vault {
-        use rtdb_node::Clock;
-        let kms = rtdb_crypt::FileKms::open(path, || rtdb_node::SystemClock.now().0)?;
-        resources = resources.with_token_kms(Arc::new(kms));
+    if let Some(keys) = &keys {
+        resources = resources.with_key_service(Arc::clone(keys));
     }
     let local_erasure = config.default_v1_serving && config.default_erasure.local;
     let kafka_erasure = config.default_erasure.kafka;
     let checkpoint_vault = config.key_vaults.v1_checkpoint.as_deref();
     if kafka_erasure && (!cfg!(feature = "kafka") || !config.default_v1_serving || classic_vault.is_none() || checkpoint_vault.is_none()) {
         return Err(rtdb_types::Anomaly::incorrect("rtdb.server/kafka-erasure",
-            "defaultKafkaErasure requires native Kafka, defaultV1Serving and both original key vaults"));
+            "defaultKafkaErasure requires native Kafka, defaultV1Serving, the classic key vault and the checkpoint directory"));
     }
     if let Some(path) = checkpoint_vault {
-        use rtdb_node::Clock;
+        let keys = keys.ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb.server/key-vault",
+            "Checkpoint generations live in the domainStorage key service, which this node does not configure"))?;
         if let Some(classic) = &classic_vault {
             classic.require_separate_path(path)?;
         }
-        if let Some(token) = token_vault {
-            let canonical = |path: &std::path::Path| {
-                path.canonicalize().map_err(|error|
-                    rtdb_types::Anomaly::incorrect("rtdb.server/key-vault", error.to_string()))
-            };
-            let token = canonical(token)?;
-            let checkpoint = canonical(path)?;
-            if token.starts_with(&checkpoint) || checkpoint.starts_with(&token) {
-                return Err(rtdb_types::Anomaly::incorrect(
-                    "rtdb.server/key-vault",
-                    "Checkpoint and token generation keys require separate vaults",
-                ));
-            }
-        }
-        let kms = rtdb_crypt::FileKms::open(path, || rtdb_node::SystemClock.now().0)?;
         resources = if local_erasure || kafka_erasure {
-            resources.with_default_erasure_checkpoint_kms(kms, local_erasure, kafka_erasure)
+            resources.with_default_erasure_checkpoint_keys(keys, path.to_owned(), local_erasure, kafka_erasure)
         } else {
-            resources.with_native_checkpoint_kms(Arc::new(kms))
+            resources.with_native_checkpoint_keys(keys)
         };
     }
     let mut sources = ExternalSources::new();
@@ -135,7 +127,37 @@ pub fn open_backend_resources(config: &NodeConfiguration, memory: &Arc<MemoryBud
     Ok((resources, sources, registrations))
 }
 
-pub(crate) use open_backend_resources as open;
+pub(crate) use open_backend_resources_with_keys as open;
+
+/// The key service of `config`'s storage domain, or `None` when it names none.
+pub async fn open_domain_key_service(config: &NodeConfiguration) -> Result<Option<Arc<dyn KeyService>>> {
+    match &config.domain_storage {
+        None => Ok(None),
+        #[cfg(feature = "s3")]
+        Some(settings) => {
+            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+            let keys: Arc<dyn KeyService> = Arc::new(domain_key_service(&aws, settings).await?);
+            Ok(Some(keys))
+        }
+        #[cfg(not(feature = "s3"))]
+        Some(_) => Err(rtdb_types::Anomaly::incorrect("rtdb.server/domain-storage", "domainStorage requires the s3 feature")),
+    }
+}
+
+/// Opens the domain's `BucketKeyService` on its two key buckets and its multi-Region KMS key.
+#[cfg(feature = "s3")]
+pub(crate) async fn domain_key_service(
+    aws: &aws_config::SdkConfig, settings: &crate::config::DomainStorageSettings,
+) -> Result<rtdb_crypt::BucketKeyService> {
+    use rtdb_crypt::{BucketKeyService, Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
+
+    let keys = &settings.key_service;
+    let medium = |bucket: &str| Medium {
+        bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(aws), bucket)),
+        key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(aws), keys.kms_key_arn.clone())),
+    };
+    BucketKeyService::open(settings.domain.clone(), medium(keys.primary_bucket.as_str()), medium(keys.replica_bucket.as_str())).await
+}
 
 fn disk_error(error: std::io::Error) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/disk-cache", error.to_string())
