@@ -1,13 +1,13 @@
 use std::{fs::File, io::{Read, Write}, path::Path, sync::Arc};
 use arrow_array::RecordBatch;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_format::{catalog::{BlockCatalog, TableBlock}, ipc::{self, ArrowFile, ArrowStream}};
+use rtdb_format::ipc::{self, ArrowFile, ArrowStream};
 use rtdb_types::{Anomaly, FloatComponent, FloatListSlice, ListKind, Result, StructFields};
 use serde_json::{Value, json};
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileKind { ArrowFile, ArrowStream, HashTrie, TableBlock, Block }
+pub enum FileKind { ArrowFile, ArrowStream, HashTrie }
 
 fn read_input(path: &Path, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, Vec<u8>)> {
     let input = File::open(path).map_err(invalid)?;
@@ -51,18 +51,6 @@ pub fn file(kind: FileKind, path: &Path, memory: &Arc<MemoryBudget>, output: &mu
             let _decoded = memory.reserve(bound(size, 128, 65_536)?)?;
             let trie = rtdb_format::memory_trie::decode(&bytes)?;
             write_json(output, &json!({ "log-limit": trie.log_limit, "page-limit": trie.page_limit, "root-path": trie.root_path, "tree": trie_node(&trie.root) }))?;
-            output.write_all(b"\n").map_err(invalid)
-        }
-        FileKind::TableBlock => {
-            let reservation = memory.reserve(bound(size, 256, 65_536)?)?;
-            let table = TableBlock::decode_reserved(&bytes, reservation)?;
-            write_json(output, &table_block(&table)?)?;
-            output.write_all(b"\n").map_err(invalid)
-        }
-        FileKind::Block => {
-            let reservation = memory.reserve(bound(size, 128, 65_536)?)?;
-            let block = BlockCatalog::decode_reserved(&bytes, reservation)?;
-            write_json(output, &block_catalog(&block))?;
             output.write_all(b"\n").map_err(invalid)
         }
     }
@@ -199,54 +187,6 @@ fn trie_node(node: &rtdb_trie::PersistedNode) -> Value {
             Value::Array(values)
         }
     }
-}
-fn block_catalog(block: &BlockCatalog) -> Value {
-    let block = block.as_proto();
-    json!({
-        "latest-completed-tx": block.latest_completed_tx.as_ref().map(|key| json!({"tx-id": key.tx_id, "system-time-micros": key.system_time})),
-        "latest-processed-msg-id": block.latest_processed_msg_id,
-        "table-names": block.tables.iter().map(|entry| format!("{}/{}", entry.schema_name(), entry.table_name())).collect::<Vec<_>>(),
-        "tables": block.tables.iter().map(|table| json!({"oid": table.oid, "schema-name": table.schema_name, "table-name": table.table_name, "slug": table.slug})).collect::<Vec<_>>(),
-        "secondary-dbs": block.secondary_databases.iter().map(|(name, config)| (name.clone(), database(config))).collect::<serde_json::Map<_, _>>(),
-        "boundary-replica-msg-id": block.boundary_replica_msg_id.filter(|position| *position >= 0),
-        "boundary-term-seq": block.boundary_term_seq.filter(|position| *position >= 0),
-        "relation-oid-order": block.relation_oid_order,
-        "term-id": block.term_id, "external-source-token": block.external_source_token,
-    })
-}
-fn database(config: &rtdb_format::database::proto::DatabaseConfig) -> Value {
-    use rtdb_format::database::proto::database_config::{Log, Storage};
-    let log = config.log.as_ref().map(|log| match log {
-        Log::InMemoryLog(log) => json!({"type": "memory", "epoch": log.epoch, "replay-buffer-size": log.replay_buffer_size}),
-        Log::LocalLog(log) => json!({"type": "local", "epoch": log.epoch, "path": log.path}),
-        Log::OtherLog(log) => json!({"type": log.type_url, "protobuf": log.value}),
-    });
-    let storage = config.storage.as_ref().map(|storage| match storage {
-        Storage::InMemoryStorage(storage) => json!({"type": "memory", "epoch": storage.epoch}),
-        Storage::LocalStorage(storage) => json!({"type": "local", "epoch": storage.epoch, "path": storage.path}),
-        Storage::RemoteStorage(storage) => json!({"type": "remote", "epoch": storage.epoch, "object-store": storage.object_store.as_ref().map(|store| json!({"type": store.type_url, "protobuf": store.value}))}),
-    });
-    json!({"log": log, "storage": storage, "mode": config.mode, "critical": config.critical, "partitions": config.partitions,
-        "external-source": config.external_source.as_ref().map(|source| json!({"type": source.type_url, "protobuf": source.value}))})
-}
-fn table_block(table: &TableBlock) -> Result<Value> {
-    let wire = table.as_proto();
-    let fields = table.column_types()?;
-    let hlls = table.column_hlls().into_iter().map(|(name, bytes)| {
-        let hll = rtdb_format::hll::Hll::from_bytes(bytes.to_vec())?;
-        Ok((name, json!({"register-bytes": bytes, "estimate": hll.estimate(), "estimate-bits": hll.estimate().to_bits()})))
-    }).collect::<Result<serde_json::Map<_, _>>>()?;
-    Ok(json!({"row-count": wire.row_count, "fields": fields, "hlls": hlls,
-        "partitions": wire.partitions.iter().map(|part| json!({"level": part.level, "recency-micros": part.recency, "part": part.part,
-            "tries": part.tries.iter().map(trie_details).collect::<Vec<_>>()})).collect::<Vec<_>>(),
-        "legacy-tries": wire.tries.iter().map(trie_details).collect::<Vec<_>>(), "arrow-schema-ipc": wire.arrow_schema}))
-}
-fn trie_details(trie: &rtdb_format::log::proto::TrieDetails) -> Value {
-    json!({"table-name": trie.table_name, "trie-key": trie.trie_key, "data-file-size": trie.data_file_size,
-        "state": trie.trie_state, "garbage-as-of": trie.garbage_as_of,
-        "trie-metadata": trie.trie_metadata.as_ref().map(|metadata| json!({"row-count": metadata.row_count,
-            "temporal": metadata.temporal_metadata.as_ref().map(|time| json!({"min-valid-from": time.min_valid_from, "max-valid-from": time.max_valid_from,
-                "min-valid-to": time.min_valid_to, "max-valid-to": time.max_valid_to, "min-system-from": time.min_system_from, "max-system-from": time.max_system_from}))}))})
 }
 fn write_json(output: &mut impl Write, value: &impl serde::Serialize) -> Result<()> { serde_json::to_writer(output, value).map_err(invalid) }
 fn bound(size: usize, factor: usize, extra: usize) -> Result<usize> { size.checked_mul(factor).and_then(|size| size.checked_add(extra)).ok_or_else(|| invalid("Inspection allocation exceeds addressable memory")) }

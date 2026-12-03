@@ -163,7 +163,7 @@ Concurrent operation therefore requires a log provider that supports multiple so
 
 Compaction breaks ties at the same IID, system time, and assertion position by scan precedence, followed by row ordinal and leaf visitation order.
 The pinned JVM command's inspected startup path creates no database compactor registrations, so this useful native command is an explicit behavioral difference awaiting runtime qualification.
-The `read-arrow-file`, `read-arrow-stream-file`, `read-hash-trie-file`, `read-table-block-file` and `read-block-file` commands decode local artifacts without opening a node.
+The `read-arrow-file`, `read-arrow-stream-file` and `read-hash-trie-file` commands decode local artifacts without opening a node.
 They accept a file path and an optional memory limit.
 Inspection uses typed JSON rather than the JVM commands' Clojure object pretty-print format; this is an intentional diagnostic-output difference.
 Arrow output contains the physical schema and positional typed values, preserving duplicate column names and floating-point bit patterns.

@@ -55,9 +55,6 @@ pub(crate) const DEFINITIONS: &[Definition] = &[
     definition!("xt", "metrics_counters", "name:s tags:tags count:f"),
     definition!("xt", "source_log_msgs", "msg_id:l log_offset:l log_timestamp:instant msg_type:s msg:s tx_ops:s?"),
     definition!("xt", "replica_log_msgs", "msg_id:l log_offset:l log_timestamp:instant msg_type:s msg:s"),
-    definition!("xt", "block_files", "block_idx:s tx_id:l? system_time:instant? latest_processed_msg_id:l table_names:s boundary_replica_msg_id:l? file_size:l"),
-    definition!("xt", "table_block_files", "table_name:s block_idx:s row_count:l fields:s hlls:s partition_count:i"),
-    definition!("xt", "table_block_file_tries", "table_name:s block_idx:s level:i recency:s? part:s trie_key:s data_file_size:l trie_state:s? row_count:l? temporal_metadata:s?"),
 ];
 
 pub(crate) fn definition(table: &TableRef) -> Option<&'static Definition> { DEFINITIONS.iter().find(|entry| entry.schema == table.schema && entry.name == table.table) }

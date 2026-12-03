@@ -11,8 +11,6 @@ pub type InspectionRow = StructFields<Value>;
 pub enum InspectionRequest {
     SourceLog { from: i64, to: i64, tx_ops: bool },
     ReplicaLog { from: i64, to: i64 },
-    BlockFiles { from: i64, to: i64 },
-    TableBlock { table: String, block: i64, tries: bool },
 }
 
 #[async_trait]

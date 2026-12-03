@@ -33,7 +33,7 @@ impl Constraints {
 }
 
 pub(crate) fn is_inspection(table: &TableRef) -> bool {
-    table.schema == "xt" && ["source_log_msgs", "replica_log_msgs", "block_files", "table_block_files", "table_block_file_tries"].contains(&table.table.as_str())
+    table.schema == "xt" && ["source_log_msgs", "replica_log_msgs"].contains(&table.table.as_str())
 }
 
 pub(crate) struct InspectionCursor {
@@ -49,7 +49,7 @@ pub(crate) struct InspectionCursor {
 impl InspectionCursor {
     pub async fn new(scan: Scan, execution: Execution, constraints: &Constraints) -> Result<Self> {
         let scope = execution.scope()?;
-        let mut request_reservation = execution.context.memory.reserve(256)?;
+        let request_reservation = execution.context.memory.reserve(256)?;
         let request = match scan.table.name.table.table.as_str() {
             "source_log_msgs" | "replica_log_msgs" => {
                 let (from, to) = range(&constraints.values(&scan, "msg_id", &execution, &scope).await?, integer)?
@@ -57,22 +57,7 @@ impl InspectionCursor {
                 if scan.table.name.table.table == "source_log_msgs" { InspectionRequest::SourceLog { from, to, tx_ops: scan.columns.iter().any(|field| field.name == "tx_ops") } }
                 else { InspectionRequest::ReplicaLog { from, to } }
             }
-            "block_files" => {
-                let (from, to) = range(&constraints.values(&scan, "block_idx", &execution, &scope).await?, lex_hex)?
-                    .ok_or_else(|| Anomaly::incorrect("xtdb/missing-block-idx-bounds", "Queries on xt.block_files require block_idx bounds (e.g. WHERE block_idx = '...' or WHERE block_idx BETWEEN '...' AND '...')"))?;
-                InspectionRequest::BlockFiles { from, to }
-            }
-            name => {
-                let table_values = constraints.values(&scan, "table_name", &execution, &scope).await?;
-                let block_values = constraints.values(&scan, "block_idx", &execution, &scope).await?;
-                let table = equality(&table_values);
-                let block = equality(&block_values);
-                let (Some(Value::Utf8(table)), Some(block)) = (table, block) else {
-                    return Err(Anomaly::incorrect("xtdb/missing-table-block-predicates", format!("Queries on xt.{name} require table_name = '...' AND block_idx = '...'")));
-                };
-                request_reservation = execution.context.memory.reserve(table.len().checked_add(256).ok_or_else(|| invalid("inspection-size", "Inspection request exceeds addressable memory"))?)?;
-                InspectionRequest::TableBlock { table: table.clone(), block: lex_hex(block)?, tries: name == "table_block_file_tries" }
-            }
+            name => return Err(invalid("inspection-table", format!("xt.{name} is not an inspection table"))),
         };
         Ok(Self { scan, execution, request: Some(request), _request_reservation: request_reservation, input: None, rows: VecDeque::new(), done: false })
     }
@@ -146,13 +131,7 @@ fn arrow_batch(batch: &OwnedBatch, projection: &[Field], memory: &Arc<MemoryBudg
 }
 
 fn flip(op: BinaryOp) -> BinaryOp { match op { BinaryOp::Lt => BinaryOp::Gt, BinaryOp::LtEq => BinaryOp::GtEq, BinaryOp::Gt => BinaryOp::Lt, BinaryOp::GtEq => BinaryOp::LtEq, op => op } }
-fn equality(values: &[(BinaryOp, Value)]) -> Option<&Value> { values.iter().find(|(op, value)| *op == BinaryOp::Eq && !matches!(value, Value::Null | Value::Undefined)).map(|(_, value)| value) }
 fn integer(value: &Value) -> Result<i64> { rtdb_expr::integer(value).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| invalid("inspection-bound", "Log bounds must be integers")) }
-fn lex_hex(value: &Value) -> Result<i64> {
-    let Value::Utf8(value) = value else { return Err(invalid("inspection-bound", "Block bounds must be lexicographic hexadecimal strings")); };
-    let body = value.get(1..).ok_or_else(|| invalid("inspection-bound", "Block bound has no hexadecimal body"))?;
-    i64::from_str_radix(body, 16).map_err(|_| invalid("inspection-bound", "Block bound has an invalid signed hexadecimal body"))
-}
 fn range(values: &[(BinaryOp, Value)], parse: impl Fn(&Value) -> Result<i64>) -> Result<Option<(i64, i64)>> {
     let mut lower = None;
     let mut upper = None;
@@ -229,8 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn block_tables_test_bounds_accept_reference_noncanonical_prefix_and_exclusive_comparisons() {
-        assert_eq!(range(&[(BinaryOp::GtEq, Value::Utf8("00".into())), (BinaryOp::LtEq, Value::Utf8("264".into()))], lex_hex).unwrap(), Some((0, 101)));
+    fn log_bounds_accept_exclusive_comparisons() {
         assert_eq!(range(&[(BinaryOp::Gt, Value::I64(10)), (BinaryOp::Lt, Value::I64(20))], integer).unwrap(), Some((11, 20)));
         assert_eq!(range(&[(BinaryOp::Gt, Value::I64(10))], integer).unwrap(), None);
         assert_eq!(range(&[(BinaryOp::Eq, Value::Null)], integer).unwrap(), None);

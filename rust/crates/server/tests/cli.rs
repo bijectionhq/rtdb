@@ -244,7 +244,7 @@ fn password_algorithms_conflict_and_missing_input_is_reported_without_echoing_it
 
 #[test]
 fn inspection_commands_require_a_path_and_accept_memory_limits() {
-    for command in ["read-arrow-file", "read-arrow-stream-file", "read-hash-trie-file", "read-table-block-file", "read-block-file"] {
+    for command in ["read-arrow-file", "read-arrow-stream-file", "read-hash-trie-file"] {
         let Command::Inspect { path, allocation_limit_bytes, .. } = parse(&[command, "input.bin", "--memory-limit", "1000000"]) else { panic!("expected inspection") };
         assert_eq!(path.to_str(), Some("input.bin"));
         assert_eq!(allocation_limit_bytes, 1000000);

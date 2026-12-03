@@ -26,8 +26,6 @@ pub(crate) async fn open(database: Arc<Database>, request: InspectionRequest, me
     let input = match request {
         InspectionRequest::SourceLog { from, to, tx_ops } => Input::Log { range: database.logs.source_range(SourcePosition(from), SourcePosition(to)).await?, source: true, tx_ops },
         InspectionRequest::ReplicaLog { from, to } => Input::Log { range: database.logs.replica_range(ReplicaPosition(from), ReplicaPosition(to)).await?, source: false, tx_ops: false },
-        InspectionRequest::BlockFiles { .. } | InspectionRequest::TableBlock { .. } => return Err(Anomaly::unsupported(
-            "rtdb/block-inspection-retired", "Block files were retired with the block catalog")),
     };
     Ok(Box::new(Inspection { database, memory, input }))
 }

@@ -322,7 +322,7 @@ Catalog schema enumeration and parser metadata allocations remain within the res
 
 Inspection scans extract literal or positional-parameter bounds from conjunctions of comparisons and retain the ordinary row filter.
 Direct-column projections translate bound column identities through aliases.
-Log tables require both `msg_id` bounds, `xt.block_files` requires both `block_idx` bounds, and table-block tables require equality predicates on `table_name` and `block_idx`.
+Log tables require both `msg_id` bounds.
 The runtime supplies passive finite cursors; each returned page owns its reservation, and projection acquires its own reservation before cloning selected values.
 `QueryCursor::from_rows` adopts pre-reserved scalar rows for shared SHOW execution and validates the complete retained row capacity before publishing the cursor.
 
