@@ -329,7 +329,7 @@ verification/lean/CheckpointDiscovery.lean	-	lean	retire	r-w9-retire-docs	RTDB k
 verification/lean/CheckpointMetadataRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
 verification/lean/CheckpointReplayClosure.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
 verification/lean/CheckpointSourceHandoff.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
-verification/lean/CheckpointTableManifest.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
+verification/lean/CheckpointTableManifest.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	retired
 verification/lean/Compaction.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	retired
 verification/lean/CompactionIntervals.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	retired
 verification/lean/CompactionMerge.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active

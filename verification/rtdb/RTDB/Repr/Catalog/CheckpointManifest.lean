@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/CheckpointTableManifest.lean` | `RTDB.CheckpointTableManifest.<name>` → `RTDB.Repr.Catalog.CheckpointManifest.<name>` for each theorem below. |
+| Legacy checkpoint manifest study | `RTDB.CheckpointTableManifest.<name>` → `RTDB.Repr.Catalog.CheckpointManifest.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Catalog.CheckpointManifest
