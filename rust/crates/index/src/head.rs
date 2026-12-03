@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_storage::ObjectStore;
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{Incarnation, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{Incarnation, ObjectRef, Pos}, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -51,6 +51,17 @@ impl HeadState {
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live));
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta })
     }
+
+    /// The head of an announced image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
+    pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex) -> Result<Self> {
+        let catalog = BoundedCatalog::install(root, store, cache).await?;
+        let meta = catalog.fold_meta()?
+            .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
+        Self::from_parts(catalog, Arc::new(meta), live)
+    }
+
+    /// The catalog image a flush writes and announces: the folded catalog recording this head's fold metadata.
+    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog.with_fold_meta(&self.meta) }
 
     pub fn cut(&self) -> Cut { self.meta.head() }
 
@@ -204,11 +215,15 @@ mod tests {
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let delta = both.catalog.write_delta(&empty(&store).catalog).unwrap();
+        let bare = both.catalog.write_delta(&empty(&store).catalog).unwrap();
+        for (name, bytes) in &bare.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
+        assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(1 << 20), LiveIndex::new(None, TrieConfig::default())).await.is_err(),
+            "an image without fold metadata cannot be resumed");
+        let delta = both.image().unwrap().write_delta(&empty(&store).catalog).unwrap();
         for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
-        let installed = BoundedCatalog::install(delta.root().unwrap(), &store, PageCache::new(1 << 20)).await.unwrap();
 
-        let head = HeadState::from_parts(installed, Arc::clone(&both.meta), LiveIndex::new(None, TrieConfig::default())).unwrap();
+        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(1 << 20), LiveIndex::new(None, TrieConfig::default())).await.unwrap();
+        assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
         assert!(head.snapshot.trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
         let resident = head.make_resident(&[docs()]).await.unwrap();
         assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1);

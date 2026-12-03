@@ -12,12 +12,13 @@ use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
+use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
 use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_trie::metadata::{ClassMask, FileMeta, select_point};
 use rtdb_types::{
-    Anomaly, Iid, Result, TableRef,
-    kernel::{Digest, Incarnation, ObjectName, ObjectRef, Pos},
+    Anomaly, Iid, Result, TableRef, Timestamp,
+    kernel::{Coord, Digest, Incarnation, KeyName, ObjectName, ObjectRef, Pos, Src},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -48,14 +49,44 @@ impl CatalogDelta {
     pub fn root(&self) -> Option<ObjectRef> { self.pages.last().map(|(name, _)| ObjectRef { name: *name, digest: self.top }) }
 }
 
-/// Fold metadata the top page carries beside the per-table catalog.
+/// Fold metadata the top page carries beside the per-table catalog, and which `σ_cat` binds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoldImage {
+    /// The position of the last source batch folded.
     pub intake_hw: u64,
     pub history_floor: u64,
+    /// The system time of the last source batch folded.
     pub t_through: i64,
-    pub armed: Vec<Vec<u8>>,
+    /// The high-water coordinate `(t, ord)` of each external intake source, by its id.
+    pub external_intake: BTreeMap<String, (i64, u64)>,
+    /// The reference digest of each armed key, by `(domain, generation)`.
+    pub armed: BTreeMap<(Digest, u64), Digest>,
 }
+
+impl FoldImage {
+    /// The intake high-water marks: the source's at `(t_through, intake_hw)`, then each external source's.
+    pub fn intake(&self) -> Watermarks {
+        let source = (Src::Source, Coord { t: Timestamp(self.t_through), ord: self.intake_hw });
+        let external = self.external_intake.iter()
+            .map(|(id, (t, ord))| (Src::External(id.clone()), Coord { t: Timestamp(*t), ord: *ord }));
+        Watermarks::from_checkpoint(std::iter::once(source).chain(external).collect())
+    }
+
+    pub fn armed_keys(&self) -> BTreeMap<KeyName, Digest> {
+        self.armed.iter().map(|((domain, generation), reference)| (KeyName { domain: Incarnation(*domain), generation: *generation }, *reference))
+            .collect()
+    }
+}
+
+/// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
+#[derive(Clone, Debug, Default)]
+struct MetaImage {
+    bytes: Arc<Vec<u8>>,
+    pages: Vec<PageRef>,
+}
+
+const INLINE_META_BYTES: usize = if cfg!(test) { 16 } else { 64 << 10 };
+const META_PAGE_BYTES: usize = if cfg!(test) { 32 } else { 256 << 10 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PageRef { name: ObjectName, digest: Digest }
@@ -102,7 +133,7 @@ pub struct BoundedCatalog {
     at: Pos,
     next_page: u64,
     fold: FoldImage,
-    fold_meta: Arc<Vec<u8>>,
+    fold_meta: MetaImage,
     schema: Arc<TableCatalog>,
     tables: OrdMap<TableRef, TableSlot>,
     cache: Arc<PageCache>,
@@ -133,7 +164,7 @@ impl TableTries {
 
 impl BoundedCatalog {
     pub fn empty(incarnation: Incarnation, schema: TableCatalog, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> Self {
-        Self { store: PageStore(Arc::clone(store)), incarnation, at: Pos(0), next_page: 0, fold: FoldImage::default(), fold_meta: Arc::default(),
+        Self { store: PageStore(Arc::clone(store)), incarnation, at: Pos(0), next_page: 0, fold: FoldImage::default(), fold_meta: MetaImage::default(),
             schema: Arc::new(schema), tables: OrdMap::new(), cache }
     }
 
@@ -154,8 +185,20 @@ impl BoundedCatalog {
             };
             (wire.table, TableSlot { scalars, page: wire.page.into_ref(), body: None })
         }).collect();
+        let fold_meta = match top.fold_meta {
+            TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Vec::new() },
+            TopMeta::Paged(pages) => {
+                let pages: Vec<PageRef> = pages.into_iter().map(WireRef::into_ref).collect();
+                let mut bytes = Vec::new();
+                for page in &pages {
+                    let MetaPage { bytes: chunk } = decode(&fetch(store, *page).await?)?;
+                    bytes.extend_from_slice(&chunk);
+                }
+                MetaImage { bytes: Arc::new(bytes), pages }
+            }
+        };
         Ok(Self { store: PageStore(Arc::clone(store)), incarnation: root.name.incarnation, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
-            fold_meta: Arc::new(top.fold_meta), schema: Arc::new(schema), tables, cache })
+            fold_meta, schema: Arc::new(schema), tables, cache })
     }
 
     pub fn incarnation(&self) -> Incarnation { self.incarnation }
@@ -175,14 +218,30 @@ impl BoundedCatalog {
 
     pub fn with_fold(&self, fold: FoldImage) -> Self { Self { fold, ..self.clone() } }
     pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self { Self { schema, ..self.clone() } }
+    /// The catalog recording `meta` as its fold metadata; past `INLINE_META_BYTES` it is written as pages under the top page.
     pub fn with_fold_meta(&self, meta: &FoldMeta) -> Result<Self> {
         let bytes = bincode::serialize(meta).map_err(|error| Anomaly::fault("rtdb.catalog/fold-meta", error.to_string()))?;
-        Ok(Self { fold_meta: Arc::new(bytes), ..self.clone() })
+        if *self.fold_meta.bytes == bytes { return Ok(self.clone()); }
+        let mut next = self.clone();
+        let pages = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
+            bytes.chunks(META_PAGE_BYTES).map(|chunk| next.name_page(&MetaPage { bytes: chunk.to_vec() })).collect()
+        };
+        next.fold_meta = MetaImage { bytes: Arc::new(bytes), pages };
+        Ok(next)
     }
     /// The fold metadata of the installed image, if one was recorded.
     pub fn fold_meta(&self) -> Result<Option<FoldMeta>> {
-        if self.fold_meta.is_empty() { return Ok(None); }
-        bincode::deserialize(&self.fold_meta).map(Some).map_err(|error| corrupt(error.to_string()))
+        if self.fold_meta.bytes.is_empty() { return Ok(None); }
+        bincode::deserialize(&self.fold_meta.bytes).map(Some).map_err(|error| corrupt(error.to_string()))
+    }
+
+    /// `σ_cat`: what an `Announce` names as `fold`, binding the top page with the intake high-water marks, the history
+    /// floor and the armed keys the top page carries, so replay to the same position reproduces it.
+    pub fn fold_digest(&self) -> Digest {
+        sigma_cat(&CatalogMetadata {
+            catalog: self.top_digest(), intake: &self.fold.intake(), history_floor: Pos(self.fold.history_floor),
+            armed: &self.fold.armed_keys(),
+        })
     }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
@@ -278,6 +337,9 @@ impl BoundedCatalog {
             }
             pages.push((slot.page.name, encode(&TablePage::of(&body.leaves))?));
         }
+        for (chunk, page) in self.fold_meta.bytes.chunks(META_PAGE_BYTES).zip(&self.fold_meta.pages).filter(|(_, page)| fresh(page)) {
+            pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));
+        }
         let (top, digest) = self.top_page()?;
         pages.push((self.top_name(), top));
         Ok(CatalogDelta { pages, top: digest })
@@ -291,7 +353,9 @@ impl BoundedCatalog {
     fn top_page(&self) -> Result<(Bytes, Digest)> {
         let top = TopPage {
             format: PAGE_FORMAT, incarnation: self.incarnation.0, at: self.at.0, next_page: self.next_page,
-            fold: self.fold.clone(), fold_meta: self.fold_meta.as_ref().clone(),
+            fold: self.fold.clone(),
+            fold_meta: if self.fold_meta.pages.is_empty() { TopMeta::Inline(self.fold_meta.bytes.as_ref().clone()) }
+                else { TopMeta::Paged(self.fold_meta.pages.iter().copied().map(WireRef::of).collect()) },
             entries: self.schema.entries().map(|entry| (entry.oid, entry.table.clone(), entry.slug.as_str().to_owned())).collect(),
             stats: self.schema.tables().iter().map(|(table, meta)| (table.clone(), meta.clone())).collect(),
             tables: self.tables.iter().map(|(table, slot)| TopTable {
@@ -470,11 +534,17 @@ struct TopPage {
     at: u64,
     next_page: u64,
     fold: FoldImage,
-    fold_meta: Vec<u8>,
+    fold_meta: TopMeta,
     entries: Vec<(u32, TableRef, String)>,
     stats: Vec<(TableRef, TableMeta)>,
     tables: Vec<TopTable>,
 }
+
+#[derive(Serialize, Deserialize)]
+enum TopMeta { Inline(Vec<u8>), Paged(Vec<WireRef>) }
+
+#[derive(Serialize, Deserialize)]
+struct MetaPage { bytes: Vec<u8> }
 
 #[derive(Serialize, Deserialize)]
 struct TablePage { leaves: Vec<(Vec<u8>, WireRef)> }
@@ -607,5 +677,29 @@ mod tests {
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let refused = catalog.step(Pos(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
         assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(output(100).name)));
+    }
+
+    #[tokio::test]
+    async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let meta = FoldMeta::new([1; 16]);
+        let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
+            armed: BTreeMap::from([(([9; 32], 1), [8; 32])]) };
+        let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush(0, 1, 100)).unwrap()
+            .with_fold(fold).with_fold_meta(&meta).unwrap();
+        assert!(first.fold_meta.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
+        assert_eq!(first.with_fold_meta(&meta).unwrap().write_delta(&first).unwrap().pages.len(), 1,
+            "recording the same metadata again writes only the top page");
+        let root = written(&first, &empty, &store).await;
+
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        assert_eq!(bincode::serialize(&installed.fold_meta().unwrap().unwrap()).unwrap(), bincode::serialize(&meta).unwrap());
+        assert_eq!(installed.fold(), first.fold());
+        assert_eq!(installed.fold_digest(), first.fold_digest(), "replay to the same image reproduces sigma_cat");
+        assert_ne!(first.fold_digest(), first.top_digest());
+        let raised = first.with_fold(FoldImage { history_floor: 1, ..first.fold().clone() });
+        assert_ne!(raised.fold_digest(), first.fold_digest());
     }
 }

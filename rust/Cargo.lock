@@ -5161,6 +5161,7 @@ dependencies = [
  "imbl",
  "parking_lot",
  "rtdb-columnar",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-storage",
  "rtdb-temporal",
