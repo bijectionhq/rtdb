@@ -793,6 +793,7 @@ verification/rtdb/evidence/W2-fact-history-retirement.md	r-w2-replication
 verification/rtdb/evidence/W2-ordinary-frame-buffer.md	r-w2-replication
 verification/rtdb/evidence/W2-stored-append-receipts.md	r-w2-replication
 verification/rtdb/evidence/W2-chained-buffer-offload.md	r-w2-replication
+verification/rtdb/evidence/W2-publication-keyring-format-landed.md	r-w2-replication
 verification/rtdb/evidence/W2-publication-owned-projection.md	r-w2-replication
 verification/rtdb/evidence/W2-publication-seal-shape.md	r-w2-replication
 verification/rtdb/evidence/W2-postgres-resume-transport.md	r-w2-replication
