@@ -66,6 +66,8 @@ impl Read {
 
     pub fn into_snapshot(self) -> Snapshot { self.head.snapshot }
 
+    pub fn into_head(self) -> HeadState { self.head }
+
     pub fn meta(&self) -> &Arc<FoldMeta> { &self.head.meta }
 
     /// The tables live at the cut, with their definitions then.

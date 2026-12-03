@@ -204,8 +204,7 @@ impl TransactPipeline {
     /// The head a decision of `request` reads at: a validation answers at the durable head and
     /// never reveals an unacknowledged decision; everything else decides at the speculative head.
     pub fn read_head(&self, request: &Transact) -> Result<HeadState> {
-        let head = if request.validates_only() { self.durable.head().clone() } else { self.speculative()? };
-        Ok(head.with_lineage_erasures(Arc::clone(&self.erasures)))
+        if request.validates_only() { self.durable_read() } else { self.speculative() }
     }
 
     /// The first-round keys of `request`; see [`TransactState::read_keys`].
@@ -213,11 +212,22 @@ impl TransactPipeline {
         state::read_keys(&self.meta, self.durable.head().snapshot.lineage_keys(), request, authority)
     }
 
+    /// The durable head under this pipeline's lineage erasures, the root every decision reads through the read law.
+    fn root(&self) -> HeadState { self.durable.head().with_lineage_erasures(Arc::clone(&self.erasures)) }
+
+    /// The durable head through the read law: what a validation and a maintenance decision read.
+    fn durable_read(&self) -> Result<HeadState> {
+        let root = self.root();
+        Ok(rtdb_index::read::read(&root, None, root.cut())?.into_head())
+    }
+
+    /// The durable root and the staged suffix above it through the read law: what a decision reads.
     fn speculative(&self) -> Result<HeadState> {
-        let head = self.durable.head();
-        if self.staged.is_empty() { return Ok(head.clone()); }
+        if self.staged.is_empty() { return self.durable_read(); }
+        let root = self.root();
         let staged = self.staged.iter().map(|(_, write)| Arc::clone(write)).collect::<Vec<_>>();
-        Ok(HeadState { snapshot: head.snapshot.with_staged(&staged)?, catalog: Arc::clone(&head.catalog), meta: Arc::clone(&self.meta) })
+        let suffix = rtdb_index::read::Suffix { writes: &staged, meta: &self.meta };
+        Ok(rtdb_index::read::read(&root, Some(suffix), root.cut())?.into_head())
     }
 
     pub fn next_closure_scan_route(&self, reads: &ReadSet, after: Option<ClosureRoute>) -> Result<Lookup<Option<ClosureRoute>>> {
@@ -240,7 +250,7 @@ impl TransactPipeline {
             return Ok(None);
         }
         self.require_after_decided(position)?;
-        let head = self.durable.head().clone();
+        let head = self.durable_read()?;
         let set = reads;
         let reads = db_writer::Reads::new(set, &head);
         let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
@@ -380,7 +390,7 @@ impl TransactPipeline {
                 }
             }
         };
-        let durable = self.durable.head();
+        let durable = &self.durable_read()?;
         let (companion_decision, prepared, write) = match resolve(companion, durable, position, None)? {
             Ok(staged) => staged,
             Err(keys) => return Ok((Decision::NeedReads(keys.clone()), Decision::NeedReads(keys))),
@@ -394,11 +404,9 @@ impl TransactPipeline {
         {
             return Err(timed_store_shape());
         }
-        let after = HeadState {
-            snapshot: durable.snapshot.with_staged(std::slice::from_ref(&write))?,
-            catalog: Arc::clone(&durable.catalog),
-            meta: Arc::clone(&prepared.meta),
-        };
+        let root = self.root();
+        let suffix = rtdb_index::read::Suffix { writes: std::slice::from_ref(&write), meta: &prepared.meta };
+        let after = rtdb_index::read::read(&root, Some(suffix), root.cut())?.into_head();
         let effect_position = position.checked_add(1).ok_or_else(exhausted)?;
         let effect_decision = match resolve(effect, &after, effect_position, Some(cutoff.into()))? {
             Ok((decision, _, _)) => decision,
@@ -451,7 +459,7 @@ impl TransactPipeline {
         if timed_store.is_none() && funding.is_none() && workload.is_none() && request.validates_only() {
             // A validation answers at the durable head: never reveal an unacknowledged decision.
             let position = self.durable.cut().basis.position();
-            return match state::resolve(self.durable.head(), false, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
+            return match state::resolve(&self.durable_read()?, false, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
                 Resolved::Answered(receipt) => Ok(Decision::Answer(receipt)),
                 Resolved::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
                 Resolved::Decided(..) => Err(order_error("A validation cannot append")),
@@ -893,6 +901,24 @@ mod reclaim_tests {
         let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
         assert_eq!(rtdb_index::fold_meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
             "the group's count is read back from its row");
+    }
+
+    #[tokio::test]
+    async fn a_put_if_absent_ignores_an_erased_entity() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let put = |key: &[u8]| transact(key, vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: true }]);
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(1), &put(b"first")).await.unwrap(), Decision::Append { position: 1, .. }));
+        pipeline.acknowledge(1).unwrap();
+        assert_eq!(decide_at(&mut pipeline, &store, Frame::at(2), &put(b"again")).await.unwrap_err().code, "rtdb/already-present");
+        let iid = pipeline.durable().head().snapshot.iids(&seats()).of(&EntityId::Integer(1));
+        let mut erased = rtdb_index::LineageErasures::default();
+        erased.add(&rtdb_index::footprint::ErasedSubjects {
+            t_e: pipeline.durable().cut().system_time, tables: BTreeMap::from([(seats(), BTreeSet::from([iid]))]),
+        });
+        pipeline.set_lineage_erasures(Arc::new(erased));
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(2), &put(b"erased")).await.unwrap(), Decision::Append { position: 2, .. }),
+            "the resolver reads the erased seat as absent");
     }
 
     #[test]
