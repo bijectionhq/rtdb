@@ -3,7 +3,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_crypt::{
-    Context, Generation, Kms, SealedRecord, open, seal_record, sealed_record_size_bound,
+    Context, Generation, KeyService, Kms, SealedRecord, ServiceGeneration, open, seal_record,
+    seal_with_service, sealed_record_size_bound, sealed_service_record_size_bound,
     stored_frame_digest,
 };
 use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
@@ -38,6 +39,26 @@ pub(crate) async fn seal_kafka_frame(
         sealed_record_size_bound(kms, length)
     })?;
     let sealed = seal_record(kms, generation, context(header.coordinate), &prepared.input).await?;
+    prepared.finish(sealed)
+}
+
+pub(crate) async fn seal_service_frame(
+    keys: &dyn KeyService,
+    generation: ServiceGeneration,
+    header: SealHeader,
+    payload: &[u8],
+    memory: &Arc<MemoryBudget>,
+) -> Result<SealedKafkaFrame> {
+    let prepared = PreparedSeal::new(header, payload, memory, |length| {
+        sealed_service_record_size_bound(keys, length)
+    })?;
+    let sealed = seal_with_service(
+        keys,
+        generation,
+        context(header.coordinate),
+        &prepared.input,
+    )
+    .await?;
     prepared.finish(sealed)
 }
 
@@ -204,11 +225,62 @@ fn too_large() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_crypt::LocalKms;
+    use rtdb_crypt::{LocalKeyService, LocalKms, open_in_generation};
     use rtdb_storage::log::LogOffset;
-    use rtdb_types::Timestamp;
+    use rtdb_types::{Timestamp, kernel::Incarnation};
 
     use super::*;
+
+    #[tokio::test]
+    async fn seal_service_binds_source_and_replica_frames_to_the_full_generation() {
+        let keys = LocalKeyService::default();
+        let generation = ServiceGeneration {
+            domain: Incarnation([3; 32]),
+            generation: 1,
+        };
+        let mut foreign = generation;
+        foreign.domain.0[0] ^= 0x80;
+        keys.create(generation).await.unwrap();
+        keys.create(foreign).await.unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        for coordinate in [
+            SealCoordinate::Source { admission: [4; 16] },
+            SealCoordinate::Replica {
+                term: 1,
+                sequence: 3,
+            },
+            SealCoordinate::Barrier {
+                term: 1,
+                nonce: [5; 16],
+            },
+            SealCoordinate::Lineage,
+        ] {
+            let header = SealHeader {
+                stream: [2; 32],
+                coordinate,
+            };
+            let frame = seal_service_frame(&keys, generation, header, b"record", &memory)
+                .await
+                .unwrap();
+            assert_eq!(frame.digest(), stored_frame_digest(frame.bytes()));
+            let (decoded, envelope) = SealHeader::decode(header.stream, frame.bytes()).unwrap();
+            assert_eq!(decoded, header);
+            let plaintext = open_in_generation(&keys, generation, context(coordinate), envelope)
+                .await
+                .unwrap();
+            assert_eq!(plaintext.generation, generation);
+            assert_eq!(
+                decoded.authenticated_payload(&plaintext.bytes).unwrap(),
+                b"record"
+            );
+            assert!(
+                open_in_generation(&keys, foreign, context(coordinate), envelope)
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[tokio::test]
     async fn seal_binds_kafka_replay_to_its_stream_and_authenticated_role() {
