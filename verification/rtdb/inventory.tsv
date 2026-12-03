@@ -1162,12 +1162,12 @@ verification/verus/catalog_reclamation/laws.rs	-	verus	merge	r-w3-reclaim	reclai
 verification/verus/catalog_reclamation/laws.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/catalog_reclamation/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/catalog_reclamation/proof.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/verus/ceiling/area.json	-	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/ceiling/area.json	ceiling	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/ceiling/laws.rs	-	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/ceiling/laws.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/ceiling/proof.rs	-	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/ceiling/proof.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
+verification/verus/ceiling/area.json	-	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
+verification/verus/ceiling/area.json	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
+verification/verus/ceiling/laws.rs	-	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
+verification/verus/ceiling/laws.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
+verification/verus/ceiling/proof.rs	-	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
+verification/verus/ceiling/proof.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 verification/verus/certified_checkpoint/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/certified_checkpoint/area.json	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/certified_checkpoint/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
