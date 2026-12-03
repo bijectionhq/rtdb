@@ -134,7 +134,10 @@ On the keeper's clock, after a forget returns a previously issued lease expires 
 With a 30-second local lease, 1,000 ppm rate error and microsecond sample truncation, the system law gives a sufficient shared elapsed bound of 30,030,032 microseconds from the forget return.
 Applying that bound requires checking the lease at each use and excluding issuance for the forgotten key. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Forget-relative elapsed bound]
 For any deployment serving epoch-key records, the release gate has to preserve the original key identity through settlement and reopen while another cell's epoch remains live. link:https://github.com/bijectionhq/logkeeper/commit/182ff4f5b28f64be591b980c95967235e13de0c7[Keeper key home] · link:https://github.com/bijectionhq/logkeeper/commit/71dd973f089039c9ea52abdb2b5629683397c2b8[Cell and pool scope] · link:https://github.com/bijectionhq/logkeeper/commit/b87a2f904c37d713f5c570756717265c8f25f840[Forget-relative lease check]
-The newer Terraform deployment grants segment-key operations to node roles and gives keeper roles ciphertext storage and hint access.
+The newer Terraform deployment grants segment-key operations to node roles and removes key-home and KMS access from keeper roles.
+Upstream Logkeeper seals each payload on append, binding the segment, position and masking class.
+Dropping a fenced, displaced segment requires a verified checkpoint covering its end, then deletes the key before asking keepers to remove the ciphertext. link:https://github.com/bijectionhq/logkeeper/commit/d23ae83039587ff353679a841acce0c4ff3ba08d[Segment-key implementation]
+RTDB's `5645e66c` pin precedes that implementation.
 The segment-key release gate needs the native writer and reader on that identity, and a drop that removes both wrapped copies and drains every opened copy within the declared bound. link:https://github.com/bijectionhq/rtdb/commit/ca78bd32db7c5153f6870780b22c7d72f3cad94f[Segment-key deployment]
 Default-mode physical erasure requires sealed log frames.
 Disposal applies the corresponding bound to the whole database id, accounting for keys retained by sharing forks.

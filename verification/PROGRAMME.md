@@ -566,6 +566,8 @@ The release case needs two concurrent reads sharing an unsent round, a later rea
 On one admitted keeper roster, the quorum laws connect durable prior acceptances to the later query target and place a confirming sample inside the read call before its keeper's fence.
 The paired controls show that a single reply can miss an earlier quorum write and that a fenced reply can supply the only intersection.
 The production gate needs the sample, accepted position and fence named under the same segment through a restart. [Fresh quorum laws and controls](rtdb/RTDB/System/Multi/Freshness.lean)
+Upstream Logkeeper's live test refuses a mixed quorum and succeeds when another unfenced keeper restores an all-unfenced quorum.
+On an unchanged fenced head, the client backs off within the fresh-read deadline while it waits for another observation. [Mixed-quorum control](https://github.com/bijectionhq/logkeeper/commit/c28ee87a61c5c7ea2da725342bd18de174c9d6a7)
 The revision-4 inclusion proof starts with a strongly consistent head-register observation and verifies the segment seal and chain to that head.
 The chain may end at a Cold, End or predecessor root recorded by the history.
 The earlier RTDB pin `82749f98` supplied the checked root and keeper identity interfaces.
