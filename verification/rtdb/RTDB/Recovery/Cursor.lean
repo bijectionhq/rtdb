@@ -1,3 +1,5 @@
+import RTDB.Core.History
+
 namespace RTDB.Recovery.Cursor
 
 inductive Decision where
@@ -107,6 +109,27 @@ def step (applyEntry : S → E → S) (state : Folded S) (frame : Frame E) :
   | .apply => .ok ⟨frame.atPosition, applyEntry state.value frame.entry⟩
   | .skip => .ok state
   | refusal => .error refusal
+
+theorem rewrite_detected (codec : Core.ChainCodec) (incarnation : Core.Incarnation)
+    (original replacement : List (Core.StoredEntry V))
+    (applyEntry : S → E → S) (state : Folded S) (entry : E)
+    (digestBindsPrefix : Core.chain codec incarnation (replacement.take state.cut) =
+      Core.chain codec incarnation (original.take state.cut) →
+      replacement.take state.cut = original.take state.cut)
+    (rewritten : replacement.take state.cut ≠ original.take state.cut) :
+    let expected := Core.chain codec incarnation (original.take state.cut)
+    let delivered := Core.chain codec incarnation (replacement.take state.cut)
+    let chainMatches := if delivered = expected then true else false
+    step applyEntry state ⟨state.cut, entry, true, some chainMatches⟩ = .error .regressed ∧
+      step applyEntry state ⟨state.cut + 1, entry, chainMatches, none⟩ = .error .regressed := by
+  have different : Core.chain codec incarnation (replacement.take state.cut) ≠
+      Core.chain codec incarnation (original.take state.cut) :=
+    fun equal => rewritten (digestBindsPrefix equal)
+  have atCut := rewrite_detected_window state.cut state.cut true (Nat.le_refl _)
+  have afterCut : decide state.cut (state.cut + 1) false none = .regressed := by
+    have next : ¬ state.cut + 1 ≤ state.cut := by omega
+    simp [decide, next]
+  simp [different, step, atCut, afterCut]
 
 theorem no_progress_on_error (applyEntry : S → E → S) (state : Folded S)
     (frame : Frame E) (refusal : Decision)

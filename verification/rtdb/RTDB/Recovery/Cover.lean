@@ -24,9 +24,10 @@ theorem first_covered_position (edges : Edges D K) (first position : Nat)
     simp [coversPosition, Nat.succ_le_iff]
   · contradiction
 
-theorem cover_edges_exact (through head position : Nat) (root : D) (keys : List K)
+theorem cover_edges (through head position : Nat) (root : D) (keys : List K)
     (edges : Edges D K) (covers : coverEdges through head root keys = some edges) :
     edges.imageRoot = root ∧ edges.keys = keys ∧
+      edges.through = through ∧ edges.head = head ∧
       (coversPosition edges position ↔ through < position ∧ position ≤ head) := by
   unfold coverEdges at covers
   split at covers

@@ -1,11 +1,42 @@
 import RTDB.Recovery.Cursor
+import RTDB.Recovery.Install
 import RTDB.Recovery.Trace
+import RTDB.Read.Changes
 
 namespace RTDB.Recovery.Controls
 
 theorem unchecked_overlap_would_miss_rewrite :
     Recovery.Cursor.decide 4 2 true (some false) = .regressed ∧
       Recovery.Cursor.decide 4 2 true none = .skip := by decide
+
+theorem overlap_cannot_be_applied_twice :
+    Recovery.Cursor.decide 4 4 true (some true) ≠ .apply := by decide
+
+theorem next_record_must_extend_the_chain :
+    Recovery.Cursor.decide 4 5 false none ≠ .apply := by decide
+
+theorem a_missing_position_cannot_be_skipped :
+    Recovery.Cursor.decide 4 6 true none ≠ .skip := by decide
+
+theorem a_checkpoint_with_a_different_fold_cannot_be_installed :
+    let announced : Install.ImageHeader := ⟨0, 1, 3, 5, 2, [], 7⟩
+    let decoded := { announced with fold := 8 }
+    let summary : Install.CandidateSummary := ⟨some ⟨0, 1, 2⟩, 2, announced, decoded, 2, 2, some (2, 2)⟩
+    Install.admit summary = .error .foldMismatch := by
+  simp [Install.admit, Install.announcedInEvidence, Recovery.Image.supported]
+
+theorem the_own_applied_seal_suffices_for_writable_readiness :
+    Recovery.Readiness.readiness 4 4 true (some 4) 5 true = .writable 4 := by decide
+
+theorem durability_without_application_cannot_acknowledge :
+    RTDB.Read.Ack.mayAcknowledge 5 5 4 true ≠ true := by decide
+
+theorem a_version_before_the_codec_window_is_unsupported :
+    Recovery.Image.supported 4 2 ≠ true := by decide
+
+theorem a_change_group_cannot_ignore_an_erasure_after_its_cut :
+    RTDB.Read.Changes.groupVisible ⟨4, 6⟩ 4 ⟨true, false, some 5⟩ = .error .erasedUnderView := by
+  simp [RTDB.Read.Changes.groupVisible]
 
 theorem a_trace_cannot_acknowledge_unapplied_history :
     (match Recovery.Trace.verify [.append 1, .ack 1 1 true] with
