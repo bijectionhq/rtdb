@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Head, Log, Next, Record, Versioned, WriterKey, memory::{MemoryLog, MemoryLogHandle}},
+    log::{DbId, Feed, Head, Log, Next, Record, Versioned, WriterKey, memory::{MemoryLog, MemoryLogHandle}},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -132,17 +132,14 @@ impl LogCell {
         Ok(database)
     }
 
-    /// The committed record at `at`, from whichever segment of the awake `inc` holds it; `None` past the committed end.
+    /// The committed record at `at`, from the change feed of `inc`; `None` past the committed end.
     pub async fn record(&self, inc: Uuid, at: Lsn) -> Result<Option<Record>> {
-        let observer = self.handle(OBSERVER);
-        let mut segment = self.head(inc).await?.head.segment()
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log-cell/parked", "A parked database has no segment"))?;
-        while at < segment.genesis.base {
-            segment = observer.predecessor(&segment).await.map_err(log_anomaly)?
-                .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb.log-cell/below-root", "The position lies under a root"))?;
+        match self.handle(OBSERVER).feed(DbId(inc), at, 1).await.map_err(log_anomaly)? {
+            Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
+            Feed::History { .. } => {
+                Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.log-cell/below-root", "The position lies under a root"))
+            }
         }
-        let page = observer.read(&segment, at, 1).await.map_err(log_anomaly)?;
-        Ok(page.records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record))
     }
 
     /// A reader of `inc` that never appends. It opens from the root a `Cold` head names; while the database is awake,
