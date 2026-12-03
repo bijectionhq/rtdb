@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use rtdb_format::{Retirement, derived_publication, derived_retirement, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
+use rtdb_format::{Retirement, derived_retirement, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
 use rtdb_storage::{ObjectKey, ObjectStore, allocation::ObjectAllocator};
-use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
+use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, ObjectName, Pos}};
 
 use crate::{TrieCatalog, TrieObjects, catalog::{Decision, DerivedPublisher}};
 
@@ -18,10 +18,26 @@ pub struct StagedDerived<'a> {
 }
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
-/// `table` in `catalog`, planned against the catalog at `base`.
+/// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition
+/// version: a rebuild replaces the file it rebuilds.
 /// Returns the catalog's decision: on `InputNotLive` a trie was compacted away meanwhile, and the stored object is an orphan.
 pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
     table: &TableRef, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
+{
+    let rebuilt = tries.iter().filter_map(|key| catalog.trie(table, key)).flat_map(|trie| match &trie.objects {
+        TrieObjects::Published { derived, .. } => derived.iter()
+            .filter(|(record, _)| same_definition_version(record, &staged.record)).map(|(_, name)| *name).collect(),
+        TrieObjects::Keyed => Vec::new(),
+    }).collect::<std::collections::BTreeSet<_>>();
+    publish_derived_run(store, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect()).await
+}
+
+/// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries` beside the files they
+/// already hold, retiring exactly the derived files named in `retires` in the same publication: a merge names its inputs.
+/// Returns the catalog's decision, as `publish_derived_file` does.
+#[allow(clippy::too_many_arguments)]
+pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
+    table: &TableRef, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>) -> Result<Decision>
 {
     let extends = tries.iter().map(|key| match catalog.trie(table, key).map(|trie| &trie.objects) {
         Some(TrieObjects::Published { data, .. }) => Ok(*data),
@@ -37,12 +53,17 @@ pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn Deriv
         }),
         metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),
     };
-    let record = derived_publication(table, base, extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;
+    let record = derived_retirement(table, base, retires.into_iter().map(Retirement::File).collect(),
+        extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;
     publisher.publish_derived(record).await
 }
 
-/// Publishes the retirement of every derived file of each of `retirements` from the live tries of `table`, planned
-/// against the catalog at `base`, for a definition version that has left force.
+fn same_definition_version(left: &ArtefactRecord, right: &ArtefactRecord) -> bool {
+    left.kind() == right.kind() && left.definition_id() == right.definition_id() && left.definition_version() == right.definition_version()
+}
+
+/// Publishes the retirement of every derived file each of `retirements` names from the live tries of `table`, planned
+/// against the catalog at `base`: a definition version that has left force, or single files.
 /// The dropped files' objects are reachable from the catalog no longer, so garbage collection reclaims them.
 pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableRef, base: Pos, retirements: Vec<Retirement>)
     -> Result<Decision>
@@ -116,6 +137,14 @@ mod tests {
         let slug = rtdb_format::keys::TableSlug::recorded("docs").unwrap();
         assert_eq!(trie.artefact_key(&slug, &record).unwrap(), ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
 
+        let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
+        let staged = StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+        publish_derived_file(&store, &publisher, &rebuilt_over, &table, Pos(4), &[key.clone()], staged).await.unwrap();
+        assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
+        let staged = StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+        publish_derived_run(&store, &publisher, &rebuilt_over, &table, Pos(4), &[key.clone()], staged, Vec::new()).await.unwrap();
+        assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
+
         let keyed = TrieCatalog::default();
         assert!(!any_published(&keyed, &table, &[key.clone()]));
         assert!(any_published(&catalog, &table, &[key]));
@@ -126,7 +155,7 @@ mod tests {
     async fn a_retirement_is_published_as_a_derived_publication_with_no_derivations() {
         let table = TableRef::new("public", "docs");
         let publisher = Recording::default();
-        let retirement = Retirement { kind: "spatial".into(), definition: "geo".into(), version: 1 };
+        let retirement = Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version: 1 };
         assert_eq!(retire_derived(&publisher, &table, Pos(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());

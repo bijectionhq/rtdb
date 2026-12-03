@@ -124,11 +124,13 @@ message Publication {
         repeated DerivedFile artefacts = 2;
     }
 
-    // Every derived file of one definition version, dropped from every live trie of the table.
+    // Either every derived file of one definition version (kind, definition, version), or the one derived file stored
+    // under `file`, dropped from every live trie of the table.
     message DerivedRetirement {
         string kind = 1;
         string definition = 2;
         uint64 version = 3;
+        ObjectName file = 4;
     }
 
     Table table = 1;
@@ -268,6 +270,9 @@ message SearchRun {
   bytes allocation = 11;
   reserved 12;
   SourceReceipt source_receipt = 13;
+  // The object the run is stored under, when it was published as a derived file of a trie; absent, the run is stored
+  // under its table's slug, named by its digest.
+  Publication.ObjectName object = 14;
 }
 
 message SourceReceipt {

@@ -139,6 +139,20 @@ impl SearchManifest {
         }
     }
 
+    /// Installs a run a live published trie's descriptor holds as active, with its term directory if it carries one.
+    /// The bounded catalog decides which runs are live, so no replacement or extent check applies, and two runs over one
+    /// trie, told apart by their digests, are both active.
+    pub fn install_published(&mut self, run: SearchRun, term_directory: Option<TermDirectoryRoot>, as_of: Timestamp) {
+        let Ok(id) = run.identity() else { return; };
+        if let Some(root) = term_directory {
+            let key = (run.definition_id().to_owned(), run.definition_version());
+            if let Some(replaced) = self.term_directories.insert(key, root.clone()).filter(|replaced| *replaced != root) {
+                self.retire_term_directory(replaced, as_of);
+            }
+        }
+        self.active.insert(id, run);
+    }
+
     pub fn apply_uploaded(&mut self, change: SearchRunChange, as_of: Timestamp) {
         let uploaded = if change.retire_only() { None } else { change.run.clone() };
         if self.publish(change, as_of) { return; }

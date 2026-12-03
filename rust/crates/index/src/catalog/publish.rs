@@ -214,9 +214,9 @@ impl TableCat {
         Ok(next)
     }
 
-    /// Drops every derived file of each retired definition version from every live trie, rewriting only the leaves that
-    /// held one, then records each derivation's derived files on the trie it extends, in place of any the trie held for the
-    /// same definition version.
+    /// Drops every derived file each retirement names from every live trie, rewriting only the leaves that held one, then
+    /// records each derivation's derived files on the trie it extends, beside the files it already holds.
+    /// A derived file is identified by its object name, so a trie may hold several of one definition version.
     /// The tries' data and metadata objects, and their lifetimes, are unchanged; a dropped file's object is reachable from
     /// the catalog no longer.
     fn derive(&self, record: &PublishRecord) -> Self {
@@ -238,9 +238,6 @@ impl TableCat {
                 let descriptor = Arc::make_mut(&mut live.descriptor);
                 for (name, artefact) in derivation.artefacts() {
                     if descriptor.object_names().any(|held| held == *name) { continue; }
-                    let identity = |file: &publication::DerivedFile| file.metadata.as_ref()
-                        .map(|record| (record.kind().to_owned(), record.definition_id().to_owned(), record.definition_version()));
-                    descriptor.artefacts.retain(|held| identity(held) != identity(artefact));
                     descriptor.artefacts.push(artefact.clone());
                 }
             });
@@ -371,10 +368,15 @@ mod tests {
         assert_eq!(extended.flushed, catalog.flushed);
         assert_eq!(extended.decide(Pos(9), &publication), Decision::AlreadyApplied);
 
-        let rebuilt = extended.publish(Pos(10), &derive(9, &[(1, derived(1, 51, 1))])).unwrap();
-        assert_eq!(artefacts_of(&rebuilt, 1), vec![name(51)], "a rebuild of the same definition version replaces the old file");
-        let next_version = rebuilt.publish(Pos(11), &derive(10, &[(1, derived(1, 52, 2))])).unwrap();
-        assert_eq!(artefacts_of(&next_version, 1), vec![name(51), name(52)]);
+        let second = extended.publish(Pos(10), &derive(9, &[(1, derived(1, 51, 1))])).unwrap();
+        assert_eq!(artefacts_of(&second, 1), vec![name(50), name(51)], "two files of one definition version are told apart by name");
+        let merge = rtdb_format::derived_retirement(&table(), Pos(10),
+            vec![rtdb_format::Retirement::File(name(50)), rtdb_format::Retirement::File(name(51))],
+            vec![(name(1), vec![derived(1, 52, 1)])]).unwrap();
+        assert_eq!(second.decide(Pos(11), &merge), Decision::Applied);
+        let merged = second.publish(Pos(11), &merge).unwrap();
+        assert_eq!(artefacts_of(&merged, 1), vec![name(52)], "a merge retires its inputs and adds its output in one step");
+        assert_eq!(merged.decide(Pos(12), &merge), Decision::AlreadyApplied);
     }
 
     #[test]
@@ -402,7 +404,7 @@ mod tests {
         file
     }
     fn retirement(version: u64) -> rtdb_format::Retirement {
-        rtdb_format::Retirement { kind: "spatial".into(), definition: "geo".into(), version }
+        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         rtdb_format::derived_retirement(&table(), Pos(base), vec![retirement(version)],

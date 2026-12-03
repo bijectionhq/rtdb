@@ -127,23 +127,27 @@ impl Derivation {
     }
 }
 
-/// One definition version whose derived files a derived publication drops from every live trie of its table.
+/// What a derived publication drops from every live trie of its table: every derived file of one definition version,
+/// or the one derived file stored under an object name, as when a merge replaces its input runs with its output.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Retirement {
-    pub kind: String,
-    pub definition: String,
-    pub version: u64,
+pub enum Retirement {
+    Version { kind: String, definition: String, version: u64 },
+    File(kernel::ObjectName),
 }
 
 impl Retirement {
-    /// Whether `file` was derived for this definition version.
+    /// Whether this retirement drops `file`.
     pub fn matches(&self, file: &publication::DerivedFile) -> bool {
-        file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self))
+        match self {
+            Self::Version { .. } => file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self)),
+            Self::File(name) => file.object.as_ref().and_then(|object| object.name.clone())
+                .and_then(|held| kernel::ObjectName::try_from(held).ok()) == Some(*name),
+        }
     }
 
-    /// The definition version `record` was derived for.
+    /// The retirement of the definition version `record` was derived for.
     pub fn of(record: &proto::ArtefactRecord) -> Option<Self> {
-        Some(Self {
+        Some(Self::Version {
             kind: record.kind().to_owned(),
             definition: record.definition_id().to_owned(),
             version: u64::try_from(record.definition_version()).ok()?,
@@ -151,17 +155,23 @@ impl Retirement {
     }
 
     fn try_from_wire(wire: &publication::DerivedRetirement) -> Result<Self> {
-        Ok(Self {
-            kind: wire.kind.clone().ok_or_else(|| missing("retirement kind"))?,
-            definition: wire.definition.clone().ok_or_else(|| missing("retirement definition"))?,
-            version: wire.version.ok_or_else(|| missing("retirement version"))?,
-        })
+        match (wire.file.clone(), &wire.kind, &wire.definition, wire.version) {
+            (Some(file), None, None, None) => Ok(Self::File(file.try_into()?)),
+            (None, Some(kind), Some(definition), Some(version)) =>
+                Ok(Self::Version { kind: kind.clone(), definition: definition.clone(), version }),
+            _ => Err(invalid_publication("A retirement names neither exactly a definition version nor exactly a file")),
+        }
     }
 }
 
 impl From<&Retirement> for publication::DerivedRetirement {
     fn from(retirement: &Retirement) -> Self {
-        Self { kind: Some(retirement.kind.clone()), definition: Some(retirement.definition.clone()), version: Some(retirement.version) }
+        match retirement {
+            Retirement::Version { kind, definition, version } => Self {
+                kind: Some(kind.clone()), definition: Some(definition.clone()), version: Some(*version), file: None,
+            },
+            Retirement::File(name) => Self { file: Some((*name).into()), ..Default::default() },
+        }
     }
 }
 
@@ -266,10 +276,10 @@ impl TryFrom<proto::Publication> for PublishRecord {
         }
         let mut retired = std::collections::BTreeSet::new();
         if retirements.iter().any(|retirement| !retired.insert(retirement)) {
-            return Err(invalid_publication("A derived publication retires one definition version twice"));
+            return Err(invalid_publication("A derived publication retires one definition version or file twice"));
         }
         if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
-            return Err(invalid_publication("A derived publication adds a derived file of a definition version it retires"));
+            return Err(invalid_publication("A derived publication adds a derived file it retires"));
         }
         Ok(Self { wire, publication, files, derivations, retirements })
     }
@@ -472,7 +482,7 @@ mod tests {
     #[test]
     fn a_retirement_round_trips_and_refuses_outputs_a_repeated_version_or_a_file_of_a_version_it_retires() {
         let table = TableRef::new("public", "inventory");
-        let geo = |version| Retirement { kind: "spatial".into(), definition: "geo".into(), version };
+        let geo = |version| Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version };
         let record = derived_retirement(&table, Pos(6), vec![geo(1)], Vec::new()).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
@@ -486,6 +496,22 @@ mod tests {
         assert!(derived_retirement(&table, Pos(6), vec![geo(1), geo(1)], Vec::new()).is_err());
         assert!(derived_retirement(&table, Pos(6), vec![geo(1)], vec![(name(7), vec![derived_file(40)])]).is_err());
         assert!(derived_retirement(&table, Pos(6), vec![geo(2)], vec![(name(7), vec![derived_file(40)])]).is_ok());
+    }
+
+    #[test]
+    fn a_file_retirement_drops_one_derived_file_and_a_merge_retires_its_inputs_beside_its_output() {
+        let table = TableRef::new("public", "inventory");
+        let (input, other) = (derived_file(40), derived_file(41));
+        assert!(Retirement::File(name(40)).matches(&input) && !Retirement::File(name(40)).matches(&other));
+        let merge = derived_retirement(&table, Pos(6), vec![Retirement::File(name(40)), Retirement::File(name(41))],
+            vec![(name(7), vec![derived_file(42)])]).unwrap();
+        let decoded = PublishRecord::try_from(proto::Publication::from(&merge)).unwrap();
+        assert_eq!(decoded.retirements(), [Retirement::File(name(40)), Retirement::File(name(41))]);
+        assert!(derived_retirement(&table, Pos(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
+            "a publication does not retire the file it adds");
+        let both = publication::DerivedRetirement { file: Some(name(40).into()),
+            ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version: 1 }) };
+        assert!(PublishRecord::try_from(proto::Publication { retirements: vec![both], ..proto::Publication::from(&merge) }).is_err());
     }
 
     #[test]

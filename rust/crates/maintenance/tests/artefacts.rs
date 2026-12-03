@@ -280,7 +280,7 @@ async fn an_idle_pass_retires_the_derived_files_of_a_definition_that_left_force_
     running.await.unwrap().unwrap();
 
     let published = publisher.0.lock().unwrap().clone();
-    let retirement = rtdb_format::Retirement { kind: "search".into(), definition: "title".into(), version: 1 };
+    let retirement = rtdb_format::Retirement::Version { kind: "search".into(), definition: "title".into(), version: 1 };
     assert_eq!(published.iter().map(|record| record.retirements().to_vec()).collect::<Vec<_>>(), [vec![retirement]],
         "one retirement, of the version no longer in force");
     assert!(store.list(Some(&ObjectKey::new(slug.artefacts_prefix()).unwrap())).await.unwrap().is_empty(), "the stray is swept");

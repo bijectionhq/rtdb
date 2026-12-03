@@ -20,7 +20,8 @@ pub struct CatalogTrie {
     pub data_file_size: i64,
     pub metadata: Option<log_pb::TrieMetadata>,
     pub state: TrieState,
-    /// Files derived from this trie's data file, at most one per (kind, definition id, definition version).
+    /// Files derived from this trie's data file; a published trie may hold several of one definition version, told apart
+    /// by their object names.
     pub artefacts: Vec<log_pb::ArtefactRecord>,
     /// The provider's version for each file at publication, retained when the trie becomes garbage.
     pub published_files: Option<log_pb::TrieFileVersions>,
@@ -34,7 +35,7 @@ pub struct CatalogTrie {
 pub enum TrieObjects {
     /// Under the table's slug, named by the trie key: the tries of the block-numbered catalog.
     Keyed,
-    /// Under the object names of the descriptor the trie was published with.
+    /// Under the object names of the descriptor the trie was published with; each derived file is identified by its name.
     Published { data: ObjectName, metadata: ObjectName, derived: Vec<(log_pb::ArtefactRecord, ObjectName)> },
 }
 
@@ -104,16 +105,24 @@ impl CatalogTrie {
     }
 
     /// The store key of the file `record` describes, derived from this trie.
+    /// A published trie resolves the record it holds, not its definition version, which several of its files may share.
     pub fn artefact_key(&self, slug: &TableSlug, record: &log_pb::ArtefactRecord) -> Result<ObjectKey> {
         object_key(match &self.objects {
             TrieObjects::Keyed => slug.recorded_artefact_key(&self.key, record)?,
             TrieObjects::Published { derived, .. } => {
-                let (_, name) = derived.iter()
-                    .find(|(held, _)| same_artefact(held, record.kind(), record.definition_id(), record.definition_version()))
+                let (_, name) = derived.iter().find(|(held, _)| held == record)
                     .ok_or_else(|| invalid("The trie was published without the derived file a record names"))?;
                 published_object_key(*name)?
             }
         })
+    }
+
+    /// The object name of each file a published trie's descriptor derives from it, with its record; none for a keyed trie.
+    pub fn derived_files(&self) -> &[(log_pb::ArtefactRecord, ObjectName)] {
+        match &self.objects {
+            TrieObjects::Keyed => &[],
+            TrieObjects::Published { derived, .. } => derived,
+        }
     }
 
     pub fn to_proto(&self, table: &TableRef) -> log_pb::TrieDetails {
@@ -185,7 +194,21 @@ struct TableTries {
 
 impl TableTries {
     /// Moves `trie`'s entity-directory and search-run records into the table's manifests, keeping its other artefacts.
+    /// A published trie's search runs carry the object names its descriptor holds them under, and every one is active:
+    /// the bounded catalog has already retired the runs a merge replaced.
     fn install_derived(&mut self, trie: &mut CatalogTrie, as_of: Timestamp) -> Result<()> {
+        if let TrieObjects::Published { derived, .. } = &trie.objects {
+            let runs = derived.iter().filter(|(record, _)| record.kind() == rtdb_format::search_manifest::RECORD_KIND)
+                .map(|(record, name)| -> Result<_> {
+                    let change = log_pb::SearchRunChange::from_artefact(record)?;
+                    let mut run = change.run.ok_or_else(|| invalid("A published search record has no run"))?;
+                    run.object = Some((*name).into());
+                    Ok((run, change.term_directory))
+                }).collect::<Result<Vec<_>>>()?;
+            trie.artefacts.retain(|record| record.kind() != rtdb_format::search_manifest::RECORD_KIND);
+            let search = std::sync::Arc::make_mut(&mut self.search);
+            for (run, root) in runs { search.install_published(run, root, as_of); }
+        }
         let (mut directory, mut search) = (Vec::new(), Vec::new());
         let mut held = Vec::with_capacity(trie.artefacts.len());
         for record in std::mem::take(&mut trie.artefacts) {
@@ -628,5 +651,33 @@ mod published_tests {
         assert_eq!(trie.artefact_key(&slug, &record("entity-history")).unwrap(), key(3));
         assert!(trie.artefact_key(&slug, &record("search")).is_err(), "a record the descriptor did not publish names no file");
         assert!(CatalogTrie::published(&log_pb::publication::File { metadata: None, ..descriptor }).is_err());
+    }
+
+    fn search_run(digest: u8) -> log_pb::publication::DerivedFile {
+        let run = log_pb::SearchRun {
+            definition_id: Some("body".into()), definition_version: Some(1), blocks: vec![4], digest: Some(vec![digest; 32]),
+            locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
+        };
+        let record = log_pb::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
+        log_pb::publication::DerivedFile { object: object(10 + u64::from(digest)), metadata: Some(record) }
+    }
+
+    #[test]
+    fn two_search_runs_over_one_published_trie_are_both_active_and_read_under_their_own_objects() {
+        let table = TableRef::new("public", "docs");
+        let descriptor = log_pb::publication::File {
+            data: object(1), metadata: object(2), trie_key: Some(TrieKey::l0(Pos(4)).unwrap().to_string()),
+            artefacts: vec![search_run(1), search_run(2)], ..Default::default()
+        };
+        let catalog = TrieCatalog::default()
+            .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
+        let slug = TableSlug::recorded("docs").unwrap();
+        let mut keys: Vec<_> = catalog.search_runs(&table).map(|run| run.object_key(&slug).unwrap()).collect();
+        keys.sort();
+        assert_eq!(keys, [published_object_key(name(11)).unwrap(), published_object_key(name(12)).unwrap()]);
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        assert_eq!(trie.derived_files().iter().map(|(_, name)| *name).collect::<Vec<_>>(), [name(11), name(12)]);
+        assert_eq!(trie.artefact_key(&slug, search_run(2).metadata.as_ref().unwrap()).unwrap(),
+            ObjectKey::new(published_object_key(name(12)).unwrap()).unwrap());
     }
 }

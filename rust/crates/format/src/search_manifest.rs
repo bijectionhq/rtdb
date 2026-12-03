@@ -68,6 +68,9 @@ impl SearchRun {
 
     pub fn object_key(&self, slug: &TableSlug) -> Result<String> {
         self.validate()?;
+        if let Some(object) = self.object.clone() {
+            return crate::keys::published_object_key(object.try_into()?);
+        }
         let digest = self.identity()?;
         Ok(run_key(slug, digest, self.allocation.is_some()))
     }
