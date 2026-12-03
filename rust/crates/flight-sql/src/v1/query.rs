@@ -677,8 +677,8 @@ impl Service {
         };
         let mut ranked_catalog = None;
         let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence) = if let Some(read) = &exact_read {
-            let (source, _, offset) = applied_source(selection, continuation, read.time, Reads::Unknown)?;
-            let At::Exactly(basis) = source.at else {
+            let (at, _, offset) = applied_at(selection, continuation, read.time)?;
+            let At::Exactly(basis) = at else {
                 return Err(error::unsupported(super::exact_read::FEATURE));
             };
             let context = read.page_context(basis, request.track, &call.cancellation)?;
@@ -878,8 +878,17 @@ fn applied_source(
     now: Timestamp,
     reads: Reads,
 ) -> Result<(QuerySource, Timestamp, u64), Status> {
+    let (at, clock, offset) = applied_at(selection, continuation, now)?;
+    Ok((QuerySource { at, reads }, clock, offset))
+}
+
+fn applied_at(
+    selection: Option<&Selection>,
+    continuation: Option<PageToken>,
+    now: Timestamp,
+) -> Result<(At, Timestamp, u64), Status> {
     let read_basis = |basis: &proto::Basis| Basis::from_bytes(&basis.value).map_err(error::anomaly);
-    let (at, clock, offset) = match continuation {
+    Ok(match continuation {
         Some(page) => (At::Exactly(page.basis), page.clock, page.offset),
         None => match selection {
             None | Some(Selection::Latest(_)) => (At::Latest, now, 0),
@@ -888,8 +897,7 @@ fn applied_source(
             Some(Selection::Linearizable(_)) => (At::Linearizable, now, 0),
             Some(Selection::AsOfMicros(time)) => (At::AsOf(Timestamp(*time)), Timestamp(*time), 0),
         },
-    };
-    Ok((QuerySource { at, reads }, clock, offset))
+    })
 }
 
 fn sql_reads(call: &Call, request: &proto::QueryRequest) -> Reads {
