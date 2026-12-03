@@ -178,6 +178,11 @@ impl Requests for LocalRequests {
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.storage.close_fork_edge(parent, child) }
 }
 
+/// How far a clock may stand from true time (the keepers' 250 ms drift allowance): a pin is inert once
+/// `now >= expires + MAX_DRIFT` by any clock.
+// TODO(storage): use rtdb-db's constant once its collection pin filter lands.
+pub const MAX_DRIFT: Millis = 250;
+
 /// How many times an `awake` timer re-arms itself for a floor signature the keepers answered `Unavailable`.
 pub const SEAL_FLOOR_RETRIES: u32 = 3;
 
@@ -328,9 +333,25 @@ impl Runner {
                 // The erase job: storage only, on this pool node, waking no database.
                 self.requests.erase(db).await?;
             }
-            // A Hot writer folds witnessed time and drops the pin on its own; reaching it, or waking a parked database,
-            // is what makes a fold past the expiry happen.
-            DueKind::Sweep | DueKind::PinExpiry => match self.head(subject()?).await? {
+            // An expired pin is inert: collection treats it as absent once `now >= expires + MAX_DRIFT`, so the timer
+            // judges expiry by its own due time and runs a collection pass over the database's family. It writes
+            // nothing and wakes nothing, so nothing it does re-arms it.
+            // TODO(storage): `collect_db` keeps a pinned root until rtdb-db's collection filters pins by time
+            // (`PinSet::live(now)`); until then the pass collects what else is owed and the pin goes at the next fold.
+            DueKind::PinExpiry => {
+                let db = subject()?;
+                if now < marker.at.saturating_add(MAX_DRIFT) {
+                    // Not yet inert by every clock: the marker stays for a later pass, without acting.
+                    return Ok(());
+                }
+                match self.head(db).await? {
+                    // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.
+                    head @ Some(Head::End { .. }) => self.backstop_disposal(db, head.as_ref()).await?,
+                    _ => self.requests.collect(db).await?,
+                }
+            }
+            // A sweep reaches the writer: waking a parked database runs what is owed at its open.
+            DueKind::Sweep => match self.head(subject()?).await? {
                 // Wake it, or reach its writer: the open re-folds what is owed and runs it.
                 Some(Head::Hot { .. } | Head::Cold { .. }) => {
                     self.requests.wake(subject()?, false).await?;

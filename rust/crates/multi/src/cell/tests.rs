@@ -961,19 +961,28 @@ async fn an_awake_marker_on_a_cold_head_signs_its_floor_once_and_survives_a_refu
 }
 
 #[tokio::test]
-async fn a_pin_expiry_wakes_a_parked_database_so_a_fold_drops_the_pin() {
+async fn a_pin_expiry_collects_a_parked_database_without_waking_it() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let runner = runner_of(&registers, &storage, &p, &x, "x");
     let db = created(&x, "n").await;
-    assert!(matches!(head(&x.log, db).await.head, Head::Cold { .. }), "a database is born parked");
-    let expiry = DueMarker::of_db(p.clone(), now_ms(), DueKind::PinExpiry, db);
+    let parked = head(&x.log, db).await;
+    assert!(matches!(parked.head, Head::Cold { .. }), "a database is born parked");
+    let at = now_ms();
+    let expiry = DueMarker::of_db(p.clone(), at, DueKind::PinExpiry, db);
     registers.arm(&expiry, "x").await.expect("arm");
-    runner.fire(&expiry, now_ms()).await.expect("pin expiry");
-    assert!(matches!(head(&x.log, db).await.head, Head::Hot { writer, .. } if writer == key(1)), "the timer woke it");
-    assert!(markers(&registers, &p, db, DueKind::PinExpiry).await.is_empty(), "the marker settled");
+
+    runner.fire(&expiry, at).await.expect("a pin not yet inert by every clock");
+    assert!(storage.collected.lock().is_empty(), "nothing is collected within the drift");
+    assert_eq!(markers(&registers, &p, db, DueKind::PinExpiry).await.len(), 1, "the marker waits");
+
+    runner.fire(&expiry, at + super::timers::MAX_DRIFT).await.expect("pin expiry");
+    assert_eq!(*storage.collected.lock(), vec![db], "one collection pass, which may take the pinned root");
+    assert_eq!(head(&x.log, db).await, parked, "nothing woke it or wrote to it");
+    assert!(x.lifecycle.writing().is_empty(), "no writer opened");
+    assert!(markers(&registers, &p, db, DueKind::PinExpiry).await.is_empty(), "the marker settled and nothing re-armed it");
 }
 
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
