@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/RetirementIdentity.lean"
+      "verification/rtdb/RTDB/Reclaim/RetirementIdentity.lean"
     ],
     "files": [
-      "verification/lean/RetirementIdentity.lean"
+      "verification/rtdb/RTDB/Reclaim/RetirementIdentity.lean"
     ]
   },
   "cases": [
@@ -28,7 +28,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RetirementIdentity.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/RetirementIdentity.lean",
           "find": "  selected.identity = observed.identity\n",
           "replace": "  selected.logicalKey = observed.logicalKey\n"
         }
@@ -44,7 +44,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RetirementIdentity.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/RetirementIdentity.lean",
           "find": "decide (publication.identity ≠ identity)",
           "replace": "decide (publication.identity.physicalKey ≠ identity.physicalKey)"
         }
@@ -60,7 +60,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RetirementIdentity.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/RetirementIdentity.lean",
           "find": "  ⟨logicalKey, epoch, inputDigest⟩",
           "replace": "  ⟨logicalKey, 0, inputDigest⟩"
         }
@@ -76,7 +76,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RetirementIdentity.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/RetirementIdentity.lean",
           "find": "  ⟨logicalKey, epoch, inputDigest⟩",
           "replace": "  ⟨logicalKey, epoch, 0⟩"
         }

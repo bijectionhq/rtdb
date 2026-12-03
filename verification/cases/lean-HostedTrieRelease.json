@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/HostedTrieRelease.lean"
+      "verification/rtdb/RTDB/Reclaim/HostedTrieRelease.lean"
     ],
     "files": [
-      "verification/lean/HostedTrieRelease.lean"
+      "verification/rtdb/RTDB/Reclaim/HostedTrieRelease.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/HostedTrieRelease.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/HostedTrieRelease.lean",
           "find": "state.pending = true ∧ state.receipt = true ∧ state.floor = true ∧ state.interrupted = false",
           "replace": "state.pending = true ∧ state.receipt = true ∧ state.interrupted = false"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/HostedTrieRelease.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/HostedTrieRelease.lean",
           "find": "state.pending = true ∧ state.remaining = []",
           "replace": "state.pending = true"
         }
@@ -58,7 +58,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/HostedTrieRelease.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/HostedTrieRelease.lean",
           "find": "remaining := rest, released := file :: state.released",
           "replace": "remaining := rest.drop 1, released := file :: state.released"
         }

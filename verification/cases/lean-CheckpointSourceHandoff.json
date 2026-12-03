@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/CheckpointSourceHandoff.lean"
+      "verification/rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean"
     ],
     "files": [
-      "verification/lean/CheckpointSourceHandoff.lean"
+      "verification/rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointSourceHandoff.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean",
           "find": "Covered needs state root →\n      Step needs state (setHold",
           "replace": "(∀ publication, needs root publication → state.present publication) →\n      Step needs state (setHold"
         }
@@ -43,7 +43,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointSourceHandoff.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean",
           "find": "Unheld needs state publication →",
           "replace": "True →"
         }
@@ -59,7 +59,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointSourceHandoff.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean",
           "find": "¬ state.reading owner → Step needs state (setHold state owner none)",
           "replace": "True → Step needs state (setHold state owner none)"
         }

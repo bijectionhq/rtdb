@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ReplicaTrimAdmission.lean"
+      "verification/rtdb/RTDB/Reclaim/ReplicaTrimAdmission.lean"
     ],
     "files": [
-      "verification/lean/ReplicaTrimAdmission.lean"
+      "verification/rtdb/RTDB/Reclaim/ReplicaTrimAdmission.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReplicaTrimAdmission.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReplicaTrimAdmission.lean",
           "find": "  state.authorized ≤ first\n",
           "replace": "  state.floor ≤ first\n"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReplicaTrimAdmission.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReplicaTrimAdmission.lean",
           "find": "  ∀ reader lowest, state.held reader = some lowest → first ≤ lowest\n",
           "replace": "  True\n"
         }

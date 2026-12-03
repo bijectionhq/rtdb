@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/CheckpointMetadataRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean"
     ],
     "files": [
-      "verification/lean/CheckpointMetadataRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean",
           "find": "  state.published ≤ floor ∨",
           "replace": "  True ∨"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean",
           "find": "(block : Nat) : MayAuthorize state block →",
           "replace": "(block : Nat) : block < state.published →"
         }
@@ -58,7 +58,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean",
           "find": "state.published ≤ head → Step state { state with published := head }",
           "replace": "True → Step state { state with published := head }"
         }
@@ -74,7 +74,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean",
           "find": "MayAuthorize state pack ∧ MayAuthorize state youngest",
           "replace": "MayAuthorize state pack ∧ MayAuthorize state pack"
         }

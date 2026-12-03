@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/CheckpointReplayClosure.lean"
+      "verification/rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean"
     ],
     "files": [
-      "verification/lean/CheckpointReplayClosure.lean"
+      "verification/rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean"
     ]
   },
   "cases": [
@@ -27,7 +27,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointReplayClosure.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean",
           "find": "if payloadRequired trie then [trie.data, trie.metadata] else []",
           "replace": "if trie.state ≠ .garbage then [trie.data, trie.metadata] else []"
         }
@@ -43,7 +43,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointReplayClosure.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean",
           "find": "if trie.state ≠ .garbage then trie.artefacts else []",
           "replace": "[]"
         }
