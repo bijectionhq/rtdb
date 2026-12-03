@@ -418,6 +418,12 @@ impl Committed {
         self.holds.discard_trimmed(floor);
     }
 
+    /// The newest root the head reflects: the newest applied `Announce`, else the one this state was opened from.
+    /// Leases and jobs name it; `root` stays the boundary of what replay skipped.
+    pub(crate) fn newest_root(&self) -> Option<&Announced> {
+        self.announces.as_ref().map(|(_, newest)| newest).or(self.root.as_ref())
+    }
+
     /// The batch position through which the opened root already holds every batch.
     fn rooted_through(&self) -> Option<u64> {
         self.root.as_ref().map(|root| root.announce.through.0)

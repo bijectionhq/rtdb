@@ -635,7 +635,7 @@ impl MultiDatabase {
     /// Leases the root a scratch residence installed, replacing its lease on the one before.
     async fn lease_scratch_root(&mut self, ledger: Arc<rtdb_storage::reclaim::key_ledger::LeaseLedger>) -> Result<()> {
         let inc = self.options.database;
-        let Some((through, digest)) = self.state().root.as_ref().map(|root| (root.announce.through.0, root.announce.root)) else {
+        let Some((through, digest)) = self.state().newest_root().map(|root| (root.announce.through.0, root.announce.root)) else {
             self.scratch_lease = None;
             return Ok(());
         };

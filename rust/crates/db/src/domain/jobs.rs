@@ -253,7 +253,7 @@ impl DomainStorage {
 impl MultiDatabase {
     /// The root a holder plans jobs at: its newest announced one.
     pub fn job_root(&self) -> Option<JobRoot> {
-        self.state().root.as_ref().map(|root| JobRoot { through: root.announce.through.0, digest: root.announce.root })
+        self.state().newest_root().map(|root| JobRoot { through: root.announce.through.0, digest: root.announce.root })
     }
 
     /// Decides a worker's reply and appends it through the write pipeline when the catalog applies it.

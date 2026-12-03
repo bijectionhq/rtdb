@@ -209,6 +209,24 @@ async fn a_flush_cut_announces_the_live_rows_and_a_fresh_residence_opens_from_it
 }
 
 #[tokio::test]
+async fn jobs_and_leases_name_the_newest_announced_root_not_the_one_the_residence_opened_from() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "first")).await.unwrap();
+    let first = writer.flush().await.unwrap().expect("live rows are due");
+    let job = writer.job_root().expect("a flushed holder plans jobs at its announced root");
+    writer.transact(&put(2, 2, "second")).await.unwrap();
+    let second = writer.flush().await.unwrap().expect("live rows are due");
+    assert_ne!(first, second);
+    let newest = writer.state().newest_root().cloned().unwrap();
+    assert_eq!(newest.at, second);
+    let later = writer.job_root().unwrap();
+    assert_eq!((later.through, later.digest), (newest.announce.through.0, newest.announce.root));
+    assert_ne!(later.digest, job.digest, "a later Announce advances the job root");
+}
+
+#[tokio::test]
 async fn a_scratch_residence_leases_the_root_it_installed_until_it_is_dropped() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
