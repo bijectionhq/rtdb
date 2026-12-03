@@ -38,8 +38,12 @@ def retired_patterns(rows):
     live_basenames = {path.name for path in live_files}
     full_names = set(map(str, retired))
     filenames = {path.name for path in retired if path.name not in live_basenames}
-    modules = {name for path in retired if (name := model_name(path)) and name not in live_names}
-    return full_names, filenames, modules
+    modules = {
+        name for path in retired
+        if path.suffix != ".als" and (name := model_name(path)) and name not in live_names
+    }
+    alloy_modules = {path.stem for path in retired if path.suffix == ".als" and path.name not in live_basenames}
+    return full_names, filenames, modules, alloy_modules
 
 
 def word_pattern(words):
@@ -48,8 +52,9 @@ def word_pattern(words):
 
 
 def references(path, lines, patterns):
-    exact_paths, filenames, modules = patterns
+    exact_paths, filenames, modules, alloy_modules = patterns
     suffix = Path(path).suffix
+    module_pattern = alloy_modules if suffix == ".als" else modules
     for number, line in enumerate(lines, 1):
         for match in exact_paths.finditer(line):
             yield number, match[0]
@@ -65,12 +70,14 @@ def references(path, lines, patterns):
             marked = [line]
         elif suffix == ".tla" and re.search(r"^\s*EXTENDS\b|\bINSTANCE\b", line):
             marked = [line]
+        elif suffix == ".als" and re.match(r"^\s*(?:private\s+)?open\b", line):
+            marked = [line]
         elif suffix in {".json", ".py", ".sh", ".yml", ".yaml"}:
             marked = re.findall(r"""["']([^"']+)["']""", line)
         else:
             marked = []
         for text in marked:
-            for match in modules.finditer(text):
+            for match in module_pattern.finditer(text):
                 tail = text[match.end():]
                 if not any(tail.startswith(suffix) for suffix in MODEL_SUFFIXES):
                     yield number, match[0]
@@ -117,6 +124,16 @@ class RetirementTests(unittest.TestCase):
         patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
         self.assertEqual(list(references("use.lean", ["import Example", 'read "old/Example.lean"'], patterns)),
                          [(2, "old/Example.lean")])
+
+    def test_retired_alloy_module_names_apply_to_alloy_imports(self):
+        rows = [dict(path="verification/alloy/LegacyGraph.als", area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        self.assertEqual(list(references("client.als", ["private open LegacyGraph as Graph"], patterns)),
+                         [(1, "LegacyGraph")])
+        self.assertEqual(list(references("Erase.lean", ["import RTDB.Erase.LegacyGraph"], patterns)), [])
+        self.assertEqual(list(references("area.json", ['{"summary": "LegacyGraph admission."}'], patterns)), [])
+        self.assertEqual(list(references("guide.md", ["[Old model](verification/alloy/LegacyGraph.als)"], patterns)),
+                         [(1, "verification/alloy/LegacyGraph.als")])
 
 
 def main():
