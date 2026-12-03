@@ -2,9 +2,6 @@ use std::{io::Write, process::ExitCode, time::Duration};
 use rtdb_server::{ServerDriver, ServerHandle, cli::{self, Command}};
 use rtdb_types::{Anomaly, Result};
 
-#[cfg(all(feature = "multi", feature = "s3"))]
-mod follower_process;
-
 #[cfg(feature = "dhat-heap")]
 #[global_allocator]
 static ALLOCATOR: dhat::Alloc = dhat::Alloc;
@@ -116,77 +113,19 @@ async fn run() -> Result<()> {
             } else { ServerDriver::open_with_memory(config, options.allocation_limit_bytes, memory).await? };
             run_started(&handle, driver).await
         }
-        Command::StartMulti { options, config_env, native_follower } => {
-            #[cfg(all(feature = "multi", feature = "s3"))]
-            {
-                let limit = options.allocation_limit_bytes;
-                let parsed = options.load_multi_reserved(config_env.as_deref())?;
-                if let Some(path) = native_follower {
-                    return follower_process::serve(parsed, limit, &path).await;
-                }
-                let (mut config, memory, _configuration) = parsed.into_execution(limit)?;
-                let multi = rtdb_server::multi::MultiRuntime::production(&mut config, memory.clone()).await?;
-                serve_multi(config, limit, memory, multi, None).await
-            }
-            #[cfg(not(all(feature = "multi", feature = "s3")))]
-            {
-                let _ = (options, config_env, native_follower);
-                Err(Anomaly::unsupported("rtdb.multi/backend", "Installed Multi nodes require the multi and s3 features"))
-            }
-        }
         Command::Dev(options) => {
             let limit = options.allocation_limit_bytes;
-            #[cfg(feature = "multi")]
-            let clock_offset = options.clock_offset()?;
             let (config, memory, _configuration) = options.load_reserved()?.into_execution(limit)?;
-            if options.multi {
-                #[cfg(feature = "multi")]
-                {
-                    let mut config = config;
-                    if let Some(key) = std::env::var_os("RTDB_DST_CHECKPOINT_AT_STORE_APPEND") {
-                        if options.multi_tls.is_none()
-                            || !key.into_string().is_ok_and(rtdb_types::dst_trace::set_dev_checkpoint_key)
-                        {
-                            return Err(Anomaly::incorrect("rtdb.cli/arguments",
-                                "The development checkpoint trigger requires Multi mTLS, RTDB_DST_TRACE=1 and a lowercase SHA-256 key"));
-                        }
-                    }
-                    configure_dst_store_gate(options.multi_tls.is_some(), std::env::var_os("RTDB_DST_STORE_GATE"))?;
-                    let qualification = options.multi_tls.as_ref().map(|options| {
-                        options.server_tls().map(|tls| (options.incarnation, tls))
-                    }).transpose()?;
-                    let expected = qualification.as_ref().map(|(incarnation, _)| *incarnation);
-                    let journal = options.journal()?;
-                    let multi = rtdb_server::multi::MultiRuntime::development_with_journal_clock(
-                        &options.data, &mut config, memory.clone(), expected, journal, clock_offset,
-                    ).await?;
-                    return serve_multi(config, limit, memory, multi, qualification).await;
-                }
-                #[cfg(not(feature = "multi"))]
-                return Err(Anomaly::unsupported("rtdb.multi/backend", "Multi development requires the multi feature"));
-            }
             let (handle, driver) = ServerDriver::open_with_memory(config, limit, memory).await?;
             run_started(&handle, driver).await
         }
     }
 }
 
-#[cfg(feature = "multi")]
-fn configure_dst_store_gate(multi_tls: bool, path: Option<std::ffi::OsString>) -> Result<()> {
-    if let Some(path) = path
-        && (!multi_tls || !rtdb_types::dst_trace::set_dev_store_gate(path.into()))
-    {
-        return Err(Anomaly::incorrect("rtdb.cli/arguments",
-            "The development Store gate requires Multi mTLS, RTDB_DST_TRACE=1 and an absolute path"));
-    }
-    Ok(())
-}
-
 /// Commands that print their own output to stdout log to stderr; serving a node logs to stdout, as upstream does.
 fn log_output(command: &Command) -> rtdb_server::logging::LogOutput {
     match command {
-        Command::Start(_) | Command::StartMulti { native_follower: None, .. } => rtdb_server::logging::LogOutput::Stdout,
-        Command::Dev(options) if options.multi_tls.is_none() => rtdb_server::logging::LogOutput::Stdout,
+        Command::Start(_) | Command::Dev(_) => rtdb_server::logging::LogOutput::Stdout,
         _ => rtdb_server::logging::LogOutput::Stderr,
     }
 }
@@ -209,46 +148,6 @@ async fn run_standalone(
         signal = shutdown_signal() => { stop.cancel(); after_close(signal, serving.await) }
         result = &mut serving => result,
     }
-}
-
-#[cfg(feature = "multi")]
-async fn serve_multi(
-    config: rtdb_server::config::NodeConfiguration,
-    limit: usize,
-    memory: std::sync::Arc<rtdb_columnar::MemoryBudget>,
-    multi: rtdb_server::multi::MultiRuntime,
-    qualification: Option<(uuid::Uuid, tokio_rustls::rustls::ServerConfig)>,
-) -> Result<()> {
-    let result = async {
-        let (expected, tls) = qualification.unzip();
-        let (handle, driver) = ServerDriver::open_with_multi_tls(config, limit, memory, &multi, tls).await?;
-        let announced = write_report(std::io::stderr().lock(), |output| writeln!(output, "RTDB listeners bound: {:?}", handle.addresses()));
-        if let Err(error) = announced { return close_unstarted(driver, Err(error)).await; }
-        let stop = tokio_util::sync::CancellationToken::new();
-        run_server(&handle, driver, async {
-            tokio::select! {
-                result = shutdown_signal() => result,
-                result = multi.drive(handle.node(), &stop) => result,
-                result = async {
-                    let Some(incarnation) = expected else { return std::future::pending().await; };
-                    let writer_epoch = multi.await_development_writer(handle.node(), incarnation).await?;
-                    let endpoint = handle.addresses().flight_sql.ok_or_else(|| {
-                        Anomaly::fault("rtdb.multi/development-flight", "Multi development Flight listener is missing")
-                    })?;
-                    let ready = serde_json::json!({
-                        "database": rtdb_server::multi::DEVELOPMENT_DATABASE,
-                        "incarnation": incarnation,
-                        "native_flight_url": format!("https://{endpoint}"),
-                        "writer_epoch": writer_epoch,
-                    });
-                    write_report(std::io::stdout().lock(), |output| writeln!(output, "{ready}"))?;
-                    std::future::pending().await
-                } => result,
-            }
-        }).await
-    }.await;
-    multi.close().await;
-    result
 }
 
 async fn run_started(handle: &ServerHandle, driver: ServerDriver) -> Result<()> {
@@ -310,15 +209,6 @@ fn signal_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "multi")]
-    #[test]
-    fn dst_store_gate_requires_private_multi_and_absolute_path() {
-        assert!(super::configure_dst_store_gate(false, None).is_ok());
-        for (tls, path) in [(false, "/private/task/arm"), (true, "relative")] {
-            let failure = super::configure_dst_store_gate(tls, Some(path.into())).unwrap_err();
-            assert_eq!(failure.code, "rtdb.cli/arguments");
-        }
-    }
     use super::*;
     use std::{future::{Future, poll_fn, ready}, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll};
     use rtdb_server::config::NodeConfiguration;

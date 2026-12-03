@@ -41,18 +41,31 @@ The Java foreign-memory adapter implements ADBC and the existing Clojure connect
 Applications depending on concrete JVM `Xtdb.Connection` or `RelationReader` classes need the migration described in link:../../rust/crates/ffi/README.adoc[the embedded binding reference].
 Native buffer owners survive statement closure until the foreign consumer releases them.
 
-== Installed Multi journal
+== Multi storage domain
 
-`rtdb node --multi` reads `RTDB_JOURNAL_BINDING`, a commissioned JSON secret of at most 64 KiB.
-The binding contains `url` (a named `logkeeper+tls://UUID@HOST:PORT,...` URL), `anchor` (standard base64 of the Logkeeper trust anchor), `root` (32 hexadecimal digits), `root_genesis` (the root genesis in hex), and `clients`.
-Each client contains the PEM strings `certificate`, `private_key` and `ca`.
-`RTDB_JOURNAL_CLIENT_COUNT` must match the number of clients, from one through eight.
-Each leaf certificate must name a distinct Logkeeper client URI.
-Writers keep the same client order across secret rotations and claim one identity per process using numbered locks under their shared `RTDB_KEY_DIRECTORY`.
-A native follower uses its dedicated read-only identity under a separate lock keyed by its client URI and opens existing root bindings.
-Development uses `rtdb dev --multi --multi-journal FILE`.
-Both binding formats accept a positive integer `stream_quota_bytes` for the writer checkpoint budget.
-Supply a value no greater than the stream quota of any eligible keeper when using a quota below the Logkeeper default of 8 GiB.
+Multi runs only as the `rtdb-multi` cell processes; the `rtdb` binary has no Multi mode.
+A `rtdb-multi node`, `worker` or `reconcile` process reads its node configuration from `--config FILE`, and opens its databases from the `domainStorage` section of that file.
+The section needs the `multi` and `s3` features.
+
+```yaml
+domainStorage:
+  bucket: rtdb-objects
+  prefix: cells/eu-1        # optional
+  domain: pool-a
+  collectionInterval: PT10M # optional, default 10 minutes
+  collectionGrace: PT1H     # optional, default 1 hour, at least twice collectionInterval
+  keyService:
+    primaryBucket: rtdb-keys-eu-north-1
+    replicaBucket: rtdb-keys-eu-west-1
+    kmsKeyArn: arn:aws:kms:eu-north-1:111122223333:key/mrk-0123
+```
+
+Objects live in `bucket` under `prefix`, rooted at `data/<domain>/`.
+`domain` names the storage domain: 1 to 63 bytes of lowercase letters, digits and `-`.
+The key service opens over the two key buckets and the domain's multi-Region KMS key, and refuses to open while the two buckets disagree.
+AWS credentials and the region come from the default AWS configuration chain.
+Collection deletes an object that no retained root reaches once it has stayed unreachable for `collectionGrace`.
+A grace below twice `collectionInterval` is refused.
 
 [[signed-time]]
 == Signed time

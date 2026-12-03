@@ -1129,7 +1129,8 @@ RTDB does no placement. Configuration is the **journal binding**:
 - `root`: the root stream ID (section 3);
 - `tls_dir`: client credentials.
 
-Multi development reads the file through `--multi-journal FILE`. Installed Multi receives the same rooted journal and its client identities from the commissioned `RTDB_JOURNAL_BINDING` secret. The cell reads its binding from its descriptor.
+The cell reads its binding from its descriptor.
+The `rtdb` binary no longer reads a binding: `rtdb dev --multi`, `--multi-journal` and `RTDB_JOURNAL_BINDING` were removed with the in-process Multi runtime.
 
 **Where streams go.**
 - `Writer::genesis` takes its ensemble from the **journal roster** in the journal chain, by rendezvous on the stream, one keeper per zone. The URL is only for discovery.
@@ -1337,7 +1338,7 @@ Subsequent logical handoffs must name the current handoff operation.
 An unscoped reader can confirm the exact current order and close receipt with `rtdb.store.v1.ReadWriterHandoff`.
 
 **Hosted serving configuration.**
-Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.
+Start each `rtdb-multi` node with a `--config` document whose `domainStorage` section names its storage domain (see `rtdb-native-runtime.adoc`); the `journal: FILE` key was removed.
 The private TLS installation listener on the gateway commissions deployment streams in that binding.
 Start keeper processes using the Logkeeper keeper image.
 Set `RTDB_ACTIVATION_JOURNAL` to the activation shard profile, `RTDB_ACTIVATION_AUTHORITY_ID` to its derived UUID, and `RTDB_ACTIVATION_CELL_ID` to the local cell's ID on the node and installation gateway.
@@ -1528,14 +1529,7 @@ Each process numbers its own observations from one and writes each line synchron
 `store_reply_encoded` records the Store position and stamp serialized for the Flight response.
 The client owns delivery observations and the independent Logkeeper observer owns inclusion proof verification.
 
-A loopback `rtdb dev --multi` process with private mTLS and `RTDB_DST_TRACE=1` accepts `RTDB_DST_CHECKPOINT_AT_STORE_APPEND` with the lowercase SHA-256 of one synthetic Store append key.
-Start its fresh `logkeeper dev` cluster with `--timed` so the enrolled keepers can attest the serving writer's clock.
-`XTDB_LOGGING_LEVEL=DEBUG` reports rejected keeper-clock samples during the writer-readiness retry window.
-For cases that advance ordered time, pass the same `--clock-offset-file PATH` to `logkeeper dev --timed` and to private TLS `rtdb dev --multi` with `RTDB_DST_TRACE=1`.
-Initialize the regular file with `0` and atomically replace it with a signed decimal offset in microseconds when the fixture advances time.
-The shared clock feeds keeper agreement, ordered Store operations and the timestamp in Flight Store read replies.
-The RTDB development process exits if the configured file becomes unreadable or invalid.
-For jumps that expire the serving lease, stop the incumbent before advancing and wait for ordered successor readiness.
+The loopback `rtdb dev --multi` fixture, its `RTDB_DST_CHECKPOINT_AT_STORE_APPEND` and `RTDB_DST_STORE_GATE` triggers and its `--clock-offset-file` shared clock were removed with the in-process Multi runtime.
 The original successful append waits for the ordinary writer pipeline to install its checkpoint before the Store response is encoded.
 `checkpoint_certified` identifies the retained checkpoint announcement, its ciphertext digest, the position it covers and the installed floor.
 `recovery_checkpoint` identifies the same announcement and the actual bytes applied over `(covered_position, tail_through]` before the successor's own lease append.

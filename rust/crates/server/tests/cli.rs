@@ -1,4 +1,4 @@
-use std::io::{Cursor, Write};
+use std::io::Cursor;
 use rtdb_server::cli::{self, Command, NodeMode};
 
 fn parse(arguments: &[&str]) -> Command { cli::parse(arguments.iter().map(|value| (*value).into()), &|_| None).unwrap() }
@@ -61,252 +61,21 @@ async fn dev_restart() {
 }
 
 #[test]
-fn multi_is_explicit_in_development_and_cluster_startup() {
-    let Command::Dev(development) = parse(&["dev", "--multi", "--multi-journal", "journal.json", "--data", "data"]) else { panic!("expected development startup") };
-    assert!(development.multi);
-    assert_eq!(development.data, std::path::Path::new("data"));
-    assert!(matches!(
-        parse(&["node", "--multi", "-f", "cluster.yaml"]),
-        Command::StartMulti { config_env: None, .. }
-    ));
-    for arguments in [
-        &["dev", "--multi"][..],
+fn the_in_process_multi_runtime_is_gone_from_dev_and_node() {
+    let removed: &[&[&str]] = &[
+        &["dev", "--multi"],
         &["dev", "--multi-journal", "journal.json"],
-        &["dev", "--multi", "--multi-journal"],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--port", "5432"],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--multi-immutable-streams"],
-        &["dev", "--multi", "--multi-journal-url", "logkeeper-consensus:///tmp/journal.json"],
-    ] {
-        assert!(cli::parse(arguments.iter().copied().map(str::to_owned), &|_| None).is_err(), "{arguments:?}");
-    }
-}
-
-#[test]
-fn multi_development_tls_requires_an_exact_incarnation_and_explicit_local_data() {
-    let id = "01234567-89ab-4def-8000-000000000001";
-    let Command::Dev(options) = parse(&[
-        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls",
-        "--incarnation", id, "--flight-sql-port", "0",
-    ]) else { panic!("expected Multi development startup") };
-    assert_eq!(options.multi_tls.unwrap().incarnation.to_string(), id);
-
-    let invalid: &[&[&str]] = &[
-        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--multi-receiver-clock", "receiver.yaml"],
-        &["dev", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--multi-tls-dir", "tls", "--incarnation", id],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls"],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", id],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", "00000000-0000-0000-0000-000000000000"],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--flight-sql-port", "-1"],
-    ];
-    for arguments in invalid {
-        assert!(cli::parse(arguments.iter().copied().map(str::to_owned), &|_| None).is_err(), "{arguments:?}");
-    }
-}
-
-#[test]
-fn multi_tls_development_mounts_custody_only_for_the_exact_original() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut password = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
-    password.write_all(&[b'a'; 64]).unwrap();
-    password.persist(directory.path().join("password")).unwrap();
-    let provider = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
-    let directory = directory.path().to_str().unwrap();
-    let provider = provider.path().to_str().unwrap();
-    let id = "01234567-89ab-4def-8000-000000000001";
-    let arguments = [
-        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", id,
-        "--multi-tls-dir", directory, "--custody-provider-config", provider,
-    ];
-    let Command::Dev(options) = parse(&arguments) else { panic!("expected development TLS"); };
-    let config = format!(r#"custodyProviders:
-  - database: xtdb
-    endpoint: https://127.0.0.1:7777/observe
-    bearerToken: fixture-custody-token
-    incarnation: "{}"
-    installation: "{}"
-    sourceHistory: "{}"
-    registry: "{}"
-    originalWriter: "{}"
-    providerPublicKey: "{}"
-    writerTable: public.writer
-    writerId: authority
-    writerValidAtMicros: "0"
-"#, id.replace('-', ""), "01".repeat(16), "02".repeat(32), "03".repeat(32), "04".repeat(32), "05".repeat(32));
-    std::fs::write(provider, &config).unwrap();
-    let loaded = options.load_reserved().unwrap();
-    let providers = &loaded.configuration().flight_sql.as_ref().unwrap().custody_providers;
-    assert_eq!(providers.len(), 1);
-    assert_eq!(providers[0].database, "xtdb");
-
-    for wrong in [
-        config.replace("database: xtdb", "database: other"),
-        config.replace(&id.replace('-', ""), &"06".repeat(16)),
-        config.replace("database: xtdb", "database: xtdb\n    owner: other"),
-        "custodyProviders: []".into(),
-    ] {
-        std::fs::write(provider, wrong).unwrap();
-        assert!(options.load_reserved().is_err());
-    }
-    let no_tls = ["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--custody-provider-config", provider];
-    assert!(cli::parse(no_tls.map(str::to_owned), &|_| None).is_err());
-    let mixed_auth = arguments.into_iter().chain(["--multi-authn", provider]).map(str::to_owned);
-    assert!(cli::parse(mixed_auth, &|_| None).is_err());
-}
-
-#[test]
-fn multi_tls_development_authn_preserves_separate_oidc_and_user_list_profiles() {
-    use rtdb_auth::{AuthConfig, GrantedAccess};
-    let mut input = tempfile::NamedTempFile::new().unwrap();
-    let path = input.path().to_str().unwrap().to_owned();
-    let path = path.as_str();
-    let id = "01234567-89ab-4def-8000-000000000001";
-    let valid = [
-        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", id,
-        "--multi-tls-dir", "tls", "--multi-authn", path,
-    ];
-    let Command::Dev(options) = parse(&valid) else { panic!("expected development TLS"); };
-
-    let oidc = r#"authn: !OpenIdConnect
-  issuerUrl: https://127.0.0.1:7777
-  issuerCaCertificate: fixture-ca
-  clientId: rtdb
-  clientSecret: fixture
-  workloadGrants:
-    audience: local-create
-    clientIdPrefix: managed-
-  rules:
-    - method: CLIENT_CREDENTIALS
-"#;
-    input.write_all(oidc.as_bytes()).unwrap();
-    let loaded = options.load_reserved().unwrap();
-    let AuthConfig::OpenIdConnect(auth) = &loaded.configuration().auth else { panic!("expected OIDC"); };
-    assert_eq!(auth.issuer_ca_pem.as_deref(), Some("fixture-ca"));
-    assert_eq!(auth.workload_grants.as_ref().unwrap().audience(), "local-create");
-    assert_eq!(loaded.configuration().flight_sql.as_ref().unwrap().host, "127.0.0.1");
-
-    let user_list = r#"authn: !UserList
-  users:
-    placement: !Argon2id fixture-hash
-  grants:
-    placement:
-      xtdb: READ_WRITE
-"#;
-    std::fs::write(path, user_list).unwrap();
-    let loaded = options.load_reserved().unwrap();
-    let AuthConfig::UserList { grants, .. } = &loaded.configuration().auth else { panic!("expected UserList"); };
-    assert_eq!(grants["placement"]["xtdb"], GrantedAccess::Write);
-
-    for yaml in [
-        "authn: !SingleRootUser {}",
-        "flightSql: {host: '0.0.0.0'}",
-        "",
-    ] {
-        std::fs::write(path, yaml).unwrap();
-        assert!(options.load_reserved().is_err());
-    }
-    for invalid in [
-        format!("{user_list}server: null\n"),
-        user_list.replace("xtdb:", "'*':"),
-        user_list.split("  grants:").next().unwrap().into(),
-    ] {
-        std::fs::write(path, invalid).unwrap();
-        assert!(options.load_reserved().is_err());
-    }
-    #[cfg(feature = "multi")]
-    {
-        std::fs::write(path, format!("{user_list}deploymentCreatePrincipals: [placement]\n")).unwrap();
-        assert!(options.load_reserved().is_ok());
-    }
-    assert!(cli::parse(["dev", "--multi", "--multi-journal", "journal.json", "--multi-authn", path].map(str::to_owned), &|_| None).is_err());
-}
-
-#[test]
-fn multi_tls_development_admits_a_separate_loopback_managed_workload_oidc_profile() {
-    use rtdb_auth::AuthConfig;
-
-    let mut input = tempfile::NamedTempFile::new().unwrap();
-    let path = input.path().to_str().unwrap().to_owned();
-    let arguments = [
-        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", "01234567-89ab-4def-8000-000000000001",
-        "--multi-tls-dir", "tls", "--multi-authn", &path,
-    ];
-    let Command::Dev(options) = parse(&arguments) else { panic!("expected development TLS"); };
-    let profile = r#"authn: !ManagedWorkloadOidc
-  create:
-    issuerUrl: https://127.0.0.3/
-    issuerCaCertificate: create fixture CA
-    audience: local-create
-    clientIdPrefix: local-create-
-  assignment:
-    issuerUrl: https://127.0.0.4/
-    issuerCaCertificate: assignment fixture CA
-    audience: local-assignment
-    clientIdPrefix: local-assignment-
-    authorityPoint:
-      relation: public.app_installation
-      rowId: authority
-      validAtMicros: 0
-"#;
-    input.write_all(profile.as_bytes()).unwrap();
-    let loaded = options.load_reserved().unwrap();
-    let AuthConfig::ManagedWorkloadOidc(auth) = &loaded.configuration().auth else { panic!("expected combined OIDC"); };
-    assert_eq!(auth.create().issuer_url().as_str(), "https://127.0.0.3/");
-    assert_eq!(auth.assignment().issuer_url().as_str(), "https://127.0.0.4/");
-    assert_eq!(auth.assignment().grants().client_id_prefix(), "local-assignment-");
-    assert!(auth.create().grants().assignment().is_none());
-
-    for invalid in [
-        profile.replace("127.0.0.3", "create.example.invalid"),
-        profile.replace("127.0.0.4", "assignment.example.invalid"),
-        profile.replace("127.0.0.4", "127.0.0.3"),
-        profile.replace("clientIdPrefix: local-assignment-", "clientIdPrefix: local-create-shadow-"),
-        format!("{profile}deploymentCreatePrincipals: [seed]\n"),
-    ] {
-        std::fs::write(&path, invalid).unwrap();
-        assert!(options.load_reserved().is_err());
-    }
-}
-
-#[test]
-fn configuration_environment_is_an_explicit_multi_only_source() {
-    let Command::StartMulti { options, config_env, .. } =
-        parse(&["node", "--config-env", "MULTI_NODE_YAML", "--multi"])
-    else {
-        panic!("expected Multi startup");
-    };
-    assert!(options.file.is_none());
-    assert_eq!(config_env.as_deref(), Some("MULTI_NODE_YAML"));
-
-    let invalid: &[&[&str]] = &[
+        &["dev", "--multi-tls-dir", "tls"],
+        &["dev", "--incarnation", "01234567-89ab-4def-8000-000000000001"],
+        &["dev", "--custody-provider-config", "provider.yaml"],
+        &["node", "--multi", "-f", "cluster.yaml"],
         &["node", "--config-env", "MULTI_NODE_YAML"],
-        &["node", "--multi", "--config-env", "MULTI_NODE_YAML", "-f", "cluster.yaml"],
-        &["node", "--multi", "--config-env", "--file"],
-        &["node", "--multi", "--config-env", "ONE", "--config-env", "TWO"],
-    ];
-    for arguments in invalid {
-        assert!(cli::parse(arguments.iter().copied().map(str::to_owned), &|_| None).is_err());
-    }
-}
-
-#[test]
-fn native_follower_is_an_explicit_installed_multi_startup() {
-    let Command::StartMulti { native_follower, .. } =
-        parse(&["node", "--native-follower", "follower.json", "--multi"])
-    else {
-        panic!("expected Multi startup");
-    };
-    assert_eq!(native_follower.as_deref(), Some(std::path::Path::new("follower.json")));
-
-    let invalid: &[&[&str]] = &[
         &["node", "--native-follower", "follower.json"],
-        &["dev", "--multi", "--native-follower", "follower.json"],
-        &["node", "--multi", "--native-follower", "--memory-limit", "123"],
-        &["node", "--multi", "--native-follower", "one", "--native-follower", "two"],
     ];
-    for arguments in invalid {
-        assert!(cli::parse(arguments.iter().copied().map(str::to_owned), &|_| None).is_err());
+    for arguments in removed {
+        assert!(cli::parse(arguments.iter().copied().map(str::to_owned), &|_| None).is_err(), "{arguments:?}");
     }
+    assert!(!cli::HELP.contains("--multi"));
 }
 
 #[test]

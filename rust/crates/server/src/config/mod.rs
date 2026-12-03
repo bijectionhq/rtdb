@@ -6,7 +6,7 @@ mod bounded;
 mod host_zone;
 mod hosted;
 #[cfg(feature = "multi")]
-mod journal;
+mod domain_storage;
 pub(crate) mod properties;
 
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
@@ -25,11 +25,7 @@ pub use hosted::native_multi_configuration_fields;
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
-pub use journal::JournalFile;
-#[cfg(all(feature = "multi", feature = "s3"))]
-pub(crate) use journal::InstalledJournal;
-#[cfg(feature = "multi")]
-pub(crate) use journal::JournalSite;
+pub use domain_storage::{DomainStorageSettings, KeyServiceSettings};
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<KeyStoreSettings> }
@@ -144,9 +140,8 @@ pub struct NodeConfiguration {
     pub apple_sync: rtdb_storage::AppleSync,
     /// Whether Classic Local publishes each checkpoint as segment files.
     pub checkpoint_segments: bool,
-    /// `journal: FILE`: the signed journal binding of a placed application node.
     #[cfg(feature = "multi")]
-    pub journal: Option<JournalFile>,
+    pub domain_storage: Option<DomainStorageSettings>,
 }
 impl std::fmt::Debug for NodeConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -214,7 +209,7 @@ impl NodeConfiguration {
             kafka: erasure_flag(&mut fields, "defaultKafkaErasure", "RTDB_DEFAULT_KAFKA_ERASURE", environment)?,
         };
         #[cfg(feature = "multi")]
-        let journal = fields.string("journal")?.map(|path| JournalFile::read(std::path::Path::new(&path))).transpose()?;
+        let domain_storage = fields.take_nullable("domainStorage").map(DomainStorageSettings::decode).transpose()?;
         let apple_sync = apple_sync(environment)?;
         let checkpoint_segments = checkpoint_segments(environment)?;
         let configuration = if ingest {
@@ -231,7 +226,7 @@ impl NodeConfiguration {
                 default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
                 #[cfg(feature = "multi")]
-                journal }
+                domain_storage }
         } else {
             let server = match fields.take("server") { None => Some(PgwireSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(pgwire(value)?) };
             let flight_sql = match fields.take("flightSql") { None => Some(FlightSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(flight(value)?) };
@@ -269,7 +264,7 @@ impl NodeConfiguration {
                 default_checkpoint_restore_directory,
                 health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
                 #[cfg(feature = "multi")]
-                journal }
+                domain_storage }
         };
         fields.finish()?;
         Ok(configuration)

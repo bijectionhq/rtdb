@@ -277,6 +277,62 @@ fn deployment_administration_grants_require_explicit_principals_and_flight() {
     assert!(decode("defaultCheckpointRestoreDirectory: relative/path").is_err());
 }
 
+#[cfg(feature = "multi")]
+const DOMAIN_STORAGE: &str = "domainStorage:
+  bucket: objects
+  prefix: cells/one
+  domain: pool-a
+  collectionInterval: PT5M
+  collectionGrace: PT30M
+  keyService:
+    primaryBucket: keys-primary
+    replicaBucket: keys-replica
+    kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0
+";
+
+#[cfg(feature = "multi")]
+#[test]
+fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
+    let settings = decode(DOMAIN_STORAGE).unwrap().domain_storage.unwrap();
+    assert_eq!(settings.bucket, "objects");
+    assert_eq!(settings.prefix.as_deref(), Some("cells/one"));
+    assert_eq!(settings.domain.as_str(), "pool-a");
+    assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
+    assert_eq!(settings.collection_grace, Duration::from_secs(30 * 60));
+    assert_eq!(settings.key_service.primary_bucket, "keys-primary");
+    assert_eq!(settings.key_service.replica_bucket, "keys-replica");
+    assert_eq!(settings.key_service.kms_key_arn, "arn:aws:kms:eu-north-1:000000000000:key/mrk-0");
+
+    let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "").replace("  collectionGrace: PT30M\n", "");
+    let settings = decode(&defaults).unwrap().domain_storage.unwrap();
+    assert_eq!(settings.prefix, None);
+    assert_eq!(settings.collection_interval, Duration::from_secs(10 * 60));
+    assert_eq!(settings.collection_grace, Duration::from_secs(60 * 60));
+    assert!(decode("server: null").unwrap().domain_storage.is_none());
+}
+
+#[cfg(feature = "multi")]
+#[test]
+fn a_collection_grace_below_twice_the_interval_is_refused() {
+    let error = decode(&DOMAIN_STORAGE.replace("collectionGrace: PT30M", "collectionGrace: PT9M")).unwrap_err();
+    assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+    assert!(decode(&DOMAIN_STORAGE.replace("collectionGrace: PT30M", "collectionGrace: PT10M")).is_ok());
+}
+
+#[cfg(feature = "multi")]
+#[test]
+fn a_domain_storage_section_refuses_unknown_and_missing_keys() {
+    for invalid in [
+        DOMAIN_STORAGE.replace("  domain: pool-a\n", "  domain: pool-a\n  region: eu-north-1\n"),
+        DOMAIN_STORAGE.replace("    kmsKeyArn:", "    kmsKeyId:"),
+        DOMAIN_STORAGE.replace("  bucket: objects\n", ""),
+        DOMAIN_STORAGE.replace("domain: pool-a", "domain: Pool_A"),
+    ] {
+        assert_eq!(decode(&invalid).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect, "{invalid}");
+    }
+    assert!(decode("journal: binding.json").is_err());
+}
+
 #[test]
 fn startup_auth_rules_remain_ordered_and_default_oidc_to_reference_trust() {
     let config = decode("authn: !UserList\n  users:\n    alice: !Argon2id encoded\n  rules:\n    - user: alice\n      method: PASSWORD\n    - remoteAddress: 127.0.0.1\n      method: TRUST").unwrap();

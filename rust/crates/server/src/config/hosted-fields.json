@@ -30,6 +30,10 @@
   "deploymentAdminPrincipals": [true],
   "deploymentCreatePrincipals": [true],
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
+  "domainStorage": {
+    "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "collectionGrace": true,
+    "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true}
+  },
   "flightSql": {
     "host": true, "port": true, "kernelTimedStorePrincipal": true, "kernelTimedStoreTlsDirectory": true,
     "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,
@@ -47,7 +51,6 @@
     "logLimit": true, "pageLimit": true, "rowsPerBlock": true, "flushDuration": true,
     "skipTxs": [true], "enabled": true, "optimisticConflictLimit": true
   },
-  "journal": true,
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "modules": [{"$tags": {
     "!CloudWatch": {"namespace": true},

@@ -671,8 +671,7 @@ The consumer still owns protected opening and the existing ordered response admi
 The installed v1 Multi host exposes the transfer to trusted in-process callers through `DeploymentTransfer::ManagedFork`.
 The existing Flight administration codecs select the ordinary restore route and let the installed Multi host choose custody for a fork based on the source inventory.
 Where the legacy placed Original still exists, construct `ManagedFamilyTransferSource::from_placed_original` with its authenticated owner session, current directory record and existing independent vault.
-Install that source through `MultiRuntime::with_managed_checkpoint_source` for the matching v1 incarnation on each participating host before opening the server.
-The stock `rtdb start-multi` process mounts a native custody provider backed by the installed source journal and `CustodyVault`.
+The in-process Multi host that installed such a source (`MultiRuntime`, started by `rtdb node --multi`) has been removed, and no in-tree host installs one.
 Legacy placed Original custody still requires the authenticated reader and its independent family vault in the hosting process.
 The ordered catalog checks the exact private reservation at the selected writer for pin, install and release, and preserves the manifest-binding Basis after readiness.
 The destination confirms the reciprocal provider terminal before the source writer releases its pin, and readiness follows the positive release acknowledgement.
@@ -702,7 +701,7 @@ Root-derived rows need an authenticated dependent erasure projection and settlem
 
 #### Native dependent custody producer and consumer
 
-Install one trusted `NativeDependentCustodyAuthority` with `MultiRuntime::with_native_dependent_custody` on the hosts eligible to own the source writer.
+A trusted `NativeDependentCustodyAuthority` is installed on the hosts eligible to own the source writer; the in-process `MultiRuntime` that accepted it has been removed.
 The authority resolves the independently commissioned destination owner and application scope from the exact `NativeDependentCustodyScope`.
 The scope binds the source incarnation, cut, pin and manifest, catalog reservation and request, destination incarnation and restore Basis, source enrollment Basis, group and pinned group commitment.
 The provider reads local authoritative state or an authenticated owner endpoint selected for that scope.
@@ -720,7 +719,7 @@ Unknown members, extra carriers, unsupported populations and uncertain ownership
 The source journals each exact enrollment and the managed catalog verifies the complete set before the first ready transition.
 An existing native forward with only a copy terminal remains an outstanding obligation after replay.
 
-After the Original orders its group revocation, call `MultiRuntime::settle_native_dependent_custody` on the selected source writer with the exact destination name, reservation, group and `NativeCustodyFence`.
+After the Original orders its group revocation, the selected source writer settles native dependent custody with the exact destination name, reservation, group and `NativeCustodyFence`.
 RTDB confirms the retained `Then` at the source revoke key and the group's matching revoked Basis and inventory before querying the destination authority.
 `observe_disposition` independently recovers the durable terminal for the enrolled scope and that exact fence.
 The destination owner closes admission and confirms that its final application-key and carrier census still matches the enrollment.

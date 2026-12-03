@@ -49,7 +49,6 @@ never a sealed writer epoch, and Multi always seals epoch one or later.
 ## Immutable stream history
 
 Set `multiJournal: {immutableStreams: true}` for a Multi cell using a Logkeeper consensus cluster with cluster version 4 finalized.
-The loopback development equivalent is `rtdb dev --multi --multi-immutable-streams` with a complete Multi TLS profile and the consensus journal URL.
 This setting applies to newly created stream IDs.
 A residence verifies the durable stream mode before opening the history and presents a fresh session identity when seeking the writer epoch.
 Seal binds that session to the exact committed head, and subsequent appends and trims carry its fence.
@@ -681,23 +680,9 @@ RTDB_MULTI_JOURNAL=consensus RUST_MIN_STACK=16777216 cargo test -p rtdb-db --lib
 RUST_MIN_STACK=16777216 cargo test -p rtdb-db --lib multi_resumes_after_a_real_keeper_recovery
 # The contract suite through the RTDB adapter.
 cargo test -p rtdb-journal-logkeeper
-# The development runtime across a full keeper restart, a drained keeper,
-# and funded proofs through the RTDB adapter.
-cargo test -p rtdb-server --features multi --lib multi_dev_serves_and_reopens_on_consensus_keepers
-cargo test -p rtdb-server --features multi --lib multi_dev_moves_its_stream_off_a_draining_keeper
-cargo test -p rtdb-server --features multi --lib consensus_batch_proves_funded_timed_originals
-# Restore an immutable cut with three independent keeper clusters.
-cargo test -p rtdb-server --features multi --lib portable_cut_replaces_a_lost_cell_and_fences_its_return
-# Separate keeper processes, rtdb dev --multi and rtdb.v1 commits over Flight.
-python3 bench/v1_consensus_keepers.py --rtdb target/release/rtdb \
-  --logkeeper /path/to/logkeeper output-directory
-# The same commits on the local FileJournal, the stream Writer and consensus.
-python3 bench/v1_journal_comparison.py --rtdb target/release/rtdb \
-  --logkeeper /path/to/logkeeper comparison-directory
 ```
 
-The process run needs OpenSSL, PyArrow and a release `logkeeper` built with
-the `stream` feature at the pinned revision.
+`bench/v1_consensus_keepers.py` and `bench/v1_journal_comparison.py` drive `rtdb dev --multi`, which was removed with the in-process Multi runtime, so they no longer run.
 
 To qualify a local Logkeeper change before the Git dependency is published, pass a Cargo override containing both workspace crates:
 

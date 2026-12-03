@@ -3,88 +3,13 @@
 The opt-in listener serves one existing local replica of a ready plain Multi deployment.
 The cell is responsible for selecting that replica, owning the current assignment lease, and delivering the per-assignment credentials and TLS trust to the worker.
 
-## Installed process
+## Host
 
-Start the official Multi binary with `rtdb node --multi --config-env CELL_RTDB_YAML --native-follower /run/private/rtdb/follower.json`.
-The ordinary `-f FILE` configuration source also works.
-The follower reuses the installed Multi journal, storage and key-vault settings and reads the ordered catalog to find the exact ready incarnation.
-Prepare the catalog and data journals, the deployment's incarnation marker, and the keys before launch.
-Run this process separately from the writer and omit its node address from the writers' `RTDB_PEERS` discovery records.
-The process attaches only the assigned replica, replays its journal and binds only the private follower Flight listener.
-A missing or incompatible prepared replica fails startup.
-The process never enters Multi election, recovery, peer forwarding, or automatic attachment, including during shutdown.
+The in-process Multi runtime that hosted this listener has been removed, together with `rtdb node --multi --native-follower` and `MultiRuntime::bind_native_follower`.
+`rtdb_flight_sql::ServerDriver::bind_follower` and `rtdb_flight_sql::NativeFollowerAssignment` remain, but no in-tree process binds them.
+The rest of this document describes the listener's contract for a host that does.
 
-Use an owner-only launch file and input files under a cell-private directory.
-The certificate chain and private key are PEM files.
-The password file contains exactly 64 random hexadecimal digits without a newline.
-Use a dedicated Basic user and a certificate valid for the server name the cell gives the worker.
-
-```json
-{
-  "slot": "pool-a",
-  "assignment": {
-    "database": "app",
-    "incarnation": "10000000-0000-0000-0000-000000000002",
-    "placement_epoch": 3,
-    "assignment": "10000000-0000-0000-0000-000000000003",
-    "endpoint": "127.0.0.1:0"
-  },
-  "certificate": "/run/private/rtdb/tls.pem",
-  "private_key": "/run/private/rtdb/key.pem",
-  "user": "pool-reader",
-  "password_file": "/run/private/rtdb/password"
-}
-```
-
-The cell holds the child's stdin and stdout pipes open.
-The first stdout line is JSON containing `slot` and the full `assignment`, with the actual bound loopback endpoint replacing port zero.
-The cell uses that exact assignment for `LocalPlacement` resolve and attach on its private socket.
-Its attach reply supplies the same assignment, `tls_server_name`, `ca_pem`, `user`, and `password`.
-Use an authenticated progress probe before admitting work to that route.
-
-On retirement, the cell stops renewing the assignment and drains the Bijection attachment.
-For `POST /v1/follower/detach`, the cell verifies the current full assignment and sends the same `{"slot":...,"assignment":...}` body as one newline-terminated JSON frame on stdin.
-A mismatched assignment frame returns `{"error":"rtdb/follower-assignment"}` and leaves the listener running.
-The cell maps that refusal to HTTP 409.
-An exact frame shuts down and joins Flight, the local node and its resources before writing `{"assignment":...}` to stdout and exiting successfully.
-The cell waits for that exact receipt and successful child exit before acknowledging detach or removing the local copy.
-It retains the exact retired assignment for idempotent detach retries after a lost response.
-A signal, lost control pipe or process failure yields no detach receipt.
-The cell owns the private HTTP adapter, credentials delivered to the worker, and receipt retention.
-
-## Embedded host API
-
-The cell host calls the following API after the existing Multi runtime has attached the assigned database locally.
-Use an existing replica on a separate member from the writer.
-The host can bind before driving that member's election loop when the exact attachment already exists.
-
-```rust
-// rtdb_server::multi, feature `multi`
-pub struct NativeFollowerAssignment {
-    pub database: String,
-    pub incarnation: uuid::Uuid,
-    pub placement_epoch: u64,
-    pub assignment: uuid::Uuid,
-}
-
-impl MultiRuntime {
-    pub async fn bind_native_follower(
-        &self,
-        node: &rtdb_node::Node,
-        assignment: NativeFollowerAssignment,
-        address: std::net::SocketAddr,
-        authenticator: std::sync::Arc<rtdb_auth::Authenticator>,
-        tls: tokio_rustls::rustls::ServerConfig,
-    ) -> rtdb_types::Result<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>;
-}
-```
-
-Supply a loopback bind address, optionally with port `0`, nonzero assignment and incarnation UUIDs, and a positive placement epoch.
-Use an authenticator dedicated to the assignment with a verified password credential that can read the selected database.
-Use a certificate that the worker can verify for its configured server name.
-RTDB verifies the ordered deployment registration, exact local attachment, and follower eligibility before returning the bound listener.
-An active writer, a resident writer candidate, or a second assignment for the same local replica refuses the bind.
-While the listener owns the replica, the Multi driver replays authenticated records and skips election and writer recovery for that replica.
+## Listener
 
 Run `ServerDriver::run(self)` and publish `ServerHandle::address()` as `FollowerAssignment.endpoint` only for that assignment.
 The bound address identifies the transport, while a successful authenticated progress probe establishes readiness.
@@ -100,7 +25,6 @@ Query uses one database snapshot and read-only SQL, so SQL mutations, DDL and se
 The cell stops renewing the assignment, drains the Bijection attachment, calls `ServerHandle::shutdown()` and joins the Flight driver.
 Stopping this listener releases only its local replica reservation.
 The cell owns retirement of the assigned member's local copy and must compare the full assignment before stopping or removing it.
-This API mounts on the managed plain Multi runtime in `rtdb-server` and leaves task provisioning and a concrete `FollowerPlacement` adapter to the cell.
 
 ## Query and progress
 

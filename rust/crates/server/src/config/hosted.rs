@@ -1,7 +1,10 @@
+#[cfg(any(feature = "multi", test))]
 use rtdb_format::config::Yaml;
 use serde_json::Value;
 
+#[cfg(any(feature = "multi", test))]
 use super::invalid;
+#[cfg(any(feature = "multi", test))]
 use rtdb_types::Result;
 
 /// Structural contract shared by the Multi launcher and image release consumers.
@@ -20,18 +23,11 @@ pub fn native_multi_configuration_fields() -> Value {
     else { unreachable!("the hosted configuration contract is a mapping") };
     let extensions: serde_json::Map<String, Value> = serde_json::from_str(include_str!("native-multi-fields.json"))
         .expect("the embedded native Multi configuration extension is a valid mapping");
-    fields.remove("journal");
     fields.extend(extensions);
     Value::Object(fields)
 }
 
-pub(super) fn check_native_multi(document: &Yaml) -> Result<()> {
-    if !matches!(document, Yaml::Mapping(_)) {
-        return Err(invalid("Native Multi configuration must be a YAML mapping"));
-    }
-    check_value(document, &native_multi_configuration_fields())
-}
-
+#[cfg(any(feature = "multi", test))]
 fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
     let rejected = || invalid("Unexpected field, tag, or value shape in Multi RTDB configuration");
     if let Some(tags) = fields.get("$tags") {
@@ -73,7 +69,7 @@ mod tests {
             "query: {spillLimitBytes: 123}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
             "remotes: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
-            "journal: !Env JOURNAL",
+            "domainStorage: {bucket: !Env BUCKET, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, kmsKeyArn: arn}}",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
         }
@@ -84,6 +80,8 @@ mod tests {
             "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
             "log: !Local {path: /log}",
             "storage: !Local {path: /objects}",
+            "journal: !Env JOURNAL",
+            "domainStorage: {keyService: {kmsKeyId: arn}}",
             "defaultV1Serving: true",
             "defaultLocalErasure: true",
             "defaultKafkaErasure: true",

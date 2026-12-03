@@ -41,17 +41,12 @@ pub struct ParsedYamlDocument {
 impl ParsedYamlDocument {
     /// Parses and expands YAML without constructing services; the document retains all parser charges.
     pub fn from_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::parse(text, environment, memory, |_| Ok(()))
-    }
-
-    fn parse(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, check: impl FnOnce(&Yaml) -> Result<()>) -> Result<Self> {
         let charges = Charges::new(text, memory)?;
         let parsed = if text.trim().is_empty() { Ok(Yaml::Mapping(Mapping::new())) } else {
             Seed(&charges).deserialize(serde_yaml::Deserializer::from_str(text)).map_err(|error| invalid(format!("Invalid YAML: {error}")))
         };
         charges.check()?;
         let mut value = parsed?;
-        check(&value)?;
         let lookup = |name: &str| charges.environment(name, environment);
         let resolved = resolve_env_vars(&mut value, &lookup);
         charges.check()?;
@@ -71,30 +66,6 @@ impl ParsedYamlDocument {
     }
 }
 impl ParsedConfiguration {
-    pub fn from_native_multi_environment(
-        name: &str,
-        environment: &impl ConfigurationEnvironment,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let input = environment.lookup(name, memory)?
-            .filter(|input| !input.value.trim().is_empty())
-            .ok_or_else(|| invalid("The Multi configuration environment variable is missing or empty"))?;
-        if input.value.len() > 4 * 1024 * 1024 {
-            return Err(invalid("Configuration exceeds 4 MiB"));
-        }
-        Self::from_native_multi_yaml(&input.value, environment, memory).map_err(|error| {
-            Anomaly::new(error.category, error.code, "Invalid Multi configuration from the environment")
-        })
-    }
-
-    pub fn from_native_multi_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if text.trim().is_empty() {
-            return Err(invalid("Native Multi requires an explicit YAML mapping"));
-        }
-        ParsedYamlDocument::parse(text, environment, memory, super::hosted::check_native_multi)?
-            .into_node_configuration(environment, false)
-    }
-
     pub fn from_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, ingest: bool) -> Result<Self> {
         ParsedYamlDocument::from_yaml(text, environment, memory)?.into_node_configuration(environment, ingest)
     }
@@ -114,16 +85,6 @@ impl ParsedConfiguration {
     pub fn allocation_bound(&self) -> usize { *self.charges.bytes.borrow() }
     pub fn warnings(&self) -> &[String] { &self.warnings }
     pub(crate) fn configuration_mut(&mut self) -> &mut NodeConfiguration { &mut self.configuration }
-
-    #[cfg(all(feature = "multi", feature = "s3"))]
-    pub fn into_follower_execution(mut self, allocation_limit_bytes: usize) -> Result<(NodeConfiguration, Arc<MemoryBudget>, Arc<MemoryReservation>)> {
-        self.configuration.server = None;
-        self.configuration.flight_sql = None;
-        self.configuration.health = None;
-        self.configuration.read_only_databases = true;
-        self.configuration.default_v1_serving = false;
-        self.into_execution(allocation_limit_bytes)
-    }
 
     /// Transfers startup charges before the node allocates from its execution/cache split.
     /// Retain the returned lease until the configuration and all allocations derived from it have been dropped.

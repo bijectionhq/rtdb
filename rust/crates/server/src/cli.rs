@@ -5,7 +5,7 @@ use rtdb_format::database::proto::{LocalLog, LocalStorage, database_config::{Log
 use rtdb_types::{Anomaly, Result};
 use zeroize::Zeroizing;
 
-use crate::config::{ConfigurationEnvironment, CustodyProviderSettings, NodeConfiguration, ParsedConfiguration, ProcessEnvironment, ParsedYamlDocument, PgwireSettings, FlightSettings, parse_custody_provider_config};
+use crate::config::{ConfigurationEnvironment, NodeConfiguration, ParsedConfiguration, ProcessEnvironment, PgwireSettings, FlightSettings};
 
 mod memory;
 pub use memory::{UNKNOWN_MEMORY_LIMIT_BYTES, default_memory_limit_bytes, scaled_memory_limit};
@@ -17,7 +17,7 @@ pub use admin::AdminOptions;
 
 pub const ADMIN_HELP: &str = "Usage: rtdb admin create NAME [--incarnation UUID]\n       rtdb admin delete NAME\n\nUse --endpoint URL and --authorization-file PATH, or set RTDB_ADMIN_ENDPOINT and RTDB_ADMIN_AUTHORIZATION_FILE.\n";
 
-pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--clock-offset-file FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID [--memory-limit BYTES]\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE] [--memory-limit BYTES]\n       rtdb admin --help\n       rtdb node --multi (-f FILE | --config-env NAME) [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
+pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID [--memory-limit BYTES]\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE] [--memory-limit BYTES]\n       rtdb admin --help\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeMode { Node, Ingest, Playground, Compactor }
@@ -26,26 +26,14 @@ pub struct StartOptions { pub mode: NodeMode, pub file: Option<PathBuf>, pub all
 #[derive(Clone, Debug)]
 pub struct DevOptions {
     pub data: PathBuf,
-    pub multi: bool,
-    journal: Option<PathBuf>,
     pub allocation_limit_bytes: usize,
-    pub multi_tls: Option<MultiDevTls>,
     pgwire_port: i32,
     flight_sql_port: i32,
     object_sort: rtdb_types::ObjectSort,
 }
 
 #[derive(Clone, Debug)]
-pub struct MultiDevTls {
-    pub incarnation: uuid::Uuid,
-    directory: PathBuf,
-    authn: Option<PathBuf>,
-    custody_provider_config: Option<PathBuf>,
-    clock_offset_file: Option<PathBuf>,
-}
-
-#[derive(Clone, Debug)]
-pub enum Command { Help, Version, BuildInfo, Start(StartOptions), StartMulti { options: StartOptions, config_env: Option<String>, native_follower: Option<PathBuf> }, Dev(DevOptions), Inspect { kind: crate::inspect::FileKind, path: PathBuf, allocation_limit_bytes: usize },
+pub enum Command { Help, Version, BuildInfo, Start(StartOptions), Dev(DevOptions), Inspect { kind: crate::inspect::FileKind, path: PathBuf, allocation_limit_bytes: usize },
     InitializeStandalone { target: crate::standalone::Target, allocation_limit_bytes: usize },
     Standalone { launch: crate::standalone::Launch, allocation_limit_bytes: usize },
     AdminHelp,
@@ -130,21 +118,11 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
         arguments.next();
         let mut options = DevOptions {
             data: ".rtdb".into(),
-            multi: false,
-            journal: None,
             allocation_limit_bytes: memory_limit(environment)?,
-            multi_tls: None,
             pgwire_port: 5432,
             flight_sql_port: 3000,
             object_sort,
         };
-        let mut pgwire_requested = false;
-        let mut data_requested = false;
-        let mut tls_directory = None;
-        let mut authn = None;
-        let mut custody_provider_config = None;
-        let mut clock_offset_file = None;
-        let mut incarnation = None;
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
                 "-h" | "--help" => return Ok(Command::Help),
@@ -152,77 +130,14 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
                     let path = arguments.next().filter(|path| !path.is_empty() && !path.starts_with('-'))
                         .ok_or_else(|| invalid("--data requires a path"))?;
                     options.data = path.into();
-                    data_requested = true;
                 }
-                "--multi" => options.multi = true,
-                "--multi-tls-dir" if tls_directory.is_none() => {
-                    let directory = arguments.next().filter(|path| !path.is_empty() && !path.starts_with('-'))
-                        .ok_or_else(|| invalid("--multi-tls-dir requires a directory"))?;
-                    tls_directory = Some(PathBuf::from(directory));
-                }
-                "--multi-authn" if authn.is_none() => {
-                    let path = arguments.next().filter(|path| !path.is_empty() && !path.starts_with('-'))
-                        .ok_or_else(|| invalid("--multi-authn requires a YAML file"))?;
-                    authn = Some(PathBuf::from(path));
-                }
-                "--multi-journal" if options.journal.is_none() => {
-                    let file = arguments.next().filter(|file| !file.is_empty() && !file.starts_with('-'))
-                        .ok_or_else(|| invalid("--multi-journal requires a journal binding file"))?;
-                    options.journal = Some(PathBuf::from(file));
-                }
-                "--clock-offset-file" if clock_offset_file.is_none() => {
-                    let file = arguments.next().filter(|file| !file.is_empty() && !file.starts_with('-'))
-                        .ok_or_else(|| invalid("--clock-offset-file requires a path"))?;
-                    clock_offset_file = Some(PathBuf::from(file));
-                }
-                "--custody-provider-config" if custody_provider_config.is_none() => {
-                    let path = arguments.next().filter(|path| !path.is_empty() && !path.starts_with('-'))
-                        .ok_or_else(|| invalid("--custody-provider-config requires a YAML file"))?;
-                    custody_provider_config = Some(PathBuf::from(path));
-                }
-                "--incarnation" if incarnation.is_none() => {
-                    let raw = arguments.next().ok_or_else(|| invalid("--incarnation requires a UUID"))?;
-                    incarnation = Some(uuid::Uuid::parse_str(&raw).ok()
-                        .filter(|id| !id.is_nil() && id.to_string() == raw)
-                        .ok_or_else(|| invalid("--incarnation must be a canonical, nonzero UUID"))?);
-                }
-                "--port" => {
-                    pgwire_requested = true;
-                    options.pgwire_port = port(arguments.next())?;
-                }
+                "--port" => options.pgwire_port = port(arguments.next())?,
                 "--flight-sql-port" => options.flight_sql_port = port(arguments.next())?,
                 "--memory-limit" => options.allocation_limit_bytes = bytes(&arguments.next().ok_or_else(|| invalid("--memory-limit requires bytes"))?)?,
                 name if name.starts_with("-D") => options.object_sort = crate::config::properties::command_property(name)?,
                 _ => return Err(invalid(format!("Unknown dev option '{argument}'"))),
             }
         }
-        if options.multi && pgwire_requested { return Err(invalid("Multi development serves Flight SQL; use --flight-sql-port")); }
-        match (options.multi, &options.journal) {
-            (true, None) => return Err(invalid("Multi development requires --multi-journal FILE")),
-            (false, Some(_)) => return Err(invalid("--multi-journal requires --multi")),
-            _ => (),
-        }
-        if clock_offset_file.is_some() && (environment("RTDB_DST_TRACE").as_deref() != Some("1")
-            || tls_directory.is_none() || incarnation.is_none() || !options.multi || !data_requested
-            || options.flight_sql_port < 0)
-        {
-            return Err(invalid("--clock-offset-file requires RTDB_DST_TRACE=1 and the complete Multi TLS development profile"));
-        }
-        options.multi_tls = match (tls_directory, incarnation, authn, custody_provider_config) {
-            (None, None, None, None) => None,
-            (_, _, Some(_), Some(_)) => {
-                return Err(invalid("Development custody uses the loopback xtdb password profile"));
-            }
-            (Some(directory), Some(incarnation), authn, custody_provider_config)
-                if options.multi && data_requested && options.flight_sql_port >= 0 =>
-            {
-                Some(MultiDevTls { directory, incarnation, authn, custody_provider_config, clock_offset_file })
-            }
-            (_, _, Some(_), _) | (_, _, _, Some(_)) => {
-                return Err(invalid("Authentication and custody options require the complete Multi TLS development profile"));
-            }
-            _ => return Err(invalid("--multi-tls-dir and --incarnation require --multi, explicit --data and an enabled Flight SQL listener")),
-        };
         return Ok(Command::Dev(options));
     }
     let mode = match arguments.peek().map(String::as_str) {
@@ -236,33 +151,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
     };
     let allocation_limit_bytes = memory_limit(environment)?;
     let mut options = StartOptions { mode, file: None, allocation_limit_bytes, pgwire_port: 5432, flight_sql_port: 3000, object_sort };
-    let mut multi = false;
-    let mut config_env = None;
-    let mut native_follower = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
-            "--multi" if mode == NodeMode::Node => multi = true,
             "-h" | "--help" => return Ok(Command::Help),
             "-f" | "--file" if mode != NodeMode::Playground => options.file = Some(PathBuf::from(arguments.next().ok_or_else(|| invalid("--file requires a path"))?)),
-            "--native-follower" if mode == NodeMode::Node => {
-                let path = arguments.next().filter(|path| !path.is_empty() && !path.starts_with('-'))
-                    .ok_or_else(|| invalid("--native-follower requires a path"))?;
-                if native_follower.replace(PathBuf::from(path)).is_some() {
-                    return Err(invalid("--native-follower may be specified only once"));
-                }
-            }
-            "--config-env" if mode == NodeMode::Node => {
-                let name = arguments.next().ok_or_else(|| invalid("--config-env requires a variable name"))?;
-                let mut chars = name.chars();
-                if !chars.next().is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
-                    || !chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
-                {
-                    return Err(invalid("--config-env requires a variable name"));
-                }
-                if config_env.replace(name).is_some() {
-                    return Err(invalid("--config-env may be specified only once"));
-                }
-            }
             "--memory-limit" => options.allocation_limit_bytes = bytes(&arguments.next().ok_or_else(|| invalid("--memory-limit requires bytes"))?)?,
             "-p" | "--port" if mode == NodeMode::Playground => options.pgwire_port = port(arguments.next())?,
             "--flight-sql-port" if mode == NodeMode::Playground => options.flight_sql_port = port(arguments.next())?,
@@ -270,17 +162,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
             _ => return Err(invalid(format!("Unknown option '{argument}'"))),
         }
     }
-    if config_env.is_some() && (!multi || options.file.is_some()) {
-        return Err(invalid("--config-env requires --multi and cannot be combined with --file"));
-    }
-    if native_follower.is_some() && !multi {
-        return Err(invalid("--native-follower requires --multi"));
-    }
-    Ok(if multi {
-        Command::StartMulti { options, config_env, native_follower }
-    } else {
-        Command::Start(options)
-    })
+    Ok(Command::Start(options))
 }
 
 fn standalone(
@@ -334,219 +216,60 @@ fn standalone(
 }
 
 impl DevOptions {
-    /// The application journal for Multi development.
-    #[cfg(feature = "multi")]
-    pub fn journal(&self) -> Result<crate::config::JournalFile> {
-        let file = self.journal.as_deref().ok_or_else(|| invalid("Multi development requires --multi-journal FILE"))?;
-        crate::config::JournalFile::read(file)
-    }
-
-    #[cfg(feature = "multi")]
-    pub fn clock_offset(&self) -> Result<Option<MultiDevClock>> {
-        let Some(path) = self.multi_tls.as_ref().and_then(|tls| tls.clock_offset_file.clone()) else { return Ok(None) };
-        let clock = MultiDevClock(path);
-        clock.read()?;
-        Ok(Some(clock))
-    }
-
     pub fn load_reserved(&self) -> Result<ParsedConfiguration> {
         let memory = MemoryBudget::new(self.allocation_limit_bytes);
-        let authn = self.multi_tls.as_ref().and_then(|tls| tls.authn.as_deref());
-        let mut parsed = match authn {
-            Some(path) => load_multi_dev_authn(path, &memory)?,
-            None => ParsedConfiguration::from_yaml("", &ProcessEnvironment, &memory, false)?,
-        };
+        let mut parsed = ParsedConfiguration::from_yaml("", &ProcessEnvironment, &memory, false)?;
         let config = parsed.configuration_mut();
         let log = self.data.join("log");
         let storage = self.data.join("storage");
         let path = |path: PathBuf| path.into_os_string().into_string().map_err(|_| invalid("--data must be a UTF-8 path"));
         config.primary.log = Some(Log::LocalLog(LocalLog { path: Some(path(log)?), epoch: Some(0) }));
         config.primary.storage = Some(Storage::LocalStorage(LocalStorage { path: Some(path(storage)?), epoch: Some(0) }));
-        config.default_v1_serving = !self.multi;
-        if authn.is_none() {
-            config.auth = rtdb_auth::AuthConfig::SingleRootUser {
-                password: self.multi_tls.as_ref().map(MultiDevTls::password).transpose()?,
-            };
-        }
+        config.default_v1_serving = true;
+        config.auth = rtdb_auth::AuthConfig::SingleRootUser { password: None };
         config.server = Some(PgwireSettings { port: self.pgwire_port, ..Default::default() });
-        let custody_providers = match &self.multi_tls {
-            Some(tls) => tls.custody_providers()?,
-            None => Vec::new(),
-        };
-        config.flight_sql = Some(FlightSettings { port: self.flight_sql_port, custody_providers, ..Default::default() });
+        config.flight_sql = Some(FlightSettings { port: self.flight_sql_port, ..Default::default() });
         Ok(parsed.with_object_sort(self.object_sort))
     }
 }
 
 #[cfg(feature = "multi")]
-#[derive(Clone, Debug)]
-pub struct MultiDevClock(PathBuf);
-
-#[cfg(feature = "multi")]
-impl MultiDevClock {
-    fn read(&self) -> Result<rtdb_types::Timestamp> {
-        use rtdb_node::{Clock, SystemClock};
-
-        let invalid_offset = || invalid("The development clock offset must be a signed decimal number of microseconds in a regular file");
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NONBLOCK);
-        }
-        let file = options.open(&self.0).map_err(|error| invalid(format!("Read development clock offset: {error}")))?;
-        if !file.metadata().map_err(|error| invalid(format!("Read development clock offset metadata: {error}")))?.is_file() {
-            return Err(invalid_offset());
-        }
-        let mut bytes = Vec::new();
-        file.take(65).read_to_end(&mut bytes).map_err(|error| invalid(format!("Read development clock offset: {error}")))?;
-        if bytes.len() > 64 { return Err(invalid_offset()); }
-        let offset = std::str::from_utf8(&bytes).ok().and_then(|text| text.trim().parse::<i64>().ok()).ok_or_else(invalid_offset)?;
-        SystemClock.now().0.checked_add(offset).map(rtdb_types::Timestamp).ok_or_else(invalid_offset)
-    }
-
-}
-
-#[cfg(feature = "multi")]
-impl rtdb_node::Clock for MultiDevClock {
-    fn now(&self) -> rtdb_types::Timestamp {
-        match self.read() {
-            Ok(now) => now,
-            Err(error) => {
-                eprintln!("RTDB development clock stopped: {error}");
-                std::process::exit(2);
-            }
-        }
-    }
-}
-
-fn load_multi_dev_authn(path: &Path, memory: &std::sync::Arc<MemoryBudget>) -> Result<ParsedConfiguration> {
-    use rtdb_auth::{AuthConfig, Method};
-    use rtdb_format::config::Yaml;
-
-    let bytes = Zeroizing::new(read_private_multi_input(path, 128 * 1024)?);
-    let text = std::str::from_utf8(&bytes).map_err(|_| invalid("Multi development authn requires UTF-8 YAML"))?;
-    let scrub = |error: Anomaly| Anomaly::new(error.category, error.code, "Invalid Multi development authn configuration");
-    let document = ParsedYamlDocument::from_yaml(text, &ProcessEnvironment, memory).map_err(scrub)?;
-    let Yaml::Mapping(fields) = document.value() else {
-        return Err(invalid("Multi development authn requires a YAML mapping"));
-    };
-    if !fields.contains_key(Yaml::String("authn".into()))
-        || !fields.keys().all(|key| matches!(key.as_str(), Some("authn" | "deploymentCreatePrincipals")))
-    {
-        return Err(invalid("Multi development authn accepts authn and optional deploymentCreatePrincipals"));
-    }
-    let create_principals = fields.contains_key(Yaml::String("deploymentCreatePrincipals".into()));
-    let parsed = document.into_node_configuration(&ProcessEnvironment, false).map_err(scrub)?;
-    match &parsed.configuration().auth {
-        AuthConfig::OpenIdConnect(oidc)
-            if !create_principals && oidc.issuer_url.scheme() == "https"
-                && oidc.workload_grants.as_ref().is_some_and(|grant| grant.assignment().is_none())
-                && !oidc.rules.is_empty()
-                && oidc.rules.iter().all(|rule| rule.method == Method::ClientCredentials) => Ok(parsed),
-        AuthConfig::ManagedWorkloadOidc(profile)
-            if !create_principals && [
-                Some(profile.create().issuer_url()), Some(profile.assignment().issuer_url()),
-                profile.scoped_audience().map(|scope| scope.issuer_url()),
-            ].into_iter().flatten().all(|issuer| match issuer.host() {
-                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-                _ => false,
-            }) => Ok(parsed),
-        AuthConfig::UserList { users, rules, grants }
-            if !users.is_empty() && !rules.is_empty()
-                && rules.iter().all(|rule| rule.method == Method::Password)
-                && users.keys().all(|user| grants.get(user).is_some_and(|granted| !granted.contains_key("*"))) => Ok(parsed),
-        _ => Err(invalid("Multi development requires HTTPS OIDC Create grants, ManagedWorkloadOidc with loopback HTTPS issuers, or a password-only UserList with explicit per-database grants")),
-    }
-}
-
-impl MultiDevTls {
-    pub fn server_tls(&self) -> Result<tokio_rustls::rustls::ServerConfig> {
-        private_flight_tls(&self.directory)
-    }
-
-    fn password(&self) -> Result<Secret> {
-        let bytes = Zeroizing::new(self.read("password", 64)?);
-        if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
-            return Err(invalid("Multi development password must contain 64 hexadecimal digits"));
-        }
-        Ok(Secret::new(std::str::from_utf8(&bytes).expect("validated ASCII")))
-    }
-
-    fn custody_providers(&self) -> Result<Vec<CustodyProviderSettings>> {
-        let Some(path) = &self.custody_provider_config else { return Ok(Vec::new()); };
-        let bytes = Zeroizing::new(read_private_multi_input(path, 64 * 1024)?);
-        let config = std::str::from_utf8(&bytes)
-            .map_err(|_| invalid("Invalid development custody provider configuration"))?;
-        let mut providers = parse_custody_provider_config(config).map_err(|error| {
-            Anomaly::new(error.category, error.code, "Invalid development custody provider configuration")
-        })?;
-        let [provider] = providers.as_mut_slice() else {
-            return Err(invalid("Development custody requires one provider for the exact xtdb installation"));
-        };
-        if !provider.matches_installation("xtdb", self.incarnation)
-            || provider.owner.as_deref().is_some_and(|owner| owner != "xtdb")
-        {
-            return Err(invalid("Development custody requires the exact xtdb installation and owner"));
-        }
-        provider.owner = Some("xtdb".into());
-        Ok(providers)
-    }
-
-    fn read(&self, name: &str, limit: usize) -> Result<Vec<u8>> {
-        read_private_multi_input(&self.directory.join(name), limit)
-    }
-}
-
-fn open_private_multi_input(path: &Path) -> Result<File> {
+fn open_private_input(path: &Path) -> Result<File> {
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
-    let io_error = |error| invalid(format!("Read Multi development input {name}: {error}"));
+    let io_error = |error| invalid(format!("Read private input {name}: {error}"));
     let metadata = std::fs::symlink_metadata(path).map_err(io_error)?;
     if !metadata.is_file() {
-        return Err(invalid(format!("Multi development input {name} must be a regular file")));
+        return Err(invalid(format!("Private input {name} must be a regular file")));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if metadata.permissions().mode() & 0o077 != 0 {
-            return Err(invalid(format!("Multi development input {name} must be private")));
+            return Err(invalid(format!("Private input {name} must not be readable by group or others")));
         }
     }
     File::open(path).map_err(io_error)
 }
 
+#[cfg(feature = "multi")]
 pub(crate) fn private_flight_tls(directory: &Path) -> Result<tokio_rustls::rustls::ServerConfig> {
-    let certificate = read_private_multi_input(&directory.join("certificate.pem"), 64 * 1024)?;
-    let key = Zeroizing::new(read_private_multi_input(&directory.join("key.pem"), 64 * 1024)?);
+    let certificate = read_private_input(&directory.join("certificate.pem"), 64 * 1024)?;
+    let key = Zeroizing::new(read_private_input(&directory.join("key.pem"), 64 * 1024)?);
     crate::tls::from_pem_identity(&certificate, &key)
 }
 
-fn read_private_multi_input(path: &Path, limit: usize) -> Result<Vec<u8>> {
+#[cfg(feature = "multi")]
+fn read_private_input(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    open_private_multi_input(path)?.take(limit as u64 + 1)
-        .read_to_end(&mut bytes).map_err(|error| invalid(format!("Read Multi development input: {error}")))?;
+    open_private_input(path)?.take(limit as u64 + 1)
+        .read_to_end(&mut bytes).map_err(|error| invalid(format!("Read private input: {error}")))?;
     if bytes.len() > limit {
-        return Err(invalid(format!("Multi development input {} exceeds its size limit", path.display())));
+        return Err(invalid(format!("Private input {} exceeds its size limit", path.display())));
     }
     Ok(bytes)
 }
 
 impl StartOptions {
-    pub fn load_multi_reserved(&self, config_env: Option<&str>) -> Result<ParsedConfiguration> {
-        let memory = MemoryBudget::new(self.allocation_limit_bytes);
-        let parsed = if let Some(name) = config_env {
-            ParsedConfiguration::from_native_multi_environment(name, &ProcessEnvironment, &memory)?
-        } else {
-            let path = self.file.as_deref().ok_or_else(|| invalid("Native Multi requires --file or --config-env for its YAML configuration"))?;
-            let _input = memory.reserve(8 * 1024 * 1024 + 4096)?;
-            let text = read_configuration(path)?;
-            ParsedConfiguration::from_native_multi_yaml(&text, &ProcessEnvironment, &memory)?
-        };
-        Ok(parsed.with_object_sort(self.object_sort))
-    }
-
     /// Reserves parsing and environment expansion before constructing startup configuration.
     pub fn load_reserved(&self) -> Result<ParsedConfiguration> {
         self.load_reserved_with_environment(&ProcessEnvironment)
@@ -628,7 +351,7 @@ pub fn hash_password(bcrypt: bool, password: Option<Secret>, input: &mut impl Bu
     Ok(hash.encoded().into())
 }
 
-fn memory_limit(environment: &impl Fn(&str) -> Option<String>) -> Result<usize> {
+pub(crate) fn memory_limit(environment: &impl Fn(&str) -> Option<String>) -> Result<usize> {
     environment("RTDB_MEMORY_LIMIT_BYTES").map(|value| bytes(&value)).transpose().map(|limit| limit.unwrap_or_else(default_memory_limit_bytes))
 }
 fn bytes(value: &str) -> Result<usize> { value.parse::<usize>().ok().filter(|value| *value > 1).ok_or_else(|| invalid("Memory limit must be a positive byte count greater than one")) }
