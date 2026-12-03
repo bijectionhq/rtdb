@@ -1543,6 +1543,12 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let tenure = writer.authority().unwrap();
     let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let cut = writer.state().cut.clone().expect("the FlushCut folded");
+    let prefix = writer.stream.read(Lsn(1)).await.unwrap();
+    assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.at));
+    let chain = prefix.records.iter().fold(
+        rtdb_fold::digest::chain_seed(crate::head::incarnation(DATABASE)),
+        |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
+    );
 
     writer.transact(&put(2, 2, "during the upload")).await.expect("a write commits while the cut uploads");
     let declared = writer.transact(&ttl(3, 1_000_000)).await.unwrap();
@@ -1552,6 +1558,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let (_, newest) = writer.state().announces.clone().unwrap();
     assert_eq!(newest.announce.through.0, cut.at, "a data root is the state at its FlushCut");
     assert_eq!(newest.announce.t_through, cut.meta.head().system_time);
+    assert_eq!(newest.announce.chain, chain);
     assert!(writer.state().cut.is_none());
     assert!(writer.tx_status(&[2; 16]).await.is_ok(), "the write after the cut stays live");
     writer.transact(&put(4, 4, "after")).await.unwrap();

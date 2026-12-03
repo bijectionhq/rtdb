@@ -217,7 +217,7 @@ impl MultiDatabase {
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let keys = self.root_keys(&catalog);
-        let chain = self.chain_at_head().await?;
+        let chain = self.chain_at(through).await?;
         let announce = self.flush_cut.announce(&catalog, &since, through, t_through, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         self.append_group(tenure, vec![Record::Announce(announce)]).await
@@ -404,25 +404,30 @@ impl MultiDatabase {
 }
 
 impl MultiDatabase {
-    /// The kernel chain digest through the head: the newest root's `chain`, linked with the stored frame of every record after its `through`.
-    /// That suffix is retained, because a trim never passes the newest root's `through`, and it is bounded by one flush cut.
-    async fn chain_at_head(&self) -> Result<Digest> {
+    /// Links the retained frames between the newest root and the cut the next root covers.
+    async fn chain_at(&self, through: Pos) -> Result<Digest> {
         let state = self.state();
+        let target = state.coordinates.lsn(through.0)?;
+        if target > state.head {
+            return Err(Anomaly::fault("rtdb/flush-chain", "The root covers a position above the applied head"));
+        }
         let (mut chain, mut from) = match state.announces.as_ref() {
-            Some((_, newest)) => (newest.announce.chain, state.coordinates.lsn(newest.announce.through.0 + 1)?),
+            Some((_, newest)) if newest.announce.through <= through => {
+                (newest.announce.chain, next(state.coordinates.lsn(newest.announce.through.0)?)?)
+            }
+            Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             None if state.journal_floor == Lsn(1) => (chain_seed(crate::head::incarnation(self.options.database)), Lsn(1)),
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The journal was trimmed with no announced root")),
         };
-        let head = state.head;
-        while from <= head {
+        while from <= target {
             let page = self.stream.read(from).await.map_err(crate::journal::journal_error)?;
             let start = from;
-            for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= head) {
+            for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= target) {
                 if lsn != from {
                     return Err(Anomaly::fault("rtdb/flush-chain", "The journal page skips a record of the chain"));
                 }
                 chain = chain_link(chain, stored_frame_digest(&bytes));
-                from = Lsn(lsn.0 + 1);
+                from = next(lsn)?;
             }
             if from == start {
                 return Err(Anomaly::fault("rtdb/flush-chain", "The journal page holds no record"));
