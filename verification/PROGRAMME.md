@@ -93,6 +93,8 @@ The [source interval encoding](../rust/crates/reclaim/src/name.rs) preserves the
 The [first activation audit](rtdb/evidence/W3-first-activation-audit.md) records the requirement for a fresh v2 ledger and a separately commissioned file key vault.
 The [deployment settlement law](rtdb/RTDB/System/Compose/Deployment.lean) requires confirmed absence of the exact provider object before a settlement advances its ledger.
 The [settlement audit](rtdb/evidence/W0-W10-settlement-consumers.md) covers the composed storage, isolation and session consumers.
+The turnover model keeps admitted I/O protected when a successor installs.
+Under its fairness premises, an object that stays unreachable is eventually settled and removed. [RTDBReclaim turnover configuration](tla/RTDBReclaim-turnover.cfg)
 
 **Earlier evidence:** Provider leases (hosted journal, sealed delivery) used bounded deadlines on monotonic clocks, checked when each provider request was admitted.
 Superseded tries and search runs were retained through the legacy garbage window.
@@ -100,8 +102,7 @@ The earlier standalone proof covered the strict provider deadline.
 The strict serving cutoff is checked in the [activation proof](verus/activation/area.json) and linked to the [serving lease law](rtdb/RTDB/Serve/Lease.lean).
 Query capture, delegated fragments and membership queries refuse unconfirmed or expired leases at admission with the retryable `rtdb.node/catalog-not-current` error.
 The native query fixture also checks that offline admission needs no replica lease.
-The [collector turnover study](tla/CollectorTurnover.tla) checks fresh observation and conditional reclamation in a successor term.
-The corresponding native fixture replaces the trie collector with another clock origin and observes reclamation after the fresh lease interval.
+The legacy turnover fixture replaces the trie collector with another clock origin and observes reclamation after the fresh lease interval.
 The local receipt fixture reopens the collector before the earlier filesystem hold drains and observes that the installed retirement remains pending until that hold ends.
 A shared-journal replay elects a successor while the predecessor's query is open, installs retirement under the new term, and observes the idle leader finish after the query drops its hold.
 The remote adapter replay retains the catalog owner until the response stream drains after cancellation.
@@ -109,7 +110,8 @@ The hosted replay sends an installed release from the directory floor to the exa
 Source and external transaction resolution request a store catalog hold before evaluation.
 The local ledger fixture verifies that the transaction and its cursor retain the hold, then observes the floor advance after cursor drop and a subsequent stale capture refused.
 
-**Start from:** `storage/src/io_region.rs` and `storage/src/reclaim/ledger/authenticated.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, `index/src/partition.rs`; models [`RTDBTakeover` lease](tla/RTDBTakeover_lease.cfg), `tla/ReaderIO.tla` and `tla/ResidenceReaderRetention.tla`.
+**Start from:** `storage/src/io_region.rs` and `storage/src/reclaim/ledger/authenticated.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, and `index/src/partition.rs`.
+The bounded configurations cover serving leases and retained reader I/O. [RTDBTakeover lease](tla/RTDBTakeover_lease.cfg) · [RTDBReclaim reader](tla/RTDBReclaim-reader.cfg) · [ResidenceReaderRetention](tla/ResidenceReaderRetention.tla)
 
 **Open obligations:**
 
