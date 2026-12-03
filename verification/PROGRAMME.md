@@ -547,8 +547,10 @@ RTDB's tested transport pin is `fd416799`.
 The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Tested pin](../rust/crates/journal-logkeeper/evidence/passive-r4-recorder.md) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
 The Flight Read route serves attached byte-table ranges from one admitted cut and uses the resulting plaintext view to fence delivery.
-A request for cut evidence or row origins currently receives `Unsupported` with feature `read.provenance`.
-The live authenticated path must bind that same cut through the segment or Cold-head observation and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
+When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
+The backend refuses a requested frame below the journal floor.
+It sends row origins in Arrow order and includes the ancestor's database ID for a retained ancestor write stamp. [Read evidence and origins](https://github.com/bijectionhq/rtdb/commit/4592ba014764fac4e1c1bab8c35f7047b8f05f9d)
+The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
