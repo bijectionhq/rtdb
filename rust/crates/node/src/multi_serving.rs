@@ -307,7 +307,7 @@ impl MultiFollower {
     ) -> Result<QueryHead> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let source = QuerySource::new(At::Exactly(basis), cut::Reads::Tables(Vec::new()));
+                let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
                 let (head, cut, generation, root_lease) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.serving.tokens.custody_vault());
                 Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: Some(generation), root_lease })
@@ -599,13 +599,9 @@ impl MultiServing {
         database.job_root().map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest })
     }
 
-    /// Refuses a cut below `head` that neither the history floor nor the history window still covers, or whose tables
-    /// the head defines differently.
+    /// Refuses a cut below `head` that neither the history floor nor the history window still covers.
     async fn require_history(&self, head: &HeadState, selected: Cut, source: &QuerySource) -> Result<()> {
-        if selected == head.cut() { return Ok(()); }
-        // A continuation is checked too: its first page may have read at the then head, under definitions since changed.
-        cut::within_definitions(head, selected, &source.reads)?;
-        if source.continues() { return Ok(()); }
+        if selected == head.cut() || source.continues() { return Ok(()); }
         let floor = self.database.lock().await.history_floor();
         cut::within_history(selected, floor)
     }
@@ -647,7 +643,7 @@ impl MultiServing {
                 let reply = self.query_reply(at).await?;
                 let root_lease = self.lease(&reply);
                 let selected = cut::resolve(&reply.head, &self.storage, at).await?;
-                self.require_history(&reply.head, selected, &QuerySource::new(at, cut::Reads::Tables(Vec::new()))).await?;
+                self.require_history(&reply.head, selected, &QuerySource::new(at, cut::Reads::Unknown)).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
                     head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
@@ -2262,69 +2258,26 @@ mod tests {
         assert_eq!(fresh.code, "rtdb/history-window");
     }
 
-    fn ttl_on_notes(key: u8) -> Transact {
-        let mut declared = write(key, "declaration", None);
-        declared.ops = vec![Op::Declare {
-            table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
-        }];
-        declared
-    }
-
     #[tokio::test]
-    async fn a_historical_read_is_refused_across_a_definition_change_to_a_table_it_reads() {
-        let (_cell, clock, writer) = clocked_writer().await;
+    async fn a_historical_read_across_a_definition_change_is_served_at_its_cut() {
+        let (cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
-        let drafts = TableRef::new("public", "drafts");
-        let mut first = write(1, "one", None);
-        let Op::Put { rows, .. } = &first.ops[0] else { unreachable!() };
-        let rows = rows.clone();
-        first.ops.push(Op::Put { table: drafts.clone(), rows, if_absent: false });
-        let first = writer.transact(first, &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
-        let altered = writer.transact(ttl_on_notes(2), &cancellation).await.unwrap();
-        assert_eq!(altered.outcome, Outcome::Then);
+        let mut altered = write(2, "declaration", None);
+        altered.ops = vec![Op::Declare {
+            table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
+        }];
+        assert_eq!(writer.transact(altered, &cancellation).await.unwrap().outcome, Outcome::Then);
         clock.store(30, Ordering::Relaxed);
         writer.transact(write(3, "three", None), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);
 
         for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
-            let refused = writer.query(notes_at(at), false, now(), &cancellation).await.err().unwrap();
-            assert_eq!(refused.code, "rtdb/history-definition-changed");
-            assert_eq!(refused.category, AnomalyCategory::Incorrect);
-            assert_eq!(refused.context["table"], "public.notes");
-            assert_eq!(refused.context["earliest-position"], altered.basis.position());
+            let view = writer.query(notes_at(at), false, now(), &cancellation).await.unwrap();
+            assert_eq!(view.cut.basis, first.basis);
+            assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
         }
-        let unnamed = writer.query(QuerySource::new(At::AsOf(first.system_time), Reads::Unknown), false, now(), &cancellation)
-            .await.err().unwrap();
-        assert_eq!(unnamed.code, "rtdb/history-definition-changed");
-
-        let after = writer.query(notes_at(At::AsOf(altered.system_time)), false, now(), &cancellation).await.unwrap();
-        assert_eq!(after.cut.basis, altered.basis);
-        let unaltered = QuerySource::new(At::AsOf(first.system_time), Reads::Tables(vec![drafts.clone()]));
-        assert_eq!(writer.query(unaltered, false, now(), &cancellation).await.unwrap().cut.basis, first.basis);
-
-        let head = writer.query_head(At::AsOf(first.system_time), now(), &cancellation).await.unwrap();
-        assert_eq!(head.cut.basis, first.basis);
-        assert_eq!(cut::resident(&head, &[TableRef::new("public", "notes")]).await.err().unwrap().code,
-            "rtdb/history-definition-changed");
-        cut::resident(&head, &[drafts]).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_paged_read_is_refused_its_later_pages_after_a_definition_change() {
-        let (_cell, clock, writer) = clocked_writer().await;
-        let now = || Timestamp(clock.load(Ordering::Relaxed));
-        let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-
-        let opened = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
-        clock.store(20, Ordering::Relaxed);
-        writer.transact(ttl_on_notes(2), &cancellation).await.unwrap();
-
-        let reads = Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let next = writer.query(QuerySource::continuing(&page, reads), false, now(), &cancellation).await.err().unwrap();
-        assert_eq!(next.code, "rtdb/history-definition-changed");
     }
 }

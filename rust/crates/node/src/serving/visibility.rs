@@ -60,7 +60,7 @@ impl ServingScope {
         if let Some(hold) = self.hold {
             head.meta.check_scoped_hold_view(hold, self.receipt_namespace, now, basis)?;
         }
-        let governed = head.meta.tables(raw.basis)
+        let governed = head.meta.tables_at(raw.system_time)
             .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
             .collect();
         let view = QueryView {
@@ -117,7 +117,8 @@ impl ServingScope {
             ).await?;
             let mut rows = Vec::new();
             for write in writes {
-                let visibility = head.meta.table(&write.table).and_then(|table| table.visibility.as_ref());
+                let visibility = head.meta.definition_at(&write.table, batch.cut.system_time)
+                    .filter(|table| !table.dropped).and_then(|table| table.visibility.as_ref());
                 let visible_before = before.point(&write.table, write.event.iid)?.iter()
                     .filter(|event| visible(visibility, event, &self.labels)).cloned().collect::<Vec<_>>();
                 let written = if visible(visibility, &write.event, &self.labels) || is_erasure(&write.event) {
