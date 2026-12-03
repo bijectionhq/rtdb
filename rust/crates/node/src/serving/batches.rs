@@ -96,7 +96,7 @@ pub(crate) async fn read(
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
         for trie in snapshot.trie_entries(&table) {
-            rtdb_query::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, &trie.key, |events| {
+            rtdb_query::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     keep(events.read_event(row)?)?;
                 }

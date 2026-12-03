@@ -362,8 +362,9 @@ impl ArtefactBuilder for SearchBuilder {
                 let mut inputs = Vec::with_capacity(tries.len());
                 let mut size = 0i64;
                 for (member, trie) in tries.iter().enumerate() {
-                    inputs.push(download(self.store.as_ref(), &self.memory, &ObjectKey::new(entry.slug.data_key(trie))?, &workdir.path().join(format!("input-{member}.arrow")), cancellation).await?);
-                    if let Some(entry) = catalog.trie(&definition.table, trie) { size = size.saturating_add(entry.data_file_size); }
+                    let catalogued = catalog.trie(&definition.table, trie).ok_or_else(|| fault("A search input trie is not catalogued"))?;
+                    inputs.push(download(self.store.as_ref(), &self.memory, &catalogued.data_key(&entry.slug)?, &workdir.path().join(format!("input-{member}.arrow")), cancellation).await?);
+                    size = size.saturating_add(catalogued.data_file_size);
                 }
                 (inputs, size)
             }

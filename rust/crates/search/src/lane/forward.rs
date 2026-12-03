@@ -70,7 +70,8 @@ impl super::SearchBuilder {
         let input = match source {
             ArtefactSource::Local { data, .. } => File::open(data).map_err(fault)?,
             ArtefactSource::Stored => {
-                let key = ObjectKey::new(entry.slug.data_key(trie))?;
+                let key = snapshot.trie_catalog().trie(&definition.table, trie)
+                    .ok_or_else(|| fault("Forward witness trie is not catalogued"))?.data_key(&entry.slug)?;
                 download(self.store.as_ref(), &self.memory, &key, &directory.path().join("source.arrow"), cancellation).await?
             }
         };

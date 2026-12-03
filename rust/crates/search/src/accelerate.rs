@@ -500,7 +500,7 @@ impl SearchAccelerator {
                 skipped.push(trie.key.clone());
                 continue;
             }
-            let data = ObjectKey::new(entry.slug.data_key(&trie.key)).map_err(Anomaly::from)?;
+            let data = trie.data_key(&entry.slug)?;
             let published = recorded.map(|recorded| {
                 let published = (recorded.key.clone(), recorded.member);
                 loads.entry(recorded.key.clone()).or_insert(recorded);
@@ -706,7 +706,7 @@ async fn covered_owned_corpus(
             file
         };
         if !file.has_full_event_keys() { return Err(OwnedArtefactError::Uncovered); }
-        let data = ObjectKey::new(entry.slug.data_key(&trie.key)).map_err(Anomaly::from)?;
+        let data = trie.data_key(&entry.slug)?;
         files.push(TrieFile { trie: trie.key.clone(), data, identity: recorded.key.as_str().to_owned(), file, member: recorded.member });
     }
 

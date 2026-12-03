@@ -645,7 +645,7 @@ impl SearchBuilder {
                 .filter(|trie| !covered.contains(&trie.key.block_index())) {
                 if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
                 let directory = tempfile::tempdir().map_err(fault)?;
-                let key = ObjectKey::new(entry.slug.data_key(&trie.key))?;
+                let key = trie.data_key(&entry.slug)?;
                 let input = match download(self.store.as_ref(), &self.memory, &key, &directory.path().join("source.arrow"), cancellation).await {
                     Ok(file) => file,
                     Err(error) if error.is(AnomalyKind::MissingObject) => {
@@ -772,14 +772,14 @@ impl SearchBuilder {
         Ok(())
     }
 
-    async fn read_l0_contents(&self, slug: &TableSlug, blocks: &[i64], columns: &[String], analyzer: rtdb_text::Analyzer, documents: bool,
+    async fn read_l0_contents(&self, slug: &TableSlug, catalog: &TrieCatalog, table: &TableRef, blocks: &[i64], columns: &[String], analyzer: rtdb_text::Analyzer, documents: bool,
         cancellation: &CancellationToken) -> Result<(RunContents, Arc<rtdb_types::MemoryReservation>, i64)> {
         let mut contents = RunContents::default();
         let mut charge = self.memory.reserve(4096)?;
         let mut count = 0i64;
         for &block in blocks {
             let trie = TrieKey::l0(BlockIndex(block))?;
-            let key = ObjectKey::new(slug.data_key(&trie))?;
+            let key = catalog.trie(table, &trie).ok_or_else(|| fault("A search source block is not catalogued"))?.data_key(slug)?;
             let directory = tempfile::tempdir().map_err(fault)?;
             let input = download(self.store.as_ref(), &self.memory, &key, &directory.path().join("repair.arrow"), cancellation).await?;
             let memory = Arc::clone(&self.memory);
@@ -841,7 +841,7 @@ impl SearchBuilder {
                     Ok(Some(RecoveredRun { contents, charge, receipt })) => (contents, charge, receipt.source_rows(), Some(receipt)),
                     Err(error) if !super::is_search_gap(&error, cancellation) => return Err(error),
                     Ok(None) | Err(_) => {
-                        let (mut contents, charge, source_rows) = self.read_l0_contents(&entry.slug, &blocks, &definition.columns, definition.analyzer, true, cancellation).await?;
+                        let (mut contents, charge, source_rows) = self.read_l0_contents(&entry.slug, snapshot.trie_catalog(), &definition.table, &blocks, &definition.columns, definition.analyzer, true, cancellation).await?;
                         if source_rows != target.source_rows() { return Err(fault("Search repair covers a different number of source events")); }
                         for run in index.records(&snapshot).into_iter().filter(|run| run.has_erases() && run.digest() != target.digest()) {
                             let erases = async {
@@ -851,7 +851,7 @@ impl SearchBuilder {
                             match erases {
                                 Ok((erases, _charge)) => scrub_documents(&mut contents.documents, &erases),
                                 Err(error) if super::is_search_gap(&error, cancellation) => {
-                                    let (restored, _charge, rows) = self.read_l0_contents(&entry.slug, &run.blocks, &[], definition.analyzer, false, cancellation).await?;
+                                    let (restored, _charge, rows) = self.read_l0_contents(&entry.slug, snapshot.trie_catalog(), &definition.table, &run.blocks, &[], definition.analyzer, false, cancellation).await?;
                                     if rows != run.source_rows() { return Err(fault("Search erase replay covers a different number of source events")); }
                                     scrub_documents(&mut contents.documents, &restored.erases)
                                 }

@@ -143,8 +143,8 @@ impl Node {
             if cancellation.is_cancelled() { return Err(reset_cancelled()); }
             let entry = value.table_catalog().entry(table).ok_or_else(|| invalid("Trie table has no registered slug"))?;
             for trie in expected.all_tries(table).into_iter().filter(|trie| trie.key.level() > 0) {
-                files.push(ObjectKey::new(entry.slug.metadata_key(&trie.key))?);
-                files.push(ObjectKey::new(entry.slug.data_key(&trie.key))?);
+                files.push(trie.metadata_key(&entry.slug)?);
+                files.push(trie.data_key(&entry.slug)?);
             }
         }
         if value.live().latest_completed_tx().is_none() {

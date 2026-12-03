@@ -719,7 +719,7 @@ fn source_files(
         .map(|trie| {
             Ok(SourceFile {
                 block: trie.key.block_index().0,
-                object: ObjectKey::new(storage.slug.data_key(&trie.key))?,
+                object: trie.data_key(&storage.slug)?,
                 size: usize::try_from(trie.data_file_size).map_err(format_error)?,
                 rows: trie.metadata.as_ref().and_then(|metadata| metadata.row_count),
             })
