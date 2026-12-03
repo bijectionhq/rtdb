@@ -54,6 +54,7 @@
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.
 -- The announcement also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
 -- The catalog image contains the frozen cut's Fold metadata, and open restores it before replay.
+-- A default checkpoint announcement records the full domain and generation of its key.
 -- Opening an empty database begins at its source log floor.
 -- Every frozen batch publishes a batch-time row with its log position, assigned time and write labels.
 -- The writer announces a flush cut after its exact queued publications have applied and the catalog covers the cut.

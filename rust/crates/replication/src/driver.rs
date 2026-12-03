@@ -592,10 +592,7 @@ impl ReplicationDriver {
 
     pub async fn attach_native_serving(&mut self, replication: ReplicationHandle, authority: NativeServingAuthority) -> Result<NativeServingHandle> {
         if let Some(keys) = &authority.checkpoints {
-            let database = uuid::Uuid::from_bytes(authority.incarnation);
-            keys.kms
-                .create(rtdb_crypt::Generation { database, number: keys.generation })
-                .await?;
+            keys.keys.create(keys.generation).await?;
         }
         let store = Arc::clone(self.resolve.storage.object_store());
         let head = self.partition.value().head()?;

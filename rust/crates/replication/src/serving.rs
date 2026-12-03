@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_columnar::MemoryBudget;
-use rtdb_crypt::{Generation, Kms, tokens::VerifiedClaims};
+use rtdb_crypt::{DataKey, KeyService, ServiceGeneration, tokens::VerifiedClaims};
 use rtdb_format::{envelope::{SourceBody, SourceMessage}, log::proto};
 use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}};
 use rtdb_query::read_set::{prefetch, projected_basis};
@@ -17,7 +17,6 @@ use parking_lot::Mutex as ReplyLock;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use crate::ReplicationHandle;
 use crate::sequencer::Reservation;
@@ -86,17 +85,32 @@ pub struct NativeServingAuthority {
     pub checkpoints: Option<NativeCheckpointAuthority>,
 }
 
-/// The key generation an `Announce` names, and the KMS that holds it.
+/// The domain-scoped generation an `Announce` names and the service that holds it.
 #[derive(Clone)]
 pub struct NativeCheckpointAuthority {
-    pub kms: Arc<dyn Kms>,
-    pub generation: u64,
+    pub keys: Arc<dyn KeyService>,
+    pub generation: ServiceGeneration,
 }
 
 impl NativeServingAuthority {
     pub async fn check_checkpoint_generation(&self, generation: u64) -> Result<()> {
         let checkpoints = self.checkpoints.as_ref().ok_or_else(unavailable)?;
-        checkpoints.kms.check_readable(Generation { database: Uuid::from_bytes(self.incarnation), number: generation }).await
+        let name = ServiceGeneration {
+            generation,
+            ..checkpoints.generation
+        };
+        checkpoints
+            .keys
+            .wrap(name, &DataKey::new([0; 32]), b"rtdb/checkpoint-readiness")
+            .await
+            .map(drop)
+            .map_err(|error| {
+                if error.code == "rtdb.crypt/generation-destroyed" {
+                    rtdb_crypt::erased_under_view()
+                } else {
+                    error
+                }
+            })
     }
 }
 
@@ -339,7 +353,7 @@ impl NativeServing {
 
     pub(crate) fn open(authority: NativeServingAuthority, store: Arc<dyn ObjectStore>, head: HeadState, memory: Arc<MemoryBudget>) -> (Self, watch::Receiver<NativeServingView>) {
         let floor = head.cut().basis;
-        let key_generation = authority.checkpoints.as_ref().map(|keys| keys.generation);
+        let key_generation = authority.checkpoints.as_ref().map(|keys| keys.generation.generation);
         let (view, receiver) = watch::channel(NativeServingView { head: head.clone(), batches: Arc::default(), floor, key_generation });
         let source_authority = Arc::new(SourceAuthority::new(store, authority.incarnation));
         (Self {
@@ -351,7 +365,7 @@ impl NativeServing {
     }
 
     /// The key generation the next `Announce` names.
-    pub(crate) fn key_generation(&self) -> Option<u64> {
+    pub(crate) fn checkpoint_key(&self) -> Option<ServiceGeneration> {
         self.authority.checkpoints.as_ref().map(|keys| keys.generation)
     }
 
@@ -745,6 +759,35 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn recovery_checkpoint_readiness_requires_the_named_key_domain() {
+        use rtdb_crypt::LocalKeyService;
+        use rtdb_types::kernel::Incarnation;
+
+        let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
+        let generation = ServiceGeneration {
+            domain: Incarnation([3; 32]),
+            generation: 1,
+        };
+        keys.create(ServiceGeneration {
+            domain: Incarnation([4; 32]),
+            ..generation
+        })
+        .await
+        .unwrap();
+        let authority = NativeServingAuthority {
+            incarnation: [3; 16],
+            checkpoints: Some(NativeCheckpointAuthority {
+                keys: Arc::clone(&keys),
+                generation,
+            }),
+        };
+        let missing = authority.check_checkpoint_generation(1).await.unwrap_err();
+        assert_eq!(missing.code, "rtdb.crypt/unknown-generation");
+        keys.create(generation).await.unwrap();
+        authority.check_checkpoint_generation(1).await.unwrap();
+    }
 
     #[test]
     fn serving_record_frames_have_distinct_tags() {

@@ -162,7 +162,7 @@ fn invalid_release() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use async_trait::async_trait;
-    use rtdb_crypt::{Generation, LocalKms, Kms, tokens::{TokenAuthority, TokenKey, TokenKeys}};
+    use rtdb_crypt::{KeyService, LocalKeyService, ServiceGeneration, tokens::{TokenAuthority, TokenKey, TokenKeys}};
     use rtdb_storage::MemoryStore;
     use rtdb_tx::transact::{Guard, Op, Transact, Window};
     use rtdb_types::rtdb_v1::{Basis, ClaimScope, LabelScope, Layer};
@@ -187,9 +187,10 @@ mod tests {
     async fn source_reopen_authenticates_the_canonical_request_scope_and_claim_verdict() {
         let database = Uuid::from_bytes([7; 16]);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let kms: Arc<dyn Kms> = Arc::new(LocalKms::new(|| 0));
-        let key = TokenKey::create(kms.as_ref(), Generation { database, number: 0 }).await.unwrap();
-        let tokens = TokenAuthority::new(database, kms, Arc::new(Keys(key)));
+        let domain = rtdb_storage::reclaim::names::legacy_incarnation(database);
+        let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
+        let key = TokenKey::create(keys.as_ref(), ServiceGeneration { domain, generation: 0 }).await.unwrap();
+        let tokens = TokenAuthority::new(database, keys, domain, Arc::new(Keys(key)));
         let labels = LabelScope { read: [vec![1]].into_iter().collect(), write: [vec![2]].into_iter().collect() };
         let evidence = ClaimEvidence {
             scope: ClaimScope { branch: "main".into(), basis: Basis::new(*database.as_bytes(), 0), layer: Layer::Merged },

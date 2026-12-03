@@ -10,10 +10,9 @@ use rtdb_index::{
     head::HeadState,
     snapshot::Snapshot,
 };
-use rtdb_storage::reclaim::names::legacy_incarnation;
 use rtdb_types::{
     ReplicaPosition, Result, SourcePosition, TermSequence, TransactionKey,
-    kernel::{Announce, Digest, Header, KeyName, Pos, Removed},
+    kernel::{Announce, Digest, Header, Pos, Removed},
     rtdb_v1::Basis,
 };
 
@@ -133,10 +132,6 @@ impl CatalogFold {
         self.live.values().find(|tx| tx.key == hi).map(|tx| tx.source)
             .ok_or_else(|| invalid("A flush cut ends at no live transaction"))
     }
-}
-
-fn database_incarnation(catalog: &BoundedCatalog) -> [u8; 16] {
-    catalog.incarnation().0[16..].try_into().expect("a 32-byte incarnation")
 }
 
 /// The transaction and Fold metadata captured before the cut starts writing files.
@@ -321,9 +316,12 @@ impl ReplicationDriver {
     /// since the previous root, and announces the new one.
     fn announce_cut(&mut self, cut: FrozenCut) -> Result<()> {
         let hi = cut.hi;
-        let keys = self.serving.as_ref().and_then(|serving| serving.key_generation())
-            .map(|generation| KeyName { domain: legacy_incarnation(uuid::Uuid::from_bytes(database_incarnation(&self.fold.head.catalog))), generation })
-            .into_iter().collect::<Vec<_>>();
+        let keys = self
+            .serving
+            .as_ref()
+            .and_then(|serving| serving.checkpoint_key())
+            .into_iter()
+            .collect::<Vec<_>>();
         let through = u64::try_from(hi.tx_id.0).map(Pos).map_err(|_| invalid("A flushed transaction precedes the log"))?;
         let intake_hw = u64::try_from(cut.source.0).map_err(|_| invalid("A flushed transaction precedes the source log"))?;
         let catalog = Arc::new(
