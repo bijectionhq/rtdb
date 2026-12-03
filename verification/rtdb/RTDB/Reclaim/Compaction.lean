@@ -141,6 +141,23 @@ theorem held_catalog_file_stays_open {state : State} {id : RootId} {root : Root}
   apply ReaderRetention.cut_uses_is_reached held includes
   exact .edge (.seed rfl) (projects preserved)
 
+theorem removed_reach_eq (state : State) (removed : Names) (remaining : EdgeRel)
+    (safe : state.safe) (granted : Subset removed state.granted)
+    (onlyPrunes : ∀ parent, Subset (remaining parent) (state.edges parent))
+    (keeps : ∀ parent name, ¬ removed name → state.edges parent name → remaining parent name)
+    (name : RTDB.Reclaim.Name) :
+    Reach remaining state.seeds name ↔ state.reach name := by
+  constructor
+  · exact closure_mono onlyPrunes (fun _ held => held) name
+  · intro reached
+    induction reached with
+    | seed held => exact .seed held
+    | edge predecessor edge ih =>
+      apply Reach.edge ih
+      apply keeps _ _ _ edge
+      intro forgotten
+      exact safe _ (.edge predecessor edge) (.inl (granted _ forgotten))
+
 theorem no_granted_output {before after : TableCat} {publication : Publication} {position : Pos}
     (applied : publish before position publication = (after, .applied))
     (granted : Catalog.Name → Prop)
@@ -279,6 +296,7 @@ theorem lock_free_from_fresh_refusals (attempt : Nat → StaleAttempt)
 #print axioms suffix_keeps_earlier_files
 #print axioms life_edges_exact
 #print axioms held_catalog_file_stays_open
+#print axioms removed_reach_eq
 #print axioms no_granted_output
 #print axioms writer_admission_refuses_ended_producer
 #print axioms writer_admission_outputs_reachable
