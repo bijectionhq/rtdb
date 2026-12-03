@@ -63,6 +63,10 @@ impl TestCell {
     }
 
     /// `log` as node `node` of the cell opens it.
+    pub fn storage(&self) -> &DomainStorage {
+        &self.storage
+    }
+
     pub fn log_on(&self, node: u8, log: &LogHandle) -> LogHandle {
         self.keepers(node).log(log.stream())
     }

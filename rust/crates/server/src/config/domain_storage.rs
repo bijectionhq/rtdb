@@ -17,6 +17,8 @@ pub struct DomainStorageSettings {
     pub collection_grace: Duration,
     /// How long past its retirement deadline a key generation stays before the holder destroys it.
     pub retired_generation_grace: Duration,
+    /// How often a holder plans and dispatches its jobs (`MultiServing::run_jobs`).
+    pub job_interval: Duration,
     pub key_service: KeyServiceSettings,
 }
 
@@ -62,15 +64,19 @@ impl DomainStorageSettings {
         let collection_interval = duration(&mut fields, "collectionInterval", 10 * 60)?;
         let collection_grace = duration(&mut fields, "collectionGrace", 60 * 60)?;
         let retired_generation_grace = duration(&mut fields, "retiredGenerationGrace", 7 * 24 * 60 * 60)?;
+        let job_interval = duration(&mut fields, "jobInterval", 30)?;
         let key_service = KeyServiceSettings::decode(fields.require("keyService")?)?;
         fields.finish()?;
         if collection_interval.is_zero() {
             return Err(invalid("domainStorage.collectionInterval must be positive"));
         }
+        if job_interval.is_zero() {
+            return Err(invalid("domainStorage.jobInterval must be positive"));
+        }
         if collection_grace < collection_interval.saturating_mul(2) {
             return Err(invalid("domainStorage.collectionGrace must be at least twice collectionInterval"));
         }
-        Ok(Self { bucket, prefix, domain, collection_interval, collection_grace, retired_generation_grace, key_service })
+        Ok(Self { bucket, prefix, domain, collection_interval, collection_grace, retired_generation_grace, job_interval, key_service })
     }
 }
 

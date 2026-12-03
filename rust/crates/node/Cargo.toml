@@ -79,6 +79,8 @@ rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-l
 
 [dev-dependencies]
 journal-contract.workspace = true
+rtdb-identity.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 
 [[example]]

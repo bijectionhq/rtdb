@@ -31,7 +31,7 @@
   "deploymentCreatePrincipals": [true],
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
-    "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "collectionGrace": true, "retiredGenerationGrace": true,
+    "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "collectionGrace": true, "retiredGenerationGrace": true, "jobInterval": true,
     "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true, "replicaKmsKeyArn": true}
   },
   "flightSql": {

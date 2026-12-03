@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{DomainStorage, LeasedRoot, MultiDatabase, ReclaimedKeys, Role, SessionLease, WritePipeline};
+use rtdb_db::{DomainStorage, JobDispatcher, LeasedRoot, MultiDatabase, Parked, ReclaimedKeys, Role, SessionLease, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
@@ -76,7 +76,8 @@ struct HeadReply {
 pub struct MultiServing {
     database: Arc<Mutex<MultiDatabase>>,
     generations: rtdb_db::GenerationChecker,
-    writes: WritePipeline,
+    writes: Arc<WritePipeline>,
+    jobs: std::sync::Mutex<Option<CancellationToken>>,
     incarnation: [u8; 16],
     tokens: TokenAuthority,
     features: Vec<&'static str>,
@@ -432,7 +433,7 @@ impl MultiServing {
         ]);
         let generations = database.generation_checker();
         let database = Arc::new(Mutex::new(database));
-        let writes = WritePipeline::start(Arc::clone(&database));
+        let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
         Self {
             incarnation,
             tokens,
@@ -441,6 +442,7 @@ impl MultiServing {
             storage: buffers,
             generations,
             writes,
+            jobs: Default::default(),
             memory,
             placement_cpu: None,
             route: None,
@@ -671,7 +673,35 @@ impl MultiServing {
     }
 
     pub async fn shutdown_writer(&self) -> Result<()> {
+        self.stop_jobs();
         self.writes.shutdown().await
+    }
+
+    /// Parks the database between ordered writes, after stopping the job loop.
+    pub async fn park(&self) -> Result<Parked> {
+        self.stop_jobs();
+        self.writes.park().await
+    }
+
+    /// Plans and dispatches this holder's jobs every `every` until the writer shuts down or parks.
+    /// A later call replaces the running loop.
+    pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) -> Result<()> {
+        if !self.is_writer().await {
+            return Err(no_writer());
+        }
+        let cancellation = CancellationToken::new();
+        let (writes, inc, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.incarnation), cancellation.clone());
+        tokio::spawn(async move { dispatcher.run(inc, &writes, every, token).await });
+        if let Some(previous) = self.jobs.lock().expect("job loop lock").replace(cancellation) {
+            previous.cancel();
+        }
+        Ok(())
+    }
+
+    fn stop_jobs(&self) {
+        if let Some(jobs) = self.jobs.lock().expect("job loop lock").take() {
+            jobs.cancel();
+        }
     }
 
     /// The journal stream number of this database when this node is its writer.
@@ -1185,6 +1215,10 @@ fn require_ordinary_request(request: &Transact) -> Result<()> {
 
 
 
+fn no_writer() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer tenure").with_kind(AnomalyKind::NoWriter)
+}
+
 fn not_open() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/database-unopened", "The database residence has not applied its journal")
 }
@@ -1313,6 +1347,27 @@ mod tests {
         scratch.build_derived(&[], &cancellation).await.unwrap();
         assert_eq!(scratch.transact(write(2, "two", None), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
         scratch.build_derived(&[], &cancellation).await.unwrap();
+    }
+
+    struct NoWorkers;
+
+    #[async_trait]
+    impl rtdb_db::WorkerDirectory for NoWorkers {
+        async fn workers(&self, _: &rtdb_db::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_scratch_residence_refuses_to_run_jobs() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let scratch = MultiServing::new(cell.reader(id, &log).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
+        let dispatcher = Arc::new(JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls)));
+        assert_eq!(scratch.run_jobs(dispatcher, Duration::from_secs(30)).await.unwrap_err().code, "rtdb/no-writer");
     }
 
     #[tokio::test]
