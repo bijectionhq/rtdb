@@ -271,6 +271,8 @@ fn sources<'a>(cut: Cut<'a>, definition: &VectorDefinition, budget: Budget) -> R
     let mut uncovered = 0i64;
     let _id = cut.memory.reserve(64)?;
     let artefact_id = definition.artefact_id();
+    let ordinal_digits = artefact_id.ordinal.checked_ilog10().unwrap_or(0) as usize + 1;
+    let artefact_id_bytes = artefact_id.encoding.len().saturating_add(ordinal_digits + 1);
     for (ordinal, trie) in cut.snapshot.trie_catalog().iter_tries(table).filter(live_visible).enumerate() {
         if cut.cancellation.is_cancelled() { return Err(crate::kmeans::cancelled()); }
         let recorded = trie.artefact(definition::KIND, &artefact_id, definition.generation)
@@ -278,7 +280,7 @@ fn sources<'a>(cut: Cut<'a>, definition: &VectorDefinition, budget: Budget) -> R
             .filter(|(_, locator)| locator.dimensions as usize == definition.dimensions);
         let key_bytes = entry.slug.as_str().len().saturating_add(trie.key.part().len());
         let key_bytes = recorded.as_ref().map_or(key_bytes, |(record, _)| {
-            record.pack_members.iter().fold(key_bytes.saturating_add(artefact_id.len()), |size, member| {
+            record.pack_members.iter().fold(key_bytes.saturating_add(artefact_id_bytes), |size, member| {
                 size.saturating_add(member.len()).saturating_add(128)
             })
         });
