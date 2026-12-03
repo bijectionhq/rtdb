@@ -2463,7 +2463,8 @@ async fn assert_journal_erased(writer: &MultiDatabase, subject_writes: &[u64]) {
                     assert!(!holds_subject(&plaintext.bytes), "journal record {} holds the subject", lsn.0);
                 }
                 Err(error) => {
-                    assert_eq!(error.code, "rtdb.crypt/generation-destroyed", "journal record {} fails other than by erasure", lsn.0);
+                    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Forbidden, "rtdb/unit-erased"),
+                        "journal record {} fails other than by erasure", lsn.0);
                     refused.insert(writer.state().coordinates.position(lsn).unwrap());
                 }
             }

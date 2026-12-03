@@ -5,7 +5,7 @@ use rtdb_crypt::{
     seal_with_service,
 };
 use rtdb_types::{
-    Anomaly, Result,
+    Anomaly, AnomalyCategory, Result,
     kernel::{Incarnation, KeyName},
 };
 use uuid::Uuid;
@@ -48,8 +48,12 @@ impl DatabaseKeys {
         Ok(seal_with_service(self.service.as_ref(), self.name(generation), context, plaintext).await?.into_bytes())
     }
 
+    /// Refuses `rtdb/unit-erased` (`Forbidden`) once the envelope's generation has been destroyed.
     pub async fn open(&self, context: Context, envelope: &[u8]) -> Result<ServicePlaintext> {
-        open_with_service(self.service.as_ref(), self.domain, context, envelope).await
+        open_with_service(self.service.as_ref(), self.domain, context, envelope).await.map_err(|error| {
+            if error.code != "rtdb.crypt/generation-destroyed" { return error; }
+            Anomaly::new(AnomalyCategory::Forbidden, "rtdb/unit-erased", "The record's key generation has been destroyed")
+        })
     }
 
     pub fn sealed_size_bound(&self, plaintext_bytes: usize) -> Option<usize> {
