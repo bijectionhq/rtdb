@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/MessagePosition.lean"
+      "verification/rtdb/RTDB/Log/MessagePosition.lean"
     ],
     "files": [
-      "verification/lean/MessagePosition.lean"
+      "verification/rtdb/RTDB/Log/MessagePosition.lean"
     ]
   },
   "cases": [
@@ -27,7 +27,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MessagePosition.lean",
+          "file": "verification/rtdb/RTDB/Log/MessagePosition.lean",
           "find": "def epochLimit : Int := 32768",
           "replace": "def epochLimit : Int := 32769"
         }
@@ -45,7 +45,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MessagePosition.lean",
+          "file": "verification/rtdb/RTDB/Log/MessagePosition.lean",
           "find": "epoch * offsetLimit + offset",
           "replace": "epoch * (offsetLimit - 1) + offset"
         }

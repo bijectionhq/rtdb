@@ -40,5 +40,10 @@ theorem the_start_sentinel_precedes_the_first_position (epoch : Int) :
   unfold pack
   omega
 
+#print axioms supported_positions_fit_signed_order
+#print axioms an_epoch_fits_exactly_within_the_supported_range
+#print axioms order_is_lexicographic
+#print axioms packed_round_trip
+#print axioms the_start_sentinel_precedes_the_first_position
 
 end RTDB.Log.MessagePosition
