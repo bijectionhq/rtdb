@@ -679,8 +679,8 @@ fn resolve_same_time(events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result
 impl CompactionExecutor for SegmentCompactor {
     async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let snapshot = self.snapshots.snapshot();
-        let captured = snapshot.snapshot();
-        let view = HeldView::catalog_at(self.store.as_ref(), snapshot.clone(), captured.catalog_cut(), captured.catalog_checkpoint()?).await?;
+        let cut = snapshot.snapshot().catalog_cut();
+        let view = HeldView::catalog(self.store.as_ref(), snapshot.clone(), cut).await?;
         let executor = self.clone();
         let job = job.clone();
         let cancellation = cancellation.child_token();
