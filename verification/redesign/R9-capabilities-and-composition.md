@@ -51,15 +51,16 @@ See the [runner](../README.adoc#_run_the_studies) for the TLC cases.
 In this slice, directory changes are atomic and publication identity remains stable across retries.
 The model abstracts the network, staging retries, multiple simultaneous holds per kind, bitemporal resolution, key revocation and application-level receipt publication.
 A native event trace must supply the actual cut, provider identity and directory permit used at each decision.
-[ResidenceCompositionReplay](../tla/ResidenceCompositionReplay.tla) checks an ordered trace against the shared transition relation.
-Its [authored fixture](../traces/residence-composition.json) projects catalog cuts and publication identities into the model.
+The authored cases check ordered traces against the reclaim transition relation. [Reclaim replay model](../tla/RTDBReclaimReplay.tla) · [Registered replay cases](../cases/tla-ResidenceCompositionReplay.json)
+The fixture projects catalog cuts and publication identities into the model. [Authored residence trace](../traces/residence-composition.json)
 A trace must reach the disposal receipt with the expected replica floor and fork copy.
 Controls refuse a different physical publication, retirement before read drain, trimming an admitted recovery, erasing an uncopied fork dependency and a trace that ends before settlement.
-The composed checker also replays the copy and removal effects captured through the native local-store disposal implementation.
+The historical native replay checks the copy and removal effects captured through the local-store disposal implementation. [Native disposal results](../results/2026-11-22.adoc)
 The fixture uses a genuine directory disposal permit and a published fork with two inherited objects.
 The checker validates the physical source and destination scopes before projecting the two publications into the model.
 A control moves one removal ahead of the copy it needs and is rejected at the first step.
-This replay begins after directory admission and ends at source absence. It exercises local storage effects, while the authored trace covers the full sequence through directory settlement.
+The native replay begins after directory admission and ends at source absence.
+The authored trace covers the full sequence through directory settlement.
 
 A separate native checkpoint and trim replay exports committed directory revisions and physical floors observed from the logkeepers.
 Its validator checks that authorization preserves replay holds and has a manifest from the same journal.
