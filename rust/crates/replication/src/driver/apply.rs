@@ -11,14 +11,9 @@ impl ReplicationDriver {
             self.resolve.execution_observer.clone(),
             rtdb_plan::ExecutionTimer::ReadBackApply,
         );
-        if let Some(serving) = &self.serving {
-            serving.require_classic_effects(write)?;
-        }
         self.install_classic_transaction(write, search_delta)
             .await?;
-        if let Some(serving) = &mut self.serving {
-            serving.observe_classic(write, replica, &self.resolve.memory)?;
-        }
+        self.rebase_serving()?;
         self.observe_transaction(replica, write.tx_key)
     }
 
@@ -35,6 +30,12 @@ impl ReplicationDriver {
             .install_delta(prepared.snapshot(), write, search_delta, &self.cancellation)
             .await?;
         self.partition.install_write(prepared, search)
+    }
+
+    /// Native serving decides over the partition's snapshot, so it follows every change to it.
+    pub(super) fn rebase_serving(&mut self) -> Result<()> {
+        let Some(serving) = &mut self.serving else { return Ok(()); };
+        serving.rebase(self.partition.snapshot(), Arc::clone(self.fold.catalog()))
     }
 
     /// Records may apply out of replica order (held behind an in-flight resolution),
@@ -98,7 +99,6 @@ impl ReplicationDriver {
         }
         let mut work = VecDeque::from([record]);
         while let Some(record) = work.pop_front() {
-            self.require_default_erasure_order(&record)?;
             if self.stale(&record) {
                 self.record_applied(record.metadata.position)?;
                 self.complete_control(&record);
@@ -128,14 +128,8 @@ impl ReplicationDriver {
                             if let Some(prepared) = &pending.interactive {
                                 let _apply = rtdb_plan::ExecutionSample::new(self.resolve.execution_observer.clone(), rtdb_plan::ExecutionTimer::ReadBackApply);
                                 let revision = prepared.revision.lock().take().ok_or_else(|| invalid("Interactive publication lost its prepared revision"))?;
-                                let classic = prepared.classic.lock().take();
-                                if let Some(serving) = &self.serving { serving.require_classic_effects(head.writes())?; }
                                 self.partition.install_write(revision, None)?;
-                                match (&mut self.serving, classic) {
-                                    (Some(serving), Some(classic)) => serving.observe_prepared_classic(classic, head.writes(), record.metadata.position)?,
-                                    (None, None) => (),
-                                    _ => return Err(invalid("The prepared native observation lost its serving owner")),
-                                }
+                                self.rebase_serving()?;
                                 if let Some(rejection) = &prepared.rejected { rejection.settle_prepaid(); }
                             } else {
                                 let delta = confirmed_search_delta(pending.body.search_delta(), message.search_delta.as_ref());
@@ -243,59 +237,7 @@ impl ReplicationDriver {
                     self.apply_artefacts_added(&record, message)?
                 }
                 ReplicaBody::NoOp(message) => {
-                    if self
-                        .apply_default_erasure_control(message, record.metadata.position)
-                        .await?
-                    {
-                        self.record_applied(record.metadata.position)?;
-                        self.complete_control(&record);
-                        continue;
-                    }
-                    if let Some(pin) = PinControl::decode(message)? {
-                        if self.placed_slot.is_some() {
-                            return Err(invalid(
-                                "A checkpoint pin cannot cross an open receiver slot",
-                            ));
-                        }
-                        let serving = self.serving.as_ref().ok_or_else(serving::unavailable)?;
-                        pin.check_predecessor(
-                            serving.incarnation(),
-                            &self.logs,
-                            record.metadata.position,
-                            self.progress.source_position(),
-                        )?;
-                        pin.apply(
-                            self.logs.store().as_ref(),
-                            record.metadata.position,
-                            record.envelope.term,
-                            &self.resolve.memory,
-                        )
-                        .await?;
-                        self.record_applied(record.metadata.position)?;
-                        self.complete_control(&record);
-                        continue;
-                    }
-                    if let Some(release) = ReleaseControl::decode(message)? {
-                        if self.placed_slot.is_some() {
-                            return Err(invalid(
-                                "A checkpoint release cannot cross an open receiver slot",
-                            ));
-                        }
-                        let serving = self.serving.as_ref().ok_or_else(serving::unavailable)?;
-                        release
-                            .check_predecessor(serving.incarnation(), record.metadata.position)?;
-                        release
-                            .apply(
-                                self.logs.store().as_ref(),
-                                record.metadata.position,
-                                record.envelope.term,
-                            )
-                            .await?;
-                        self.record_applied(record.metadata.position)?;
-                        self.complete_control(&record);
-                        continue;
-                    }
-                    let mut released_checkpoint = false;
+                    let mut released_source = false;
                     if message.serving_record.is_some() {
                         if message.placed_slot_reservation.is_some() || self.placed_slot.is_some() {
                             return Err(invalid(
@@ -313,88 +255,47 @@ impl ReplicationDriver {
                                 "A serving result did not advance the source prefix",
                             ));
                         }
-                        let partition = &self.partition;
-                        let memory = &self.resolve.memory;
                         let serving = self.serving.as_mut().ok_or_else(serving::unavailable)?;
-                        let held = serving.holds_checkpoint();
-                        let mut physical = None;
-                        let mut first_erasure = None;
-                        let mut captured_erasure = None;
-                        let logs = &self.logs;
-                        let ready = serving.apply_ordered(
-                            message,
-                            own,
-                            Some((record.metadata.position, record.envelope.term)),
-                            |source, receipt, prior, effects| {
-                                let write = serving::classic::stage_source(
-                                    partition.snapshot(),
-                                    prior,
-                                    source,
-                                    receipt,
-                                    effects,
-                                    memory,
-                                )?;
+                        let held = serving.holds_source();
+                        let applied = serving.apply_ordered(message, own)?;
+                        released_source = held && !serving.holds_source();
+                        let replies = Arc::clone(&serving.source_replies);
+                        let physical = match &applied.staged {
+                            Some(write) => {
+                                self.partition.apply(write)?;
+                                self.rebase_serving()?;
+                                if self.track_catalog_cut && self.first_erasure.is_none() {
+                                    self.first_erasure = first_write_erasure(record.metadata.position, write)?;
+                                }
                                 let key = write.tx_key();
-                                let result = match &receipt.outcome {
-                                    ServingOutcome::Refused { error } => {
-                                        TransactionResult::Aborted {
+                                let result = match applied.reply.as_ref().map(|(_, reply)| reply) {
+                                    Some(Ok(receipt)) => match &receipt.outcome {
+                                        ServingOutcome::Refused { error } => TransactionResult::Aborted {
                                             tx_key: key,
-                                            error: Some(rtdb_tx::RetainedAnomaly::new(
-                                                error.clone(),
-                                                memory,
-                                            )?),
-                                        }
-                                    }
+                                            error: Some(rtdb_tx::RetainedAnomaly::new(error.clone(), &self.resolve.memory)?),
+                                        },
+                                        _ => TransactionResult::Committed { tx_key: key },
+                                    },
                                     _ => TransactionResult::Committed { tx_key: key },
                                 };
-                                first_erasure =
-                                    first_write_erasure(record.metadata.position, &write)?;
-                                if receipt.erasure == Some(Erasure::Pending) {
-                                    captured_erasure = Some(AppliedErasure::capture(
-                                        ErasureCut {
-                                            basis: receipt.basis,
-                                            source,
-                                            replica: record.metadata.position,
-                                            term: record.envelope.term,
-                                        },
-                                        &write,
-                                        logs,
-                                    )?);
-                                }
-                                partition.apply(&write)?;
-                                physical = Some(Arc::new(result));
-                                Ok(())
-                            },
-                        )?;
-                        if self.track_catalog_cut && self.first_erasure.is_none() {
-                            self.first_erasure = first_erasure;
-                        }
-                        if let Some(captured) = captured_erasure {
-                            if self.default_erasure.is_some()
-                                || serving.pending_erasure_installation()
-                                    != Some(captured.cut.installation())
-                            {
-                                return Err(default_erasure::invalid());
+                                Some(Arc::new(result))
                             }
-                            self.default_erasure = Some(DefaultErasure::Applied(captured));
-                        }
-                        if let Some((source, reply)) = ready {
+                            None => None,
+                        };
+                        if let Some((source, reply)) = applied.reply {
                             if let Some(result) = &physical
                                 && let Some(leader) = &mut self.leader
                             {
-                                leader
-                                    .resolver_mut()?
-                                    .observe_applied_serving(result.tx_key())?;
+                                leader.resolver_mut()?.observe_applied_serving(result.tx_key())?;
                             }
-                            serving.source_replies.publish(source, reply);
+                            replies.publish(source, reply);
                             self.progress.applied(
                                 Some(source),
                                 physical.map(|result| AppliedTransaction::new(result, None)),
                                 None,
                             )?;
                         }
-                        released_checkpoint = held && !serving.holds_checkpoint();
-                        if released_checkpoint && self.default_erasure.is_none() {
+                        if released_source {
                             let source = self.progress.source_position();
                             let resume = !self.waiting_for_checkpoint();
                             if let Some(leader) = &mut self.leader
@@ -460,7 +361,7 @@ impl ReplicationDriver {
                     }
                     self.record_applied(record.metadata.position)?;
                     self.complete_control(&record);
-                    if released_checkpoint && self.flush_due() {
+                    if released_source && self.flush_due() {
                         self.start_flush()?;
                     }
                 }

@@ -3,8 +3,7 @@ use super::*;
 impl ReplicationDriver {
     /// Whether the leader may resolve its next source record at `now`.
     pub(super) fn ready_source(&self) -> bool {
-        let serving_source_ready = self.default_erasure.is_none()
-            && self
+        let serving_source_ready = self
                 .serving
                 .as_ref()
                 .is_none_or(NativeServing::source_ready);
@@ -33,7 +32,7 @@ impl ReplicationDriver {
         leader.source_poll = None;
         leader.source_tail = Some(tail);
         leader.source_head = head?;
-        if self.default_erasure.is_none() && self.flush_due() {
+        if self.flush_due() {
             self.start_flush()?;
         }
         Ok(())
@@ -468,7 +467,7 @@ impl ReplicationDriver {
                 if request.transaction.uses_erasure()
                     && !self.effects.secondary_databases()?.is_empty() =>
             {
-                Err(default_erasure::unsupported())
+                Err(Anomaly::unsupported("rtdb/erasure-secondary-databases", "Native erasure is unsupported while secondary databases are attached"))
             }
             request => request,
         };
@@ -489,22 +488,6 @@ impl ReplicationDriver {
             }
             request => request,
         };
-        let request = match request {
-            Ok(request)
-                if self.logs.default_erasure_kafka_topics().is_some()
-                    && serving.needs_erasure_history(&request) =>
-            {
-                self.cancellation
-                    .run_until_cancelled(
-                        self.logs
-                            .validate_default_erasure_kafka_history(position, self.read_position),
-                    )
-                    .await
-                    .ok_or_else(stopped)?
-                    .map(|()| request)
-            }
-            request => request,
-        };
         let mut request = request;
         if let Ok(candidate) = &mut request
             && candidate.funding.is_some()
@@ -517,10 +500,13 @@ impl ReplicationDriver {
             if let Some(clock) =
                 clock.filter(|_| self.logs.replica_timed_original_append_limit().is_some())
             {
-                self.cancellation
-                    .run_until_cancelled(candidate.verify_funding(serving, clock.as_ref()))
-                    .await
-                    .ok_or_else(stopped)?;
+                let verified = async {
+                    let mut admission = self.pressure.admit(0)?;
+                    candidate.verify_funding(serving, clock.as_ref(), &self.resolve.storage, &mut admission).await
+                };
+                if let Err(error) = self.cancellation.run_until_cancelled(verified).await.ok_or_else(stopped)? {
+                    request = Err(error);
+                }
             } else {
                 request = Err(rtdb_tx::transact::funding_unsupported());
             }
@@ -542,11 +528,12 @@ impl ReplicationDriver {
             .await
             .ok_or_else(stopped)?;
         let serving = self.serving.as_mut().ok_or_else(serving::unavailable)?;
-        let message = serving.decide_source(position, now, request)?;
-        let block = self.partition.value().live().block_index();
+        let mut admission = self.pressure.admit(0)?;
+        let message = serving.decide_source(position, now, request, &self.resolve.storage, &mut admission).await?;
+        let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         leader.enqueue(
             WriteBody::Message(ReplicaBody::NoOp(message)),
-            block,
+            NO_BLOCK,
             None,
             &self.resolve.memory,
         )?;
@@ -640,7 +627,6 @@ impl ReplicationDriver {
             .serving
             .as_ref()
             .map(|serving| serving.classic_write_authority().clone());
-        let classic_shares_main = self.serving.as_ref().map(NativeServing::shares_main);
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let mut resolver = leader
             .resolver
@@ -700,16 +686,8 @@ impl ReplicationDriver {
                                     let body = tx.to_replica_body(memory)?;
                                     let io =
                                         logs.prepay_interactive_replica(body.body(), memory)?;
-                                    let classic = classic_shares_main.map(|shared| {
-                                        NativeServing::prepare_classic_observation(
-                                            shared,
-                                            tx.writes(),
-                                            memory,
-                                        )
-                                    });
                                     Ok(PreparedInteractivePublication {
                                         revision: parking_lot::Mutex::new(Some(revision)),
-                                        classic: parking_lot::Mutex::new(classic),
                                         body,
                                         io,
                                         rejected: None,

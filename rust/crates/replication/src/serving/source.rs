@@ -228,7 +228,7 @@ mod tests {
 #[cfg(test)]
 mod release_tests {
     use std::num::NonZeroU64;
-    use rtdb_index::branches::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
+    use rtdb_index::fold_meta::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
     use rtdb_storage::MemoryStore;
     use rtdb_tx::transact::{CustodyWriterFence, Transact, TrustedCustodyAdmission, TrustedCustodyRelease};
     use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};

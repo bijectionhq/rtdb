@@ -101,8 +101,7 @@ impl ReplicationDriver {
         let cancellation = self.cancellation.child_token();
         // Reopen from the installed source position after settling a recovered timed original.
         let source_tail = if self.waiting_for_checkpoint()
-            || self.serving_holds_checkpoint()
-            || self.default_erasure.is_some()
+            || self.serving_holds_source()
         {
             None
         } else {

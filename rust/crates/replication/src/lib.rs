@@ -1,15 +1,10 @@
 mod admission;
 mod admission_step;
 mod appender;
-mod checkpoint_admin;
-mod checkpoint_bench;
 mod catalog_cut;
-mod checkpoint_discovery;
 mod crash_log;
 mod replay_floor;
 mod driver;
-mod default_erasure;
-pub use default_erasure::{DefaultErasureReadCut, DefaultErasureReadFence, LocalDefaultErasureReadFence, LocalErasureRead};
 mod fact_history;
 pub mod flush;
 mod applied_prefix;
@@ -21,15 +16,9 @@ mod progress;
 mod readback_identity;
 mod recovery_promotion;
 mod replay_progress;
-mod replay_closure;
-mod repair;
-mod repair_decision;
 mod retirement_receipt;
-mod snapshot_replay;
-mod sql_survivor;
 mod state;
 mod serving;
-mod table_replay;
 
 pub use rtdb_tx::project_held_replica;
 
@@ -41,16 +30,10 @@ pub fn verify_archived_transaction(
 ) -> rtdb_types::Result<()> {
     rtdb_tx::decode_replica(message, Some(predecessor), block, memory).map(|_| ())
 }
-pub use flush::{FlushOutputs, FlushPolicy, flush_cut};
+pub use flush::{FlushPolicy, flush_cut, write_root};
 pub use admission_step::{Admission, TermFence, TermPosition, Verdict};
 pub use open::{Announced, RecoveredPartition, open_from_root};
-pub use checkpoint_admin::{DetachedDefaultCheckpoint, LocalDefaultRestoreSeed};
 pub use driver::{CommittedErasure, ExternalReceipt, DatabaseEffects, DriverStatus, InstalledPrefix, RecoverableExternalToken, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, ServingSearchBuilder, TermHandle};
 pub use logs::{PartitionLogs, ReplicaMetadata, ReplicaReceipt, ReplicaRecord};
-pub use snapshot_replay::{ErasureTarget, SnapshotReplay, SqlErasureSource};
-pub use sql_survivor::SqlSurvivor;
-pub use replay_closure::{ReplayBase, ReplayDependencySources, checkpoint_dependencies, tail_dependencies};
-pub use repair::{LocalRepair, PrimaryReset, PublishedPrimaryReset, RepairCheckpoint, RepairedStore, RetainRepairBase, RetainedLocalRepair};
 pub use progress::{AppliedProgress, AppliedTransaction, ProgressMonitor};
 pub use serving::{classic_inline_receipts, NATIVE_READ_FEATURES, NATIVE_WRITE_FEATURES, NativeCheckpointAuthority, NativeServingAuthority, NativeServingHandle, NativeServingScope, NativeServingView};
-pub use table_replay::{RetainedHistory, RetainedTableReplay};

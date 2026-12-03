@@ -26,9 +26,6 @@ impl ReplicationDriver {
                     through,
                 };
                 self.partition.publish_catalog_cut(catalog)?;
-                if let Some(serving) = &self.serving {
-                    serving.publish_ranked_catalog(catalog);
-                }
             }
             let source = progress.source_position;
             self.logs.record_source_applied(source);

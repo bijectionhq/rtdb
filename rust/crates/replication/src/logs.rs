@@ -154,56 +154,7 @@ impl PartitionLogs {
     pub(crate) fn storage(&self) -> &Arc<dyn ObjectStore> { &self.store }
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub fn store(&self) -> &Arc<dyn ObjectStore> { &self.store }
-    pub(crate) fn local_recovery_store(&self) -> Option<&rtdb_storage::LocalStore> {
-        if self.retains_recovery_history()
-            || (self.source.is_volatile_intake() && self.replica.journal_lineage().is_some()
-                && self.replica.retains_synced_history() && self.store.syncs_checkpoints())
-        {
-            self.store.local_maintenance_store()
-        } else {
-            None
-        }
-    }
-    pub(crate) fn recovery_block_store(&self, file_size_target: i64) -> Result<Arc<crate::BlockStore>> {
-        crate::BlockStore::new(Arc::clone(&self.store), Arc::clone(&self.cache), Arc::clone(&self.memory), file_size_target)
-    }
-    pub(crate) fn checkpoint_log_keys(&self) -> Option<(&dyn rtdb_storage::log::CheckpointKeyRetirement, &dyn rtdb_storage::log::CheckpointKeyRetirement)> {
-        Some((self.source.checkpoint_key_retirement()?, self.replica.checkpoint_key_retirement()?))
-    }
-    pub(crate) fn default_erasure_kafka_topics(&self) -> Option<[uuid::Uuid; 2]> {
-        let (source, replica) = self.checkpoint_log_keys()?;
-        Some([uuid::Uuid::from_bytes(source.default_erasure_topic()?), uuid::Uuid::from_bytes(replica.default_erasure_topic()?)])
-    }
 
-    pub(crate) async fn validate_default_erasure_kafka_history(&self, source: SourcePosition, replica: ReplicaPosition) -> Result<()> {
-        let local = self.store.local_maintenance_store().ok_or_else(crate::default_erasure::unsupported)?;
-        let recovery = local.completed_erasure_recovery().await?;
-        if recovery.is_some_and(|cut| cut.source.after_offset(self.source_epoch) < 0
-            || cut.boundary.after_offset(self.replica_epoch) < 0)
-        {
-            return Err(crate::default_erasure::invalid());
-        }
-        let (source_keys, replica_keys) = self.checkpoint_log_keys().ok_or_else(crate::default_erasure::unsupported)?;
-        source_keys.validate_default_erasure_history(
-            LogOffset(source.after_offset(self.source_epoch)),
-            LogOffset(recovery.map_or(-1, |cut| cut.source.after_offset(self.source_epoch))),
-        ).await?;
-        replica_keys.validate_default_erasure_history(
-            LogOffset(replica.after_offset(self.replica_epoch)),
-            LogOffset(recovery.map_or(-1, |cut| cut.boundary.after_offset(self.replica_epoch))),
-        ).await
-    }
-
-    pub(crate) fn requires_checkpoint_digest(&self) -> bool { self.replica.requires_checkpoint_digest() }
-    /// Whether the replica journal's hosted owner attests `catalog` as its recovery root.
-    /// A journal that cannot answer raises its error: an unreachable owner is not an owner that declined.
-    pub(crate) async fn confirms_recovery_checkpoint(&self, catalog: &rtdb_format::catalog::BlockCatalog) -> Result<bool> {
-        if !self.replica.needs_published_recovery_checkpoint() { return Ok(true); }
-        let (Some(boundary), Some(root)) = (catalog.boundary_replica_position(), catalog.publication_sha256()) else { return Ok(false); };
-        let through = LogOffset(boundary.after_offset(self.replica_epoch));
-        if through.0 < 0 { return Ok(false); }
-        Ok(self.replica.confirms_recovery_checkpoint(catalog.block_index().0, through, root).await?)
-    }
     pub(crate) fn has_exclusive_local_writers(&self) -> bool {
         self.source.has_exclusive_file_writer() && self.replica.has_exclusive_file_writer()
     }
@@ -312,21 +263,6 @@ impl PartitionLogs {
     pub(crate) async fn replica_replay(&self, after: ReplicaPosition) -> rtdb_storage::Result<PartitionReplay> {
         open_replay(self.replica.as_ref(), LogOffset(after.after_offset(self.replica_epoch))).await
     }
-    pub(crate) async fn verify_checkpoint_reopen(&self, source: Option<SourcePosition>, boundary: ReplicaPosition, upload: ReplicaPosition) -> Result<()> {
-        let invalid = || Anomaly::fault("rtdb.replication/checkpoint-reopen", "The collection cut does not belong to the current journal epochs");
-        let source = source.ok_or_else(invalid)?;
-        if (source != self.source_floor()? && source.after_offset(self.source_epoch) < 0)
-            || boundary.after_offset(self.replica_epoch) < 0 || upload.after_offset(self.replica_epoch) < 0 || upload <= boundary
-        {
-            return Err(invalid());
-        }
-        if !self.source.is_volatile_intake() {
-            self.source_replay(source).await?;
-        }
-        self.replica_replay(boundary).await?;
-        self.replica_replay(upload).await?;
-        Ok(())
-    }
     pub(crate) async fn recovery_tail(&self, after: ReplicaPosition) -> rtdb_storage::Result<Option<PartitionReplay>> {
         let offset = after.after_offset(self.replica_epoch);
         let tail = if let Some(shared) = self.replica.shared() {
@@ -356,17 +292,6 @@ impl PartitionLogs {
     pub async fn replica_range(&self, from: ReplicaPosition, to: ReplicaPosition) -> Result<Box<dyn rtdb_storage::log::LogRange>> {
         let (from, to) = inspection_offsets(from.0, to.0, self.replica_epoch)?;
         self.replica.range(from, to).await.map_err(Into::into)
-    }
-    pub(crate) async fn protected_snapshot_range(
-        &self, after: ReplicaPosition, through: ReplicaPosition, root: [u8; 32],
-    ) -> Result<rtdb_storage::log::ProtectedLogSnapshot> {
-        if after > through { return Err(Anomaly::fault("rtdb.replication/snapshot-range", "The snapshot suffix ends before its checkpoint")); }
-        let inclusive = after.0.checked_add(1).ok_or_else(size_overflow)?;
-        let exclusive = through.0.checked_add(1).ok_or_else(size_overflow)?;
-        let base = ReplicaPosition::from_epoch_offset(self.replica_epoch, 0)?.0;
-        let relative = |position: i64| position.checked_sub(base)
-            .filter(|offset| (0..=(1i64 << 48)).contains(offset)).map(LogOffset).ok_or_else(size_overflow);
-        self.replica.protect_snapshot(relative(inclusive)?, relative(exclusive)?, root).await.map_err(Into::into)
     }
 
     pub fn validate_source_boundary(&self, database: &str, after: SourcePosition) -> Result<()> {

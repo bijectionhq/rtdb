@@ -31,9 +31,7 @@ use crate::applied_prefix::AppliedPrefix;
 use crate::recovery_promotion::publish_installed_prefix;
 use crate::state::fail_pending;
 use crate::serving::{self, NativeRequest, NativeServing, NativeServingAuthority, NativeServingHandle, SourceRequest};
-use crate::checkpoint_admin::{PinControl, ReleaseControl};
 use rtdb_tx::transact::{Erasure, Outcome as ServingOutcome, Receipt as ServingReceipt};
-use crate::default_erasure::{self, AppliedErasure, DefaultErasure, ErasureCut};
 
 mod ack;
 mod apply;
@@ -252,26 +250,6 @@ impl RecoverableExternalToken {
 #[derive(Clone)]
 pub struct TermHandle { handle: ReplicationHandle, term: Term }
 impl TermHandle {
-    pub(crate) async fn pin_checkpoint(&self, pin: PinControl, cancellation: &CancellationToken) -> Result<()> {
-        let (completion, receipt) = oneshot::channel();
-        cancellation.run_until_cancelled(self.handle.commands.send(Command::PinCheckpoint { term: self.term, pin, completion }))
-            .await.ok_or_else(serving::interrupted)?.map_err(|_| term_ended())?;
-        match cancellation.run_until_cancelled(receipt).await.ok_or_else(serving::interrupted)?.map_err(|_| term_ended())?? {
-            Applied::Control => Ok(()),
-            _ => Err(invalid("A checkpoint pin received a different replica result")),
-        }
-    }
-
-    pub(crate) async fn release_checkpoint(&self, release: ReleaseControl, cancellation: &CancellationToken) -> Result<()> {
-        let (completion, receipt) = oneshot::channel();
-        cancellation.run_until_cancelled(self.handle.commands.send(Command::ReleaseCheckpoint { term: self.term, release, completion }))
-            .await.ok_or_else(serving::interrupted)?.map_err(|_| term_ended())?;
-        match cancellation.run_until_cancelled(receipt).await.ok_or_else(serving::interrupted)?.map_err(|_| term_ended())?? {
-            Applied::Control => Ok(()),
-            _ => Err(invalid("A checkpoint release received a different replica result")),
-        }
-    }
-
     pub fn term(&self) -> Term { self.term }
     /// The applied resume token covered by the store and the retained durable journal.
     pub fn recoverable_external_token(&self) -> Option<RecoverableExternalToken> {
@@ -338,8 +316,6 @@ impl ExternalReceipt {
 }
 
 enum Command {
-    PinCheckpoint { term: Term, pin: PinControl, completion: oneshot::Sender<Result<Applied>> },
-    ReleaseCheckpoint { term: Term, release: ReleaseControl, completion: oneshot::Sender<Result<Applied>> },
     ServingValidate { term: Term, request: NativeRequest, completion: serving::Completion },
     ServingStatus { key: Vec<u8>, lookup: serving::ReceiptLookup, completion: serving::Completion },
     Publish { term: Term, publication: proto::Publication, completion: oneshot::Sender<Result<Applied>> },
@@ -348,10 +324,10 @@ enum Command {
     External { term: Term, writer: Box<dyn TransactionWriter>, system_time: Option<Timestamp>, token: Option<Vec<u8>>, completion: oneshot::Sender<Result<Applied>> },
 }
 impl Command {
-    fn term(&self) -> Term { match self { Self::Publish { term, .. } | Self::Remove { term, .. } | Self::Retire { term, .. } | Self::External { term, .. } | Self::ServingValidate { term, .. } | Self::PinCheckpoint { term, .. } | Self::ReleaseCheckpoint { term, .. } => *term, Self::ServingStatus { .. } => Term(0) } }
+    fn term(&self) -> Term { match self { Self::Publish { term, .. } | Self::Remove { term, .. } | Self::Retire { term, .. } | Self::External { term, .. } | Self::ServingValidate { term, .. } => *term, Self::ServingStatus { .. } => Term(0) } }
     fn fail(self, error: Anomaly) {
         match self {
-            Self::Publish { completion, .. } | Self::Remove { completion, .. } | Self::Retire { completion, .. } | Self::External { completion, .. } | Self::PinCheckpoint { completion, .. } | Self::ReleaseCheckpoint { completion, .. } => { let _ = completion.send(Err(error)); }
+            Self::Publish { completion, .. } | Self::Remove { completion, .. } | Self::Retire { completion, .. } | Self::External { completion, .. } => { let _ = completion.send(Err(error)); }
             Self::ServingValidate { completion, .. } => { let _ = completion.send(Err(serving::interrupted())); }
             Self::ServingStatus { completion, .. } => { let _ = completion.send(Err(error)); }
         }
@@ -518,11 +494,6 @@ pub struct ReplicationDriver {
     resolve: Arc<ResolveContext>, effects: Arc<dyn DatabaseEffects>, cancellation: CancellationToken, clock: ReplicationClock,
     serving_search: Option<Arc<dyn ServingSearchBuilder>>,
     serving: Option<NativeServing>,
-    collect_serving_checkpoints: bool,
-    default_erasure: Option<DefaultErasure>,
-    default_erasure_read_fence: Option<Arc<dyn crate::DefaultErasureReadFence>>,
-    local_erasure_read_fence: Option<Arc<crate::LocalDefaultErasureReadFence>>,
-    default_erasure_grant_micros: Option<u64>,
     track_catalog_cut: bool,
     recognized_prefix: bool,
     applied_prefix: AppliedPrefix,
@@ -578,7 +549,7 @@ impl ReplicationDriver {
         let restart = if config.enabled { progress.prepare_driver_restart() } else { None };
         Ok((handle, Self { config, logs, partition: recovered.partition, progress, fold, flush_policy, pressure,
             restart, resolve, effects, cancellation, clock, track_catalog_cut, recognized_prefix: true, applied_prefix, installed: None, first_erasure: None, fence: recovered.fence,
-            read_position, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, collect_serving_checkpoints: false, default_erasure: None, default_erasure_read_fence: None, local_erasure_read_fence: None, default_erasure_grant_micros: None, required_append_bytes: None, placed_slot: None }))
+            read_position, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, required_append_bytes: None, placed_slot: None }))
     }
 
     pub fn with_serving_search(mut self, builder: Arc<dyn ServingSearchBuilder>) -> Self {
@@ -586,15 +557,7 @@ impl ReplicationDriver {
         self
     }
 
-    pub async fn attach_native_serving(&mut self, replication: ReplicationHandle, authority: NativeServingAuthority, collect_checkpoints: bool) -> Result<NativeServingHandle> {
-        if self.logs.default_erasure_kafka_topics().is_some() {
-            if self.local_erasure_read_fence.is_none() || !self.config.enabled || !self.config.may_lead
-                || self.config.external_source || collect_checkpoints
-            {
-                return Err(default_erasure::unsupported());
-            }
-            self.logs.source_replay(self.progress.source_position()).await?;
-        }
+    pub async fn attach_native_serving(&mut self, replication: ReplicationHandle, authority: NativeServingAuthority) -> Result<NativeServingHandle> {
         if let Some(keys) = &authority.checkpoints {
             let database = uuid::Uuid::from_bytes(authority.incarnation);
             keys.kms
@@ -602,18 +565,17 @@ impl ReplicationDriver {
                 .await?;
         }
         let store = Arc::clone(self.resolve.storage.object_store());
-        let (mut serving, view) = NativeServing::open(authority.clone(), store, self.partition.head())?;
-        serving.physical_erasure = self.local_erasure_read_fence.is_some();
+        let head = self.partition.value().head()?;
+        let (mut serving, view) = NativeServing::open(authority.clone(), store, head, Arc::clone(&self.resolve.memory));
         let source_authority = Arc::clone(&serving.source_authority);
         let source_replies = Arc::clone(&serving.source_replies);
         if !self.config.external_source && self.resolve.decision_clock.as_ref().is_some_and(|clock| clock.supports_funded_offers()) {
             serving.funded_record_limit = self.logs.replica_timed_original_append_limit().map(|limit| limit.saturating_sub(1024));
         }
         let funded_record_limit = serving.funded_record_limit;
-        self.collect_serving_checkpoints = collect_checkpoints && self.logs.local_recovery_store().is_some();
         self.serving = Some(serving);
         Ok(NativeServingHandle { replication, view, authority, source_authority, source_replies, funded_record_limit,
-            local_read_fence: self.local_erasure_read_fence.clone() })
+            storage: Arc::clone(&self.resolve.storage), memory: Arc::clone(&self.resolve.memory) })
     }
 
     pub async fn run(mut self) -> Result<()> {
@@ -674,14 +636,12 @@ impl ReplicationDriver {
             let waiting_for_checkpoint = self.waiting_for_checkpoint();
             let checkpoint_blocks_commands = waiting_for_checkpoint;
             let placed_open = self.placed_slot.is_some();
-            let serving_timed = self.serving_holds_checkpoint();
-            let erasure_pending = self.default_erasure.is_some();
+            let serving_timed = self.serving_holds_source();
             let ready_source = self.ready_source();
             let accept_commands = self.leader.as_ref().is_none_or(|leader| {
-                (!checkpoint_blocks_commands && !placed_open && !serving_timed && !erasure_pending && leader.accepting_commands())
+                (!checkpoint_blocks_commands && !placed_open && !serving_timed && leader.accepting_commands())
                     || leader.deferred_commands.len() < 128
             });
-            let retry_erasure = self.retry_default_erasure();
             let check_capacity = waiting_for_checkpoint
                 && self.leader.as_ref().is_some_and(|leader| leader.confirmed && leader.accepting());
             let mut empty_poll = None;
@@ -690,7 +650,7 @@ impl ReplicationDriver {
             let mut empty_flushing = None;
             let (source_poll, job, resolution, flushing, ready_source, ready_deferred) = match self.leader.as_mut() {
                 Some(leader) => {
-                    let ready_deferred = !checkpoint_blocks_commands && !placed_open && !serving_timed && !erasure_pending && leader.accepting_commands()
+                    let ready_deferred = !checkpoint_blocks_commands && !placed_open && !serving_timed && leader.accepting_commands()
                         && !leader.deferred_commands.is_empty();
                     (&mut leader.source_poll, &mut leader.job, &mut leader.resolution, &mut leader.flushing, ready_source, ready_deferred)
                 }
@@ -708,7 +668,7 @@ impl ReplicationDriver {
                 _ = async {}, if ready_source => Event::Source,
                 _ = async {}, if ready_deferred => Event::Deferred,
                 command = self.commands.recv(), if accept_commands => Event::Command(command),
-                _ = capacity_poll.tick(), if check_capacity || retry_erasure => Event::Capacity,
+                _ = capacity_poll.tick(), if check_capacity => Event::Capacity,
             };
             match event {
                 Event::ReplicaPolled(tail, head) => {
@@ -769,9 +729,8 @@ impl ReplicationDriver {
     /// The work each turn of the event loop does before it waits, which a batch also does between its records.
     async fn prepare_turn(&mut self) -> Result<()> {
         self.drive_serving_terminal().await?;
-        self.drive_default_erasure().await?;
         self.drive_placed_slot()?;
-        if self.default_erasure.is_none() && self.flush_due() {
+        if self.flush_due() {
             self.start_flush()?;
         }
         Ok(())
@@ -805,8 +764,8 @@ impl ReplicationDriver {
         self.required_append_bytes.is_some()
     }
 
-    fn serving_holds_checkpoint(&self) -> bool {
-        self.serving.as_ref().is_some_and(NativeServing::holds_checkpoint)
+    fn serving_holds_source(&self) -> bool {
+        self.serving.as_ref().is_some_and(NativeServing::holds_source)
     }
 
     async fn drive_serving_terminal(&mut self) -> Result<()> {
@@ -820,7 +779,7 @@ impl ReplicationDriver {
         let upper = Timestamp(now.0.saturating_add(SERVING_CLOCK_UNCERTAINTY_MICROS));
         let Some(message) = serving.progress_timed(upper)? else { return Ok(()); };
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-        let block = self.partition.value().live().block_index();
+        let block = NO_BLOCK;
         leader.enqueue(WriteBody::Message(ReplicaBody::NoOp(message)), block, None, &self.resolve.memory)?;
         if self.flush_due() { self.start_flush()?; }
         Ok(())
@@ -852,7 +811,7 @@ impl ReplicationDriver {
                 self.replica_poll = Some(start_poll(tail, timeout));
             }
         }
-        if !self.waiting_for_checkpoint() && self.default_erasure.is_none() && self.placed_slot.is_none() && let Some(leader) = &mut self.leader {
+        if !self.waiting_for_checkpoint() && self.placed_slot.is_none() && let Some(leader) = &mut self.leader {
             if leader.can_poll_source() && leader.waiting_strict_source.is_none()
                 && leader.source_poll.is_none() && leader.source_head.is_none() {
                 if let Some(tail) = leader.source_tail.take() { leader.source_poll = Some(start_poll(tail, self.config.assertion_interval)); }
@@ -1003,47 +962,36 @@ impl ReplicationDriver {
 
     async fn command(&mut self, command: Command) -> Result<()> {
         if let Command::ServingStatus { key, lookup, completion } = command {
-            let status = self.serving.as_ref().ok_or_else(serving::unavailable).and_then(|serving| match lookup {
-                serving::ReceiptLookup::Status(scope) => serving.status(&key, scope.as_ref()),
-                serving::ReceiptLookup::ExactRequest { scope, fingerprint } => serving.recover_exact(&key, scope.as_ref(), fingerprint),
-                serving::ReceiptLookup::InstalledCustody(basis) => serving.installed_custody_receipt(&key, basis),
-            });
+            let storage = Arc::clone(&self.resolve.storage);
+            let status = async {
+                let serving = self.serving.as_ref().ok_or_else(serving::unavailable)?;
+                let mut admission = self.pressure.admit(0)?;
+                match lookup {
+                    serving::ReceiptLookup::Status(scope) => serving.status(&key, scope.as_ref(), &storage, &mut admission).await,
+                    serving::ReceiptLookup::ExactRequest { scope, fingerprint } =>
+                        serving.recover_exact(&key, scope.as_ref(), fingerprint, &storage, &mut admission).await,
+                    serving::ReceiptLookup::InstalledCustody(basis) =>
+                        serving.installed_custody_receipt(&key, basis, &storage, &mut admission).await,
+                }
+            }.await;
             let _ = completion.send(status);
             return Ok(());
         }
         let waiting_for_checkpoint = self.waiting_for_checkpoint()
-            || self.placed_slot.is_some() || self.serving_holds_checkpoint()
-            || self.default_erasure.is_some();
+            || self.placed_slot.is_some() || self.serving_holds_source();
         let Some(leader) = &mut self.leader else { command.fail(term_ended()); return Ok(()); };
         if leader.term != command.term() { command.fail(term_ended()); return Ok(()); }
         if waiting_for_checkpoint || !leader.accepting_commands() { leader.deferred_commands.push_back(command); return Ok(()); }
         match command {
             Command::ServingStatus { .. } => unreachable!("handled before checking the writer term"),
-            Command::PinCheckpoint { pin, completion, .. } => {
-                let validated = (|| {
-                    let serving = self.serving.as_ref().filter(|serving| serving.shares_main()).ok_or_else(serving::unavailable)?;
-                    let installed = self.installed.filter(|_| leader.confirmed && self.first_erasure.is_none() && !self.config.external_source)
-                        .ok_or_else(serving::unavailable)?;
-                    pin.check_predecessor(serving.incarnation(), &self.logs, installed.replica, installed.source)?;
-                    pin.check_lifetime((self.clock)())?;
-                    pin.encode_record()
-                })();
-                let message = match validated { Ok(message) => message, Err(error) => { let _ = completion.send(Err(error)); return Ok(()); } };
-                leader.enqueue(WriteBody::Message(ReplicaBody::NoOp(message)), self.partition.value().live().block_index(), Some(completion), &self.resolve.memory)
-            }
-            Command::ReleaseCheckpoint { release, completion, .. } => {
-                let validated = (|| {
-                    let serving = self.serving.as_ref().filter(|serving| serving.shares_main()).ok_or_else(serving::unavailable)?;
-                    let installed = self.installed.filter(|_| leader.confirmed && !self.config.external_source).ok_or_else(serving::unavailable)?;
-                    release.check_predecessor(serving.incarnation(), installed.replica)?;
-                    release.encode_record()
-                })();
-                let message = match validated { Ok(message) => message, Err(error) => { let _ = completion.send(Err(error)); return Ok(()); } };
-                leader.enqueue(WriteBody::Message(ReplicaBody::NoOp(message)), self.partition.value().live().block_index(), Some(completion), &self.resolve.memory)
-            }
             Command::ServingValidate { request, completion, .. } => {
-                let receipt = self.serving.as_ref().ok_or_else(serving::unavailable)
-                    .and_then(|serving| serving.validate(request, (self.clock)()));
+                let storage = Arc::clone(&self.resolve.storage);
+                let now = (self.clock)();
+                let receipt = async {
+                    let serving = self.serving.as_ref().ok_or_else(serving::unavailable)?;
+                    let mut admission = self.pressure.admit(0)?;
+                    serving.validate(request, now, &storage, &mut admission).await
+                }.await;
                 let _ = completion.send(receipt);
                 Ok(())
             }
@@ -1055,7 +1003,7 @@ impl ReplicationDriver {
                     return Ok(());
                 }
                 let message = proto::TablesRetired { table_names: tables.iter().map(TableRef::schema_and_table).collect(), as_of_micros: Some(as_of.0) };
-                leader.enqueue(WriteBody::Message(ReplicaBody::TablesRetired(message)), self.partition.value().live().block_index(), Some(completion), &self.resolve.memory)
+                leader.enqueue(WriteBody::Message(ReplicaBody::TablesRetired(message)), NO_BLOCK, Some(completion), &self.resolve.memory)
             }
             Command::External { mut writer, system_time, token, completion, .. } => {
                 if !self.config.external_source {

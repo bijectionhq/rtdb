@@ -40,7 +40,6 @@ enum PlacedPublication {
 pub(crate) struct PreparedInteractivePublication {
     pub body: OwnedReplicaBody,
     pub revision: Mutex<Option<PreparedWrite>>,
-    pub classic: Mutex<Option<crate::serving::PreparedClassicObservation>>,
     pub io: Arc<MemoryBudget>,
     pub rejected: Option<Arc<MemoryBudget>>,
 }
