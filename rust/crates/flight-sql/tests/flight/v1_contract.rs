@@ -1265,9 +1265,9 @@ async fn dst_append(client: &mut Client, request: &rtdb_flight_sql::rtdb::store:
 
 #[cfg(feature = "dst")]
 #[test]
-fn shared_scheduler_successor_whose_claim_faults_does_not_serve_and_a_retry_replays_the_original() {
+fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_replays_the_original() {
     use rtdb_flight_sql::dst::Fixture;
-    use rtdb_journal_logkeeper::testing::{Call, Fault};
+    use rtdb_journal_logkeeper::log::{LogError, memory::LogCall};
 
     replays_identically(41, |io| async move {
         let mut fixture = Fixture::start(41, io).await.unwrap();
@@ -1280,7 +1280,7 @@ fn shared_scheduler_successor_whose_claim_faults_does_not_serve_and_a_retry_repl
         drop(client);
 
         fixture.crash().await.unwrap();
-        fixture.mount_successor(&[(Call::Claim, Fault::Unavailable)]).await.unwrap_err();
+        fixture.mount_successor(&[(LogCall::Seal, LogError::Unavailable)]).await.unwrap_err();
         assert_eq!(fixture.writer_epoch(), epoch);
         fixture.channel().await.unwrap_err();
         assert_eq!(fixture.journal_head().await.unwrap(), head);
@@ -1299,19 +1299,17 @@ fn shared_scheduler_successor_whose_claim_faults_does_not_serve_and_a_retry_repl
 #[test]
 fn shared_scheduler_holder_fenced_at_append_refuses_and_the_successor_commits_above_its_head() {
     use rtdb_flight_sql::dst::Fixture;
-    use rtdb_journal_logkeeper::{Epoch, Tenure, testing::{Call, Fault}};
+    use rtdb_journal_logkeeper::log::{LogError, memory::LogCall};
 
     replays_identically(43, |io| async move {
         let mut fixture = Fixture::start(43, io).await.unwrap();
-        let epoch = fixture.writer_epoch();
         let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
         let write = dst_write(&fixture, 1);
         let committed = dst_append(&mut client, &write).await.expect("the holder commits before the fault");
         let head = fixture.journal_head().await.unwrap();
         let witness = fixture.witness(head).await.unwrap();
 
-        let fenced = Fault::Fenced { current: Epoch(epoch + 1), tenure: Tenure::Writer };
-        fixture.inject(Call::Append, fenced).unwrap();
+        fixture.inject(LogCall::Append, LogError::Fenced).unwrap();
         let mut refused = dst_write(&fixture, 2);
         refused.since = committed.0;
         assert_eq!(dst_append(&mut client, &refused).await, None);

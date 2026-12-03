@@ -12,7 +12,6 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
     task::{Context, Poll},
-    time::Duration,
 };
 
 use anyhow::{Context as _, Result, ensure};
@@ -22,11 +21,9 @@ use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_format::journal::ObjectId;
 use rtdb_journal_logkeeper::{
-    Journal, JournalError, LogHandle, Lsn,
-    testing::{
-        Call, Fault, FaultJournal,
-        dst::{Effect, Io, Owner},
-    },
+    Lsn,
+    log::{LogError, memory::{FaultLog, LogCall}},
+    testing::dst::{Effect, Io, Owner},
 };
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{
@@ -56,8 +53,6 @@ use uuid::Uuid;
 use crate::{DeploymentAdminAuthority, FlightConfig, ServerDriver, ServerHandle};
 
 const DATABASE: &str = "xtdb";
-/// The holder alternates between the cell's nodes 1 and 2; node 3 only observes the log.
-const OBSERVER: u8 = 3;
 const UTC_ORIGIN_MICROS: i64 = 1_620_198_000_000_000;
 const STAMP_DRIFT_MICROS: i64 = 1;
 const MEMORY: usize = 64 << 20;
@@ -76,9 +71,7 @@ pub struct Fixture {
     database: Uuid,
     clock: Arc<VirtualClock>,
     cell: TestCell,
-    log: LogHandle,
-    observer: LogHandle,
-    /// The last node to mount, which stays the holder while a successor fails to mount.
+    /// The last node to mount, 1 or 2, which stays the holder while a successor fails to mount.
     holder: Holder,
     residence: Option<Residence>,
     connections: Arc<AtomicU64>,
@@ -88,6 +81,7 @@ pub struct Fixture {
 #[derive(Clone, Copy)]
 struct Holder {
     placement: u64,
+    /// The head version its seal installed.
     epoch: u64,
 }
 
@@ -120,36 +114,39 @@ impl Fixture {
             stamps,
         );
         let database = Uuid::from_u128((0x5254_4442_4453_5401 << 64) | u128::from(seed));
-        let log = cell.log(database).await;
-        let observer = cell.log_on(OBSERVER, &log);
+        cell.create(database).await;
         let mut fixture = Self {
             io,
             database,
             clock,
             cell,
-            log,
-            observer,
-            holder: Holder { placement: 1, epoch: 1 },
+            holder: Holder { placement: 1, epoch: 0 },
             residence: None,
             connections: Arc::new(AtomicU64::new(0)),
             deployment_admin,
         };
-        fixture.residence = Some(fixture.open(fixture.holder, &[]).await?);
+        let (residence, holder) = fixture.open(1, &[]).await?;
+        fixture.residence = Some(residence);
+        fixture.holder = holder;
         Ok(fixture)
     }
 
-    /// The residence of `holder`'s node under its Writer claim, over a journal that first faults `faults`.
-    async fn open(&self, holder: Holder, faults: &[(Call, Fault)]) -> Result<Residence> {
-        let (log, journal) = self.cell.faulted_log_on(u8::try_from(holder.placement)?, &self.log);
-        for (call, fault) in faults {
-            journal.inject(*call, fault.clone());
+    /// The writer residence of node `placement`, which seals the head through a log that first faults `faults`.
+    async fn open(&self, placement: u64, faults: &[(LogCall, LogError)]) -> Result<(Residence, Holder)> {
+        let node = u8::try_from(placement)?;
+        let log = Arc::new(FaultLog::new(Arc::new(self.cell.logs().handle(node))));
+        for (call, error) in faults {
+            log.inject(*call, error.clone());
         }
-        let multi = self.cell.try_writer(self.database, &log, holder.epoch).await?;
+        let multi = self.cell.logs().writer_on(self.database, node, log.clone()).await?;
+        let holder = Holder { placement, epoch: multi.head_version().context("an opened writer seals a head version")?.0 };
         let multi = Arc::new(
             MultiServing::new(multi, Arc::clone(&self.cell.memory), Arc::clone(&self.cell.buffers))
                 .with_residence_gate(),
         );
-        Residence::start(self.database, holder, journal, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone()).await
+        let residence = Residence::start(self.database, holder, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())
+            .await?;
+        Ok((residence, holder))
     }
 
     /// Opens an independent HTTP/2 connection over an in-memory byte stream.
@@ -190,23 +187,22 @@ impl Fixture {
         self.holder.epoch
     }
 
-    /// Faults the holder's next `call` to its journal.
-    pub fn inject(&self, call: Call, fault: Fault) -> Result<()> {
+    /// Faults the holder's next `call` to the log with `error`.
+    pub fn inject(&self, call: LogCall, error: LogError) -> Result<()> {
         self.residence
             .as_ref()
             .context("RTDB residence is closed")?
-            .journal
-            .inject(call, fault);
+            .log
+            .inject(call, error);
         Ok(())
     }
 
-    /// The position of the log's last record.
+    /// The position of the log's last committed record.
     pub async fn journal_head(&self) -> Result<u64> {
-        Ok(self.observer.head_lin().await?.head.0)
+        Ok(self.cell.logs().committed(self.database).await?.0)
     }
 
-    /// Crashes the holder and mounts a successor on the other node under a claim at the next epoch, which deposes
-    /// the holder.
+    /// Crashes the holder and mounts a successor on the other node, whose seal deposes the holder.
     pub async fn takeover(&mut self) -> Result<()> {
         self.crash().await?;
         self.mount_successor(&[]).await
@@ -224,36 +220,24 @@ impl Fixture {
             .await
     }
 
-    /// Mounts a successor on the other node under a claim at the next epoch, over a journal that first faults
-    /// `faults`. A successor that fails to mount leaves the holder as it was, so a retry claims the same epoch.
-    pub async fn mount_successor(&mut self, faults: &[(Call, Fault)]) -> Result<()> {
+    /// Mounts a successor on the other node, whose seal goes through a log that first faults `faults`. A successor
+    /// that fails to seal leaves the head as it was, so a retry seals over the same version.
+    pub async fn mount_successor(&mut self, faults: &[(LogCall, LogError)]) -> Result<()> {
         ensure!(self.residence.is_none(), "the holder is still mounted");
-        let successor = Holder {
-            placement: 3 - self.holder.placement,
-            epoch: self.holder.epoch.checked_add(1).context("The writer epoch overflowed")?,
-        };
-        self.residence = Some(self.open(successor, faults).await?);
+        let (residence, successor) = self.open(3 - self.holder.placement, faults).await?;
+        self.residence = Some(residence);
         self.holder = successor;
         Ok(())
     }
 
     /// The payload at `position`, which must still be above the log's floor.
     pub async fn witness(&self, position: u64) -> Result<JournalWitness> {
-        let at = Lsn(position);
-        let page = match self.observer.read(at, 1, Duration::ZERO).await {
-            Ok(page) => page,
-            Err(JournalError::Trimmed { floor }) => {
-                anyhow::bail!("the journal payload at {position} is trimmed below floor {}", floor.0)
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let [(observed, bytes)] = page.records.as_slice() else {
+        let Some(record) = self.cell.logs().record(self.database, Lsn(position)).await? else {
             anyhow::bail!("the journal payload is unavailable at {position}");
         };
-        ensure!(*observed == at, "the journal returned position {} for {position}", observed.0);
         Ok(JournalWitness {
             position,
-            payload_sha256: Sha256::digest(bytes).into(),
+            payload_sha256: Sha256::digest(&record.bytes).into(),
         })
     }
 
@@ -266,7 +250,7 @@ impl Fixture {
 }
 
 struct Residence {
-    journal: Arc<FaultJournal<dyn Journal>>,
+    log: Arc<FaultLog>,
     multi: Arc<MultiServing>,
     node: Node,
     node_task: JoinHandle<rtdb_types::Result<()>>,
@@ -279,7 +263,7 @@ impl Residence {
     async fn start(
         database: Uuid,
         holder: Holder,
-        journal: Arc<FaultJournal<dyn Journal>>,
+        log: Arc<FaultLog>,
         multi: Arc<MultiServing>,
         deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
         clock: Arc<VirtualClock>,
@@ -332,7 +316,7 @@ impl Residence {
         let (flight, server) = ServerDriver::for_dst(config, node.clone(), authenticator, clock)?;
         let (incoming, connections) = mpsc::channel(16);
         let residence = Self {
-            journal,
+            log,
             multi,
             node,
             flight,
