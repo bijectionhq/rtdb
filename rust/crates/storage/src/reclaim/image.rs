@@ -11,6 +11,8 @@ use rtdb_types::{
 };
 use serde::{Deserialize, Serialize};
 
+pub(super) type KeySettlements = BTreeMap<KeyName, u64>;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Image {
@@ -23,6 +25,16 @@ struct Image {
     roots: Vec<(u128, RootRecord)>,
     ended: Vec<(RootOwner, EndReason)>,
     clips: Vec<(Position, EndReason)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    key_settlements: Vec<KeySettlement>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeySettlement {
+    domain: Digest,
+    generation: u64,
+    first_revision: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -125,15 +137,44 @@ fn unique_names(names: Vec<WireName>) -> Result<BTreeSet<Name>> {
     Ok(names)
 }
 
-pub(super) fn encode(state: &State) -> Result<Bytes> {
-    let image = Image::from(state.to_image());
+pub(super) fn encode(state: &State, key_settlements: &KeySettlements) -> Result<Bytes> {
+    let mut image = Image::from(state.to_image());
+    image.key_settlements = key_settlements
+        .iter()
+        .map(|(key, revision)| KeySettlement {
+            domain: key.domain.0,
+            generation: key.generation,
+            first_revision: *revision,
+        })
+        .collect();
     Ok(serde_json::to_vec(&image).map_err(invalid)?.into())
 }
 
-pub(super) fn decode(database: Incarnation, bytes: &[u8]) -> Result<State> {
-    let image: Image = serde_json::from_slice(bytes).map_err(invalid)?;
-    State::restore(database, image.try_into()?)
-        .map_err(|error| invalid(format!("Invalid durable ledger state: {error:?}")))
+pub(super) fn decode(
+    database: Incarnation,
+    revision: u64,
+    bytes: &[u8],
+) -> Result<(State, KeySettlements)> {
+    let mut image: Image = serde_json::from_slice(bytes).map_err(invalid)?;
+    let records = std::mem::take(&mut image.key_settlements);
+    let state = State::restore(database, image.try_into()?)
+        .map_err(|error| invalid(format!("Invalid durable ledger state: {error:?}")))?;
+    let settlements = unique_map(records.into_iter().map(|record| {
+        let key = KeyName {
+            domain: Incarnation(record.domain),
+            generation: record.generation,
+        };
+        if record.first_revision == 0
+            || record.first_revision > revision
+            || !state.is_settled(&Name::Key(key))
+        {
+            return Err(invalid(
+                "The ledger image contains an invalid key settlement revision",
+            ));
+        }
+        Ok((key, record.first_revision))
+    }))?;
+    Ok((state, settlements))
 }
 
 impl From<StateImage> for Image {
@@ -168,6 +209,7 @@ impl From<StateImage> for Image {
                 .into_iter()
                 .map(|(position, reason)| (position, reason.into()))
                 .collect(),
+            key_settlements: Vec::new(),
         }
     }
 }

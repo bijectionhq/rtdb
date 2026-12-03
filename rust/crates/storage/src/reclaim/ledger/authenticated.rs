@@ -4,10 +4,10 @@ use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_format::keys::PhysicalObjectName;
 use rtdb_reclaim::{
     Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Owner, Position, Reason, RecoveryEdges,
-    Refusal, RootId, SourcePosition, Src, State, Target,
+    Refusal, RootId, Settled, SourcePosition, Src, State, Target,
     erase::{EraseClip, ErasureIdentity, ForkRetarget, clip_for_commit},
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
 use uuid::Uuid;
 
 use super::{CasOutcome, ErasureKeyBirth, Ledger, LedgerSnapshot};
@@ -16,7 +16,7 @@ use crate::{
     reclaim::{
         deletion::ConfirmedDeletion,
         erase::encode_erasure_state,
-        image,
+        image::{self, KeySettlements},
         names::{ObjectCoordinate, legacy_incarnation},
         trace::{CasChange, CasObservation, SessionObservation, SessionTransition, observe_grant},
     },
@@ -35,6 +35,7 @@ pub struct ReclamationSnapshot {
     storage: LedgerSnapshot,
     state: State,
     renewals: BTreeMap<Incarnation, u64>,
+    key_settlements: KeySettlements,
     erasure: Bytes,
     cipher: Arc<Cipher>,
 }
@@ -226,19 +227,21 @@ impl ReclamationLedger {
             .ok_or_else(|| invalid("The database's reclamation ledger is missing"))?;
         let revision = storage.revision();
         let binding = associated(self.database, revision);
-        let (state, renewals, erasure) = match self.cipher.open(&binding, sealed) {
+        let (state, renewals, key_settlements, erasure) = match self.cipher.open(&binding, sealed) {
             Ok(plaintext) => decode(self.database, revision, plaintext)?,
             Err(_) => {
                 let binding = associated_legacy(self.database, revision);
                 let plaintext = self.cipher.open(&binding, sealed).map_err(invalid)?;
-                let (state, erasure) = decode_legacy(self.database, plaintext)?;
-                (state, BTreeMap::new(), erasure)
+                let (state, key_settlements, erasure) =
+                    decode_legacy(self.database, revision, plaintext)?;
+                (state, BTreeMap::new(), key_settlements, erasure)
             }
         };
         Ok(ReclamationSnapshot {
             storage,
             state,
             renewals,
+            key_settlements,
             erasure,
             cipher: Arc::clone(&self.cipher),
         })
@@ -270,6 +273,7 @@ impl ReclamationLedger {
             storage,
             state,
             renewals: BTreeMap::new(),
+            key_settlements: BTreeMap::new(),
             erasure,
             cipher: Arc::clone(&self.cipher),
         };
@@ -822,10 +826,28 @@ impl ReclamationSnapshot {
         }
     }
 
+    /// The first committed settlement revision for this exact key, if recorded.
+    pub fn key_settlement_revision(&self, key: &KeyName) -> Option<u64> {
+        self.key_settlements.get(key).copied()
+    }
+
     pub async fn settle(self, deletion: &ConfirmedDeletion) -> Result<CasOutcome> {
-        let grant = deletion.grant();
-        let state =
-            rtdb_reclaim::settle(&self.state, grant, deletion.outcome()).map_err(refused)?;
+        self.settle_confirmed_effect(deletion.grant(), deletion.outcome())
+            .await
+    }
+
+    async fn settle_confirmed_effect(
+        mut self,
+        grant: &Grant,
+        outcome: Settled,
+    ) -> Result<CasOutcome> {
+        let state = rtdb_reclaim::settle(&self.state, grant, outcome).map_err(refused)?;
+        if let Name::Key(key) = grant.name()
+            && !self.state.is_settled(grant.name())
+        {
+            self.key_settlements
+                .insert(*key, self.storage.next_revision()?);
+        }
         self.cas(state, "settle", std::slice::from_ref(grant)).await
     }
 
@@ -838,7 +860,7 @@ impl ReclamationSnapshot {
         let database = self.state.database();
         let revision = self.storage.next_revision()?;
         let binding = associated(database, revision);
-        let plaintext = encode(&state, &self.renewals, &self.erasure)?;
+        let plaintext = encode(&state, &self.renewals, &self.key_settlements, &self.erasure)?;
         let sealed = self.cipher.seal(&binding, &plaintext)?;
         let observation = rtdb_types::dst_trace::enabled().then(|| {
             let change = change.into();
@@ -893,7 +915,11 @@ fn associated_legacy(database: Incarnation, revision: u64) -> String {
     )
 }
 
-fn decode_legacy(database: Incarnation, plaintext: Bytes) -> Result<(State, Bytes)> {
+fn decode_legacy(
+    database: Incarnation,
+    revision: u64,
+    plaintext: Bytes,
+) -> Result<(State, KeySettlements, Bytes)> {
     let end = plaintext
         .first_chunk::<8>()
         .copied()
@@ -902,14 +928,19 @@ fn decode_legacy(database: Incarnation, plaintext: Bytes) -> Result<(State, Byte
         .and_then(|length| length.checked_add(8))
         .filter(|&end| end <= plaintext.len())
         .ok_or_else(|| invalid("The authenticated ledger has an invalid legacy state extent"))?;
-    let state = image::decode(database, &plaintext[8..end])?;
-    Ok((state, plaintext.slice(end..)))
+    let (state, key_settlements) = image::decode(database, revision, &plaintext[8..end])?;
+    Ok((state, key_settlements, plaintext.slice(end..)))
 }
 
 const SESSION_RECORD_BYTES: usize = 40;
 
-fn encode(state: &State, renewals: &BTreeMap<Incarnation, u64>, erasure: &[u8]) -> Result<Bytes> {
-    let state = image::encode(state)?;
+fn encode(
+    state: &State,
+    renewals: &BTreeMap<Incarnation, u64>,
+    key_settlements: &KeySettlements,
+    erasure: &[u8],
+) -> Result<Bytes> {
+    let state = image::encode(state, key_settlements)?;
     let mut buffer = BytesMut::new();
     buffer.put_u64(state.len() as u64);
     buffer.put_u64(renewals.len() as u64);
@@ -922,11 +953,9 @@ fn encode(state: &State, renewals: &BTreeMap<Incarnation, u64>, erasure: &[u8]) 
     Ok(buffer.freeze())
 }
 
-fn decode(
-    database: Incarnation,
-    revision: u64,
-    plaintext: Bytes,
-) -> Result<(State, BTreeMap<Incarnation, u64>, Bytes)> {
+type DecodedLedger = (State, BTreeMap<Incarnation, u64>, KeySettlements, Bytes);
+
+fn decode(database: Incarnation, revision: u64, plaintext: Bytes) -> Result<DecodedLedger> {
     let header = plaintext
         .first_chunk::<16>()
         .ok_or_else(|| invalid("The authenticated ledger header is incomplete"))?;
@@ -957,8 +986,14 @@ fn decode(
             ));
         }
     }
-    let state = image::decode(database, &plaintext[header.len()..state_end])?;
-    Ok((state, renewals, plaintext.slice(renewals_end..)))
+    let (state, key_settlements) =
+        image::decode(database, revision, &plaintext[header.len()..state_end])?;
+    Ok((
+        state,
+        renewals,
+        key_settlements,
+        plaintext.slice(renewals_end..),
+    ))
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
@@ -973,9 +1008,7 @@ mod tests {
         Cuts, EdgeSet, Position, RootError, SourcePosition, SourceWatermarks, Src, create,
         release_allocation,
     };
-    use rtdb_types::kernel::{KeyName, ObjectName};
-
-    use rtdb_reclaim::Settled;
+    use rtdb_types::kernel::ObjectName;
 
     use super::*;
     use crate::{
@@ -1723,7 +1756,11 @@ mod tests {
         let storage = Ledger::memory();
         let database = Incarnation([10; 32]);
         let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
-        let state = image::encode(&install_state(&State::new(database), 1).unwrap()).unwrap();
+        let state = image::encode(
+            &install_state(&State::new(database), 1).unwrap(),
+            &KeySettlements::new(),
+        )
+        .unwrap();
         let erasure = Bytes::from_static(b"erasure subrecord");
         let mut body = BytesMut::new();
         body.put_u64(state.len() as u64);
@@ -1741,6 +1778,102 @@ mod tests {
         assert_eq!(reopened.session_renewals().count(), 0);
         assert_eq!(ledger.install(2).await.unwrap().revision(), 2);
         assert_eq!(ledger.read().await.unwrap().erasure(), &erasure);
+    }
+
+    #[tokio::test]
+    async fn ledger_key_settlement_retains_its_first_confirmed_revision() {
+        let database = Incarnation([11; 32]);
+        let producer = Incarnation([12; 32]);
+        let storage = Ledger::memory();
+        let cipher = Arc::new(Cipher::new(&[8; 32]).unwrap());
+        let ledger = ReclamationLedger::new(storage.clone(), database, Arc::clone(&cipher));
+        let key = KeyName {
+            domain: database,
+            generation: 1,
+        };
+        let name = Name::Key(key);
+        ledger
+            .initialize_with_erasure(
+                1,
+                Some(ErasureKeyBirth {
+                    producer,
+                    generation: 1,
+                }),
+                Bytes::new(),
+            )
+            .await
+            .unwrap();
+        let snapshot = ledger.read().await.unwrap();
+        let released = release_allocation(snapshot.state(), producer, &name).unwrap();
+        snapshot
+            .cas(released, "release_allocation", &[])
+            .await
+            .unwrap();
+        let GrantOutcome::Committed { grants, .. } = ledger
+            .read()
+            .await
+            .unwrap()
+            .grant(1, &EmptyEdges, std::slice::from_ref(&name))
+            .await
+            .unwrap()
+        else {
+            panic!("the released key needs a committed grant");
+        };
+        let [grant] = grants.as_slice() else {
+            panic!("expected the exact key grant");
+        };
+
+        let stale = ledger.read().await.unwrap();
+        assert_eq!(stale.key_settlement_revision(&key), None);
+        ledger.install(2).await.unwrap();
+        assert_eq!(
+            stale
+                .settle_confirmed_effect(grant.grant(), Settled::Deleted)
+                .await
+                .unwrap(),
+            CasOutcome::Conflict,
+        );
+        let before = ledger.read().await.unwrap();
+        assert!(!before.state().is_settled(&name));
+        assert_eq!(before.key_settlement_revision(&key), None);
+        let first = before.revision() + 1;
+        assert_eq!(
+            before
+                .settle_confirmed_effect(grant.grant(), Settled::Deleted)
+                .await
+                .unwrap(),
+            CasOutcome::Committed { revision: first },
+        );
+
+        let reopened = ReclamationLedger::new(storage, database, cipher);
+        let installed = reopened.install(3).await.unwrap();
+        let after = reopened.read().await.unwrap();
+        assert!(after.state().is_settled(&name));
+        assert_eq!(after.key_settlement_revision(&key), Some(first));
+        assert_eq!(
+            after
+                .settle_confirmed_effect(grant.grant(), Settled::ConclusivelyAbsent)
+                .await
+                .unwrap(),
+            CasOutcome::Committed {
+                revision: installed.revision() + 1
+            },
+        );
+        let retried = reopened.read().await.unwrap();
+        assert_eq!(retried.revision(), installed.revision() + 1);
+        assert_eq!(retried.key_settlement_revision(&key), Some(first));
+
+        let legacy = image::encode(retried.state(), &KeySettlements::new()).unwrap();
+        let (legacy_state, legacy_settlements) =
+            image::decode(database, retried.revision(), &legacy).unwrap();
+        assert!(legacy_state.is_settled(&name));
+        assert!(legacy_settlements.is_empty());
+        let future = image::encode(
+            retried.state(),
+            &KeySettlements::from([(key, retried.revision() + 1)]),
+        )
+        .unwrap();
+        assert!(image::decode(database, retried.revision(), &future).is_err());
     }
 
     #[tokio::test]
