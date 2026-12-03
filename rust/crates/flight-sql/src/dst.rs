@@ -36,7 +36,8 @@ use rtdb_node::{
     NodeServices,
 };
 use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
+use rtdb_index::catalog::Limits;
+use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject, cache::BufferPool};
 use rtdb_types::{Anomaly, MemoryBudget, TableRef, Timestamp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -143,13 +144,21 @@ impl Fixture {
         Ok(fixture)
     }
 
-    fn database(&self, node_ip: IpAddr, journal: Arc<StreamJournal>) -> Result<MultiDatabase> {
+    /// The database with the memory budget and buffer pool its serving driver shares.
+    fn database(&self, node_ip: IpAddr, journal: Arc<StreamJournal>) -> Result<(MultiDatabase, Arc<MemoryBudget>, Arc<BufferPool>)> {
+        let memory = MemoryBudget::new(MEMORY);
+        let buffers = Arc::new(BufferPool::new(self.objects.clone(), 1 << 20));
         let options = MultiOptions {
             database: self.database,
             stream: self.stream,
             node: node_ip,
             lease_micros: LEASE_MICROS,
             drift_micros: DRIFT_MICROS,
+            limits: Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 16 },
+            flush_max_age: Duration::from_secs(60),
+            cache_bytes: 1 << 20,
+            memory: Arc::clone(&memory),
+            buffers: Arc::clone(&buffers),
         };
         let clock = self.clock.clone();
         let multi = MultiDatabase::new(
@@ -160,7 +169,8 @@ impl Fixture {
             Arc::new(move || clock.now()),
         )?
         .with_history_journal(journal);
-        Ok(if self.ordered_writer_grants { multi.with_ordered_writer_grants() } else { multi })
+        let multi = if self.ordered_writer_grants { multi.with_ordered_writer_grants() } else { multi };
+        Ok((multi, memory, buffers))
     }
 
     async fn open(&self, principal: usize, create: bool, settle: Option<Epoch>) -> Result<Option<Residence>> {
@@ -170,12 +180,12 @@ impl Fixture {
         if let Some(epoch) = settle {
             journal.seal(self.stream, epoch).await.context("Seal the unconfirmed journal tail")?;
         }
-        let multi = self.database(node_ip, journal)?;
+        let (multi, memory, buffers) = self.database(node_ip, journal)?;
         if create {
             multi.create().await?;
         }
         let multi =
-            Arc::new(MultiServing::new(multi, MemoryBudget::new(MEMORY)).with_residence_gate());
+            Arc::new(MultiServing::new(multi, memory, buffers).with_residence_gate());
         let assignment = Assigned {
             preferred: Some(node_ip),
             known: true,
@@ -329,8 +339,8 @@ impl Fixture {
         let principal = 1 - self.residence.as_ref().context("RTDB residence is closed")?.principal;
         let node = IpAddr::from([192, 0, 2, u8::try_from(principal + 1)?]);
         let journal = Arc::new(StreamJournal::for_cluster(&self.keepers, PRINCIPALS[principal])?);
-        let multi = MultiServing::new(self.database(node, journal)?, MemoryBudget::new(MEMORY))
-            .with_residence_gate();
+        let (multi, memory, buffers) = self.database(node, journal)?;
+        let multi = MultiServing::new(multi, memory, buffers).with_residence_gate();
         let assignment = Assigned { preferred: Some(node), known: true };
         ensure!(multi.tick_starting_writer(&assignment).await? == Role::Follower,
             "The cold candidate acquired writer authority from historical evidence");

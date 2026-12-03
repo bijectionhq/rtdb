@@ -56,6 +56,7 @@ impl Service {
         let catalog = self.0.node.catalog();
         match name {
             CREATE | DELETE => catalog.is_managed(),
+            EXPORT | RESTORE | FORK if catalog.is_managed() => false,
             RESTORE | FORK if catalog.is_durable_default() => {
                 self.0.config.default_checkpoint_restore_directory.is_some()
             }
@@ -112,6 +113,9 @@ impl Service {
                 "The session cannot administer deployments",
             ));
         }
+        if matches!(name, EXPORT | RESTORE | FORK) && catalog.is_managed() {
+            return Err(error::anomaly(rtdb_node::serving::backup_retired()));
+        }
         match name {
             CREATE => {
                 let request: proto::CreateDeploymentRequest = decode(body)?;
@@ -162,18 +166,7 @@ impl Service {
                 let basis = basis(request.basis)?;
                 let pin = pin(&request.pin)?;
                 let retain_until = request.retain_until_micros.map(Timestamp);
-                let checkpoint = if catalog.is_managed() {
-                    self.0
-                        .node
-                        .export_managed_checkpoint(
-                            &request.deployment,
-                            pin,
-                            basis,
-                            retain_until,
-                            &call.cancellation,
-                        )
-                        .await
-                } else if catalog.is_durable_default() {
+                let checkpoint = if catalog.is_durable_default() {
                     self.0
                         .node
                         .export_default_checkpoint(
@@ -214,19 +207,7 @@ impl Service {
                         },
                     )
                     .map_err(error::anomaly)?;
-                let basis = if catalog.is_managed() {
-                    self.0
-                        .node
-                        .transfer_managed_deployment(
-                            &request.from,
-                            &request.deployment,
-                            rtdb_node::DeploymentTransfer::Restore {
-                                ticket: request.checkpoint,
-                            },
-                            &call.cancellation,
-                        )
-                        .await
-                } else if catalog.is_durable_default() {
+                let basis = if catalog.is_durable_default() {
                     let parent = self.default_restore_directory()?;
                     self.0
                         .node
@@ -270,21 +251,7 @@ impl Service {
                 let pin = pin(&request.pin)?;
                 let basis = basis(request.basis)?;
                 let retain_until = request.retain_until_micros.map(Timestamp);
-                let basis = if catalog.is_managed() {
-                    self.0
-                        .node
-                        .transfer_managed_deployment(
-                            &request.from,
-                            &request.deployment,
-                            rtdb_node::DeploymentTransfer::Fork {
-                                pin,
-                                basis,
-                                retain_until,
-                            },
-                            &call.cancellation,
-                        )
-                        .await
-                } else if catalog.is_durable_default() {
+                let basis = if catalog.is_durable_default() {
                     let parent = self.default_restore_directory()?;
                     if request.from == request.deployment || request.deployment == "xtdb" {
                         return Err(error::incorrect(
