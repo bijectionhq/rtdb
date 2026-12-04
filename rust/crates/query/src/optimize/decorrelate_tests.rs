@@ -1333,7 +1333,10 @@ fn relations_without_estimates_keep_the_written_order() {
 fn an_error_building_a_rewrite_fails_the_plan_rather_than_keeping_the_apply() {
     let count = typed(12, "count", int());
     let relation = scalar(aggregate(customer_orders(), vec![counted(count, AggregateFunction::CountStar, None, None)]), by_customer());
-    assert_eq!(decorrelate::decorrelate(relation, &mut Ids(u32::MAX)).unwrap_err(), exhausted());
+    let last = values(vec![integer(u32::MAX - 1, "last")], &[&[Some(0)]]);
+    let mut ids = Ids::after(&last).unwrap();
+    let error = rtdb_types::Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted");
+    assert_eq!(decorrelate(relation, &mut ids).unwrap_err(), error);
 }
 
 fn filtered_fixed_size_tags(

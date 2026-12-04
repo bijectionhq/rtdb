@@ -6098,6 +6098,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-accelerate",
+ "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-query-set-keys",
  "rtdb-query-system",
@@ -6131,6 +6132,15 @@ dependencies = [
  "rtdb-storage",
  "rtdb-text",
  "rtdb-types",
+]
+
+[[package]]
+name = "rtdb-query-operators"
+version = "0.1.0"
+dependencies = [
+ "rtdb-plan",
+ "rtdb-types",
+ "stacker",
 ]
 
 [[package]]

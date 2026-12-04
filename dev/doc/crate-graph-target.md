@@ -143,6 +143,8 @@ flowchart TB
 
 ### Query crates
 
+- `rtdb-query-operators` owns relational decorrelation, child rewrites and optimizer column identifiers.
+  Identifier allocation is a passive transient scoped to preparation.
 - `rtdb-query-set-keys` owns scalar key comparison, equality hashes and insertion-ordered hash lookup.
   Scalar keys are passive views, and the passive hash index owns its admitted buffers.
 - `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.

@@ -9,7 +9,7 @@ use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarge
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use super::{Ids, with_children};
 
-pub(super) fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
+pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || decorrelate_at(relation, ids))
 }
 
@@ -943,7 +943,7 @@ fn filtered_left_unnest(input: &Arc<Relation>, dependent: &Arc<Relation>, correl
     })?)))
 }
 
-pub(crate) fn filtered_left_unnest_source<'a>(
+pub fn filtered_left_unnest_source<'a>(
     input: &'a Relation, dependent: &'a Relation, arguments: &[(usize, Expr)],
 ) -> Option<(&'a Field, &'a Field, Option<&'a Field>, Expr)> {
     let mut table = dependent;

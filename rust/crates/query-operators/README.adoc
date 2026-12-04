@@ -1,0 +1,3 @@
+= rtdb-query-operators
+
+Relational decorrelation, child rewrites and optimizer column identifiers.

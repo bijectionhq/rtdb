@@ -38,6 +38,8 @@ See the link:../dev/doc/rtdb-native-runtime.adoc[configuration and client settin
 
 == Ownership
 
+link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational decorrelation, child rewrites and optimizer column identifiers.
+
 link:crates/query-set-keys/README.adoc[rtdb-query-set-keys] — Scalar key comparison, equality hashes and insertion-ordered hash lookup.
 
 link:crates/query-accelerate/README.adoc[rtdb-query-accelerate] — Candidate IID selections and passive search and ordered scan ports.

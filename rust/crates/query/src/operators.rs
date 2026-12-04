@@ -1344,7 +1344,7 @@ struct BatchFilteredUnnestPlan {
 
 impl BatchFilteredUnnestPlan {
     fn new(input: &EmittedRelation, dependent: &EmittedRelation, arguments: &[(usize, Expr)]) -> Result<Option<Self>> {
-        let Some((list, _, ordinality, predicate)) = crate::optimize::filtered_left_unnest_source(
+        let Some((list, _, ordinality, predicate)) = rtdb_query_operators::filtered_left_unnest_source(
             input.relation(), dependent.relation(), arguments,
         ) else { return Ok(None); };
         let mut scalar_arguments = Vec::new();

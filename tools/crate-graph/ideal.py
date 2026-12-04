@@ -50,6 +50,7 @@ MAP = {
     'rtdb-query-scan': ('fold', 3, 'IID page planning and merge ordering for scans.'),
     'rtdb-query-accelerate': ('fold', 4, 'Candidate IID selections and passive search and ordered scan ports.'),
     'rtdb-query-set-keys': ('fold', 4, 'Scalar key comparison, equality hashes and insertion-ordered hash lookup.'),
+    'rtdb-query-operators': ('fold', 4, 'Relational decorrelation, child rewrites and optimizer column identifiers.'),
     'rtdb-query': ('fold', 5, 'read: scans, operators, cursors'),
     'rtdb-ordered-index': ('fold', 6, 'ordered secondary-index replay, seek and inventory'),
     'rtdb-search': ('fold', 6, 'full-text search artefacts'),
