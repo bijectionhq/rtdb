@@ -62,9 +62,9 @@ impl Running {
 
         let node_clock: Arc<dyn Clock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
-        let mut services = NodeServices { clock: node_clock, ..rtdb_node::local_services(auth.clone(), auth.clone(), Arc::new(Metrics), &rtdb_metrics::ProcessClock) };
+        let mut services = NodeServices { clock: node_clock, ..rtdb_host::node_assembly::local_services(auth.clone(), auth.clone(), Arc::new(Metrics), &rtdb_metrics::ProcessClock) };
         configure(&mut services);
-        let (node, driver) = rtdb_node::open(NodeOptions::default(), services).await.unwrap();
+        let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };

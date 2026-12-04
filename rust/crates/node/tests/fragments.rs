@@ -8,7 +8,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::read_value;
-use rtdb_node::*;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::NativeSessionService;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
@@ -71,7 +70,7 @@ async fn start() -> (Placed, Arc<Loopback>) {
     let options = Placed::options();
     let clock = TestClock::starting_at(1_000_000);
     let fragmenter = Arc::new(Loopback::default());
-    let local = rtdb_node::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock);
+    let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock);
     let services = NodeServices { scan_fragmenter: Some(fragmenter.clone()), ..Placed::services(clock.clone(), local) };
     let placed = Placed::start_with(options, services, clock).await;
     placed.attach(DATABASE).await;

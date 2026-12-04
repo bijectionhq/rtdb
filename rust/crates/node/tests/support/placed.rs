@@ -21,7 +21,7 @@ use rtdb_fold::inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
-use rtdb_node::{SearchFileFormat, default_artefact_kinds};
+use rtdb_host::node_assembly::{SearchFileFormat, default_artefact_kinds};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
@@ -147,7 +147,7 @@ impl Placed {
     }
 
     async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>) -> Self {
-        let (node, driver) = rtdb_node::open(options.clone(), services).await.unwrap();
+        let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
         let cell = TestCell::building(
             Arc::new(MemoryStore::default()),
             Arc::new({

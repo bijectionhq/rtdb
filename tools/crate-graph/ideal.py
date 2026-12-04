@@ -58,7 +58,7 @@ MAP = {
     'rtdb-pg-source': ('serve', 0, 'Postgres CDC ingestion'),
     'rtdb-kafka-connect': ('serve', 0, 'Kafka Connect ingestion'),
     'rtdb-session': ('serve', 0, 'SQL session state and service ports'),
-    'rtdb-node': ('serve', 1, 'database serving, sessions, read selection'),
+    'rtdb-node': ('process', 1, 'node assembly integration harness'),
     'rtdb-pgwire': ('serve', 2, 'pgwire server'),
     'rtdb-native-api': ('serve', 2, 'native database and administration protocol'),
     'rtdb-store-api': ('serve', 2, 'ordered Store protocol'),

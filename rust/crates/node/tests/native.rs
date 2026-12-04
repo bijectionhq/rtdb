@@ -6,7 +6,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::FutureExt;
 use rtdb_columnar::read_value;
-use rtdb_node::*;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::NativeSessionService;
@@ -44,7 +43,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    rtdb_node::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock)
+    rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock)
 }
 /// A placed node with `xtdb` attached.
 async fn placed() -> Placed { Placed::start(local()).await }

@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_host::health::HealthChecks;
-use rtdb_node::*;
 use rtdb_session::node_runtime::{NodeServices};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_plan::{CatalogUser, CatalogUsers};
@@ -34,7 +33,7 @@ impl CatalogUsers for CatalogFixtures {
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 
 fn local() -> NodeServices {
-    rtdb_node::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock)
+    rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock)
 }
 
 #[tokio::test]

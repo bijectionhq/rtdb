@@ -28,7 +28,6 @@ logkeeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
-rtdb-node.workspace = true
 rtdb-session.workspace = true
 rtdb-testkit.workspace = true
 rtdb-tx.workspace = true

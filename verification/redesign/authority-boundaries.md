@@ -42,7 +42,7 @@ The installed successor admits copied reservation identities only within that au
 It orders the inherited slot's fence before fresh receiver admission under the successor namespace.
 The installed same-history path remains unexecuted.
 
-The source for this design includes [Multi intake](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/multi/src/logs.rs), [node submit and await](../../rust/crates/node/src/node.rs), [session basis](../../rust/crates/session/src/state.rs#L86), and [installed progress](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/driver.rs).
+The source for this design includes [Multi intake](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/multi/src/logs.rs), [placed submit and await](../../rust/crates/session/src/placed_connection.rs), [session basis](../../rust/crates/session/src/state.rs#L86), and [installed progress](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/driver.rs).
 
 ## Placement and freshness
 

@@ -72,7 +72,7 @@ mod storage {
             buffer_bytes: BUFFER_BYTES,
             clock,
             disposal_pace: settings.collection_interval,
-            artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
+            artefact_kinds: crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
             search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: cache.cloned(),
             plaintext_cache: plaintext_cache(settings, memory)?,

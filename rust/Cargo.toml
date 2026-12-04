@@ -51,7 +51,6 @@ rtdb-maintenance = { path = "crates/maintenance" }
 rtdb-writer = { path = "crates/writer" }
 rtdb-erasure = { path = "crates/erasure" }
 rtdb-log = { path = "crates/log" }
-rtdb-node = { path = "crates/node" }
 rtdb-session = { path = "crates/session" }
 rtdb-kafka = { path = "crates/kafka" }
 rtdb-kafka-connect = { path = "crates/kafka-connect" }

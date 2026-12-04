@@ -28,8 +28,8 @@ async fn attach(node: &Node, cell: &TestCell, name: &str, db_id: Uuid, version: 
 
 #[tokio::test]
 async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-    let services = crate::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
-    let (node, driver) = crate::open(NodeOptions::default(), services)
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
+    let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services)
         .await.unwrap();
     tokio::spawn(driver.run());
     let cell = TestCell::new(Arc::new(|| Timestamp(10)));

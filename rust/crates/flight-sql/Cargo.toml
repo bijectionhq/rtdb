@@ -57,7 +57,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
-rtdb-node.workspace = true
+rtdb-host.workspace = true
 rtdb-metrics.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true

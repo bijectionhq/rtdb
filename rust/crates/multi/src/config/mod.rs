@@ -64,7 +64,7 @@ pub struct CompactorSettings {
 }
 /// Full-text search's index lane; with it off, `MATCH` is still answered, by scanning.
 #[derive(Clone, Debug)]
-pub struct SearchSettings { pub enabled: bool, pub threads: usize, pub write_format: rtdb_node::SearchFileFormat }
+pub struct SearchSettings { pub enabled: bool, pub threads: usize, pub write_format: crate::node_assembly::SearchFileFormat }
 #[derive(Clone, Debug)]
 pub struct GarbageSettings { pub enabled: bool }
 #[derive(Clone, Debug)]
@@ -496,11 +496,11 @@ fn garbage(value: Option<Yaml>) -> Result<GarbageSettings> {
 fn search(value: Option<Yaml>) -> Result<SearchSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "search")?;
     let write_format = match fields.integer("writeFormat")? {
-        None => rtdb_node::SearchFileFormat::default(),
-        Some(13) => rtdb_node::SearchFileFormat::Paged,
-        Some(14) => rtdb_node::SearchFileFormat::Tree,
-        Some(15) => rtdb_node::SearchFileFormat::Packed,
-        Some(16) => rtdb_node::SearchFileFormat::Logical,
+        None => crate::node_assembly::SearchFileFormat::default(),
+        Some(13) => crate::node_assembly::SearchFileFormat::Paged,
+        Some(14) => crate::node_assembly::SearchFileFormat::Tree,
+        Some(15) => crate::node_assembly::SearchFileFormat::Packed,
+        Some(16) => crate::node_assembly::SearchFileFormat::Logical,
         _ => return Err(rtdb_types::Anomaly::incorrect("rtdb.config/search-format", "search.writeFormat must be between 13 and 16")),
     };
     let result = SearchSettings { enabled: fields.boolean("enabled")?.unwrap_or(true),

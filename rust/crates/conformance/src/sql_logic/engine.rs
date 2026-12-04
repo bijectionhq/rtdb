@@ -63,8 +63,8 @@ impl Running {
         let serving = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)).with_writer_gate());
         let options = NodeOptions { default_timezone: timezone.into(), ..NodeOptions::default() };
         let services = NodeServices { clock: clock.clone(),
-            ..rtdb_node::local_services(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog), &rtdb_metrics::ProcessClock) };
-        let (node, driver) = rtdb_node::open(options, services).await?;
+            ..rtdb_host::node_assembly::local_services(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog), &rtdb_metrics::ProcessClock) };
+        let (node, driver) = rtdb_host::node_assembly::open(options, services).await?;
         let owner = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open()?.ok_or_else(|| gap("A fresh node has no placed open slot"))?;
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };

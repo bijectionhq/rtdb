@@ -119,12 +119,12 @@ impl ServerDriver {
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, clock)?;
         let PlacedOptions { decision_clock, capabilities, flight_peer, exact_replicas } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
-            ..rtdb_node::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
+            ..crate::node_assembly::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
         if !config.search.enabled {
             services.scan_accelerators.clear();
             services.artefact_kinds.clear();
         }
-        let (node, driver) = match rtdb_node::open_with_memory(options, services, memory).await {
+        let (node, driver) = match crate::node_assembly::open_with_memory(options, services, memory).await {
             Ok(opened) => opened,
             Err(error) => {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }

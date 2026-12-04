@@ -1,3 +1,8 @@
+mod arrow_flow;
+mod date_platform;
+
+pub use date_platform::{HostDatePlatform, default_timezone_id};
+
 use std::sync::Arc;
 
 use rtdb_fold::PartitionValue;
@@ -30,18 +35,15 @@ pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold
     kinds
 }
 
-fn default_search(_format: SearchFileFormat) -> SearchServices {
-    #[cfg(feature = "search")] {
-        let bytes = 256 << 20;
-        let runtime = match _format {
-            SearchFileFormat::Paged => rtdb_search::SearchRuntime::new(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
-            SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
-            SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
-            SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
-        };
-        SearchServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()] }
-    }
-    #[cfg(not(feature = "search"))] { SearchServices { artefact_kinds: Vec::new(), scan_accelerators: Vec::new() } }
+fn default_search(format: SearchFileFormat) -> SearchServices {
+    let bytes = 256 << 20;
+    let runtime = match format {
+        SearchFileFormat::Paged => rtdb_search::SearchRuntime::new(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
+        SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
+        SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
+        SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
+    };
+    SearchServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()] }
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, runtime_clock: &'static dyn rtdb_types::HostClock) -> NodeServices {
@@ -72,9 +74,9 @@ pub async fn open_with_memory(
     rtdb_metrics::storage_trace::install();
     let assembly = RuntimeAssembly {
         initialize: |clock: &'static dyn HostClock| {
-            crate::date_platform::install(clock);
+            date_platform::install(clock);
             rtdb_session::install_expression_effects();
-            crate::arrow_flow::install(clock);
+            arrow_flow::install(clock);
         },
         ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator),
         ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory),

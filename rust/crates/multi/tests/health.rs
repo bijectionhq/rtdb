@@ -22,8 +22,8 @@ impl CatalogMetrics for Fixtures {
 
 #[tokio::test]
 async fn health_listener_routes_real_requests_and_joins_idle_connections() {
-    let services = rtdb_node::local_services(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), rtdb_host::process_runtime::process_clock());
-    let (node, node_driver) = rtdb_node::open(NodeOptions::default(), services).await.unwrap();
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), rtdb_host::process_runtime::process_clock());
+    let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
     let (health, driver) = HealthDriver::bind(config, node.clone(), Arc::new(Fixtures), &CancellationToken::new()).await.unwrap();
