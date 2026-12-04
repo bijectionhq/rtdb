@@ -325,3 +325,10 @@ A sharing fork records the parent root it opens in `lineage/<parent>/birth-roots
 The parent collector reads these individual references and can retire a reference once the child has published a root of its own.
 The periodic collection audit reads each database independently.
 Ordinary custody collection reads the database's own origin prefix for owed key destroys.
+
+
+## Fork birth evidence
+
+A sharing or filtered fork archives its first frame with the original singleton batch seal in its segment evidence pack before dropping the segment.
+The history floor does not retire this pack while the database can admit another fork.
+A disposed database keeps the pack through its remaining child edges and releases it after the last branch drops.

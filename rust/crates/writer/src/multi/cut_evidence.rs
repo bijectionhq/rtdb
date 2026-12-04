@@ -113,13 +113,19 @@ impl WriteView<'_> {
         }
     }
 
+    fn birth_segment(&self, segment: &SegmentRef) -> bool {
+        self.database.state().transactions.head().meta.lineage().birth_edge()
+            .is_some_and(|edge| edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0))
+    }
+
     /// A retry uses the immutable pack even after the keepers discard the segment.
     pub(super) async fn keep_segment_evidence(&self, epoch: super::WriterEpoch, log: &DatabaseLog, segment: &SegmentRef, through: Lsn) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }
         let options = &self.database.options;
         let range = archive_range(segment, through);
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
-        if through.0 < archive.floor().await? || archive.contains(range).await? { return Ok(()); }
+        let birth = self.birth_segment(segment);
+        if (!birth && through.0 < archive.floor().await?) || archive.contains(range).await? { return Ok(()); }
         let digests = self.database.state().frame_digests(segment.genesis.base, through).ok_or_else(invalid_evidence)?;
         let mut after = segment.genesis.predecessor_end();
         let mut seals = Vec::new();
@@ -134,7 +140,19 @@ impl WriteView<'_> {
                 .ok_or_else(invalid_evidence)?;
             seals.extend(page);
         }
-        let bytes = seal_pack::encode(&segment.genesis, &seals, digests)?;
+        let frame = if birth {
+            let at = segment.genesis.base;
+            let (_, frame) = log.reads.read(segment, at, 1).await.map_err(log_error)?.records.into_iter().next()
+                .filter(|(found, _)| *found == at).ok_or_else(invalid_evidence)?;
+            use rtdb_tx::log_entry::RecordLog as _;
+            if !matches!(self.database.db_log.decode(at, &frame.bytes)?.record, rtdb_format::db_log::Record::Forked { .. }) {
+                return Err(invalid_evidence());
+            }
+            Some(frame.bytes)
+        } else {
+            None
+        };
+        let bytes = seal_pack::encode_with_birth(&segment.genesis, &seals, digests, frame.as_deref())?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         archive.keep(publication.store.as_ref(), range, bytes).await?;
         publication.keys.publish().await?;
@@ -157,7 +175,8 @@ impl super::MultiDatabase {
             let mut next = segment.genesis.base;
             if next > through { continue; }
             let archive = Archive::new(self.store.as_ref(), &self.options.domain, self.options.database);
-            if archive.contains(archive_range(segment, end)).await? || end.0 < archive.floor().await? { continue; }
+            let birth = self.write_view().birth_segment(segment);
+            if archive.contains(archive_range(segment, end)).await? || (!birth && end.0 < archive.floor().await?) { continue; }
             while next <= through {
                 let page = seat.log.reads.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
                 let start = next;

@@ -523,6 +523,53 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
 }
 
 #[tokio::test]
+async fn a_fork_birth_batch_outlives_the_history_floor_and_a_dropped_child_until_its_last_branch_leaves() {
+    use rtdb_keys::storage::{
+        crypt::lineage, disposal::DisposalTombstone, root_registry::{read_registry, register_roots}, seal_archive::Archive,
+    };
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    writer.writes().transact(&put(1, 1, "parent")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let (fork, born) = fork_parked(&cell, &parent, DATABASE, CHILD).await;
+    let child = parent.sibling(CHILD);
+    let mut writer = wake(&cell, &child, born).await;
+    let at = Lsn(fork.through.0 + 1);
+    let (_, original) = writer.write_view().adapter_cut_evidence(at.0).await.unwrap().unwrap();
+    let segment = writer.db_log.seat().unwrap().segment();
+    let frame = child.reads.read(&segment, at, 1).await.unwrap().records.pop().unwrap().1.bytes;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let through = parked.root.through.0;
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let store = cell.store.as_ref();
+    let archive = Archive::new(store, "test", CHILD);
+    let registry = read_registry(store, CHILD).await.unwrap().unwrap();
+    register_roots(store, CHILD, registry.epoch, registry.live, None, registry.pins, through + 1).await.unwrap();
+    let reclaim = rtdb_erasure::Reclamation::over(cell.passes.storage());
+    reclaim.collect_db(&child).await.unwrap();
+    assert_eq!(archive.birth().await.unwrap(), Some((frame.clone(), original.clone())));
+
+    let branches = [Uuid::from_u128(71), Uuid::from_u128(72)];
+    for branch in branches {
+        lineage::record_child(store, CHILD, branch, lineage::Birth::Fork { at: through, as_of: None }).await.unwrap();
+    }
+    DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
+    reclaim.collect_disposed(CHILD).await.unwrap();
+    lineage::forget_child(store, CHILD, branches[0]).await.unwrap();
+    reclaim.collect_disposed(CHILD).await.unwrap();
+    assert_eq!(archive.birth().await.unwrap(), Some((frame, original)));
+
+    lineage::forget_child(store, CHILD, branches[1]).await.unwrap();
+    reclaim.collect_disposed(CHILD).await.unwrap();
+    assert_eq!(archive.birth().await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_is_refused_at_adoption() {
     let cell = Cell::new();
     let log = Mem::new();

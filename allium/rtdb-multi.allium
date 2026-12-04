@@ -133,6 +133,12 @@ contract DomainCollection {
         -- The child's first writer appends `Forked` with that cut when the log is empty, and opens the catalog named by its birth root until its own first publish.
         -- Fork adoption and the first wake match the immutable parent root to the root named by the child's `RootBasis::Fork`.
 
+    @invariant ForkBirthEvidenceOutlivesHistory
+        -- The child archives its original singleton birth batch with its segment evidence before dropping that segment.
+        -- Its history floor leaves the birth pack available while the child can admit a fork.
+        -- Each child edge holds its parent's birth pack through disposal, until that edge's last live branch drops.
+        -- The disposed parent releases the pack once its final child edge leaves.
+
     @invariant FilteredForkInheritsItsSelection
         -- A filtered fork prepares a child-owned catalog with the history of the byte keys in the requested prefix or half-open interval through its exact parent cut.
         -- The request digest binds the selection to the caller's retry key.

@@ -85,7 +85,37 @@ impl<'a> Archive<'a> {
 
     pub async fn retired(&self, floor: u64) -> Result<Vec<ObjectKey>> {
         if floor == 0 { return Ok(Vec::new()); }
-        Ok(self.ranges().await?.into_iter().filter_map(|(range, key)| (range.last < floor).then_some(key)).collect())
+        let ranges = self.ranges().await?;
+        let birth = self.first_birth(&ranges).await?.map(|(_, key, _)| key);
+        Ok(ranges.iter().filter(|(range, key)| range.last < floor && birth != Some(key))
+            .map(|(_, key)| key.clone()).collect())
+    }
+
+    pub async fn birth_key(&self) -> Result<Option<ObjectKey>> {
+        Ok(self.first_birth(&self.ranges().await?).await?.map(|(_, key, _)| key.clone()))
+    }
+
+    /// The immutable first child frame, with the original singleton batch seal.
+    pub async fn birth(&self) -> Result<Option<(Bytes, WriterSeal)>> {
+        let ranges = self.ranges().await?;
+        let Some((range, key, bytes)) = self.first_birth(&ranges).await? else { return Ok(None) };
+        let Some((digest, mut seals)) = self.page(range, key, range.first, 1, true).await? else { return Ok(None) };
+        let seal = seals.pop().ok_or_else(seal_pack::malformed)?;
+        let frame = self.read(key, bytes).await?;
+        seal_pack::check_birth(range.first, seal.seal.as_ref().ok_or_else(seal_pack::malformed)?, &digest, &frame)?;
+        Ok(Some((frame, seal)))
+    }
+
+    async fn first_birth<'r>(&self, ranges: &'r [(SegmentRange, ObjectKey)]) -> Result<Option<(SegmentRange, &'r ObjectKey, Range<u64>)>> {
+        for (range, key) in ranges {
+            let header = match self.read(key, 0..seal_pack::HEADER_BYTES).await {
+                Err(error) if error.code == "rtdb.storage/missing-object" => continue,
+                result => seal_pack::Header::decode(&result?)?,
+            };
+            if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
+            return Ok(header.birth()?.map(|bytes| (*range, key, bytes)));
+        }
+        Ok(None)
     }
 
     pub async fn cut(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {

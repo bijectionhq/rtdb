@@ -701,6 +701,11 @@ impl Reclamation<'_> {
         let registered = registry.epoch;
         let archive = rtdb_keys::storage::seal_archive::Archive::new(store, self.storage.domain_name(), db);
         let expired: BTreeSet<_> = archive.retired(registry.archive_floor).await?.into_iter().collect();
+        let birth = if family.disposed.contains(&db) && self.has_lineage_holds(db).await? {
+            archive.birth_key().await?
+        } else {
+            None
+        };
         let collectable = |tag: &rtdb_keys::storage::upload_tags::Tag| ended || match tag.db_writer {
             rtdb_keys::storage::upload_tags::TagWriter::Epoch(epoch) => epoch < registered,
             rtdb_keys::storage::upload_tags::TagWriter::EraseNamed => true,
@@ -717,8 +722,8 @@ impl Reclamation<'_> {
         }
         let kept = self.unrooted(db).await?;
         let ended: Vec<_> = ended.into_iter().filter(|(key, _)| {
-            expired.contains(*key) || (!kept.contains(*key)
-                && (family.disposed.contains(&db) || !rtdb_keys::storage::receipt_seals::owns(self.storage.domain_name(), db, key)))
+            birth.as_ref() != Some(*key) && (expired.contains(*key) || (!kept.contains(*key)
+                && (family.disposed.contains(&db) || !rtdb_keys::storage::receipt_seals::owns(self.storage.domain_name(), db, key))))
         }).collect();
         let candidates: Vec<ObjectKey> = ended.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&candidates).await?.into_iter().collect();
@@ -975,6 +980,11 @@ impl Reclamation<'_> {
         Ok(Some(self.next_disposal_pass()))
     }
 
+    async fn has_lineage_holds(&self, database: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        Ok(!lineage::children(store, database).await?.is_empty() || !lineage::lineage(store, database).await?.edges.is_empty())
+    }
+
     /// Deletes what lies under the ended `db_id`'s own prefixes and no current root of its lineage reaches,
     /// re-checking before each deletion that its tombstone still stands.
     ///
@@ -992,8 +1002,12 @@ impl Reclamation<'_> {
         ];
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.
-        let lineage = rtdb_keys::storage::crypt::lineage::lineage(store, db_id).await?;
-        let ledger_kept = !lineage::children(store, db_id).await?.is_empty() || !lineage.edges.is_empty();
+        let ledger_kept = self.has_lineage_holds(db_id).await?;
+        let birth = if ledger_kept {
+            rtdb_keys::storage::seal_archive::Archive::new(store, self.storage.domain_name(), db_id).birth_key().await?
+        } else {
+            None
+        };
         if !ledger_kept {
             prefixes.extend(super::erase_progress::prefixes(self.storage.domain_name(), db_id));
             prefixes.push(super::erasure::patch_prefix(self.storage.domain_name(), db_id));
@@ -1006,6 +1020,7 @@ impl Reclamation<'_> {
         let (mut deleted, mut kept) = (Vec::new(), ledger_kept);
         let mut reached = Vec::new();
         for key in listed {
+            if birth.as_ref() == Some(&key) { continue; }
             family.refresh(db_id).await?;
             if family.reaches(&key, None).await? {
                 kept = true;
