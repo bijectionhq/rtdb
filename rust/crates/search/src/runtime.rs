@@ -649,11 +649,11 @@ impl BuiltFiles {
 /// The tries of a partition group share one file, each its own member.
 pub struct TrieFile { pub trie: rtdb_format::keys::TrieKey, pub data: rtdb_storage::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
 
-pub(crate) struct SearchBuild<'a> {
-    pub(crate) trie: &'a rtdb_format::keys::TrieKey,
-    pub(crate) data: &'a ObjectKey,
-    pub(crate) columns: &'a [String],
-    pub(crate) analyzer: rtdb_text::Analyzer,
+pub struct SearchBuild<'a> {
+    pub trie: &'a rtdb_format::keys::TrieKey,
+    pub data: &'a ObjectKey,
+    pub columns: &'a [String],
+    pub analyzer: rtdb_text::Analyzer,
 }
 
 pub struct SearchRuntime {
@@ -983,9 +983,8 @@ impl SearchRuntime {
 
     /// A search file built on this node from the data file of a trie the lane has not indexed; a data file is immutable, so a kept one is never stale.
     /// Retained pages use the built-file residency budget when admitted to the cache and `memory` otherwise.
-    pub async fn built(&self, database: &str, storage: &Arc<BufferPool>, trie: &rtdb_format::keys::TrieKey, data: &rtdb_storage::ObjectKey, columns: &[String],
-        analyzer: rtdb_text::Analyzer, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<TrieFile> {
-        let build = SearchBuild { trie, data, columns, analyzer };
+    pub async fn built(&self, database: &str, storage: &Arc<BufferPool>, build: SearchBuild<'_>,
+        memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<TrieFile> {
         self.built_inner(database, storage, build, memory, cancellation)
             .await
             .map_err(crate::file::BuildError::into_anomaly)
@@ -1342,7 +1341,11 @@ mod tests {
         let columns = vec!["body".to_string()];
         let runtime = SearchRuntime::new(1 << 20);
         let trie: rtdb_format::keys::TrieKey = "l00-rc-b00".parse().unwrap();
-        let (first, second) = tokio::join!(runtime.built("xtdb", &pool, &trie, &data, &columns, rtdb_text::Analyzer::Simple, &memory, &cancellation), runtime.built("xtdb", &pool, &trie, &data, &columns, rtdb_text::Analyzer::Simple, &memory, &cancellation));
+        let build = || SearchBuild { trie: &trie, data: &data, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
+        let (first, second) = tokio::join!(
+            runtime.built("xtdb", &pool, build(), &memory, &cancellation),
+            runtime.built("xtdb", &pool, build(), &memory, &cancellation),
+        );
         let (first, second) = (first.unwrap(), second.unwrap());
         assert!(Arc::ptr_eq(&first.file, &second.file));
         assert!(runtime.building.lock().is_empty(), "a finished build leaves nothing in flight");
@@ -1369,11 +1372,11 @@ mod tests {
 
         let small = SearchRuntime::new(2);
         let refused = MemoryBudget::new(1);
-        assert!(matches!(small.built("xtdb", &pool, &trie, &data, &columns, rtdb_text::Analyzer::Simple, &refused, &cancellation).await,
+        assert!(matches!(small.built("xtdb", &pool, build(), &refused, &cancellation).await,
             Err(error) if error.code == "rtdb/memory-budget-exceeded"));
         assert_eq!(refused.used_bytes(), 0);
         assert!(small.building.lock().is_empty());
-        let private = small.built("xtdb", &pool, &trie, &data, &columns, rtdb_text::Analyzer::Simple, &memory, &cancellation).await.unwrap();
+        let private = small.built("xtdb", &pool, build(), &memory, &cancellation).await.unwrap();
         assert!(small.built.lock().cache.entries.is_empty());
         assert_eq!(small.built.lock().residency.used_bytes(), 0);
         assert_eq!(memory.used_bytes(), retained);
@@ -1384,8 +1387,10 @@ mod tests {
         cancelled.cancel();
         let other = ObjectKey::new("tables/docs/data/l00-rc-b01.arrow").unwrap();
         store.put(&other, data_file()).await.unwrap();
-        let _ = runtime.built("xtdb", &pool, &"l00-rc-b01".parse().unwrap(), &other, &columns, rtdb_text::Analyzer::Simple, &memory, &cancelled).await;
-        assert!(runtime.built("xtdb", &pool, &"l00-rc-b01".parse().unwrap(), &other, &columns, rtdb_text::Analyzer::Simple, &memory, &cancellation).await.is_ok(), "a cancelled build leaves the next caller free to build");
+        let other_trie = "l00-rc-b01".parse().unwrap();
+        let build_other = || SearchBuild { trie: &other_trie, data: &other, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
+        let _ = runtime.built("xtdb", &pool, build_other(), &memory, &cancelled).await;
+        assert!(runtime.built("xtdb", &pool, build_other(), &memory, &cancellation).await.is_ok(), "a cancelled build leaves the next caller free to build");
     }
 
     #[tokio::test]

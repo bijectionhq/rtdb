@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(search): use the build source for required search files` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib runtime::tests::query_built_files_coalesce_and_keep_residency_through_eviction`.
 - `refactor(search): use the build source for optional search files` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib accelerate`, `cargo test --locked -p rtdb-node --features search --test search accelerated_match_returns_what_the_unaccelerated_predicate_returns`.
 - `refactor(search): group the source for an on-demand search build` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib runtime::tests::query_built_files_coalesce_and_keep_residency_through_eviction`.
 - `refactor(search): group the rows that supply a live posting page` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib runtime::tests::arrow_build_live_pages_keep_the_delta_slice_and_its_charge`, `cargo test --locked -p rtdb-search --lib runtime::live_coverage_tests`.
