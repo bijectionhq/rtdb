@@ -24,6 +24,7 @@ The live adapter gate still needs to show that Apply, held Read and replay agree
 The independent inclusion check must verify the sealed keeper record and establish its authenticated opening at that same cut.
 A `Conflict` receipt additionally binds the definite guard refusal to the original Admit, act, effect MAC and guarded basis, with a later receipt commit for that act in the same database. [Bijection refusal decision](https://github.com/bijectionhq/bijection/commit/df3114644902a7f5dc18bb5cfad5a2b4663f2c61)
 Funded recovery checks an authenticated loss against the original database and exact positions of the affected authorization or effect receipt. A restore affects positions strictly between the cap and marker, and declared loss affects positions above the surviving head. [Bijection loss scope](https://github.com/bijectionhq/bijection/commit/8f3b77b3b2f3d08a01c9fe2d2e31f6345612a9fd)
+The funded recovery controls exercise the cap and the marker independently and preserve each boundary position when deciding whether a receipt was discarded. [Restore loss boundary controls](https://github.com/bijectionhq/bijection/commit/57e2d81cd185031d288e902b3ea838887bcbe57c)
 The holder's new Submit frame encodes the principal, retry key, fingerprint and original decision together.
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
 The Flight data route binds a journal and tenure epoch, then resolves the submission as one adapter operation in the ordered transaction pipeline.

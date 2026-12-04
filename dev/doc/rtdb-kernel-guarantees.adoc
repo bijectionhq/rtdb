@@ -21,6 +21,8 @@ The source await coordinate maps to the replica position that resolved it.
 Recovery resumes each feed from the intake watermark in the installed fold.
 A source acknowledgement confirms intake, while a transaction acknowledgement confirms the resolved batch and its outcome.
 The built-in intake and each external source have separate trim floors.
+The shared log trim accepts a committed prefix under the installed writer, the original log identity and the reclamation ledger.
+A provider unable to settle that prefix returns `rtdb.storage/committed-trim-unsupported`. link:https://github.com/bijectionhq/rtdb/commit/02f40e6ec32dc683048baecb227c6b30868bbc52[Committed trim boundary]
 The link:../../verification/rtdb/evidence/W3-native-trim-floors.md[trim controls] check that a trim applies only to its named source and that an external source named `source` stays distinct from the built-in intake.
 
 G5.8 Change pages::
