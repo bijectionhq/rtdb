@@ -17,6 +17,7 @@ pub mod reclaim;
 mod reserved_reads;
 pub mod read_tiers;
 pub mod sealing;
+pub mod search_staging;
 mod local_catalog;
 mod remote_version_step;
 mod durability;

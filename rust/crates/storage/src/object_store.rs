@@ -395,13 +395,8 @@ pub trait ObjectStore: Send + Sync {
     fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> { None }
     /// This store's part in the catalog's lifetime; `None` grants no custody and releases at once.
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { None }
-    /// Returns the writer registration that owns a staged search run in this storage.
-    /// `Ok(None)` is reserved for volatile storage whose runs disappear with the store.
-    /// Stores without a staging owner or volatile lifetime return `Unsupported`.
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
-        Err(unsupported_search_staging())
-    }
-    fn requires_search_publication(&self) -> bool { false }
+    /// This store's part in search; `None` stages nothing.
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { None }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject>;
     /// Reads current metadata for the key from the backing provider.
     /// The default is suitable when `head` already obtains current provider metadata.
@@ -536,11 +531,6 @@ pub(crate) fn wrong_size(key: &ObjectKey, length: usize) -> Error {
     Error::ImmutableLength { key: key.to_string(), length }
 }
 
-/// Returns the unsupported anomaly for a store attachment with no recoverable search staging owner.
-pub fn unsupported_search_staging() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::unsupported("rtdb.storage/search-staging-unsupported", "This store has no recoverable search staging owner")
-}
-
 #[derive(Default)]
 pub struct MemoryStore {
     objects: RwLock<BTreeMap<ObjectKey, Bytes>>,
@@ -558,6 +548,7 @@ fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Rang
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
@@ -566,7 +557,6 @@ impl ObjectStore for MemoryStore {
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     // The map hands readers owned bytes before the atomic removal.
     fn permits_shared_read_cache(&self) -> bool { true }
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let objects = self.objects.read();
         let bytes = objects.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))?;
@@ -624,6 +614,11 @@ impl ObjectStore for MemoryStore {
         self.objects.write().remove(key);
         Ok(())
     }
+}
+
+#[async_trait::async_trait]
+impl crate::search_staging::SearchStaging for MemoryStore {
+    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
 }
 
 impl ReservedReads for MemoryStore {}
@@ -1275,6 +1270,7 @@ fn read_local_range(path: &Path, key: &ObjectKey, range: Range<u64>) -> Result<B
 
 #[async_trait]
 impl ObjectStore for LocalStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
@@ -1287,13 +1283,6 @@ impl ObjectStore for LocalStore {
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
     fn syncs_checkpoints(&self) -> bool { true }
-
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
-        use rtdb_format::search_manifest::SearchStagingOwner;
-        let ledger = self.catalog.clone().ok_or_else(unsupported_search_staging)?;
-        let attachment = self.io.read(ledger, (), |ledger, _| ledger.search_attachment()).await?;
-        Ok(Some(SearchStagingOwner::Local { attachment }))
-    }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let segments = Arc::clone(&self.segments);
@@ -1423,6 +1412,16 @@ impl ObjectStore for LocalStore {
         let evicted = self.mapped.lock().evict(&self.path(key));
         drop(evicted);
         Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::search_staging::SearchStaging for LocalStore {
+    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
+        use rtdb_format::search_manifest::SearchStagingOwner;
+        let ledger = self.catalog.clone().ok_or_else(crate::search_staging::unsupported_search_staging)?;
+        let attachment = self.io.read(ledger, (), |ledger, _| ledger.search_attachment()).await?;
+        Ok(Some(SearchStagingOwner::Local { attachment }))
     }
 }
 

@@ -49,7 +49,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     }).collect::<Result<Vec<_>>>()?;
     let name = ObjectAllocator::fresh().allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
-    let (version, stored) = if store.requires_search_publication() {
+    let (version, stored) = if rtdb_storage::search_staging::of(store).requires_search_publication() {
         let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file).await?.map(Into::into);
         if version.is_none() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
             return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
@@ -170,9 +170,9 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for PublicationRequired {
+        fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        fn requires_search_publication(&self) -> bool { true }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.0.head(key).await }
         async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_expecting(key, sha256).await }
         async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_expecting_sealed(key, expected).await }
@@ -184,6 +184,10 @@ mod tests {
         async fn put_file(&self, key: &ObjectKey, file: &Path) -> rtdb_storage::Result<()> { self.0.put_file(key, file).await }
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.0.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.0.delete(key).await }
+    }
+
+    impl rtdb_storage::search_staging::SearchStaging for PublicationRequired {
+        fn requires_search_publication(&self) -> bool { true }
     }
 
     impl ReservedReads for PublicationRequired {}

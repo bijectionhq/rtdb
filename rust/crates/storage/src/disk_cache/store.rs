@@ -80,6 +80,7 @@ impl CachedStore {
 
 #[async_trait]
 impl ObjectStore for CachedStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
@@ -96,10 +97,6 @@ impl ObjectStore for CachedStore {
     fn index_page_lifecycle(&self) -> Option<&dyn crate::object_store::IndexPageLifecycle> {
         self.remote.index_page_lifecycle()
     }
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
-        self.remote.search_staging_owner().await
-    }
-    fn requires_search_publication(&self) -> bool { self.remote.requires_search_publication() }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
@@ -186,6 +183,14 @@ impl ObjectStore for CachedStore {
     }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
+}
+
+#[async_trait::async_trait]
+impl crate::search_staging::SearchStaging for CachedStore {
+    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
+        crate::search_staging::of(&*self.remote).search_staging_owner().await
+    }
+    fn requires_search_publication(&self) -> bool { crate::search_staging::of(&*self.remote).requires_search_publication() }
 }
 
 #[async_trait::async_trait]

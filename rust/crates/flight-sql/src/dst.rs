@@ -454,16 +454,11 @@ impl ScheduledObjects {
 
 #[async_trait]
 impl ObjectStore for ScheduledObjects {
+    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn permits_shared_read_cache(&self) -> bool {
         self.store.permits_shared_read_cache()
-    }
-
-    async fn search_staging_owner(
-        &self,
-    ) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
-        self.store.search_staging_owner().await
     }
 
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
@@ -520,6 +515,15 @@ impl ObjectStore for ScheduledObjects {
     }
 
     fn reclamation(&self) -> Option<&dyn rtdb_storage::reclaim::Reclamation> { Some(self) }
+}
+
+#[async_trait::async_trait]
+impl rtdb_storage::search_staging::SearchStaging for ScheduledObjects {
+    async fn search_staging_owner(
+        &self,
+    ) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
+        rtdb_storage::search_staging::of(&self.store).search_staging_owner().await
+    }
 }
 
 impl ReservedReads for ScheduledObjects {}

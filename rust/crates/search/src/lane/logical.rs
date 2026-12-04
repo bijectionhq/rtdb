@@ -327,7 +327,7 @@ impl SearchPage for PostingPage<'_> {
 
 impl SearchBuilder {
     async fn can_stage_logical(&self) -> Result<bool> {
-        match self.store.search_staging_owner().await {
+        match rtdb_storage::search_staging::of(&*self.store).search_staging_owner().await {
             Ok(_) => Ok(true),
             Err(error) if error.category == AnomalyCategory::Unsupported => Ok(false),
             Err(error) => Err(error),

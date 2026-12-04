@@ -332,11 +332,11 @@ impl Puncturing {
 
 #[async_trait]
 impl ObjectStore for Puncturing {
+    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn rtdb_storage::reclaim::Reclamation> { self.inner.reclamation() }
     fn permits_shared_read_cache(&self) -> bool { true }
-    async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.inner.head(key).await }
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
         self.open(key)?;
@@ -360,6 +360,11 @@ impl ObjectStore for Puncturing {
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> { self.inner.put_file(key, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
+}
+
+#[async_trait::async_trait]
+impl rtdb_storage::search_staging::SearchStaging for Puncturing {
+    async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
 }
 
 impl ReservedReads for Puncturing {}

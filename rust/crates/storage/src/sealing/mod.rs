@@ -573,6 +573,7 @@ fn refused_retry(key: &ObjectKey, error: Error) -> Error {
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
@@ -619,10 +620,6 @@ impl ObjectStore for EncryptingStore {
     fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> {
         self.inner.index_page_lifecycle()
     }
-    async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
-        self.inner.search_staging_owner().await
-    }
-    fn requires_search_publication(&self) -> bool { self.inner.requires_search_publication() }
     async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))
     }
@@ -809,6 +806,14 @@ impl ObjectStore for EncryptingStore {
     async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {
         self.inner.forget(key).await
     }
+}
+
+#[async_trait::async_trait]
+impl crate::search_staging::SearchStaging for EncryptingStore {
+    async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
+        crate::search_staging::of(&*self.inner).search_staging_owner().await
+    }
+    fn requires_search_publication(&self) -> bool { crate::search_staging::of(&*self.inner).requires_search_publication() }
 }
 
 #[async_trait::async_trait]

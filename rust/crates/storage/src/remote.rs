@@ -355,6 +355,7 @@ impl RemoteStore {
 
 #[async_trait]
 impl ObjectStore for RemoteStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
@@ -368,8 +369,6 @@ impl ObjectStore for RemoteStore {
 
     fn permits_shared_read_cache(&self) -> bool { true }
     fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
-
-    fn requires_search_publication(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
@@ -509,6 +508,10 @@ impl ObjectStore for RemoteStore {
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         self.io.run_async(async move { objects.delete(&key).await }).await
     }
+}
+
+impl crate::search_staging::SearchStaging for RemoteStore {
+    fn requires_search_publication(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
 }
 
 #[async_trait::async_trait]
