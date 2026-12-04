@@ -5,7 +5,7 @@ mod visibility;
 
 use self::{basis::bounds, visibility::covers_history};
 use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
-use rtdb_query_scan::{Head, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
+use rtdb_query_scan::{id_selection, Head, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
@@ -38,7 +38,7 @@ use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, Cach
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN,
-    Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TableIids, TemporalBounds, TimeUnit, Timestamp, Value};
+    Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
 
 use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
 use crate::compiled::{Admission, Predicates};
@@ -725,52 +725,6 @@ use rtdb_query_cursor::ScanCounts;
 /// A scan selecting fewer IIDs than a leaf's rows over this locates only those IIDs' rows of the leaf rather than all of them.
 const LOCATED_IID_FRACTION: usize = 8;
 
-/// The IIDs an `_id` predicate selects, as the reference's scan narrows to them: `_id = v`, or an OR of such, with every
-/// `v` a literal or parameter of an ID type. `None` where some `v` can't be proven to name known IIDs — `_id = 7.0` still
-/// matches the integer ID 7 — so the scan reads every IID; the predicate itself is applied either way.
-pub(crate) fn id_selection(scan: &Scan, parameters: rtdb_expr::Parameters<'_>, table_iids: &TableIids) -> Option<std::collections::BTreeSet<Iid>> {
-    let id = scan.columns.iter().find(|field| field.name == "_id")?.id;
-    let eid = |expr: &Expr| -> Option<EntityId> {
-        if let Some(uuid) = uuid_constant(expr, parameters) { return Some(EntityId::Uuid(uuid)); }
-        let value = match expr {
-            Expr::Literal(value) => value,
-            Expr::Parameter { index, .. } => {
-                if let Some(cell) = parameters.arrow_cell(*index) { return arrow_parameter_id(cell); }
-                parameters.known(*index)?
-            }
-            _ => return None,
-        };
-        value.entity_id().ok()
-    };
-    let equality = |expr: &Expr| {
-        let Expr::Binary { op: rtdb_plan::BinaryOp::Eq, left, right } = expr else { return None };
-        match (left.as_ref(), right.as_ref()) {
-            (Expr::Column { id: column, .. }, value) | (value, Expr::Column { id: column, .. }) if *column == id => eid(value),
-            _ => None,
-        }
-    };
-    fn disjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
-        match expr { Expr::Binary { op: rtdb_plan::BinaryOp::Or, left, right } => { disjuncts(left, out); disjuncts(right, out); } other => out.push(other) }
-    }
-    scan.predicates.iter().filter(|predicate| predicate.referenced_columns() == std::collections::BTreeSet::from([id])).find_map(|predicate| {
-        let mut clauses = Vec::new();
-        disjuncts(predicate, &mut clauses);
-        let mut iids = std::collections::BTreeSet::new();
-        for clause in clauses {
-            if let Expr::Call { name, args, .. } = clause
-                && name == "_id_eq_any"
-                && let [Expr::Column { id: column, .. }, Expr::Parameter { index, .. }] = args.as_slice()
-                && *column == id
-            {
-                collect_array_iids(parameters, *index, table_iids, &mut iids)?;
-                continue;
-            }
-            iids.insert(table_iids.of(&equality(clause)?));
-        }
-        Some(iids)
-    })
-}
-
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
 pub(crate) fn catalog_id_selection(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Option<std::collections::BTreeSet<Iid>> {
     let table_iids = context.catalog.database(&scan.table.name.database).ok()?.iids(&scan.table.name.table).ok()?;
@@ -791,82 +745,6 @@ pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtd
     vec![ClaimRegion::Table(table.clone())]
 }
 
-fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, table_iids: &TableIids, iids: &mut BTreeSet<Iid>) -> Option<()> {
-    const LIMIT: usize = 4096;
-    if let Some(array) = parameters.arrow_cell(index) {
-        if array.is_null().ok()? { return Some(()); }
-        let cells = array.list()?;
-        if cells.len() > LIMIT { return None; }
-        for cell in cells {
-            let cell = cell.physical().ok()?;
-            if !cell.is_null().ok()? { iids.insert(table_iids.of(&arrow_parameter_id(cell)?)); }
-        }
-    } else {
-        let parameter = parameters.known(index)?;
-        if matches!(parameter, Value::Null | Value::Undefined) { return Some(()); }
-        let Value::List(_) = parameter else { return None; };
-        let values = parameter.list_view()?;
-        if values.len() > LIMIT { return None; }
-        for value in values.iter() {
-            if !matches!(value.as_ref(), Value::Null | Value::Undefined) { iids.insert(table_iids.of(&value.entity_id().ok()?)); }
-        }
-    }
-    Some(())
-}
-/// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
-fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[u8; 16]> {
-    fn constant<'v>(expr: &'v Expr, parameters: rtdb_expr::Parameters<'v>) -> Option<&'v Value> {
-        match expr { Expr::Literal(value) => Some(value), Expr::Parameter { index, .. } => parameters.known(*index), _ => None }
-    }
-    let uuid = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uuid);
-    let (operand, cast) = match expr {
-        Expr::Cast { expr, target: rtdb_plan::CastTarget::Fixed(target) } if *target == uuid => (expr.as_ref(), true),
-        _ => (expr, false),
-    };
-    if let Expr::Parameter { index, .. } = operand && let Some(cell) = parameters.arrow_cell(*index) {
-        let cell = identity_parameter_cell(cell)?;
-        if cell.array.is_null(cell.row) { return None; }
-        let extension = cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str);
-        return match (cell.field.data_type(), extension, cast) {
-            (DataType::FixedSizeBinary(16), Some("uuid"), _) => cell.array.as_fixed_size_binary().value(cell.row).try_into().ok(),
-            (DataType::Utf8, None, true) => match EntityId::uuid(cell.array.as_string::<i32>().value(cell.row)).ok()? {
-                EntityId::Uuid(bytes) => Some(bytes),
-                _ => None,
-            },
-            _ => None,
-        };
-    }
-    let value = match expr {
-        Expr::Cast { expr, target: rtdb_plan::CastTarget::Fixed(target) } if *target == uuid => match constant(expr, parameters)? {
-            text @ Value::Utf8(_) => return match rtdb_expr::cast(text, &uuid, "UTC").ok()? { Value::Uuid(bytes) => Some(bytes), _ => None },
-            value => value,
-        },
-        expr => constant(expr, parameters)?,
-    };
-    match value { Value::Uuid(bytes) => Some(*bytes), _ => None }
-}
-
-fn identity_parameter_cell(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<rtdb_expr::ArrowParameterCell<'_>> {
-    if let DataType::RunEndEncoded(_, child) = cell.field.data_type()
-        && child.data_type() == &DataType::Utf8
-        && cell.field.metadata().is_empty() && child.metadata().is_empty()
-    {
-        return cell.physical().ok();
-    }
-    Some(cell)
-}
-
-fn arrow_parameter_id(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<EntityId> {
-    let cell = identity_parameter_cell(cell)?;
-    if cell.array.is_null(cell.row) { return None; }
-    let extension = cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str);
-    match (cell.field.data_type(), extension) {
-        (DataType::FixedSizeBinary(16), Some("uuid")) => Some(EntityId::Uuid(cell.array.as_fixed_size_binary().value(cell.row).try_into().ok()?)),
-        (DataType::Utf8, None) => Some(EntityId::String(cell.array.as_string::<i32>().value(cell.row).to_owned())),
-        (DataType::Utf8, Some("xt/clj-keyword")) => Some(EntityId::Keyword(rtdb_types::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)))),
-        _ => cell.signed_integer().map(EntityId::Integer),
-    }
-}
 /// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
 enum Part { Local(PartitionScan), Fragment(Fragment), Resolved(Option<crate::columnar::ColumnBatch>) }
 
@@ -3430,61 +3308,6 @@ mod tests {
             logical: Some(uri),
         };
         assert_eq!(ranked_key(&unreadable, 0, 1.0).unwrap_err(), unreadable.value(0).unwrap_err());
-    }
-
-    #[test]
-    fn an_id_equality_or_disjunction_narrows_the_scan_only_when_every_value_names_known_iids() {
-        let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
-        let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let iids = rtdb_types::LineageKeys::for_tests().table(&table.name.table);
-        let scan = |predicate: Expr| Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, iids: None, predicates: vec![predicate], top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() };
-        let equals = |value: Expr| Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value);
-        let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) };
-        let iid = |value: Value| iids.of(&value.entity_id().unwrap());
-        let select = |scan: &Scan, parameters: &[Value]| id_selection(scan, rtdb_expr::Parameters::Values(parameters), &iids);
-        assert_eq!(select(&scan(equals(Expr::Literal(Value::I64(7)))), &[]), Some([iid(Value::I64(7))].into()));
-        let either = Expr::binary(rtdb_plan::BinaryOp::Or, equals(Expr::Literal(Value::I64(7))), Expr::binary(rtdb_plan::BinaryOp::Eq, parameter.clone(), id.expression()));
-        assert_eq!(select(&scan(either.clone()), &[Value::Utf8("seven".into())]), Some([iid(Value::I64(7)), iid(Value::Utf8("seven".into()))].into()));
-        assert_eq!(select(&scan(equals(Expr::Literal(Value::F64(7.0)))), &[]), None, "7.0 still matches the integer ID 7");
-        assert_eq!(select(&scan(either), &[Value::Null]), None);
-        let range = Expr::binary(rtdb_plan::BinaryOp::Lt, id.expression(), Expr::Literal(Value::I64(7)));
-        assert_eq!(select(&scan(range), &[]), None);
-
-        let any = scan(Expr::Call { name: "_id_eq_any".into(), args: vec![id.expression(), parameter],
-            return_type: LogicalType::Scalar(ScalarType::Bool).maybe() });
-        let select_any = |values| select(&any, &[Value::list(values)]);
-        assert_eq!(select_any(vec![Value::I64(7), Value::Null, Value::I64(7), Value::I64(9)]),
-            Some([iid(Value::I64(7)), iid(Value::I64(9))].into()));
-        assert_eq!(select_any(vec![Value::Null]), Some(BTreeSet::new()));
-        assert_eq!(select_any(vec![Value::F64(7.0)]), None);
-    }
-
-    #[test]
-    fn keyword_and_uuid_id_equalities_select_the_one_keyed_iid_their_table_writes() {
-        let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let iids = rtdb_types::LineageKeys::for_tests().table(&table.name.table);
-        let scan = |data_type: ScalarType, value: Expr| {
-            let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(data_type) };
-            Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-                clamp_valid_time: false, iids: None, predicates: vec![Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value)],
-                top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() }
-        };
-        let solo = iids.of(&EntityId::Keyword(rtdb_types::Keyword::from_name("solo")));
-        let keyword = scan(ScalarType::Keyword, Expr::Literal(Value::Keyword(rtdb_types::Keyword::from_name("solo"))));
-        assert_eq!(id_selection(&keyword, rtdb_expr::Parameters::Values(&[]), &iids), Some([solo].into()));
-
-        let field = arrow_schema::Field::new("?_0", DataType::Utf8, false)
-            .with_metadata([(rtdb_columnar::EXTENSION_NAME_KEY.into(), "xt/clj-keyword".into())].into());
-        let array = arrow_array::StringArray::from(vec!["solo"]);
-        let cell = rtdb_expr::ArrowParameterCell { field: &field, array: &array, row: 0 };
-        assert_eq!(arrow_parameter_id(cell).map(|id| iids.of(&id)), Some(solo));
-
-        let uuid = LogicalType::Scalar(ScalarType::Uuid);
-        let typed = Expr::Cast { expr: Box::new(Expr::Literal(Value::Utf8("00000000-0000-0000-0000-00000000000a".into()))), target: rtdb_plan::CastTarget::Fixed(uuid) };
-        let selected = iids.of(&EntityId::Uuid(10u128.to_be_bytes()));
-        assert_eq!(id_selection(&scan(ScalarType::Uuid, typed), rtdb_expr::Parameters::Values(&[]), &iids), Some([selected].into()));
-        assert_ne!(selected, Iid(10u128.to_be_bytes()), "a UUID is hashed like every other ID");
     }
 
     fn fixture_l0(live: &rtdb_index::LiveIndex) -> TrieKey {

@@ -51,7 +51,7 @@ MAP = {
     'rtdb-expr': ('fold', 4, 'scalar expression kernels'),
     'rtdb-sql': ('fold', 4, 'SQL front end'),
     'rtdb-query-system': ('fold', 4, 'System-table definitions, catalog bindings and allocation bounds.'),
-    'rtdb-query-scan': ('fold', 3, 'IID page planning and merge ordering for scans.'),
+    'rtdb-query-scan': ('fold', 4, 'IID page planning and merge ordering for scans.'),
     'rtdb-query-accelerate': ('fold', 4, 'Candidate IID selections and passive search and ordered scan ports.'),
     'rtdb-query-set-keys': ('fold', 4, 'Scalar key comparison, equality hashes and insertion-ordered hash lookup.'),
     'rtdb-query-operators': ('fold', 4, 'Relational decorrelation, child rewrites and optimizer column identifiers.'),

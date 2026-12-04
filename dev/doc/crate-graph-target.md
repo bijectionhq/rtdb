@@ -158,7 +158,7 @@ flowchart TB
   Scalar keys are passive views, and the passive hash index owns its admitted buffers.
 - `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
-- `rtdb-query-scan` owns iID page planning and merge ordering for scans.
+- `rtdb-query-scan` owns IID page planning, merge ordering and identity predicate narrowing for scans.
   The scan task plan and queue are passive, caller-owned transients.
 - `rtdb-query-system` owns system-table definitions, catalog bindings and allocation bounds.
   Definitions and bindings are passive values.

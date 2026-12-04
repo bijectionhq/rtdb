@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `docs(testkit): record the landed fixture cutovers` (codex-testkit): built: no. Documentation and deferred commands only, so no Cargo check or test filter.
 - `fix(cell): keep keeper disposal pending after a quarantine drop` (codex-equiv-recover): built: no. Run `cargo test --locked -p rtdb-testkit quarantine` and `cargo test --locked -p rtdb-multi a_quarantined_drop_does_not_issue_an_erasure_receipt`.
+- `refactor(query): move scan identity narrowing below execution` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan --lib identity::tests`.
 
 - `docs(ordered-index): specify the catalog's erase witness decision` (codex-ordered-inc): documentation only.
 - `test(node): remove the production scheduler feature forward` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --features rtdb-flight-sql/multi --tests` and `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`.

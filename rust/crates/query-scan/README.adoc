@@ -1,3 +1,3 @@
 = rtdb-query-scan
 
-IID page planning and merge ordering for scans.
+IID page planning, merge ordering and identity predicate narrowing for scans.

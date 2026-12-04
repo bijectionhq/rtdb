@@ -6317,8 +6317,12 @@ dependencies = [
 name = "rtdb-query-scan"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
  "rtdb-columnar",
+ "rtdb-expr",
  "rtdb-format",
+ "rtdb-plan",
  "rtdb-types",
 ]
 
