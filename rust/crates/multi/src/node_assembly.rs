@@ -69,6 +69,7 @@ pub async fn open_with_memory(
     options: NodeOptions, services: NodeServices, memory: Arc<MemoryBudget>,
 ) -> Result<(Node, NodeDriver)> {
     rtdb_metrics::storage_trace::install();
+    rtdb_metrics::install_thread_cpu_clock();
     let assembly = RuntimeAssembly {
         initialize: |clock: &'static dyn HostClock| {
             rtdb_session::install_host_expression_environment(clock);

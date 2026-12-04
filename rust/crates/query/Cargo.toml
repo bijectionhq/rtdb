@@ -15,7 +15,6 @@ rtdb-query-operators.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-java-date.workspace = true
 rtdb-fold.workspace = true
-rtdb-metrics.workspace = true
 rtdb-observe.workspace = true
 stacker.workspace = true
 async-lock = "3.5"

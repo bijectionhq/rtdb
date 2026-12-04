@@ -9,20 +9,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use rtdb_observe::storage_trace::QueryStage;
 use serde::Serialize;
 
 const CAPACITY: usize = 32_768;
 const APPLICATION_NAME: &str = "rtdb-point-benchmark";
 static CAPTURE: OnceLock<Capture> = OnceLock::new();
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum QueryStage {
-    Point,
-    ReadPage,
-    DecodePage,
-    Gather,
-}
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(tag = "event", rename_all = "kebab-case")]
@@ -142,15 +134,18 @@ pub fn record(event: Event) {
     }
 }
 
-pub fn finish_query(stage: QueryStage, started_ns: Option<u64>) {
-    if let Some(started_ns) = started_ns {
-        record(Event::Query { stage, started_ns, ended_ns: now_ns() });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_point_trace_keeps_the_stage_and_bounds() {
+        let event = Event::Query { stage: QueryStage::DecodePage, started_ns: 7, ended_ns: 9 };
+        assert_eq!(
+            serde_json::to_value(event).unwrap(),
+            serde_json::json!({"event": "query", "stage": "decode-page", "started_ns": 7, "ended_ns": 9}),
+        );
+    }
 
     #[test]
     fn pgwire_point_trace_keeps_the_flush_interval() {

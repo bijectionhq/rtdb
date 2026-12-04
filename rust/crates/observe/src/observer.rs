@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +49,20 @@ pub trait ExecutionObserver: Send + Sync {
     /// A follower adopted a block of `database`, `elapsed` after its boundary, having held `records` records meanwhile:
     /// the reference's `xtdb.replica.block.buffer.timer` and `xtdb.replica.block.buffered.records`.
     fn record_replica_block_buffer(&self, _database: &str, _elapsed: Duration, _records: usize) {}
+}
+
+pub trait ThreadCpuClock: rtdb_types::HostClock {
+    fn thread_cpu_nanos(&self) -> Option<u64>;
+}
+
+static THREAD_CPU_CLOCK: OnceLock<&'static dyn ThreadCpuClock> = OnceLock::new();
+
+pub fn install_thread_cpu_clock(clock: &'static dyn ThreadCpuClock) {
+    let _ = THREAD_CPU_CLOCK.set(clock);
+}
+
+pub fn thread_cpu_clock() -> Option<&'static dyn ThreadCpuClock> {
+    THREAD_CPU_CLOCK.get().copied()
 }
 
 pub struct ExecutionSample {

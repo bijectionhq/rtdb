@@ -567,7 +567,7 @@ async fn document_apply_reuses_only_completed_keys_in_the_current_page() {
         });
         let prepared = PreparedQuery::new(relation).unwrap();
         let context = context();
-        let (tracer, mut spans) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 64, true, true).unwrap();
+        let (tracer, mut spans) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 64, true, true).unwrap();
         let rows = run_with_context(&prepared, context.with_tracer(Some(tracer.clone()), None)).await.unwrap();
         assert_eq!(rows.len(), 5);
         assert_eq!(rows[0], rows[2]);
@@ -605,7 +605,7 @@ async fn document_apply_reuses_recent_keys_after_capacity_and_reopens_on_the_nex
     });
     let prepared = PreparedQuery::new(relation).unwrap();
     let context = context();
-    let (tracer, mut spans) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 256, true, true).unwrap();
+    let (tracer, mut spans) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 256, true, true).unwrap();
     let rows = run_with_context(&prepared, context.with_tracer(Some(tracer.clone()), None)).await.unwrap();
     let documents = Value::list([150, 100, 150].into_iter().map(|amount| {
         Value::Struct(rtdb_types::StructFields::from([("amount".into(), Value::I64(amount))]))
@@ -656,7 +656,7 @@ async fn joined_apply_reuses_completed_pages_with_each_outer_position() {
         });
         let (prepared, _) = both_ways(&relation);
         let context = context();
-        let (tracer, mut spans) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 128, true, true).unwrap();
+        let (tracer, mut spans) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 128, true, true).unwrap();
         let actual = run_with_context(&prepared, context.with_tracer(Some(tracer.clone()), None)).await.unwrap();
         let mut expected = vec![
             "[I64(10), I64(1), I64(100)]", "[I64(10), I64(1), I64(150)]",
@@ -706,7 +706,7 @@ async fn repeated_document_keys_open_a_snapshot_scan_once_per_distinct_key() {
         Some(typed(86, "orders", LogicalType::list(document).maybe())));
     let prepared = PreparedQuery::new(relation).unwrap();
     let context = context();
-    let (tracer, mut spans) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 64, true, true).unwrap();
+    let (tracer, mut spans) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 64, true, true).unwrap();
     let rows = run_with_context(&prepared, context.with_tracer(Some(tracer.clone()), None)).await.unwrap();
     assert_eq!(rows, ["[I64(1), Null]", "[I64(2), Null]", "[I64(1), Null]", "[I64(2), Null]"]);
     tracer.close();
@@ -1196,7 +1196,7 @@ fn filtered_fixed_size_tags(
 }
 
 async fn run_with_unnest_trace(query: &PreparedQuery, context: Arc<QueryContext>, (expected_candidates, expected_survivors): (u64, u64)) -> Vec<String> {
-    let (tracer, mut spans) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 64, true, true).unwrap();
+    let (tracer, mut spans) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 64, true, true).unwrap();
     let rows = run_with_context(query, context.with_tracer(Some(tracer.clone()), None)).await.unwrap();
     tracer.close();
     let mut opens = Vec::new();

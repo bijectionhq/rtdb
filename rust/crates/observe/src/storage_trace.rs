@@ -14,6 +14,15 @@ pub struct CertifiedRead {
     pub decision: [u8; 32],
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QueryStage {
+    Point,
+    ReadPage,
+    DecodePage,
+    Gather,
+}
+
 pub struct PointStorageRead {
     pub object: u64,
     pub range_start: u64,
@@ -44,8 +53,11 @@ pub trait StorageTrace: Send + Sync {
     fn point_enabled(&self) -> bool;
     fn point_now_ns(&self) -> u64;
     fn point_read(&self, read: PointStorageRead);
-    fn point_selects_pgwire(&self, application_name: Option<&str>) -> bool;
+    fn point_selects_application(&self, application_name: Option<&str>) -> bool;
     fn point_pgwire(&self, point: PgwirePoint);
+    fn point_query(&self, stage: QueryStage, started_ns: u64, ended_ns: u64);
+    fn point_execution(&self, started_ns: u64, ended_ns: u64, execution_wait_ns: u64);
+    fn point_page_decode(&self, elapsed_ns: u64, end_ns: u64);
     fn write_path_start(&self, _database: &str) -> Option<u64> { None }
     fn write_path_record(&self, _database: &str, _source: i64, _stage: &str, _at: Option<u64>) {}
     fn authority_enabled(&self) -> bool;

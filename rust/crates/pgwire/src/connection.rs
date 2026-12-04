@@ -43,7 +43,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
         let registration = self.registry.register(self.process);
         if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Opened); }
-        let point_trace = trace().filter(|trace| trace.point_selects_pgwire(settings.parameters.get("application_name").map(String::as_str)));
+        let point_trace = trace().filter(|trace| trace.point_selects_application(settings.parameters.get("application_name").map(String::as_str)));
         let gateway = settings.gateway_session_state;
         let clock = self.node.runtime_clock();
         let mut protocol = crate::protocol::ProtocolSession::new(session, self.node, self.config.clone(), settings, Arc::clone(&registration.slot));

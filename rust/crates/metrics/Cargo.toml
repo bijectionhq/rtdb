@@ -17,7 +17,6 @@ rtdb-types.workspace = true
 keyhome.workspace = true
 tokio.workspace = true
 bytes.workspace = true
-futures.workspace = true
 prost.workspace = true
 serde.workspace = true
 serde_json.workspace = true

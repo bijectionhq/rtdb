@@ -3,7 +3,7 @@
 //! Callers install the output path explicitly via [`install`] (the server and Multi binaries do so
 //! from `RTDB_AUTHORITY_TRACE_PATH` at startup); this library reads no environment.
 
-use std::{fs::{File, OpenOptions}, io::Write, path::PathBuf, sync::{Arc, Mutex, OnceLock}, time::Instant};
+use std::{fs::{File, OpenOptions}, io::Write, path::PathBuf, sync::{Mutex, OnceLock}};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -94,77 +94,9 @@ pub fn record(event: &'static str, fields: impl FnOnce() -> Value) {
 
 pub fn enabled() -> bool { sink().is_some() }
 
-pub async fn observe_point_scheduling<T>(point: impl std::future::Future<Output = T>) -> T {
-    use std::{future::poll_fn, pin::pin, sync::atomic::{AtomicU64, Ordering}, task::Context};
-    use futures::task::{ArcWake, AtomicWaker, waker_ref};
-
-    struct ReadWake {
-        start: Instant,
-        ready: AtomicU64,
-        parent: AtomicWaker,
-    }
-
-    impl ArcWake for ReadWake {
-        fn wake_by_ref(wake: &Arc<Self>) {
-            let now = (wake.start.elapsed().as_nanos() as u64).saturating_add(1);
-            let _ = wake.ready.compare_exchange(0, now, Ordering::AcqRel, Ordering::Relaxed);
-            wake.parent.wake();
-        }
-    }
-
-    let started_ns = crate::point_trace::now_ns();
-    let wake = Arc::new(ReadWake { start: Instant::now(), ready: AtomicU64::new(0), parent: AtomicWaker::new() });
-    let mut point = pin!(point);
-    let mut poll_ended = 0;
-    let mut execution_wait_ns = 0u64;
-    let output = poll_fn(|context| {
-        wake.parent.register(context.waker());
-        let ready = wake.ready.swap(0, Ordering::AcqRel);
-        let now = wake.start.elapsed().as_nanos() as u64;
-        if ready != 0 { execution_wait_ns = execution_wait_ns.saturating_add(now.saturating_sub(ready.max(poll_ended))); }
-        let waker = waker_ref(&wake);
-        let result = point.as_mut().poll(&mut Context::from_waker(&waker));
-        poll_ended = wake.start.elapsed().as_nanos() as u64;
-        result
-    }).await;
-    let end_ns = crate::point_trace::now_ns();
-    record("point-execution", || serde_json::json!({
-        "start_ns": started_ns, "end_ns": end_ns, "execution_wait_ns": execution_wait_ns,
-    }));
-    output
-}
-
-pub struct PointPageDecode(Instant);
-
-impl PointPageDecode {
-    pub fn start() -> Option<Self> { enabled().then(|| Self(Instant::now())) }
-
-    pub fn record(self) {
-        let elapsed_ns = self.0.elapsed().as_nanos() as u64;
-        let end_ns = crate::point_trace::now_ns();
-        record("point-page-decode", || serde_json::json!({
-            "end_ns": end_ns, "elapsed_ns": elapsed_ns,
-        }));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn point_scheduling_forwards_the_child_wake() {
-        use std::{future::poll_fn, task::Poll, time::Duration};
-
-        let mut polled = false;
-        let point = poll_fn(|context| {
-            if std::mem::replace(&mut polled, true) { return Poll::Ready(42); }
-            context.waker().wake_by_ref();
-            Poll::Pending
-        });
-        let value = tokio::time::timeout(Duration::from_secs(1), observe_point_scheduling(point)).await.unwrap();
-        assert_eq!(value, 42);
-    }
 
     #[test]
     fn authority_trace_is_disabled_until_installed_explicitly() {

@@ -45,6 +45,7 @@ pub fn local_services(
 pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node, NodeDriver)> {
     let memory = MemoryBudget::new(options.execution_memory_bytes);
     rtdb_metrics::storage_trace::install();
+    rtdb_metrics::install_thread_cpu_clock();
     let assembly = RuntimeAssembly {
         initialize: |clock| {
             rtdb_session::install_host_expression_environment(clock);

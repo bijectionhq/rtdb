@@ -13,7 +13,7 @@ use rtdb_plan::{BoxCursor, OwnedRow, row_bytes};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use rtdb_types::rtdb_v1::ClaimFootprint;
 
-use crate::{QueryContext, context::{Execution, cancelled}, invalid};
+use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_columnar::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_query_operators::{CompiledQuery, Fact};
@@ -909,7 +909,7 @@ impl QueryCursor {
         let token = self.context.cancellation.clone();
         let owner = self.context.owner_cancellation.clone();
         if let Some(trace) = &mut self.trace { trace.start(); }
-        let started = rtdb_metrics::CursorPull::start();
+        let started = self.trace.as_ref().map(CursorTrace::pull);
         let retention = self.context.clone();
         let counter = self.context.query_cpu.clone();
         let pull = async {
@@ -926,7 +926,7 @@ impl QueryCursor {
             Ok(batch)
         });
         match result {
-            Ok(batch) => { if let Some(trace) = &mut self.trace { trace.completed(started, batch.as_ref().map(|batch| batch.batch().num_rows())); } if batch.is_none() { self.release_input(); } Ok(batch) }
+            Ok(batch) => { if let (Some(trace), Some(started)) = (&mut self.trace, started) { trace.completed(started, batch.as_ref().map(|batch| batch.batch().num_rows())); } if batch.is_none() { self.release_input(); } Ok(batch) }
             Err(error) => { self.release_input(); self.record_error(); Err(error) }
         }
     }
@@ -947,10 +947,10 @@ impl QueryCursor {
         let Some(input) = &mut self.input else { return Ok(None); };
         let rows = match input {
             QueryInput::Projection { batch, trace } => {
-                let started = rtdb_metrics::CursorPull::start();
+                let started = trace.as_ref().map(CursorTrace::pull);
                 if let Some(trace) = trace { trace.start(); }
                 let batch = batch.take();
-                if let Some(trace) = trace { trace.completed(started, batch.as_ref().map(|batch| batch.batch().num_rows())); }
+                if let (Some(trace), Some(started)) = (trace, started) { trace.completed(started, batch.as_ref().map(|batch| batch.batch().num_rows())); }
                 return Ok(batch);
             }
             QueryInput::ColumnPages(input) => {

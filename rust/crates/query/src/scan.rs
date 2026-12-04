@@ -1,3 +1,6 @@
+use rtdb_observe::storage_trace::{self, QueryStage, StorageTrace};
+use crate::point_trace::{self, PointSample};
+
 use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, PartitionWork,
     IidProbe, PageSource, RankProjection, ScanMatch, projects_archive_history, projects_retained_metadata, live_match};
 
@@ -844,23 +847,27 @@ fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> R
 impl ScanVerifier<'_> {
     async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
         iids: &BTreeSet<Iid>) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
-        use rtdb_metrics::point_trace::{self, QueryStage};
         let context = &self.execution.context;
-        let sampled = iids.len() == 1 && point_trace::selects_application(context.tracing.application_name.as_ref().map(|(name, _)| name.as_ref()));
-        let started = sampled.then(point_trace::now_ns);
-        let point = self.resolve_point_batch(scan, bounds, read, iids, sampled);
-        let result = if rtdb_metrics::authority_trace::enabled() {
-            rtdb_metrics::authority_trace::observe_point_scheduling(point).await
+        let trace = storage_trace::trace();
+        let point_observer = trace.filter(|trace| {
+            iids.len() == 1 && trace.point_selects_application(context.tracing.application_name.as_ref().map(|(name, _)| name.as_ref()))
+        });
+        let sample = point_observer.map(PointSample::start);
+        let point = self.resolve_point_batch(scan, bounds, read, iids, point_observer);
+        let result = if let Some(trace) = trace.filter(|trace| trace.authority_enabled()) {
+            let started_ns = trace.point_now_ns();
+            let (result, execution_wait_ns) = point_trace::observe_scheduling(self.storage.host_clock(), point).await;
+            trace.point_execution(started_ns, trace.point_now_ns(), execution_wait_ns);
+            result
         } else {
             point.await
         };
-        point_trace::finish_query(QueryStage::Point, started);
+        if let Some(sample) = sample { sample.finish(QueryStage::Point); }
         result
     }
 
     async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
-        iids: &BTreeSet<Iid>, sampled: bool) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
-        use rtdb_metrics::point_trace::{self, QueryStage};
+        iids: &BTreeSet<Iid>, trace: Option<&'static dyn StorageTrace>) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
         let execution = self.execution;
         let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage,
             bounds, memory: &execution.context.memory, current_time: execution.context.current_time,
@@ -882,7 +889,7 @@ impl ScanVerifier<'_> {
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.erased(row));
         if rows.is_empty() { return Ok(Some(None)); }
-        let gather_started = sampled.then(point_trace::now_ns);
+        let gather = trace.map(PointSample::start);
         let mut batch = match self.gather_search_rows(scan, &rows, None, pages.as_ref()).await {
             Err(error) if error.is(AnomalyKind::ResourceExhausted) && pages.is_some() => {
                 pages.as_ref().expect("point reuse is active").clear();
@@ -890,7 +897,7 @@ impl ScanVerifier<'_> {
             }
             result => result?,
         };
-        point_trace::finish_query(QueryStage::Gather, gather_started);
+        if let Some(gather) = gather { gather.finish(QueryStage::Gather); }
         if let Some(predicate) = scan.predicates.iter().cloned().reduce(|a, b| Expr::binary(rtdb_plan::BinaryOp::And, a, b)) {
             let schema = Schema::new(scan.columns.clone())?;
             let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions()).await?;
@@ -2671,7 +2678,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
-            let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
+            let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_testkit::TestHostClock).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20, &rtdb_testkit::TestHostClock));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);

@@ -10,6 +10,9 @@ use rtdb_fold::inventory::CatalogTrie;
 use rtdb_fold::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
 use rtdb_keys::storage::ReadPriority;
+use rtdb_observe::{CursorPull, storage_trace::{self, QueryStage}};
+
+use crate::point_trace::PointSample;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, Result, object_keys::{TableSlug, TrieKey}};
 
@@ -212,13 +215,15 @@ async fn decode_point_page(
 ) -> Result<(EventBatch, Arc<MemoryReservation>, Option<Arc<ScanPage>>)> {
     let opened = file.opened().expect("the data file is open");
     let reader = &opened.layout.decoder;
-    use rtdb_metrics::point_trace::{self, QueryStage};
-    let read_started = point_trace::enabled().then(point_trace::now_ns);
+    let trace = storage_trace::trace();
+    let point_trace = trace.filter(|trace| trace.point_enabled());
+    let read = point_trace.map(PointSample::start);
     let wire = file.read_page(page, priority, memory).await?;
-    point_trace::finish_query(QueryStage::ReadPage, read_started);
+    if let Some(read) = read { read.finish(QueryStage::ReadPage); }
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
-    let decode_started = read_started.map(|_| point_trace::now_ns());
-    let sample = rtdb_metrics::authority_trace::PointPageDecode::start();
+    let decode = point_trace.map(PointSample::start);
+    let authority = trace.filter(|trace| trace.authority_enabled())
+        .map(|trace| (trace, CursorPull::start(file.storage().host_clock())));
     let bound = opened.layout.page_decode_bound(page, &wire, true)?;
     let decoded = match file.decode_admitted_page(page, wire, bound, memory)? {
         Ok((batch, charged)) => {
@@ -236,8 +241,10 @@ async fn decode_point_page(
             Ok((EventBatch::new(batch)?, charged, None))
         }
     };
-    point_trace::finish_query(QueryStage::DecodePage, decode_started);
-    if let Some(sample) = sample { sample.record(); }
+    if let Some(decode) = decode { decode.finish(QueryStage::DecodePage); }
+    if let Some((trace, sample)) = authority {
+        trace.point_page_decode(sample.elapsed().as_nanos() as u64, trace.point_now_ns());
+    }
     decoded
 }
 

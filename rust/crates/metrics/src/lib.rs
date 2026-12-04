@@ -16,10 +16,9 @@ mod processor;
 mod thread_cpu;
 mod observed;
 pub use observed::{ObservedSeries, ObservedTotals};
-pub use thread_cpu::ThreadCpuMeter;
+pub use thread_cpu::install_thread_cpu_clock;
 pub mod logging;
 pub use trace::{
-    CursorPull, CursorTiming,
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, OtlpResourceSpans,
     OtlpScopeSpans, OtlpSpan, OtlpValue, TracePayload, TraceReceiver, TraceRecord, TraceRecorder,

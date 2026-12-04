@@ -250,7 +250,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | --- | --- | --- | --- | --- |
 | normal | `rtdb-conformance` | `rtdb-testkit` | `cut-wiring` | Move fixture reuse behind a dev-dependency. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and results behind the cell-issued handle. |
-| normal | `rtdb-query` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-session` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts read-view capture behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts storage and custody access behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and observation behind the cell-issued handle. |

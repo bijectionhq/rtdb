@@ -61,7 +61,7 @@ fn build_batch_input_with_state(
         let Some((mut input, projected)) = build_batches_at(runtime, execution, pushdowns, output, count_join_rows, row_number_limit).await? else { return Ok(None); };
         if let Some(reservation) = reservation { input = rtdb_query_operators::expressions::retain_batch_state(input, reservation); }
         let input = if !already_in_operator && !metadata_scan {
-            let input = crate::analysis::wrap_batches(input, analysis, &context.memory);
+            let input = crate::analysis::wrap_batches(input, analysis, &context);
             crate::trace::wrap_batches(input, &relation, &context)
         } else { input };
         Ok(Some((input, projected)))
@@ -448,7 +448,7 @@ async fn build_batches_at(
                 let sort = BatchSort::new(input, schema, order, crate::sort::SortRuntime::new(sort_execution.clone()), true, 0, i64::MAX as u64)?.preserving_pages();
                 Box::new(rtdb_query_columnar::BatchProject::new(Box::new(sort), positions, memory))
             };
-            let batches = crate::analysis::wrap_batches(batches, sort_execution.analysis, &sort_execution.context.memory);
+            let batches = crate::analysis::wrap_batches(batches, sort_execution.analysis, &sort_execution.context);
             let batches = crate::trace::wrap_batches(batches, sorted.relation(), &sort_execution.context);
             let gaps = crate::patch::BatchPatchGaps::new(batches, sorted.schema(),
                 [*iid, *valid_from, *valid_to, *document], from, to, execution)?;
@@ -744,7 +744,7 @@ async fn open_catalog_scan(scan: &rtdb_plan::Scan, runtime: &Arc<EmittedRelation
         None => input,
     };
     let batches = rtdb_query_operators::expressions::retain_batch_state(batches, reservation);
-    Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis, &context.memory), runtime.relation(), &context))
+    Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis, &context), runtime.relation(), &context))
 }
 
 /// A valid literal or bound parameter can size a seek before the normal input opens.
@@ -784,7 +784,7 @@ fn observe_ordered(input: rtdb_query_columnar::BoxBatchCursor, runtime: &Arc<Emi
     let reservation = state_reservation(runtime, execution)?;
     let context = &execution.context;
     let input = rtdb_query_operators::expressions::retain_batch_state(input, reservation);
-    let input = crate::analysis::wrap_batches(input, execution.analysis.clone(), &context.memory);
+    let input = crate::analysis::wrap_batches(input, execution.analysis.clone(), &context);
     Ok(crate::trace::wrap_batches(input, runtime.relation(), context))
 }
 

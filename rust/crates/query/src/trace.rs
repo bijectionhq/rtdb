@@ -1,10 +1,12 @@
+mod cursor_metrics;
+
+use self::cursor_metrics::CursorTiming;
 use rtdb_query_operators::trace::OperatorCounter;
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
-use rtdb_metrics::{CursorPull, CursorTiming};
 use rtdb_plan::{JoinPlanEvidence, Relation, RelationNode};
-use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
+use rtdb_observe::{CursorPull, SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::Result;
 use crate::{QueryContext};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
@@ -46,7 +48,7 @@ impl CursorTrace {
         let tracer = context.tracing.query_tracer()?.clone();
         let parent = context.tracing.parent?;
         let reservation = context.memory.reserve(name.len().checked_add(2048)?).ok()?;
-        Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, timing: CursorTiming::default(), pages,
+        Some(Self { tracer, parent, name: name.into(), kind, span: None, started: false, timing: CursorTiming::new(context.catalog.host_clock()), pages,
             operator_memory: context.operator_root.as_ref().map(|_| Arc::clone(&context.memory)), _reservation: reservation, join_evidence: None })
     }
     pub fn start(&mut self) {
@@ -66,6 +68,10 @@ impl CursorTrace {
             self.timing.mark_end();
         }
     }
+    pub fn pull(&self) -> CursorPull {
+        self.timing.pull()
+    }
+
     pub fn completed(&mut self, pull: CursorPull, rows: Option<usize>) {
         self.timing.completed(pull, rows);
     }
@@ -104,7 +110,7 @@ struct TracedBatches { input: rtdb_query_columnar::BoxBatchCursor, trace: Cursor
 impl rtdb_query_columnar::BatchCursor for TracedBatches {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         self.trace.start();
-        let started = CursorPull::start();
+        let started = self.trace.pull();
         let result = self.input.next_batch().await;
         if let Ok(batch) = &result { self.trace.completed(started, batch.as_ref().map(|batch| batch.len)); }
         result
@@ -121,7 +127,7 @@ struct TracedCursor { input: Option<BoxPageCursor>, trace: CursorTrace }
 #[async_trait]
 impl PageCursor for TracedCursor {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        self.trace.start(); let started = CursorPull::start();
+        self.trace.start(); let started = self.trace.pull();
         let result = self.input.as_mut().expect("open traced cursor owns input").next_page().await;
         if let Ok(page) = &result { self.trace.completed(started, page.as_ref().map(OwnedPage::len)); }
         result
@@ -177,7 +183,7 @@ mod tests {
     #[tokio::test]
     async fn tracing_cursor_test_accumulates_only_supplied_pull_durations() {
         let context = query_context();
-        let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 4, true, true).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 4, true, true).unwrap();
         let parent = tracer.start(None, "xtdb.query", &[]).unwrap();
         let context = context.with_tracer(Some(tracer.clone()), Some(parent.context()));
         let mut trace = CursorTrace::new(&context, "output", "query.cursor.output", true).unwrap();
@@ -195,7 +201,7 @@ mod tests {
     #[test]
     fn query_tracing_disabled_with_a_parent_leaves_reservation_peak_at_zero() {
         let parent = SpanContext { trace_id: [1; 16], span_id: [1; 8] };
-        let (tracer, _receiver) = rtdb_metrics::TraceRecorder::new(MemoryBudget::new(1 << 20), 4, false, true).unwrap();
+        let (tracer, _receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 4, false, true).unwrap();
         let context = query_context().with_tracer(Some(tracer), Some(parent));
 
         assert!(!operator_evidence_enabled(&context));
@@ -205,7 +211,7 @@ mod tests {
 
     #[tokio::test]
     async fn trace_preserves_skipping_whole_series_pages() {
-        let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
         let context = query_context().with_tracer(Some(tracer.clone()), None);
         let query = QueryTrace::start(&context, None).unwrap();
         let context = context.with_tracer(Some(tracer.clone()), Some(query.context()));
@@ -254,7 +260,7 @@ mod tests {
         ]).unwrap());
 
         for enabled in [false, true] {
-            let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(MemoryBudget::new(1 << 20), 8, enabled, false).unwrap();
+            let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, enabled, false).unwrap();
             let context = query_context().with_tracer(Some(tracer.clone()), None);
             let query = QueryTrace::start(&context, None);
             let context = context.with_tracer(Some(tracer.clone()), query.as_ref().map(QueryTrace::context));
@@ -288,7 +294,7 @@ mod tests {
 
     #[tokio::test]
     async fn query_trace_reports_spill_region_peak_after_files_close() {
-        let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
         let context = query_context().with_tracer(Some(tracer.clone()), None);
         let query = QueryTrace::start(&context, None).unwrap();
         let mut writer = context.spill.create().unwrap();
@@ -307,7 +313,7 @@ mod tests {
 
     #[tokio::test]
     async fn plain_explain_retains_report_and_submission_text_without_operator_spans() {
-        let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
+        let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 8, true, false).unwrap();
         let context = query_context().with_tracer(Some(tracer.clone()), None);
         let mut cursor = {
             let source = String::from("EXPLAIN SELECT 1 AS n");

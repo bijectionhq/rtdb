@@ -1,4 +1,4 @@
-use rtdb_observe::storage_trace::{CertifiedRead, PgwirePoint, PointStorageRead, StorageTrace, StoreAppendEvent};
+use rtdb_observe::storage_trace::{CertifiedRead, PgwirePoint, QueryStage, PointStorageRead, StorageTrace, StoreAppendEvent};
 use rtdb_types::Result;
 
 use crate::{authority_trace, dst_trace, point_trace};
@@ -19,12 +19,28 @@ impl StorageTrace for ProcessStorageTrace {
         point_trace::record(point_trace::Event::Storage { object, range_start, range_end, started_ns, ended_ns });
     }
 
-    fn point_selects_pgwire(&self, application_name: Option<&str>) -> bool {
+    fn point_selects_application(&self, application_name: Option<&str>) -> bool {
         point_trace::selects_application(application_name)
     }
 
     fn point_pgwire(&self, point: PgwirePoint) {
         point_trace::record(point.into());
+    }
+
+    fn point_query(&self, stage: QueryStage, started_ns: u64, ended_ns: u64) {
+        point_trace::record(point_trace::Event::Query { stage, started_ns, ended_ns });
+    }
+
+    fn point_execution(&self, started_ns: u64, ended_ns: u64, execution_wait_ns: u64) {
+        authority_trace::record("point-execution", || serde_json::json!({
+            "start_ns": started_ns, "end_ns": ended_ns, "execution_wait_ns": execution_wait_ns,
+        }));
+    }
+
+    fn point_page_decode(&self, elapsed_ns: u64, end_ns: u64) {
+        authority_trace::record("point-page-decode", || serde_json::json!({
+            "end_ns": end_ns, "elapsed_ns": elapsed_ns,
+        }));
     }
 
     #[cfg(feature = "checkpoint-bench")]
