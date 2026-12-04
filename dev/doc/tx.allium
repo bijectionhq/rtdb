@@ -1715,7 +1715,7 @@ actor FlightSqlFrontend {
 ---- Surfaces
 
 surface PgwireTxControl {
-    -- BEGIN / START TRANSACTION, COMMIT and ROLLBACK as SQL, which pgwire parses itself, and DISCARD ALL.
+    -- Pgwire accepts BEGIN, START TRANSACTION, COMMIT, ROLLBACK and DISCARD ALL as SQL.
     facing frontend: PgwireFrontend
 
     context conn: Connection

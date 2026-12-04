@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `docs(tx): describe the pgwire SQL control surface` (wire-protocols): built: no. Spec prose only.
 - `refactor(pgwire): execute prepared reads through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-pgwire --test protocol bound_portal_executes_the_same_expression_as_a_simple_query` and `cargo test --locked -p rtdb-pgwire --test protocol copy`.
 - `refactor(pgwire): admit SQL syntax through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib batch_prepares_one_wrapper_at_a_time` and `cargo test --locked -p rtdb-pgwire --test protocol extended_prepare`.
 - `refactor(flight-sql): prepare and execute reads through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib query_arguments`, `cargo test --locked -p rtdb-flight-sql --lib a_label_scoped_view_reads_only_the_rows_its_scope_reads`, and `cargo test --locked -p rtdb-flight-sql --test flight exact_replica`.
