@@ -2,7 +2,8 @@ use super::Error;
 use crate::sql_logic::{Running, combine};
 use crate::{ObservationReceipt, Outcome};
 use rtdb_columnar::read_value;
-use rtdb_node::NativeSessionService;
+use rtdb_node::Node;
+use rtdb_session::NativeSessionService;
 use rtdb_session::auth::Clock;
 use rtdb_session::NativeSession;
 use rtdb_session::AutonomousTxOptions;
@@ -48,7 +49,7 @@ async fn published_through(running: &Running) -> Result<u64, Error> {
     Ok(root.through)
 }
 
-async fn query(session: &mut NativeSession<NativeSessionService>, query: &Query, live: bool) -> Result<ObservationReceipt, Error> {
+async fn query(session: &mut NativeSession<NativeSessionService<Node>>, query: &Query, live: bool) -> Result<ObservationReceipt, Error> {
     let mut cursor = session.query_sql(&query.sql, vec![]).await?;
     let fields = cursor.schema().fields();
     if fields.len() != 1 || fields[0].name != "_id" {

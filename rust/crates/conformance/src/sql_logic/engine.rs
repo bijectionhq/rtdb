@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use regex::Regex;
 use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_node::{NativeSessionService, Node, NodeOptions, NodeServices};
+use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_session::NativeSessionService;
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
@@ -71,7 +72,7 @@ impl Running {
         Ok(Self { node, owner, serving, _cell: cell })
     }
 
-    pub(crate) fn session(&self) -> Result<NativeSession<NativeSessionService>> {
+    pub(crate) fn session(&self) -> Result<NativeSession<NativeSessionService<Node>>> {
         self.node.session("xtdb", Arc::new(Identity))
     }
     pub async fn close(self) -> std::result::Result<(), Error> {
@@ -96,7 +97,7 @@ impl Bookkeeping {
         if bytes > 16 * 1024 * 1024 { Err(gap("Synthetic bookkeeping exceeds retained size limit")) } else { Ok(()) }
     }
 }
-pub(super) struct Engine { node: Node, session: NativeSession<NativeSessionService>, pub state: Bookkeeping }
+pub(super) struct Engine { node: Node, session: NativeSession<NativeSessionService<Node>>, pub state: Bookkeeping }
 impl Engine {
     pub fn new(node: Node) -> Result<Self> { Ok(Self { session: node.session("xtdb", Arc::new(Identity))?, node, state: Bookkeeping::default() }) }
     pub fn valid(&self) -> bool { matches!(self.state, Bookkeeping::Ready { .. }) }

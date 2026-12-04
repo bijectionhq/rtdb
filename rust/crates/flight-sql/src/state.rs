@@ -2,7 +2,8 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_session::auth::Principal;
 use rtdb_columnar::MemoryReservation;
-use rtdb_node::{Database, NativeSessionService, Node};
+use rtdb_node::{Database, Node};
+use rtdb_session::NativeSessionService;
 use rtdb_session::NativeSession;
 use rtdb_session::PreparedSql;
 use tokio_util::sync::CancellationToken;
@@ -17,20 +18,20 @@ impl ClientSessionBackend for FlightNode {
     type Principal = Principal;
     type Connection = ConnectionResource;
     type Node = Node;
-    type Native = NativeSession<NativeSessionService>;
+    type Native = NativeSession<NativeSessionService<Node>>;
     type Error = Status;
 
     fn attachment(node: &Node, database: &str) -> Option<Arc<Database>> {
         node.catalog().database(database).ok()
     }
 
-    fn open(node: &Node, database: &str, principal: Arc<Principal>) -> Result<NativeSession<NativeSessionService>, Status> {
+    fn open(node: &Node, database: &str, principal: Arc<Principal>) -> Result<NativeSession<NativeSessionService<Node>>, Status> {
         let mut native = node.session(database, principal).map_err(status)?;
         native.state_mut().set_application_name("XTDB Flight SQL").map_err(status)?;
         Ok(native)
     }
 
-    fn resource(native: NativeSession<NativeSessionService>) -> Arc<ConnectionResource> { ConnectionResource::new(native) }
+    fn resource(native: NativeSession<NativeSessionService<Node>>) -> Arc<ConnectionResource> { ConnectionResource::new(native) }
 
     fn status(error: ClientSessionError) -> Status {
         match error {
@@ -44,10 +45,10 @@ impl ClientSessionBackend for FlightNode {
     fn memory_error(error: rtdb_types::Anomaly) -> Status { status(error) }
 }
 
-pub(crate) struct ConnectionResource { pub native: tokio::sync::Mutex<NativeSession<NativeSessionService>>, pub cancellation: CancellationToken, closed: AtomicBool }
+pub(crate) struct ConnectionResource { pub native: tokio::sync::Mutex<NativeSession<NativeSessionService<Node>>>, pub cancellation: CancellationToken, closed: AtomicBool }
 impl ConnectionResource {
-    pub fn new(native: NativeSession<NativeSessionService>) -> Arc<Self> { let cancellation = native.state().cancellation().clone(); Arc::new(Self { native: tokio::sync::Mutex::new(native), cancellation, closed: AtomicBool::new(false) }) }
-    pub async fn borrow(&self) -> Result<tokio::sync::MutexGuard<'_, NativeSession<NativeSessionService>>, Status> {
+    pub fn new(native: NativeSession<NativeSessionService<Node>>) -> Arc<Self> { let cancellation = native.state().cancellation().clone(); Arc::new(Self { native: tokio::sync::Mutex::new(native), cancellation, closed: AtomicBool::new(false) }) }
+    pub async fn borrow(&self) -> Result<tokio::sync::MutexGuard<'_, NativeSession<NativeSessionService<Node>>>, Status> {
         let guard = self.cancellation.run_until_cancelled(self.native.lock()).await.ok_or_else(|| Status::not_found("connection closed"))?;
         if self.closed.load(Ordering::Acquire) { return Err(Status::not_found("connection closed")); } Ok(guard)
     }

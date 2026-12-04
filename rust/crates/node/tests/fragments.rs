@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::NativeSessionService;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_plan::{CatalogUser, CatalogUsers};
@@ -165,7 +166,7 @@ async fn rows(mut cursor: QueryCursor) -> Vec<String> {
     rows
 }
 
-async fn answers(session: &mut NativeSession<NativeSessionService>) -> Vec<Vec<String>> {
+async fn answers(session: &mut NativeSession<NativeSessionService<Node>>) -> Vec<Vec<String>> {
     let mut answers = Vec::new();
     for sql in QUERIES { answers.push(rows(session.query_sql(sql, vec![]).await.unwrap()).await); }
     answers

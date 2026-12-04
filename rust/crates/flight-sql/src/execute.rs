@@ -3,7 +3,8 @@ use arrow_flight::FlightData;
 use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_node::{NativeSessionService};
+use rtdb_node::Node;
+use rtdb_session::NativeSessionService;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
 use rtdb_plan::{Binder, ControlStatement};
 use rtdb_query::{QueryContext, QueryCursor};
@@ -131,7 +132,7 @@ impl Service {
         native.prepare_context(&token).await.map_err(status)?.check_cancelled().map_err(status)?;
         execute_prepared_update(&mut native, plan, arguments, true).await
     }
-    async fn execute_update_in(&self, native: &mut NativeSession<NativeSessionService>, source: &str, arguments: Option<SqlArguments>) -> Result<(), Status> {
+    async fn execute_update_in(&self, native: &mut NativeSession<NativeSessionService<Node>>, source: &str, arguments: Option<SqlArguments>) -> Result<(), Status> {
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(native);
         if let Some(control) = rtdb_sql::parse_admitted_control_in(source, &options, self.memory()).map_err(status)? {
@@ -318,7 +319,7 @@ impl Service {
     }
 }
 
-async fn execute_inspection(native: &mut NativeSession<NativeSessionService>, statement: &ControlStatement, token: &CancellationToken) -> Result<QueryCursor, Status> {
+async fn execute_inspection(native: &mut NativeSession<NativeSessionService<Node>>, statement: &ControlStatement, token: &CancellationToken) -> Result<QueryCursor, Status> {
     let output = Box::pin(native.execute_control_with(statement, &[], token, ControlExecutionOptions {
         frontend: ControlFrontend::FlightSql, implicit_transaction: false,
     })).await.map_err(status)?;
@@ -337,7 +338,7 @@ fn clock_cursor(context: Arc<QueryContext>) -> Result<QueryCursor, Status> {
     QueryCursor::from_rows(schema, vec![vec![value]], context, reservation).map_err(status)
 }
 
-async fn execute_control_update(native: &mut NativeSession<NativeSessionService>, control: &ControlStatement, arguments: Option<&SqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
+async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: &ControlStatement, arguments: Option<&SqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
     let options = ControlExecutionOptions { frontend: ControlFrontend::FlightSql, implicit_transaction: false };
     let result = if let Some(arguments) = arguments && let Some(page) = arguments.first_arrow_page() {
         let params = BoundParameters::from_arrow(page.clone(), 0, arguments.execution_types().collect(), memory).map_err(status)?;
@@ -352,7 +353,7 @@ async fn execute_control_update(native: &mut NativeSession<NativeSessionService>
     }
 }
 
-async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService>, prepared: &PreparedSql, arguments: Option<SqlArguments>, reuse_plan: bool) -> Result<(), Status> {
+async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService<Node>>, prepared: &PreparedSql, arguments: Option<SqlArguments>, reuse_plan: bool) -> Result<(), Status> {
     if !prepared.is_dml() { return Err(not_an_update()); }
     let operation = if reuse_plan {
         prepared.schedule_dml(arguments)
@@ -367,4 +368,4 @@ async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService
 
 fn not_an_update() -> Status { status(Anomaly::incorrect("xtdb.adbc/not-an-update", "not an update")) }
 
-pub(crate) fn options(native: &NativeSession<NativeSessionService>) -> rtdb_sql::PrepareOptions { rtdb_sql::PrepareOptions { search_path: native.state().parameter("search_path").unwrap_or("public").split(',').map(|name| name.trim().trim_matches('"').to_owned()).collect(), ..Default::default() } }
+pub(crate) fn options(native: &NativeSession<NativeSessionService<Node>>) -> rtdb_sql::PrepareOptions { rtdb_sql::PrepareOptions { search_path: native.state().parameter("search_path").unwrap_or("public").split(',').map(|name| name.trim().trim_matches('"').to_owned()).collect(), ..Default::default() } }

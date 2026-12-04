@@ -66,6 +66,9 @@ pub use write_retry::{FirstAttempt, ResolveAttempt, ResolvedWrite, RetryKey, Wri
 mod control;
 pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
 
+mod placed_connection;
+pub use placed_connection::{NativeSessionService, PlacedSessionHost, lost_placement, open_log_sql};
+
 mod connection_host;
 pub use connection_host::NativeSessionHost;
 

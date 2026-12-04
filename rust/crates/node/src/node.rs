@@ -6,20 +6,22 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, LocalCatalogCommand, LocalCatalogDriver, PlacementAt, Reopen};
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::basis::decode_tx_basis;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::ScheduledOperation;
-use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, TxBasis, TxId, rtdb_v1::At};
+use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionAuthorization};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, rtdb_v1::At};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{CatalogReadCut, PlacedSession, REOPEN_WAIT, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, PlacedWrite, QueryBasis, QueryCapture, QueryHead, SessionService, is_placed_token};
+use rtdb_session::{
+    CatalogReadCut, NativeSession, NativeSessionService, OpenWrite, PlacedSessionHost, PlacedWrite,
+    QueryBasis, QueryCapture, QueryHead, REOPEN_WAIT, lost_placement, open_log_sql,
+};
 
-use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
+use rtdb_session::placed_receipts::AwaitAuthority;
 
 use crate::{Database, NodeOptions, database::{DatabaseFactory, PlacedServingAttachment}};
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
@@ -255,15 +257,8 @@ impl Node {
         Ok(local)
     }
 
-    pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService>> {
-        let database = database.into();
-        self.ensure_open()?;
-        identity.authorize_database(&database, DatabaseAccess::Read)?;
-        let local = self.catalog.database(&database)?;
-        let placement = PlacedSession::new(&local, local.placement_token());
-        let memory = Arc::clone(self.memory());
-        let service = Arc::new(NativeSessionService { node: self.clone(), identity, database: database.clone(), placement, memory });
-        NativeSession::new(service, database, &self.factory.options.default_timezone, &self.run.token)
+    pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
+        NativeSessionService::open(self.clone(), database.into(), identity)
     }
     async fn await_durable_source(
         &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
@@ -533,11 +528,11 @@ impl NodeDriver {
 impl rtdb_session::NativeSessionHost for Node {
     type Attachment = Database;
     type Capture = QueryCapture<Database, QueryHead>;
-    type Backend = NativeSessionService;
+    type Backend = NativeSessionService<Self>;
 
     fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog.database(database) }
 
-    fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService>> {
+    fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
         self.session(database, identity)
     }
 
@@ -550,203 +545,54 @@ impl rtdb_session::NativeSessionHost for Node {
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
 }
 
-pub struct NativeSessionService {
-    pub(crate) node: Node,
-    pub(crate) identity: Arc<dyn SessionIdentity>,
-    pub(crate) database: String,
-    placement: PlacedSession<Database, rtdb_cell::PlacementToken>,
-    memory: Arc<MemoryBudget>,
-}
-
-impl NativeSessionService {
-    fn placement(&self) -> Weak<Database> {
-        self.placement.attachment(self.node.catalog.database(&self.database).ok(), |current, token| current.placement_token().continues(token))
-    }
-
-    fn database(&self) -> Result<Arc<Database>> {
-        self.node.attached_database(&self.database, Some(&self.placement()))
-    }
-
-    async fn query_context_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
-        cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        self.while_placed(database, || self.query_context_on_attachment(database, basis, cut, cancellation)).await
-    }
-
-    async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
-        self.placement.while_placed(
-            self.node.runtime_now(), read,
-            |deadline| self.node.catalog.reopen_settled(database, deadline),
-            |token| self.node.catalog.database(database).is_ok_and(|current| current.placement_token().continues(token)),
-        ).await
-    }
-
-    async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
-        cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), cut, cancellation).await
-    }
-
-    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
-        -> Result<(TimeBasis, Option<QueryCapture<Database, QueryHead>>)>
-    {
-        self.node.ensure_open()?;
-        let database = self.database()?;
-        let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
-        let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
-        let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
-        let capture = open_log_sql(&attachment, At::Linearizable, clock.as_micros()?, cancellation).await?;
-        self.node.attached_database(&self.database, Some(&capture.attachment))?;
-        Ok((TimeBasis::default(), Some(QueryCapture::DbLog(Arc::new(capture)))))
-    }
-}
-
-async fn open_log_sql(
-    attachment: &Arc<Database>, at: At, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<LogQueryCapture<Database, QueryHead>> {
-    let read = attachment.serving_driver().query_head(at, now, cancellation).await.map_err(|error| {
-        if at == At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
-            lost_placement(attachment.name())
-        } else {
-            error
-        }
-    })?;
-    Ok(LogQueryCapture { attachment: Arc::downgrade(attachment), read })
-}
-
 #[async_trait]
-impl NativeSessionBackend for NativeSessionService {
-    type Capture = QueryCapture<Database, QueryHead>;
-    type Write = OpenWrite<PlacedWrite<Database>>;
+impl PlacedSessionHost for Node {
     type Attachment = Database;
 
-    async fn reopen_settled(&self, database: &str) { self.node.reopen_settled(database).await; }
-
-    fn with_receipt<R>(&self, action: impl FnOnce(&AwaitAuthority) -> Result<R>) -> Result<R> {
-        let database = self.database()?;
-        action(&database.await_authority)
+    fn catalog(&self) -> &Arc<LocalCatalog<Database>> { Node::catalog(self) }
+    fn ensure_open(&self) -> Result<()> { Node::ensure_open(self) }
+    fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
+    fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
+    fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
+    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { Node::runtime_clock(self) }
+    fn now(&self) -> Timestamp { Node::now(self) }
+    fn query_instant(&self) -> rtdb_types::Instant { Node::query_instant(self) }
+    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
+    fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { Node::tracer(self) }
+    fn has_decision_clock(&self) -> bool { self.factory.decision_clock.is_some() }
+    fn receipt_authority(attachment: &Database) -> &AwaitAuthority { &attachment.await_authority }
+    async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
+    async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
+    async fn admit_attached(
+        &self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
+    ) -> Result<Option<Arc<Database>>> {
+        Node::admit_attached(self, database, access, identity, cancellation).await
     }
-
-    fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.node.tracer() }
-    fn has_decision_clock(&self) -> bool { self.node.factory.decision_clock.is_some() }
-
-    async fn funded_observation_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.node.query_context_in_placement(database, basis, self.identity.as_ref(),
-            Some(&self.placement()), CatalogReadCut::Current, cancellation).await
+    fn admitted_database(&self, admitted: Option<Arc<Database>>, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
+        Node::admitted_database(self, admitted, database, placement)
     }
-
-    async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_at_cut(database, basis, CatalogReadCut::Current, cancellation).await
+    fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> { Node::attached_database(self, database, placement) }
+    async fn query_context_in_placement(
+        &self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut, cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
+        Node::query_context_in_placement(self, database, basis, identity, placement, cut, cancellation).await
     }
-
-    async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        let cut = if basis.capture.is_none() && basis.resume_token.is_none() {
-            CatalogReadCut::CurrentWriter
-        } else {
-            CatalogReadCut::Current
-        };
-        self.query_context_at_cut(database, basis, cut, cancellation).await
+    async fn await_durable_source(
+        &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        Node::await_durable_source(self, database, identity, placement, cancellation).await
     }
-
-    async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()> {
-        self.node.await_durable_source(database, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    async fn open_write(
+        &self, database: &str, options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
+    ) -> Result<OpenWrite<PlacedWrite<Database>>> {
+        Node::open_write(self, database, options, identity, placement, cancellation).await
     }
-
-    fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {
-        Ok(BTreeMap::from([(self.database.clone(), self.database()?)]))
-    }
-
-}
-
-#[async_trait]
-impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Database>>> for NativeSessionService {
-    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.factory.execution_observer.clone() }
-    fn user(&self) -> Option<&str> { self.identity.user() }
-    fn check_open(&self) -> Result<()> {
-        self.node.ensure_open()?;
-        // A reopen of the session's own placement leaves it open: its reads wait for the replacement.
-        match self.database() {
-            Err(_) if self.node.catalog.reopens(&self.database, self.placement.token()) => Ok(()),
-            attached => attached.map(drop),
-        }
-    }
-    async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
-    fn now(&self) -> Timestamp { self.node.now() }
-    fn query_instant(&self) -> rtdb_types::Instant { self.node.query_instant() }
-    /// An uncapped basis: a fresh read of a writer-decided database captures its writer's head.
-    fn snapshot_basis(&self) -> Result<TimeBasis> {
-        self.node.ensure_open()?;
-        self.database()?;
-        Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![None])]) })
-    }
-    async fn fresh_query_instant(&self) -> Result<rtdb_types::Instant> {
-        match &self.node.factory.decision_clock {
-            Some(_) => Ok(self.node.receiver_time().await?.into()),
-            None => Ok(self.node.query_instant()),
-        }
-    }
-
-    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
-        -> Result<(TimeBasis, Option<QueryCapture<Database, QueryHead>>)>
-    {
-        self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await
-    }
-
-    /// A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
-    async fn await_basis(&self, _basis: Option<TxBasis>, _timeout: Duration, _cancellation: &CancellationToken) -> Result<()> {
-        self.database().map(drop)
-    }
-    async fn await_client_token(&self, token: Option<&str>, timeout: Duration, cancellation: &CancellationToken) -> Result<Option<String>> {
-        let Some(token) = token else { return Ok(None); };
-        if is_placed_token(token) { return Err(invalid_token()); }
-        self.await_basis(Some(decode_tx_basis(token)?), timeout, cancellation).await?;
-        Ok(None)
-    }
-    async fn check_submission_basis(&self, database: &str, token: Option<&str>, _cancellation: &CancellationToken) -> Result<()> {
-        if token.is_some() { self.node.attached_database(database, Some(&self.placement()))?; }
-        Ok(())
-    }
-    async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.submit_scheduled_async(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, cancellation).await
-    }
-
-    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, permit: Option<rtdb_session::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        if permit.is_some() { return Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay")); }
-        self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
-    }
-    async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
-    }
-    async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<Option<OpenWrite<PlacedWrite<Database>>>> {
-        self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await.map(Some)
-    }
-    async fn commit_transaction(&self, database: &str, open: OpenWrite<PlacedWrite<Database>>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), Some(&self.placement()), cancellation).await
-    }
-    async fn await_transaction(&self, _database: &str, _tx_id: TxId, _cancellation: &CancellationToken) -> Result<TransactionResult> {
-        Err(Anomaly::unsupported("rtdb.node/await-transaction", "A database's writer settles each submission; there is no transaction to await by id"))
-    }
-    async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
-        let result = submitted.settled.clone()
-            .ok_or_else(|| Anomaly::fault("rtdb.node/submission", "A database's writer returned no outcome"))?;
-        Ok((result, None))
+    async fn submit(
+        &self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Database>>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
+    ) -> Result<SubmittedTx> {
+        Node::submit(self, database, operations, options, open, identity, placement, cancellation).await
     }
 }
-
-
-
-
-
-
-
-
-
-
-fn lost_placement(database: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
-}
-
 
 fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/node-closed", "Node is closed") }
 fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled") }

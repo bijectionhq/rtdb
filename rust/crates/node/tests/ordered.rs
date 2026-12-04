@@ -7,6 +7,7 @@ use rtdb_fold::table_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_node::*;
 use rtdb_cell::PlacementAt;
+use rtdb_session::NativeSessionService;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
@@ -56,7 +57,7 @@ async fn ids(mut cursor: QueryCursor) -> Vec<i64> {
     ids
 }
 
-async fn commit(session: &mut NativeSession<NativeSessionService>, statement: &str) {
+async fn commit(session: &mut NativeSession<NativeSessionService<Node>>, statement: &str) {
     let op = TxOp::Sql { sql: statement.into(), args: None };
     assert!(session.state_mut().execute_tx(vec![op], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
 }
@@ -77,7 +78,7 @@ async fn packs(placed: &Placed, name: &str) -> usize {
     pack_names(placed, name).await.len()
 }
 
-async fn indexed_orders(placed: &Placed, session: &mut NativeSession<NativeSessionService>) {
+async fn indexed_orders(placed: &Placed, session: &mut NativeSession<NativeSessionService<Node>>) {
     commit(session, "CREATE INDEX orders_customer_priority ON orders (customer, priority, _id)").await;
     commit(session, "INSERT INTO orders RECORDS {_id: 10, customer: 'a', priority: 1}, {_id: 11, customer: 'a', priority: 1}, {_id: 12, customer: 'a', priority: 3}").await;
     placed.flush("xtdb").await;

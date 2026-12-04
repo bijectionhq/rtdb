@@ -8,6 +8,7 @@ use futures::FutureExt;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
 use rtdb_cell::PlacementAt;
+use rtdb_session::NativeSessionService;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
@@ -821,7 +822,7 @@ async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_res
     }
 
     /// Reads `history`, committed at `systems`, just before, at and after each commit.
-    async fn check(session: &mut NativeSession<NativeSessionService>, history: &[Event], systems: &[i64], phase: &str) {
+    async fn check(session: &mut NativeSession<NativeSessionService<Node>>, history: &[Event], systems: &[i64], phase: &str) {
         let probes = systems.iter().flat_map(|&system| [system - 1, system, system + 1]);
         for system in probes {
             for valid in [0, 100_000, 199_999, 200_000, 399_999, 400_000, 500_000, 600_000] {
@@ -1549,7 +1550,7 @@ impl OrderedIndexReads {
     fn take(&self) -> Vec<Option<usize>> { std::mem::take(&mut *self.0.lock().unwrap()) }
 }
 
-async fn index_sql(session: &mut NativeSession<NativeSessionService>, statement: &str) -> rtdb_types::Timestamp {
+async fn index_sql(session: &mut NativeSession<NativeSessionService<Node>>, statement: &str) -> rtdb_types::Timestamp {
     let result = session.state_mut().execute_tx(
         vec![TxOp::Sql { sql: statement.into(), args: None }], AutonomousTxOptions::default(),
     ).await.unwrap();

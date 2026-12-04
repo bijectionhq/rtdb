@@ -5,6 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::NativeSessionService;
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
@@ -34,7 +35,7 @@ impl CatalogUsers for CatalogFixtures {
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-struct Fixture { placed: Placed, session: NativeSession<NativeSessionService> }
+struct Fixture { placed: Placed, session: NativeSession<NativeSessionService<Node>> }
 
 impl Fixture {
     async fn open() -> Self { Self::open_at(1_000_000).await }

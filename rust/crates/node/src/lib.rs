@@ -15,7 +15,7 @@ pub use database::Database;
 mod held_query_delivery_tests;
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::PlacedOpenPermit;
-pub use node::{NativeSessionService, Node, NodeDriver, NodeServices};
+pub use node::{Node, NodeDriver, NodeServices};
 
 
 pub use rtdb_tx::{DecisionClock, DecisionObservation};
