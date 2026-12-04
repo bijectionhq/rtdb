@@ -13,7 +13,7 @@ It takes the arguments of `rtdb-multi node` as a JSON array of strings, and the 
 The node joins its cell as any node does (`rtdb_multi::command::start_node`): its identity, the cell's registers, its configuration file with the pool's domain storage, and the Logkeeper limits and keeper zones.
 There is no single-process cell, so an embedded node needs the cell's registers and Logkeeper deployment like any other node.
 `rtdb_multi::embedded::EmbeddedNode` attaches the database the name binds in the node's pool, waking it on this node.
-When no database binds the name, it first creates one through the cell's control process, so the arguments name it with `--control`; without it, an unbound name is refused `rtdb.multi/embedded-no-control`.
+The node creates the database in its own pool when the name is unbound.
 The node keeps the database in use while the region is open, so the agent never parks it under the host's sessions.
 Sessions open on the attached name only; any other name is refused `rtdb.ffi/not-attached`.
 The node's catalog holds the database under its id (`catalog_name`), which a session's current database, metadata, scans and `rtdb_v1_database_catalog_status` report, as they do for a client the edge splices to the node.
@@ -118,7 +118,7 @@ Release a returned abort diagnostic as a normal diagnostic handle even after the
 == Source verification
 
 The native regressions exercise the C Data and Transit entry points directly.
-The suite's regions join the cell `RTDB_FFI_CELL` names: a JSON file of `rtdb-multi node` argument arrays, one per node identity the cell issued for the suite, each with `--control`.
+The suite's regions join the cell `RTDB_FFI_CELL` names: a JSON file of `rtdb-multi node` argument arrays, one per node identity the cell issued for the suite.
 A region holds one identity while it is open, and attaches a database no earlier run used.
 Test source covers attaching, SQL writes read back, attaching again by name, released identities, duplicate unnamed arguments, copied foreign binds, retained Arrow batches after parent close, idempotent Arrow release callbacks, independent stream cancellation and concurrent shutdown.
 Decimal fixtures cover signed-parameter import/export, reserved-key rejection and detached schema-child lifetimes.

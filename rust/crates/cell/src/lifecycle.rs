@@ -126,6 +126,11 @@ impl CellLifecycle {
     pub fn registers(&self) -> &Registers { &self.registers }
     pub fn log(&self) -> &PoolLog { &self.own }
 
+    pub(crate) async fn reserve_route(&self, name: &str, tier: rtdb_store::directory::registers::route::Tier) -> Result<()> {
+        super::edge::Control { registers: self.registers.clone(), cell: self.cell().clone() }
+            .route_new(name, self.pool(), tier).await
+    }
+
     pub async fn serving_database(&self, name: &str) -> Result<Option<LineageDbId>> {
         let observed = self.registers.names().name(self.pool(), name).await?;
         Ok(observed.and_then(|name| name.value.serving()).map(|db| LineageDbId(db.0)))

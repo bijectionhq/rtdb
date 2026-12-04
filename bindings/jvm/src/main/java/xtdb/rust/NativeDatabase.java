@@ -59,8 +59,8 @@ public final class NativeDatabase extends NativeResource implements AdbcDatabase
     }
     /** Starts a node of a Multi cell in this process and attaches the database named {@code database} to it.
      * nodeArguments are the arguments of {@code rtdb-multi node} after {@code node}: the node's identity, the cell's
-     * registers, its configuration file, the Logkeeper limits and keeper zones, and {@code --control}, the control
-     * process that creates the database when no database binds the name yet.
+     * registers, its configuration file, and the Logkeeper limits and keeper zones.
+     * The node creates the database in its own pool when the name is unbound.
      * The first call captures java.util.Arrays.useLegacyMergeSort; subsequent calls reuse that selection.
      * This capture cannot recover an earlier value already cached by the JVM's Arrays sorter.
      * The allocator remains caller-owned; invalid arguments and unavailable resources throw AdbcException.

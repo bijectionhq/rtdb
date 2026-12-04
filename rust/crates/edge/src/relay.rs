@@ -66,7 +66,7 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             // The act runs on this node's own pool; a request for another pool's database answers `Elsewhere`.
-            Request::Act(act) => match rtdb_cell::wire::run(self.node.cell(), act).await {
+            Request::Act(act) if peer.scope.is_control() || self.node.cell().admits_pool_node(&peer).await => match rtdb_cell::wire::run(self.node.cell(), act).await {
                 Ok(acted) => Answer::Acted(acted),
                 Err(error) => Answer::refused(&error),
             },
@@ -81,8 +81,11 @@ impl Handler for NodeHandler {
                     AnomalyCategory::Unavailable, "rtdb.multi/adapter-relay", "This member cannot relay Flight",
                 ))
             }
-            Request::Admin(_) | Request::Lifecycle(_) => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "Admin and lifecycle requests go to the control process, not a node",
+            Request::Act(_) => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a current node of this pool can follow a lifecycle redirect",
+            )),
+            Request::Admin(_) => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "Operator requests go to the control process",
             )),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;

@@ -123,7 +123,7 @@ contract DomainCollection {
 
     @invariant ForkAttachesAfterAdmission
         -- The parent cut and its verified Exact writer seal determine a parked child with the caller's reserved UUID.
-        -- The child has no tenant route until Attach installs its grants and binds its name.
+        -- A tenant can resolve the child after Attach installs its grants and binds its name.
         -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.
         -- A Store compare-and-set settles expiry, and all later uses of the same key answer ForkNeverAdmitted.
         -- A due marker with no retry record settles and is removed.
@@ -1378,6 +1378,10 @@ rule RankReadsBoundedRecords {
     -- A failed fire publishes a new marker at the retry time with its original deadline and payload before clearing the failed marker.
     -- A database's exact pending marker keys come from its own timer register.
     -- A park, loss settlement or pool move reads only that database's marker keys.
+    -- A pool node executing a name bind creates or compares and replaces the route row.
+    -- The destination node moves the route after adopting the head and binding the name.
+    -- Every retry expiry prefix has its first-ranked eligible node as runner for a published membership version.
+    -- A racing runner conditionally deletes an ordinary receipt or compares and replaces an expired fork receipt before removing the timer.
     -- The elected node publishes membership by compare-and-set, and a live node can replace a snapshot that missed its refresh deadline.
     -- See: cell/src/membership.rs, store/src/directory/registers/member.rs, cell/src/format_gate.rs
     when: MemberLookup(node, pool)
@@ -1534,7 +1538,7 @@ rule SourceIsDeclaredThroughTheLifecycleApi {
 
 rule SourceLifecycleCommandsReachTheWriter {
     -- The control plane serves `bind_source` and `unbind_source` as it serves a history-window change: it resolves the database id to its name and pool, refusing a pool its caller may not act for, and sends the command as an act to a node of the pool, which follows `Redirect` to the writer and wakes a parked database there.
-    -- The writer's answer is the position of the record that bound the source, and the control plane records it under the request's retry key.
+    -- The writer's answer is the position of the record that bound the source, and the pool records it under the request's retry key.
     -- See: multi/src/lifecycle_api.rs (bind_source, unbind_source), cell/src/wire.rs (Act::BindSource, Act::UnbindSource), cell/src/lifecycle.rs (bind_source, unbind_source), multi/src/agent.rs (NodeWriter)
     when: SourceCommandRequested(database, command)
 
@@ -1548,7 +1552,7 @@ rule CreateWithASourceIsBornBound {
     -- A create's `SourceSpec` rides its create act with the database's planned id.
     -- The node makes the unbound head, wakes the new database's writer, has it bind the source under the planned id as its key, and parks it again, all before the name binds the database, which is so born parked and bound.
     -- A refused binding parks the head all the same, and a parked head no name binds is one its `unbound` timer ends as it ends a crashed creator's, so the create refuses and nothing is created; a retry under the same request key binds again under the same planned id and answers from the writer's receipt.
-    -- A retry looks for its decision before anything reads where the head is: the control plane's retry record, then the name that binds the planned database, so a decided create answers its database however its head has moved since, and only an undecided one can answer Unavailable.
+    -- A retry looks for its decision before anything reads where the head is: the pool's retry record, then the name that binds the planned database, so a decided create answers its database however its head has moved since, and only an undecided one can answer Unavailable.
     -- The name binding is the decision, and once it holds the create reports success unless the head ended; a head another node woke after the bind is live.
     -- See: cell/src/lifecycle/create.rs (create_as, bind_born_source), cell/src/decide.rs (ended_by_bind)
     when: CreateRequested(name, spec)
@@ -1592,7 +1596,7 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- The first admitted drop fixes its label and deadline in the same record.
     -- Only its authenticated principal and retry key receive that record as a receipt.
     -- The original authenticated retry can recover this receipt from the pool's drop record after losing the node's reply, including after the name binds a replacement or disposal collects the sealed evidence archive.
-    -- The control process keeps the receipt under the retry key before sending it.
+    -- The pool records the receipt under the retry key before sending it.
     -- A drop of the ended database answers `Gone` after both the deadline record and the retry reply have expired.
     -- A workload grant may create the deployment it names and nothing else: a delete or a drop needs the host's deployment administration grant, even of a deployment the workload created.
     -- See: proto/rtdb.admin.v1.proto, flight-sql/src/admin.rs, multi/src/lifecycle_api.rs (create_deployment, delete_deployment, LifecycleRelay)

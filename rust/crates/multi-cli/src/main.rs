@@ -77,16 +77,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             if arguments.present("local") { local_process_arguments(&arguments, "listen")?; }
             let (identity, _standing, _renewal) = identity(&arguments, clock).await?;
             let registers = registers(arguments.required("registers")?).await?;
-            let tier = match arguments.optional("lifecycle-tier") {
-                None | Some("standard") => rtdb_store::directory::registers::route::Tier::Standard,
-                Some("free") => rtdb_store::directory::registers::route::Tier::Free,
-                Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
-            };
-            let lifecycle = rtdb_host::lifecycle_api::LifecycleOptions {
-                pool: arguments.optional("lifecycle-pool").map(rtdb_store::directory::Pool::new),
-                tier,
-                ..Default::default()
-            };
             let cancellation = process_cancellation(&arguments)?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
             if let Some(path) = ready {
@@ -95,7 +85,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     "control": listener.local_addr().map_err(io)?,
                 }))?;
             }
-            rtdb_host::control::run_control(identity, registers, listener, lifecycle, clock, cancellation).await
+            rtdb_host::control::run_control(identity, registers, listener, clock, cancellation).await
         }
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
@@ -248,7 +238,6 @@ async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClo
         Answer::Done => Ok(()),
         Answer::Admin(reply) => print(&reply),
         Answer::Acted(acted) => print(&acted),
-        Answer::Lifecycle(reply) => print(&reply),
         Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
         Answer::Verdict(verdict) => Err(Anomaly::fault("rtdb.multi/operator", format!("Unexpected answer {verdict:?}"))),
     }

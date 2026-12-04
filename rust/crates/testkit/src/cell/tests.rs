@@ -713,6 +713,17 @@ async fn a_sweep_beside_a_disposed_drop_arms_nothing() {
 // Gate 5: a stale ring gives a redirect
 
 #[tokio::test]
+async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
+    let registers = registers();
+    let cell = Cell::new("c");
+    let routes = Control { registers: registers.clone(), cell: cell.clone() };
+    let (a, b) = (pool("a"), pool("b"));
+    routes.route_new("orders", &a, Tier::Standard).await.unwrap();
+    assert_eq!(routes.route_new("orders", &b, Tier::Standard).await.unwrap_err().code, "rtdb/name-taken");
+    assert_eq!(registers.routes().route(&cell, "orders").await.unwrap().unwrap().value.pool, a);
+}
+
+#[tokio::test]
 async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());

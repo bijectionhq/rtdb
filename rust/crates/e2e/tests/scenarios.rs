@@ -224,7 +224,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
         other => panic!("the fork answered {other:?}"),
     };
     let by_position = Act::Fork {
-        parent: "parent".into(), child: "child-at".into(), as_of_micros: None, window_secs: None, at_position: Some(before), db: None,
+        parent: "parent".into(), child: "child-at".into(), tier: None, as_of_micros: None, window_secs: None, at_position: Some(before), db: None,
     };
     let acted = wire::run(node.lifecycle(), by_position).await.unwrap();
     assert_eq!(acted.cut_time_micros, Some(before_micros), "a fork at a position answers the parent's recorded time there");
@@ -1858,7 +1858,7 @@ async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_st
 }
 
 async fn fork_at(node: &Node, parent: &str, child: &str, position: u64) -> rtdb_cell::wire::Acted {
-    let fork = Act::Fork { parent: parent.into(), child: child.into(), as_of_micros: None, window_secs: None, at_position: Some(position), db: None };
+    let fork = Act::Fork { parent: parent.into(), child: child.into(), tier: None, as_of_micros: None, window_secs: None, at_position: Some(position), db: None };
     wire::run(node.lifecycle(), fork).await.unwrap()
 }
 

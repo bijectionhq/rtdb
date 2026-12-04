@@ -270,6 +270,19 @@ Name and route keys use `name/<pool>/v2/<hh>/<name>` and `route/<cell>/v2/<hh>/<
 A name page resumes in hashed-key order from the last name's exact key.
 The cutover requires old rows to be rewritten with the new key and envelope before an existing cell starts serving under the new format.
 
+
+A lifecycle request stays in the receiving node's pool and follows a writer redirect within that pool.
+The node binding the name creates or compare-and-sets the sharded route row.
+The destination node updates a pool move's route after adopting the head and binding the name.
+Operators retain route repair, tier changes, and coordination of cross-pool moves and declared loss.
+
+Each pool node expires the retry prefixes it ranks first for in its membership version.
+The runner expires ordinary receipts by conditional delete and fences expired fork receipts by compare-and-set after a Store time witness.
+These passes run independently of database traffic.
+
+At the retry format cutover, existing cells must carry forward retained decisions and their timers under the owning pool's keys.
+The serving version reads format 3 receipts only.
+
 ## Paged lineage children
 
 Each child's birth is immutable and is recorded before the parent's `lineage/<db>/children/<child>` entry is published.

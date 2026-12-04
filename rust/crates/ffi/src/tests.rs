@@ -234,8 +234,7 @@ fn database_properties_and_node_arguments_are_refused_before_node_resources_open
 }
 
 /// The cell the suite's regions join. `RTDB_FFI_CELL` names a JSON file holding an array of `rtdb-multi node` argument
-/// arrays, one per node identity the cell issued for the suite, each naming the cell's control process (`--control`)
-/// and its own listeners. A region holds one identity while it is open, so as many regions are open at once as the
+/// arrays, one per node identity the cell issued for the suite, each naming its own listeners. A region holds one identity while it is open, so as many regions are open at once as the
 /// file has identities.
 struct Cell { free: std::sync::Mutex<Vec<Vec<String>>>, returned: std::sync::Condvar }
 

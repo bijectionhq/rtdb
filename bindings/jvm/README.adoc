@@ -10,7 +10,7 @@ The native library remains loaded for the process lifetime so retained Arrow rel
 The binding requires a 64-bit process.
 
 A `NativeDatabase` is a node of a Multi cell, started in this process, and the one database it serves the host.
-`NativeDatabase.open(allocator, nodeArguments, database, nativeMemoryBytes)` takes the arguments of `rtdb-multi node` after `node`: the node's identity, the cell's registers, its configuration file, the Logkeeper limits and keeper zones, and `--control`.
+`NativeDatabase.open(allocator, nodeArguments, database, nativeMemoryBytes)` takes the arguments of `rtdb-multi node` after `node`: the node's identity, the cell's registers, its configuration file, the Logkeeper limits and keeper zones.
 The node joins its cell as any node does, so the host needs the cell's registers, Logkeeper deployment and control process; there is no single-process cell.
 It attaches the database the name binds in the node's pool, creating it through the control process when none does, and keeps it in use until the database closes.
 Closing it drains the node, which hands the database to a successor or parks it.
@@ -32,7 +32,7 @@ try (var allocator = new RootAllocator();
                  "--registers", "s3://registers/cell", "--config", "node.yaml", "--cache", "/var/cache/rtdb",
                  "--peer", "10.0.0.5:7400", "--tls-certificate", "client.pem", "--tls-private-key", "client.key",
                  "--q-cell-ms", "500", "--quota-bytes", "67108864", "--max-record-bytes", "1048576",
-                 "--log", "1", "--zones", "use1-az1,use1-az2,use1-az4", "--control", "10.0.0.2:7300"),
+                 "--log", "1", "--zones", "use1-az1,use1-az2,use1-az4"),
          "orders", 512L * 1024 * 1024);
      var connection = database.connect();
      var statement = connection.createStatement("SELECT 42 AS answer");

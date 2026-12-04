@@ -53,7 +53,7 @@ uint32_t rtdb_v1_abi_version(void);
 /* Starts a node of a cell and attaches one database to it; the handle is that database's region.
  * Arguments is a UTF-8 JSON array of strings: the arguments of `rtdb-multi node`, after `node`.
  * The node joins its cell as any node does, so the arguments name its identity, registers, configuration file and
- * Logkeeper limits and zones; `--control` names the control process that creates a database no name binds yet.
+ * Logkeeper limits and zones. The node creates a database in its own pool when the name is unbound.
  * Memory_bytes is the node's allocation limit; the arguments may not give --memory-limit, --ready-file or --parent-stdin.
  * Name is the database's name in the node's pool: bound, it is attached; unbound, it is created first.
  * Sessions open on that name only. Close drains the node: it hands the database to a successor, or parks it.

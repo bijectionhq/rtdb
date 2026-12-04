@@ -25,6 +25,8 @@ pub struct PoolSnapshot {
     pub version: Tag,
     refresh_by: Millis,
     nodes: Vec<Candidate>,
+    node_positions: BTreeMap<NodeId, usize>,
+    worker_floor: Option<FormatVersion>,
     pub(crate) workers: Vec<(MemberKey, MemberRecord)>,
 }
 
@@ -33,7 +35,9 @@ impl PoolSnapshot {
         let (nodes, workers): (Vec<_>, Vec<_>) = snapshot.members.into_iter().partition(|(_, record)| record.role.is_node());
         let mut nodes: Vec<_> = nodes.into_iter().map(|(key, record)| Candidate { key, record }).collect();
         nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-        Self { version, refresh_by: snapshot.refresh_by, nodes, workers }
+        let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
+        let worker_floor = workers.iter().map(|(_, record)| record.reads_up_to).min();
+        Self { version, refresh_by: snapshot.refresh_by, nodes, node_positions, worker_floor, workers }
     }
 
     pub fn rank(&self, key: &str, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
@@ -45,11 +49,13 @@ impl PoolSnapshot {
 
     pub(crate) fn read_format(&self, node: &NodeId, now: Millis) -> Option<FormatVersion> {
         if self.refresh_by <= now { return None; }
-        let mine = self.nodes.iter().position(|candidate| candidate.key.node == *node && candidate.record.expires_at > now)?;
+        let &mine = self.node_positions.get(node)?;
+        if self.nodes[mine].record.expires_at <= now { return None; }
         let len = self.nodes.len();
         let start = (mine + len - K.min(len)) % len;
         let neighbours = self.nodes[start..].iter().chain(&self.nodes[..start]).take((2 * K).min(len));
-        records_format_gate(neighbours.map(|candidate| &candidate.record).chain(self.workers.iter().map(|(_, record)| record)), now)
+        let nodes = records_format_gate(neighbours.map(|candidate| &candidate.record), now);
+        nodes.into_iter().chain(self.worker_floor).min()
     }
 
     pub fn ranks_first(&self, node: &NodeId, key: &str, now: Millis) -> bool {
@@ -110,8 +116,24 @@ impl Membership {
         if current.as_ref().is_some_and(|view| {
             view.refresh_by > now && !view.ranks_first(node, pool.as_str(), now)
         }) { return Ok(()); }
-        let members = registers.members().members(pool).await?.into_iter()
-            .filter(|(_, record)| record.expires_at > now).collect();
+        let mut keys = registers.members().member_keys(pool).await?.into_iter();
+        let mut reads = tokio::task::JoinSet::new();
+        let mut members = Vec::new();
+        loop {
+            while reads.len() < 32 {
+                let Some(key) = keys.next() else { break; };
+                let (registers, pool) = (registers.clone(), pool.clone());
+                reads.spawn(async move {
+                    Ok::<_, rtdb_types::Anomaly>(registers.members().member(&pool, &key).await?.map(|record| (key, record)))
+                });
+            }
+            let Some(observed) = reads.join_next().await else { break; };
+            if let Some(record) = observed.map_err(|error| rtdb_types::Anomaly::fault("rtdb.multi/member-read", error.to_string()))?? {
+                members.push(record);
+            }
+        }
+        let now = clock.unix_millis();
+        members.retain(|(_, record)| record.expires_at > now);
         let refresh_by = now.saturating_add(crate::lifecycle::millis(heartbeat).saturating_mul(2));
         let snapshot = MembershipSnapshot { refresh_by, members };
         if let Some(tag) = registers.members().put_snapshot(pool, current.as_ref().map(|view| &view.version), &snapshot).await?.applied() {

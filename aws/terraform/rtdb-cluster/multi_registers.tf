@@ -19,10 +19,10 @@
 #   source-watch/<pool>/...       source streams, offsets and waits   that pool's nodes; CAS, then delete waits
 #   due/<pool>/migration/...       completed timer format import       that pool's nodes; create-only
 #   dropped/<pool>/<db>             first Drop receipt             that pool's nodes; create-only, then delete
-#   route/<cell>/v2/<hh>/<name>             name → pool                         the `control` role only; create-only or if-match
-#   named/<cell>/<db>               birth name, tenant grants and loss         the `control` role only; create-only or if-match
-#   retry/<cell>/<hh>/<p>/<key>     lifecycle retry decision or fork expiry          the `control` role only; create, if-match, delete
-#   due/<cell>/retry/<hh>/...       retry-key expiry timers             the `control` role only; create-only, then delete
+#   route/<cell>/v2/<hh>/<name>       name → pool                         nodes and the operator role; create-only or if-match
+#   named/<cell>/<db>               birth name, tenant grants and loss         nodes and the operator role; create-only or if-match
+#   retry/<pool>/v3/<hh>/<p>/<key>     lifecycle retry decision or fork expiry          that pool's nodes; create, if-match, conditional delete
+#   due/<pool>/retry-v3/<hh>/...       retry-key expiry timers             that pool's nodes; create-only, then delete
 #   hint/<cell>/<zone>/b<prefix>/...      self-written keeper hints           the keeper role (multi_keeper.tf)
 #   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; create-only or if-match
 #   suspension/<cell>/<db>          hard suspension and its resume      the cell's nodes; create-only, then if-match;
@@ -60,11 +60,9 @@
 # IAM cannot confine a member write to the writer's own node id (the id is the ECS task id, not in the role), so a
 # pool's nodes and workers may write any member hint of their pool; hints are inert (T9).
 #
-# Writer of `route/<cell>/`: a dedicated `control` role (`rtdb.<cell>.control`), not ingress. Ingress is the stateless
-# edge and only reads routes (§9 Routing); giving it route writes would let the internet-facing process re-point
-# names across pools. Create and pool move (§7 Lifecycle) update the route from the control plane, which assumes this
-# role: ECS tasks, and the principals in `multi.control_principals`. Its certificate names the reserved pool `control`,
-# which holds no database; it has no data and no keys.
+# Nodes write the versioned route rows by CAS under the cell's exact route namespace.
+# The separate operator role retains route repair, cross-pool moves and tier changes.
+# Its certificate names the reserved pool `control`, and the role holds no domain keys.
 
 locals {
   multi_pools          = local.multi_services ? keys(local.multi_config.pools) : []
@@ -91,12 +89,12 @@ locals {
       read = concat(
         flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/v2/", "due/${pool}/by-db/"]]),
         [for kind in ["member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"] : "${kind}/${unit.pool}/"],
-        [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_control_named_prefix],
+        [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_named_prefix, "retry/${unit.pool}/v3/"],
         local.multi_node_cas_prefixes,
         local.multi_node_create_only_prefixes,
       )
-      create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
-      swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state"] : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
+      create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", local.multi_route_prefix, local.multi_named_prefix, "retry/${unit.pool}/v3/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
+      swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state"] : "${kind}/${unit.pool}/"], [local.multi_route_prefix, local.multi_named_prefix, "retry/${unit.pool}/v3/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
       delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
@@ -110,21 +108,18 @@ locals {
       delete = []
     }
   ) }
-  # The control process serves the adapter's lifecycle actions (multi/src/lifecycle_api.rs): `named/` maps a
-  # database id back to its name, `retry/` holds per-principal retry keys, and `due/<cell>/retry/` their expiry
-  # timers, written before the record (timer before decision). Fork expiry retains a CASed refusal.
-  multi_control_named_prefix = local.multi_services ? "named/${local.multi_config.cell}/" : null
-  multi_control_retry_prefix = local.multi_services ? "retry/${local.multi_config.cell}/" : null
-  multi_control_due_prefix   = local.multi_services ? "due/${local.multi_config.cell}/retry/" : null
+  # Birth and loss records are addressed by cell-wide database id.
+  multi_named_prefix = local.multi_services ? "named/${local.multi_config.cell}/" : null
   multi_control_grants = {
     read = concat(
-      [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix],
+      [local.multi_route_prefix, local.multi_named_prefix],
       local.multi_services ? ["quarantine/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : [],
       flatten([for pool in local.multi_pools : [for kind in ["membership", "member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
+      [for pool in local.multi_pools : "name/${pool}/v2/"],
     )
-    create = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
-    swap   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix]
-    delete = [local.multi_control_retry_prefix, local.multi_control_due_prefix]
+    create = [local.multi_route_prefix, local.multi_named_prefix]
+    swap   = [local.multi_route_prefix, local.multi_named_prefix]
+    delete = []
   }
 }
 
@@ -225,16 +220,16 @@ locals {
         Effect    = "Allow"
         Action    = "s3:ListBucket"
         Resource  = local.multi_registers_arn
-        Condition = { StringLike = { "s3:prefix" = concat(
+        Condition = { StringLike = { "s3:prefix" = key == "ingress" ? ["membership/"] : concat(
           [for prefix in grants.read : "${prefix}*"],
-          key == "control" || key == "ingress" ? ["membership/"] : [],
+          key == "control" ? ["membership/"] : [],
         ) } }
       },
       {
         Sid      = "RegistersRead"
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = [for prefix in grants.read : "${local.multi_registers_arn}/${prefix}*"]
+        Resource = [for prefix in grants.read : "${local.multi_registers_arn}/${prefix}${key == "ingress" ? "snapshot" : "*"}"]
       },
     ],
     length(grants.create) == 0 ? [] : [{

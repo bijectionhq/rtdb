@@ -1,11 +1,8 @@
 //! `rtdb-multi control`: the cell's control process (the cell's control pool, IDEAL draft 4 §7, SPEC r4 §3.3 and §5).
 //!
-//! It serves the operator's admin API and is the only writer of `route/<cell>/` ([`Control`]). It writes no head and
-//! no name: IAM lets only a pool's nodes do that, so every lifecycle event runs on a node of the database's pool as a
-//! [`CellLifecycle`] act ([`Act`], answered by `relay::NodeHandler`). The control process picks that node with the
-//! edge's bounded `rank` over `member/<pool>/`, and follows a `Redirect` to the writer the head names, so a stale ring
-//! costs a hop, never safety (T9). Every act is idempotent, so a request that fails part-way is finished by sending it
-//! again.
+//! It serves the operator API and sends acts to pool nodes selected from their published membership.
+//! The pool nodes change names and heads, and publish routes for the lifecycle acts they execute.
+//! The operator can repair a route, set its tier, or coordinate a pool move.
 //!
 //! | Request | Route | Acts |
 //! | --- | --- | --- |
@@ -24,10 +21,7 @@
 //! `standard` caps it at 35 days and defaults it to 7. The control process checks a window against the route's tier,
 //! and the node that applies it checks again from the route, refusing `rtdb.multi/history-window` past the cap.
 //!
-//! It also serves the adapter's lifecycle actions (`lifecycle_api`): `peer::Request::Lifecycle` from the node whose
-//! Flight server authenticated the client, each under its retry key per principal, over the same acts. Every database
-//! a create, fork, kept fork or declared loss makes is recorded in `named/<cell>/<db>`, through which the adapter's
-//! database ids resolve to names.
+//! Database ids resolve through `named/<cell>/<db>`, which records births and declared losses.
 //!
 //! It replaces the RT reconciler and the intent-state lifecycle: there are no intents to resume, because each act's
 //! timers (`cell::timers`) finish or undo what a crashed act left, in the pool, without this process.
@@ -36,7 +30,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_store::directory::{Cell, Db, Domain, Pool, Registers};
-use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
 use rtdb_identity::{Certified, NodeIdentity};
@@ -49,7 +42,7 @@ use rtdb_cell::decide::{Outcome, check_window};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::admin::{Reply, Request};
 use rtdb_cell::wire::{Act, Acted};
-use crate::lifecycle_api::{self, Acts, LifecycleApi, LifecycleOptions};
+use crate::lifecycle_api::{self, Acts};
 use rtdb_cell::peer::{self, Answer, Dialer, Handler, NodeRef, Transport};
 use logkeeper_contract::KeyDigest;
 
@@ -89,8 +82,7 @@ impl ControlPlane {
                 rtdb_types::lineage::validate_deployment_name(&name)?;
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
-                self.control.route_new(&name, &pool, tier).await?;
-                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None, source: None, claimed: false }).await?)?;
+                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), tier, window_secs, db: None, source: None, claimed: false }).await?)?;
                 self.name_born(&pool, &reply).await;
                 Ok(reply)
             }
@@ -117,8 +109,7 @@ impl ControlPlane {
                 asked_window(tier, window_secs)?;
                 let pool = route.pool;
                 let db = self.bound(&pool, &parent).await?;
-                self.control.route_new(&child, &pool, tier).await?;
-                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, at_position: None, db: None };
+                let act = Act::Fork { parent, child: child.clone(), tier: Some(tier), as_of_micros, window_secs, at_position: None, db: None };
                 let reply = self.created(&child, self.act(&pool, db, &act).await?)?;
                 self.name_born(&pool, &reply).await;
                 Ok(reply)
@@ -137,8 +128,6 @@ impl ControlPlane {
                 if db != Some(scope.r#ref.database_id) { return Ok(Reply::Gone); }
                 if let Some(keep) = &keep_undone {
                     rtdb_types::lineage::validate_deployment_name(keep)?;
-                    let tier = self.control.route_record(&name).await?.value.tier;
-                    self.control.route_new(keep, &pool, tier).await?;
                 }
                 let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), scope: scope.r#ref, to, retry_digest: None, keep_as: keep_undone.clone(), kept: None }).await?;
                 if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
@@ -311,7 +300,6 @@ impl ControlPlane {
                 _ => failure = Some(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
             }
         }
-        self.edge.forget_pool(pool.as_str());
         Err(failure.unwrap_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", format!("No node of {pool} took {}'s act", act.name()))
         }))
@@ -401,11 +389,9 @@ impl PoolSide for Remote<'_> {
     }
 }
 
-/// The control process's end of the peer protocol: `Admin` requests from operators' control pool certificates, and
-/// `Lifecycle` requests from nodes, each for its own pool, and operators.
+/// The control process answers the operator API.
 pub struct ControlHandler {
     pub plane: Arc<ControlPlane>,
-    pub lifecycle: Arc<LifecycleApi>,
 }
 
 #[async_trait::async_trait]
@@ -419,44 +405,30 @@ impl Handler for ControlHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            peer::Request::Lifecycle(call) => {
-                tracing::info!(target: "rtdb_multi::control", from = %peer.node, verb = ?call.verb, "Lifecycle request");
-                match self.lifecycle.call(&lifecycle_api::Caller::of(&peer.scope), call).await {
-                    Ok(reply) => Answer::Lifecycle(lifecycle_hex(&reply)),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
             _ => Answer::refused(&Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/not-a-node",
-                "The control process answers admin and lifecycle requests only")),
+                "The control process answers operator requests")),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }
 }
 
-fn lifecycle_hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
-/// Runs the control process until cancelled: admin and lifecycle requests on `listener`, under `identity`'s control
-/// pool certificate, and the retry records' expiry.
+/// Runs the operator API under the control pool's identity.
 pub async fn run_control(
-    identity: NodeIdentity, registers: Registers, listener: TcpListener, mut lifecycle: LifecycleOptions, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
+    identity: NodeIdentity, registers: Registers, listener: TcpListener, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
 ) -> Result<()> {
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
     }
-    // The pool an operator's create lands in is configuration, and no database lives in a reserved pool.
-    if let Some(pool) = &lifecycle.pool { peer::data_pool(pool.as_str())?; }
     let cell = Cell::new(identity.scope().cell.to_string());
     let peer_clock = Arc::new(clock);
     let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, peer_clock.clone())?;
     let plane = ControlPlane::new(registers.clone(), cell.clone(), dialer, clock);
-    lifecycle.armed_by = identity.node().to_string();
     let membership = Arc::clone(plane.edge.membership());
     let membership_registers = registers.clone();
     let membership_cancel = cancellation.child_token();
     let refresh = tokio::spawn(async move { membership.run_cell(&membership_registers, membership_cancel).await; });
-    let api = LifecycleApi::new(registers, cell, Arc::clone(&plane) as Arc<dyn Acts>, lifecycle, clock);
-    tokio::spawn(Arc::clone(&api).run_expiry(lifecycle_api::EXPIRE_EVERY, cancellation.clone()));
-    let served = peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await;
+    let served = peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane }), cancellation).await;
     refresh.abort();
     let _ = refresh.await;
     served

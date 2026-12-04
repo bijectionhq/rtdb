@@ -2,8 +2,7 @@
 //! the answer. Every act is idempotent (SPEC r4 §3.3 "Safe by"), so the control process resends one after any
 //! unknown outcome, and follows `Redirect` to the writer and `Elsewhere` to another pool.
 //!
-//! Only certificates of the cell's control pool may send an act (`peer::admits`); a node runs it in its own pool, under its
-//! own IAM grants, so the control process never writes `head/` or `name/` itself.
+//! Nodes execute acts using their own pool and register grants. Writer-specific acts can follow a redirect within the pool.
 
 use std::time::Duration;
 
@@ -28,6 +27,8 @@ pub enum Act {
     /// Create (born `Cold{empty}`) and bind `name`, keeping `window_secs` of history, or the route's tier's default.
     Create {
         name: String,
+        #[serde(default)]
+        tier: Tier,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
         /// The new database's id, when the caller planned it ([`CellLifecycle::create_as`]).
@@ -66,7 +67,7 @@ pub enum Act {
         expires_at: Millis,
         filter: rtdb_types::lineage::ForkFilter,
     },
-    AttachFork { name: String, db: Db },
+    AttachFork { name: String, db: Db, tier: Tier },
     ReadForkTime,
     ReadServingScope { name: String, db: Db },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
@@ -79,6 +80,8 @@ pub enum Act {
     Fork {
         parent: String,
         child: String,
+        #[serde(default)]
+        tier: Option<Tier>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         as_of_micros: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,7 +109,7 @@ pub enum Act {
     },
     /// Pool move steps 1 and 2, in the old pool.
     MoveOut { name: String, to: Pool },
-    /// Pool move steps 3 and 4, in the new pool.
+    /// Pool move steps 3 through 5, in the destination pool.
     AdoptMoved { name: String, from: Pool, db: Db },
     /// Pool move step 6, in the old pool, once the route moved.
     MarkMoved { name: String, to: Pool },
@@ -357,6 +360,14 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
         .map_err(|_| Anomaly::incorrect("rtdb.multi/keeper-id", format!("{text} is not a keeper id")))
 }
 
+impl Act {
+    pub(crate) fn follows_pool_writer(&self) -> bool {
+        matches!(self, Self::DropBound { .. } | Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. }
+            | Self::Restore { .. } | Self::BindSource { .. } | Self::UnbindSource { .. }
+            | Self::EditDeadline { .. } | Self::SealTerminal { .. } | Self::Suspend { .. } | Self::Resume { .. })
+    }
+}
+
 /// Runs one act on this node's lifecycle.
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
@@ -364,18 +375,21 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
     };
     let mut acted = match act {
-        Act::Create { name, window_secs, db, source, claimed } => {
+        Act::Create { name, tier, window_secs, db, source, claimed } => {
             let planned = match (db, claimed) {
                 (Some(db), true) => Some(Planned::Claimed(db)),
                 (Some(db), false) => Some(Planned::Recorded(db)),
                 (None, false) => None,
                 (None, true) => return Err(Anomaly::incorrect("rtdb.multi/create-claim", "A create claims only an id it names")),
             };
-            plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), planned, source).await?)
+            let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
+            lifecycle.reserve_route(&name, tier).await?;
+            plain(lifecycle.create_as(&name, window, planned, source).await?)
         }
         Act::CreateReserved { name, db, tier, window_secs, source, claimed } => {
             let window = super::decide::create_window(tier, window_secs.map(Duration::from_secs))?;
             let planned = if claimed { Planned::Claimed(db) } else { Planned::Recorded(db) };
+            lifecycle.reserve_route(&name, tier).await?;
             plain(lifecycle.create_as(&name, window, Some(planned), source).await?)
         }
         Act::CheckUnclaimed { name, db } => {
@@ -390,7 +404,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             let window = ChildWindow { asked: None, cap: tier.max_history_window() };
             plain(lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await?)
         }
-        Act::AttachFork { name, db } => plain(lifecycle.attach_fork(&name, db).await?),
+        Act::AttachFork { name, db, tier } => plain(lifecycle.attach_fork(&name, db, tier).await?),
         Act::ReadForkTime => {
             Acted { fork_time_micros: Some(lifecycle.fork_time().await?), ..plain(Outcome::Done) }
         }
@@ -399,9 +413,16 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::DropBound { name, db, origin } => plain(lifecycle.drop_bound(&name, db, &origin).await?),
         Act::DropQuarantined { name, db } => plain(lifecycle.drop_quarantined(&name, db).await?),
         Act::AcceptQuarantine { name, db, seal } => plain(lifecycle.accept_quarantine(&name, db, &seal).await?),
-        Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {
+        Act::Fork { parent, child, tier, as_of_micros, window_secs, at_position, db } => {
             let from = at_position.map_or_else(|| ForkAt::as_of(as_of_micros), ForkAt::Position);
-            let outcome = lifecycle.fork_windowed_as(&parent, &child, from, window_secs.map(Duration::from_secs), db).await?;
+            let window = window_secs.map(Duration::from_secs);
+            let outcome = if let Some(tier) = tier {
+                if let Some(window) = window { super::decide::check_window(tier, window)?; }
+                let window = ChildWindow { asked: window, cap: tier.max_history_window() };
+                lifecycle.fork_routed_as(&parent, &child, from, window, db, Some(tier)).await?
+            } else {
+                lifecycle.fork_windowed_as(&parent, &child, from, window, db).await?
+            };
             let (cut_time_micros, sealed) = match (&outcome, at_position) {
                 (Outcome::Created { .. }, Some(position)) => (
                     lifecycle.cut_time(&parent, position).await?,
@@ -421,7 +442,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             Acted { kept, restored, ..plain(outcome) }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
-        Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
+        Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_routed(&name, &from, db).await?),
         Act::MarkMoved { name, to } => plain(lifecycle.mark_moved(&name, &to).await?),
         Act::DeclareLost { name, keepers, terminated, statement, confirmed, successor, step } => {
             let keepers = keepers.iter().map(|keeper| parse_keeper(keeper)).collect::<Result<Vec<_>>>()?;
@@ -505,10 +526,10 @@ mod tests {
     #[test]
     fn a_create_or_fork_without_a_window_keeps_its_old_wire_shape() {
         let act: Act = serde_json::from_str(r#"{"act":"create","name":"n"}"#).unwrap();
-        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None, source: None, claimed: false });
+        assert_eq!(act, Act::Create { name: "n".into(), tier: Tier::Standard, window_secs: None, db: None, source: None, claimed: false });
         assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
         let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
-        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });
+        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), tier: None, as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });
     }
 
     #[test]

@@ -2,14 +2,9 @@
 //! `unbind_source`, `suspend`, `read_suspension`, `resume`) on
 //! the control process, as `rtdb_adapter_server::protocol::LifecycleBackend`.
 //!
-//! **Where it runs.** The control process ([`LifecycleApi`], answering `peer::Request::Lifecycle`). It alone may write
-//! `route/`, `named/` and `retry/` (IAM), and it already routes every lifecycle act to a ranked node of the database's
-//! pool and follows `Redirect` to the writer. Clients never dial it: the node whose Flight server authenticated the
-//! client serves the exchange with `rtdb_adapter_server::protocol::lifecycle_exchange` over a [`LifecycleRelay`] bound to that
-//! principal, which forwards each decoded request here under the node's certificate. The node vouches for the
-//! principal, and acts only for its own pool ([`Caller`]): a create from it places the database in that pool, and a
-//! drop, fork or restore of another pool's database is refused `Forbidden`. The cell's control pool acts for every
-//! pool.
+//! The Flight node binds this API to the authenticated principal and its own pool.
+//! It drives an act locally and follows redirects to the current writer inside that pool.
+//! The node that runs a name-binding act writes its route by create-only put or compare-and-set.
 //!
 //! | Action | Before the act | Act | Answer |
 //! | --- | --- | --- | --- |
@@ -43,7 +38,7 @@
 //! A restore that undoes nothing (at or past the head's time) succeeds with no marker.
 //!
 //! **The admin verbs.** `rtdb.admin.v1` names a deployment, not a database id, and its caller keeps no retry key, so the
-//! control process keeps the retry record under [`ADMIN_PRINCIPAL`], keyed by the database id the request names (the
+//! pool keeps the retry record under [`ADMIN_PRINCIPAL`], keyed by the database id the request names (the
 //! name, for a create that names none). A deployment's id is so claimed for one name across every administrator: a
 //! create of another name under it is refused, and a retry answers the first call's decision. A delete's record is
 //! keyed by the database it drops, so a retry answers the same `Dropped`, deadline included.
@@ -53,7 +48,7 @@
 //!
 //! **Retry keys, per principal.** A node's principal is its pool's: the same principal sent from two pools keeps two
 //! records. Before it acts, a request stores the create-only register
-//! `retry/<cell>/<hh>/<principal digest>/<key>`, after its expiry timer `due/<cell>/retry/...` (timer before decision).
+//! `retry/<pool>/v3/<hh>/<principal digest>/<key>`, after its expiry timer `due/<pool>/retry-v3/...` (timer before decision).
 //! Its value is the request's digest, the database the request planned (a create's, a fork's, a restore's kept fork),
 //! and, once known, the outcome. The same key and request answers the recorded outcome, or re-drives an unfinished
 //! request with the same planned database, so it finishes its own attempt rather than make another. The same key with
@@ -92,7 +87,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell::edge::Control;
+use futures::{StreamExt, stream};
+use rtdb_cell::membership::{Membership, PoolSnapshot};
 use rtdb_cell::decide::{CLAIMED_ID_TAKEN, LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window};
 use rtdb_cell::lifecycle::{Planned, millis};
 use rtdb_cell::seam::Fut;
@@ -100,7 +96,7 @@ use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, LossStep, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence};
-use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
+use rtdb_cell::peer::NodeRef;
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
 pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
@@ -108,15 +104,14 @@ pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
 /// How long a retry record answers its key.
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 
-/// How often the control process fires due retry timers.
+/// How often pool nodes fire their retry prefixes.
 pub const EXPIRE_EVERY: Duration = Duration::from_secs(300);
 
 /// The principal every `rtdb.admin.v1` create and delete keeps its retry record under, whoever sent it. No
 /// authenticated principal's id holds a NUL.
 pub const ADMIN_PRINCIPAL: &str = "\0rtdb.admin.v1";
 
-/// What the lifecycle API needs from the control process: one act sent to a node of a pool (following redirects, as
-/// `ControlPlane` does), and the member a writer key names.
+/// Runs one act in a pool and resolves a writer key to its peer address.
 pub trait Acts: Send + Sync {
     fn act<'a>(&'a self, pool: &'a Pool, db: Option<Db>, act: &'a Act) -> Fut<'a, Acted>;
     fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>>;
@@ -130,7 +125,7 @@ pub struct LifecycleOptions {
     pub tier: Tier,
     /// How long a retry record answers its key.
     pub retry_for: Duration,
-    /// Who arms the retry timers: the control process's node id.
+    /// The node id recorded on new retry timers.
     pub armed_by: String,
 }
 
@@ -147,10 +142,6 @@ pub enum Caller {
 }
 
 impl Caller {
-    pub fn of(scope: &rtdb_identity::Scope) -> Self {
-        if scope.is_control() { Caller::Control } else { Caller::Pool(Pool::new(scope.pool())) }
-    }
-
     fn admits(&self, pool: &Pool) -> bool {
         match self {
             Caller::Control => true,
@@ -175,10 +166,12 @@ impl Caller {
     }
 }
 
-/// The control process's lifecycle API.
+/// The lifecycle API, with retry records in its pool.
 pub struct LifecycleApi {
     clock: &'static dyn rtdb_types::HostClock,
-    control: Control,
+    registers: Registers,
+    cell: Cell,
+    retry_pool: Pool,
     acts: Arc<dyn Acts>,
     options: LifecycleOptions,
 }
@@ -190,7 +183,10 @@ pub struct ControlLifecycle {
     principal: String,
 }
 
-/// One lifecycle request, as the retry record and the peer protocol carry it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verb { Create, Drop, Fork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, DeleteDeployment, EditDeadline }
+
+/// One lifecycle request, as the retry record identifies it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Create(proto::CreateRequest),
@@ -303,28 +299,6 @@ impl Request {
         }
     }
 
-    fn decode(verb: Verb, bytes: &[u8]) -> Result<Self> {
-        let invalid = |error: prost::DecodeError| Anomaly::incorrect("rtdb.multi/lifecycle-request", error.to_string());
-        Ok(match verb {
-            Verb::Create => Self::Create(proto::CreateRequest::decode(bytes).map_err(invalid)?),
-            Verb::Drop => Self::Drop(proto::DropRequest::decode(bytes).map_err(invalid)?),
-            Verb::Fork => Self::Fork(proto::ForkRequest::decode(bytes).map_err(invalid)?),
-            Verb::Attach => Self::Attach(proto::AttachRequest::decode(bytes).map_err(invalid)?),
-            Verb::Restore => Self::Restore(proto::RestoreRequest::decode(bytes).map_err(invalid)?),
-            Verb::BindSource => Self::BindSource(proto::BindSourceRequest::decode(bytes).map_err(invalid)?),
-            Verb::UnbindSource => Self::UnbindSource(proto::UnbindSourceRequest::decode(bytes).map_err(invalid)?),
-            Verb::EditDeadline => Self::EditDeadline(proto::EditDeadlineRequest::decode(bytes).map_err(invalid)?),
-            Verb::SealTerminal => Self::SealTerminal(proto::SealTerminalRequest::decode(bytes).map_err(invalid)?),
-            Verb::Suspend => Self::Suspend(proto::SuspendRequest::decode(bytes).map_err(invalid)?),
-            Verb::ReadSuspension => Self::ReadSuspension(proto::ReadSuspensionRequest::decode(bytes).map_err(invalid)?),
-            Verb::Resume => Self::Resume(proto::ResumeRequest::decode(bytes).map_err(invalid)?),
-            Verb::CreateDeployment | Verb::DeleteDeployment => {
-                return Err(Anomaly::incorrect("rtdb.multi/lifecycle-request", "An admin verb carries an rtdb.admin.v1 request"));
-            }
-        })
-    }
-
-    /// The hex SHA-256 of the verb and the request, its retry key aside.
     fn digest(&self) -> String {
         let mut keyless = self.clone();
         match &mut keyless {
@@ -387,7 +361,7 @@ impl Request {
 pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
     let refusal = |reason: &Reason| proto::Refusal { reason: Some(reason.clone()), recorded_cut: None };
     match verb {
-        Verb::Create | Verb::CreateDeployment => proto::CreateReply {
+        Verb::Create => proto::CreateReply {
             database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::Created(created)) => proto::create_reply::Outcome::Created(created.clone()),
@@ -492,7 +466,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
 pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
     let reason = |refusal: proto::Refusal| Err(refusal.reason.unwrap_or_else(unavailable));
     Some(match verb {
-        Verb::Create | Verb::CreateDeployment => match proto::CreateReply::decode(bytes).ok()?.outcome? {
+        Verb::Create => match proto::CreateReply::decode(bytes).ok()?.outcome? {
             proto::create_reply::Outcome::Created(created) => {
                 require_wire_scope(created.scope.as_ref(), &created.database_id)?;
                 chosen_id(&created.history_id).ok()?;
@@ -599,7 +573,8 @@ struct Resolved {
 
 impl LifecycleApi {
     pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
-        Arc::new(Self { control: Control { registers, cell }, acts, options, clock })
+        let retry_pool = options.pool.clone().unwrap_or_else(|| Pool::new("control"));
+        Arc::new(Self { registers, cell, retry_pool, acts, options, clock })
     }
 
     /// The backend one exchange is served with, for the principal its router authenticated, acting for every pool.
@@ -612,20 +587,8 @@ impl LifecycleApi {
         ControlLifecycle { api: Arc::clone(self), caller, principal: principal.into() }
     }
 
-    fn registers(&self) -> &Registers { &self.control.registers }
-    fn cell(&self) -> &Cell { &self.control.cell }
-
-    /// Answers one `peer::Request::Lifecycle` from `caller`: the verb's reply, encoded.
-    pub async fn call(&self, caller: &Caller, call: LifecycleCall) -> Result<Vec<u8>> {
-        let bytes = unhex(&call.request).ok_or_else(not_hex)?;
-        let invalid = |error: prost::DecodeError| Anomaly::incorrect("rtdb.multi/lifecycle-request", error.to_string());
-        let reply = match call.verb {
-            Verb::CreateDeployment => self.create_deployment(caller, &admin::CreateDeploymentRequest::decode(bytes.as_slice()).map_err(invalid)?).await,
-            Verb::DeleteDeployment => self.delete_deployment(caller, &admin::DeleteDeploymentRequest::decode(bytes.as_slice()).map_err(invalid)?).await,
-            verb => self.serve(caller, &call.principal, Request::decode(verb, &bytes)?).await,
-        };
-        Ok(encode_reply(call.verb, &reply))
-    }
+    fn registers(&self) -> &Registers { &self.registers }
+    fn cell(&self) -> &Cell { &self.cell }
 
     /// `rtdb.admin.v1.CreateDeployment`: the lifecycle create of the deployment, born under the request's database id
     /// when it names one, under [`ADMIN_PRINCIPAL`]'s retry record for that id. The first attempt claims the id
@@ -769,7 +732,7 @@ impl LifecycleApi {
         let reply = driven.unwrap_or_else(|error| Err(refusal(&error)));
         if decided(&reply) {
             let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), ..record.value.clone() };
-            let saved = self.registers().retries().put_retry(self.cell(), id, Some(&record.tag), &value).await;
+            let saved = self.registers().retries().put_retry(&self.retry_pool, id, Some(&record.tag), &value).await;
             if matches!(&reply, Ok(Done::Dropped(_))) || verb == Verb::Fork {
                 match saved {
                     Ok(Put::Applied(_)) => {}
@@ -788,7 +751,7 @@ impl LifecycleApi {
         let observed = if request.verb() == Verb::Fork {
             self.fork_retry(id).await
         } else {
-            self.registers().retries().retry(self.cell(), id).await
+            self.registers().retries().retry(&self.retry_pool, id).await
         };
         let record = match observed {
             Ok(Some(record)) => record.value,
@@ -805,7 +768,7 @@ impl LifecycleApi {
     /// create-only after its expiry timer. Another request under the key refuses [`RETRY_KEY_REUSED`].
     async fn begin(&self, id: &RetryId, request: &str, planned: Option<Db>, fork_pool: Option<(Pool, Tier)>) -> Result<Begun> {
         for _ in 0..4 {
-            match self.registers().retries().retry(self.cell(), id).await? {
+            match self.registers().retries().retry(&self.retry_pool, id).await? {
                 Some(record) if record.value.request != request => {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED,
                         "This retry key was used for another request by the same principal"));
@@ -822,15 +785,13 @@ impl LifecycleApi {
                     };
                     let expires_at = now.saturating_add(millis(self.options.retry_for));
                     // Timer before decision: a record never outlives its timer.
-                    let timer = RetryTimer { cell: self.cell().clone(), at: expires_at, id: id.clone() };
+                    let timer = RetryTimer { pool: self.retry_pool.clone(), at: expires_at, id: id.clone() };
                     self.registers().retries().arm_retry(&timer, &self.options.armed_by).await?;
                     let fork = fork_pool.clone().map(|(pool, tier)| ForkRetry { pool, tier, expired: false });
                     let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, fork };
-                    match self.registers().retries().put_retry(self.cell(), id, None, &value).await? {
+                    match self.registers().retries().put_retry(&self.retry_pool, id, None, &value).await? {
                         Put::Applied(tag) => {
-                            if value.fork.is_some() {
-                                self.registers().retries().arm_retry(&timer, &self.options.armed_by).await?;
-                            }
+                            self.registers().retries().arm_retry(&timer, &self.options.armed_by).await?;
                             return Ok(Begun::Drive { record: Tagged { value, tag }, again: false });
                         }
                         // A concurrent first attempt stored it: read it as a retry does.
@@ -845,7 +806,7 @@ impl LifecycleApi {
     /// A new planned database for a record whose earlier attempt made nothing.
     async fn replan(&self, id: &RetryId, record: &Tagged<RetryRecord>) -> Result<Tagged<RetryRecord>> {
         let value = RetryRecord { planned: Some(fresh()), ..record.value.clone() };
-        match self.registers().retries().put_retry(self.cell(), id, Some(&record.tag), &value).await? {
+        match self.registers().retries().put_retry(&self.retry_pool, id, Some(&record.tag), &value).await? {
             Put::Applied(tag) => Ok(Tagged { value, tag }),
             Put::Conflict => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record changed; retry")),
         }
@@ -899,8 +860,7 @@ impl LifecycleApi {
             {
                 return Ok(Err(Reason::KeyConflict(Empty {})));
             }
-            self.control.route_new(&request.name, &pool, self.options.tier).await?;
-            Act::Create { name: request.name.clone(), window_secs, db: Some(db), source, claimed }
+            Act::Create { name: request.name.clone(), tier: self.options.tier, window_secs, db: Some(db), source, claimed }
         } else {
             let access = granted(&request.grants)?;
             let provisioned = Provisioned {
@@ -914,7 +874,6 @@ impl LifecycleApi {
         Ok(match self.answer(&pool, &request.name, None, &acted).await? {
             Ok(Some(created)) if created == db => {
                 name_database(self.registers(), self.cell(), &pool, created, &request.name).await?;
-                self.control.route_new(&request.name, &pool, self.options.tier).await?;
                 Ok(Done::Created(proto::Created {
                     database_id: wire(created), scope: Some(scope_proto(acted.require_scope(created)?)), history_id: wire(history),
                 }))
@@ -1068,11 +1027,10 @@ impl LifecycleApi {
         } else if provisioned.access != access || observed.value.name != request.name {
             return Ok(Err(Reason::KeyConflict(Empty {})));
         }
-        let act = Act::AttachFork { name: request.name.clone(), db };
+        let act = Act::AttachFork { name: request.name.clone(), db, tier };
         let acted = self.acts.act(&pool, Some(db), &act).await?;
         Ok(match self.answer(&pool, &request.name, None, &acted).await? {
             Ok(Some(child)) if child == db => {
-                self.control.route_new(&request.name, &pool, tier).await?;
                 Ok(Done::Created(proto::Created {
                     database_id: wire(child), history_id: wire(Db(history)), scope: Some(scope_proto(acted.require_scope(child)?)),
                 }))
@@ -1104,7 +1062,6 @@ impl LifecycleApi {
                         record.provisioned = Some(provisioned.clone());
                     }).await?;
                 }
-                self.control.route_new(keep_as, &resolved.pool, resolved.tier).await?;
                 Some(kept)
             }
             None => None,
@@ -1421,13 +1378,13 @@ impl LifecycleApi {
 
     async fn fork_retry(&self, id: &RetryId) -> Result<Option<Tagged<RetryRecord>>> {
         for _ in 0..4 {
-            let observed = self.registers().retries().retry(self.cell(), id).await?;
+            let observed = self.registers().retries().retry(&self.retry_pool, id).await?;
             let Some(record) = &observed else { return Ok(None); };
             let Some(fork) = &record.value.fork else { return Ok(observed); };
             if fork.expired || self.fork_time(&fork.pool).await?.0.div_euclid(1_000) < record.value.expires_at {
                 return Ok(observed);
             }
-            let timer = RetryTimer { cell: self.cell().clone(), at: record.value.expires_at, id: id.clone() };
+            let timer = RetryTimer { pool: self.retry_pool.clone(), at: record.value.expires_at, id: id.clone() };
             self.registers().retries().expire_retry(&timer, observed).await?;
         }
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The fork decision kept changing"))
@@ -1445,30 +1402,55 @@ impl LifecycleApi {
         self.registers().retries().expire_retry(timer, observed).await
     }
 
-    /// Fires every due retry timer of the cell: the record, then the timer. Answers how many expired.
-    pub async fn expire_due(&self, now: Millis) -> Result<usize> {
+    async fn expire_prefix(&self, prefix: u8, now: Millis) -> Result<usize> {
+        let retries = self.registers().retries();
         let mut expired = 0;
-        for prefix in 0..=u8::MAX {
-            for timer in self.registers().retries().due_retries(self.cell(), prefix, now, 1_000).await? {
-                let observed = self.registers().retries().retry(self.cell(), &timer.id).await?;
-                expired += usize::from(self.replay_fork(&timer, observed).await?);
-            }
+        for timer in retries.due_retries(&self.retry_pool, prefix, now, 1_000).await? {
+            let observed = retries.retry(&self.retry_pool, &timer.id).await?;
+            expired += usize::from(self.replay_fork(&timer, observed).await?);
         }
         Ok(expired)
     }
 
-    /// Fires due retry timers every `every` until cancelled.
-    pub async fn run_expiry(self: Arc<Self>, every: Duration, cancellation: CancellationToken) {
+    async fn expire_due(&self, prefixes: impl IntoIterator<Item = u8>, now: Millis) -> Result<usize> {
+        let pending = stream::iter(prefixes).map(|prefix| self.expire_prefix(prefix, now)).buffer_unordered(8);
+        tokio::pin!(pending);
+        let mut expired = 0;
+        let mut failure = None;
+        while let Some(result) = pending.next().await {
+            match result {
+                Ok(count) => expired += count,
+                Err(error) => { failure.get_or_insert(error); }
+            }
+        }
+        failure.map_or(Ok(expired), Err)
+    }
+
+    pub(crate) async fn run_expiry(
+        &self, membership: &Membership, node: &rtdb_store::directory::NodeId, cancellation: CancellationToken,
+    ) {
         loop {
             tokio::select! {
                 () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(every) => {}
+                () = tokio::time::sleep(EXPIRE_EVERY) => {}
             }
-            if let Err(error) = self.expire_due(self.clock.unix_millis()).await {
-                tracing::warn!(target: "rtdb_multi::lifecycle", code = %error.code, "Retry records did not expire; the next pass tries again");
+            let now = self.clock.unix_millis();
+            let Some(snapshot) = membership.pool(&self.retry_pool) else { continue; };
+            let prefixes = retry_prefixes(&self.retry_pool, &snapshot, node, now);
+            let result = tokio::select! {
+                () = cancellation.cancelled() => return,
+                result = self.expire_due(prefixes, now) => result,
+            };
+            if let Err(error) = result {
+                tracing::warn!(target: "rtdb_multi::lifecycle", code = %error.code, "Retry expiry did not finish; the next pass tries again");
             }
         }
     }
+
+}
+
+fn retry_prefixes(pool: &Pool, snapshot: &PoolSnapshot, node: &rtdb_store::directory::NodeId, now: Millis) -> Vec<u8> {
+    (0..=u8::MAX).filter(|prefix| snapshot.ranks_first(node, &format!("due/{pool}/retry-v3/{prefix:02x}"), now)).collect()
 }
 
 #[async_trait::async_trait]
@@ -1558,71 +1540,29 @@ impl LifecycleBackend for ControlLifecycle {
     }
 }
 
-/// The node's end: a `LifecycleBackend` for one authenticated principal that forwards each request to the control
-/// process at `control` as `peer::Request::Lifecycle`. A Flight router serves the lifecycle verbs with
-/// `rtdb_adapter_server::protocol::lifecycle_exchange(relay.bind(principal), first, requests)`.
-#[derive(Clone)]
-pub struct LifecycleRelay {
-    dialer: Dialer,
-    control: String,
+/// Binds authenticated Flight callers to the lifecycle API of this node's pool.
+pub struct PoolLifecycle {
+    pub(crate) api: Arc<LifecycleApi>,
+    pub(crate) pool: Pool,
 }
 
-/// A [`LifecycleRelay`] bound to one principal.
-pub struct BoundRelay {
-    relay: LifecycleRelay,
-    principal: String,
-}
-
-impl LifecycleRelay {
-    pub fn new(dialer: Dialer, control: impl Into<String>) -> Self { Self { dialer, control: control.into() } }
-
-    pub fn bind(&self, principal: impl Into<String>) -> BoundRelay { BoundRelay { relay: self.clone(), principal: principal.into() } }
-}
-
-impl std::fmt::Debug for LifecycleRelay {
+impl std::fmt::Debug for PoolLifecycle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("LifecycleRelay").field("control", &self.control).finish_non_exhaustive()
+        formatter.debug_struct("PoolLifecycle").field("pool", &self.pool).finish_non_exhaustive()
     }
 }
 
-/// The node's Flight route for the lifecycle verbs: each call is relayed under the authenticated principal's user id.
-impl rtdb_adapter_server::AdapterLifecycleRoute for LifecycleRelay {
+impl rtdb_adapter_server::AdapterLifecycleRoute for PoolLifecycle {
     fn bind(&self, principal: &rtdb_session::auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
         let user = principal.user_id().filter(|user| !user.is_empty())?;
-        Some(Box::new(LifecycleRelay::bind(self, user)))
+        Some(Box::new(self.api.bind_for(Caller::Pool(self.pool.clone()), user)))
     }
 }
 
-impl LifecycleRelay {
-    /// One `verb` call to the control process for `principal`, `request` encoded.
-    async fn relay(&self, principal: &str, verb: Verb, request: &[u8]) -> Reply<Done> {
-        let call = LifecycleCall { principal: principal.to_owned(), verb, request: hex(request) };
-        match self.dialer.request(&self.control, &peer::Request::Lifecycle(call)).await {
-            Ok((Answer::Lifecycle(reply), _, answered)) if answered.scope.is_control() => {
-                unhex(&reply).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()))
-            }
-            Ok((Answer::Refused { code, .. }, _, _)) => {
-                tracing::debug!(target: "rtdb_multi::lifecycle", %code, "The control process refused a lifecycle call");
-                Err(unavailable())
-            }
-            _ => Err(unavailable()),
-        }
-    }
-}
-
-impl BoundRelay {
-    async fn call(&self, request: Request) -> Reply<Done> {
-        self.relay.relay(&self.principal, request.verb(), &request.encode()).await
-    }
-}
-
-/// The node's end of `rtdb.admin.v1` CreateDeployment and DeleteDeployment, which the host's
-/// `DeploymentAdminAuthority` or the caller's workload grant admitted: relayed to the control process, which keys
-/// them under [`ADMIN_PRINCIPAL`].
 #[async_trait::async_trait]
-impl rtdb_native_api::deployment::DeploymentLifecycle for LifecycleRelay {
+impl rtdb_native_api::deployment::DeploymentLifecycle for PoolLifecycle {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
-        match self.relay(ADMIN_PRINCIPAL, Verb::CreateDeployment, &request.encode_to_vec()).await {
+        match self.api.create_deployment(&Caller::Pool(self.pool.clone()), &request).await {
             Ok(Done::Created(created)) => deployment(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
@@ -1630,7 +1570,7 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for LifecycleRelay {
     }
 
     async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> Result<admin::ErasureProof> {
-        match self.relay(ADMIN_PRINCIPAL, Verb::DeleteDeployment, &request.encode_to_vec()).await {
+        match self.api.delete_deployment(&Caller::Pool(self.pool.clone()), &request).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.deployment, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),
@@ -1641,7 +1581,7 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for LifecycleRelay {
 /// The `Deployment` a create answers: the database it created, which is the request's id when it named one.
 fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) -> Result<admin::Deployment> {
     if request.database_id.as_deref().is_some_and(|id| id != created.database_id.as_ref()) {
-        return Err(Anomaly::fault("rtdb.multi/database-id", "The control process created another database than the id asked"));
+        return Err(Anomaly::fault("rtdb.multi/database-id", "The pool created another database than the id asked"));
     }
     let scope = created.scope.ok_or_else(|| Anomaly::fault("rtdb.multi/create-scope", "The created deployment has no serving scope"))?;
     let reference = scope.r#ref.ok_or_else(|| Anomaly::fault("rtdb.multi/create-scope", "The created deployment has no scope reference"))?;
@@ -1667,62 +1607,8 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::KeyConflict(_) => Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED, "The database id was asked for another deployment"),
         Reason::Gone(_) => Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/deployment-gone", "The deployment, or the database its id names, no longer exists"),
         Reason::Forbidden(_) => Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/deployment-forbidden", "The database id is another deployment's, or the deployment is in a pool this node may not administer"),
-        Reason::Unsupported(unsupported) => Anomaly::incorrect(unsupported.feature.clone(), format!("The control process refused {}", unsupported.feature)),
-        _ => Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/admin-unavailable", "The control process did not decide the request; retry"),
-    }
-}
-
-#[async_trait::async_trait]
-impl LifecycleBackend for BoundRelay {
-    async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
-        match self.call(Request::Create(request)).await? { Done::Created(created) => Ok(created), _ => Err(unavailable()) }
-    }
-
-    async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
-        match self.call(Request::Drop(request)).await? { Done::Dropped(dropped) => Ok(dropped), _ => Err(unavailable()) }
-    }
-
-    async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
-        match self.call(Request::Fork(request)).await? { Done::Forked(forked) => Ok(forked), _ => Err(unavailable()) }
-    }
-
-    async fn attach(&self, request: proto::AttachRequest) -> Reply<proto::Created> {
-        match self.call(Request::Attach(request)).await? {
-            Done::Created(created) => Ok(created),
-            _ => Err(unavailable()),
-        }
-    }
-
-    async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
-        match self.call(Request::Restore(request)).await? { Done::Restored(done) => Ok(done), _ => Err(unavailable()) }
-    }
-
-    async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
-        match self.call(Request::BindSource(request)).await? { Done::SourceBound(bound) => Ok(bound), _ => Err(unavailable()) }
-    }
-
-    async fn edit_deadline(&self, request: proto::EditDeadlineRequest) -> Reply<proto::DeadlineEdited> {
-        match self.call(Request::EditDeadline(request)).await? { Done::DeadlineEdited(edited) => Ok(edited), _ => Err(unavailable()) }
-    }
-
-    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
-        match self.call(Request::UnbindSource(request)).await? { Done::SourceUnbound(unbound) => Ok(unbound), _ => Err(unavailable()) }
-    }
-
-    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
-        match self.call(Request::SealTerminal(request)).await? { Done::TerminalSealed(sealed) => Ok(sealed), _ => Err(unavailable()) }
-    }
-
-    async fn suspend(&self, request: proto::SuspendRequest) -> Reply<proto::SuspensionReceipt> {
-        match self.call(Request::Suspend(request)).await? { Done::Suspended(receipt) => Ok(receipt), _ => Err(unavailable()) }
-    }
-
-    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Reply<SuspensionRead> {
-        match self.call(Request::ReadSuspension(request)).await? { Done::SuspensionRead(read) => Ok(read), _ => Err(unavailable()) }
-    }
-
-    async fn resume(&self, request: proto::ResumeRequest) -> Reply<proto::ResumptionReceipt> {
-        match self.call(Request::Resume(request)).await? { Done::Resumed(receipt) => Ok(receipt), _ => Err(unavailable()) }
+        Reason::Unsupported(unsupported) => Anomaly::incorrect(unsupported.feature.clone(), format!("The pool refused {}", unsupported.feature)),
+        _ => Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/admin-unavailable", "The pool did not decide the request; retry"),
     }
 }
 
@@ -2160,7 +2046,6 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
 }
 
-fn not_hex() -> Anomaly { Anomaly::incorrect("rtdb.multi/lifecycle-request", "A lifecycle call's request is not hex") }
 
 #[cfg(test)]
 mod tests {

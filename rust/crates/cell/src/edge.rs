@@ -5,8 +5,7 @@
 //! costs a redirect, never safety: the node re-reads the head and answers [`Outcome::Redirect`] with the writer's key,
 //! or [`Outcome::Elsewhere`] with the pool, and the edge follows it ([`Edge::follow`]).
 //!
-//! Only the control plane writes `route/` ([`Control`]), the name's [`Tier`] included; ingress holds read grants on
-//! `route/`, `name/` and `member/` only.
+//! Pool nodes record lifecycle routes. Operators can repair, move or change the tier of a route.
 
 use std::{sync::Arc, time::Duration};
 
@@ -179,7 +178,7 @@ pub trait PoolSide: Send + Sync {
     fn pool(&self) -> &Pool;
     /// In `A`: flush as a park does, then `End{root, successor: to}`.
     fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
-    /// In `B`: adopt the head from `A`'s `End` and bind the name.
+    /// In `B`: adopt the head, bind the name and move the route.
     fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome>;
     /// In `A`, after the route moved: `Bound{db} → Moved{to}`.
     fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome>;
@@ -191,7 +190,7 @@ impl PoolSide for CellLifecycle {
     fn move_out<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { Box::pin(CellLifecycle::move_out(self, name, to)) }
 
     fn adopt_moved<'a>(&'a self, name: &'a str, from: &'a Pool, db: Db) -> Fut<'a, Outcome> {
-        Box::pin(CellLifecycle::adopt_moved(self, name, from, db))
+        Box::pin(CellLifecycle::adopt_routed(self, name, from, db))
     }
 
     fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { Box::pin(CellLifecycle::mark_moved(self, name, to)) }
@@ -230,7 +229,7 @@ impl WindowSide for CellLifecycle {
     }
 }
 
-/// The control plane: the only writer of `route/` (the `control` role).
+/// Conditional route operations and cross-pool coordination.
 pub struct Control {
     pub registers: Registers,
     pub cell: Cell,
@@ -238,8 +237,7 @@ pub struct Control {
 
 impl Control {
     /// Routes a new name to `pool`. Create-only, so two creates of one name race on `route/` too. A route left by a
-    /// name that no longer binds anything in its pool (dropped, or never bound) is CASed to `pool`; a route whose pool
-    /// still binds the name, or is moving it, refuses `name-taken`.
+    /// name dropped in its previous pool can be CASed to `pool`. An unfinished create retains its claim in that pool.
     ///
     /// The route carries `tier`; a retry with the same pool and tier finds its own route and goes on. A route to the
     /// same pool with another tier is rewritten only while the name binds nothing there.
@@ -255,6 +253,7 @@ impl Control {
                     return Err(taken(format!("is bound in {pool} as {}", route.value.tier).as_str()));
                 }
                 Some(NameRecord::Bound { .. } | NameRecord::Moved { .. }) => return Err(taken("routes to another pool")),
+                None if route.value.pool != *pool => return Err(taken("is being bound in another pool")),
                 Some(NameRecord::Dropped { .. }) | None => {}
             }
         }
@@ -346,8 +345,9 @@ impl Control {
             Outcome::Done => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name}: the old pool answered {other:?}"))),
         }
-        b.adopt_moved(name, a.pool(), db).await?;
-        self.move_route(name, a.pool(), b.pool()).await?;
+        if b.adopt_moved(name, a.pool(), db).await? != Outcome::Done {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name}: the destination did not adopt the database")));
+        }
         a.mark_moved(name, b.pool()).await?;
         Ok(())
     }

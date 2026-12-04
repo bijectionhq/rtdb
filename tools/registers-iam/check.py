@@ -22,7 +22,7 @@ SCOPES = {
 }
 GRANT = re.compile(rf"({KIND})/\$\{{([^}}]+)\}}/(.*)")
 DENIED_RESOURCE = re.compile(rf"\$\{{local\.multi_registers_arn\}}/({KIND})/\*")
-LAYOUT_PREFIXES = {"name": "v2/", "route": "v2/"}
+LAYOUT_PREFIXES = {"name": "v2/", "route": "v2/", "retry": "v3/"}
 CONDITIONAL = re.compile(r"\b(?:CAS|create[- ]only|If-Match|If-None-Match)\b", re.I)
 OVERWRITE_OR_DELETE = re.compile(r"\b(?:overwrite|delete[- ]only)\b", re.I)
 

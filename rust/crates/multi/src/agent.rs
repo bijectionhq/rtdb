@@ -305,6 +305,58 @@ pub struct Agent {
     exit: CancellationToken,
 }
 
+/// Executes lifecycle acts on this node and follows the current writer inside its pool.
+pub(crate) struct PoolActs {
+    pub(crate) agent: OnceLock<Weak<Agent>>,
+    dialer: Dialer,
+}
+
+impl PoolActs {
+    pub(crate) fn new(identity: &NodeIdentity, clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
+        Ok(Self {
+            agent: OnceLock::new(),
+            dialer: Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::new(clock))?,
+        })
+    }
+
+    fn agent(&self, pool: &Pool) -> Result<Arc<Agent>> {
+        let agent = self.agent.get().and_then(Weak::upgrade)
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "The pool node is not serving yet"))?;
+        if agent.pool() != pool {
+            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", format!("This node cannot act in {pool}")));
+        }
+        Ok(agent)
+    }
+}
+
+impl crate::lifecycle_api::Acts for PoolActs {
+    fn act<'a>(&'a self, pool: &'a Pool, _db: Option<Db>, act: &'a rtdb_cell::wire::Act) -> Fut<'a, rtdb_cell::wire::Acted> {
+        Box::pin(async move {
+            let agent = self.agent(pool)?;
+            let mut answer = rtdb_cell::wire::run(agent.cell(), act.clone()).await?;
+            for _ in 0..3 {
+                let Outcome::Redirect { writer } = answer.outcome.outcome()? else { return Ok(answer); };
+                let addr = agent.node_of(writer).await.and_then(|member| member.addr)
+                    .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-unlisted", "The writing member has no address"))?;
+                let (reply, _, peer) = self.dialer.request(&addr, &Request::Act(act.clone())).await?;
+                if peer.scope.pool() != pool.as_str() || peer.key != writer {
+                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-moving", "The writer address changed; retry"));
+                }
+                answer = match reply {
+                    Answer::Acted(answer) => answer,
+                    Answer::Refused { code, message } => return Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+                    _ => return Err(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
+                };
+            }
+            Ok(answer)
+        })
+    }
+
+    fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>> {
+        Box::pin(async move { Ok(self.agent(pool)?.node_of(writer).await) })
+    }
+}
+
 pub struct AgentParts {
     pub clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,

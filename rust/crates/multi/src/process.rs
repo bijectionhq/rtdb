@@ -24,7 +24,8 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::agent::{Agent, AgentOptions, AgentParts};
+use crate::agent::{Agent, AgentOptions, AgentParts, PoolActs};
+use crate::lifecycle_api::{LifecycleApi, LifecycleOptions, PoolLifecycle};
 use rtdb_cell::edge::Edge;
 use rtdb_edge::front::{FlightIngress, Front, Holdings};
 use rtdb_edge::ingress::{Ingress, IngressOptions};
@@ -106,12 +107,14 @@ pub struct NodeSettings {
     /// The source kinds the node's writers ingest from, by binding kind.
     pub sources: SourceFactories,
     pub agent: AgentOptions,
+    pub lifecycle_tier: rtdb_store::directory::registers::route::Tier,
 }
 
 /// A running node. Dropping it does not stop it; call `shutdown` (drain, then stop) or `kill`.
 pub struct RunningNode {
     pub server: ServerHandle,
     pub agent: Arc<Agent>,
+    pub lifecycle: Arc<PoolLifecycle>,
     pub peer_address: SocketAddr,
     pub client_address: SocketAddr,
     cancellation: CancellationToken,
@@ -179,6 +182,18 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let memory = Arc::clone(&settings.memory);
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
     let membership = Arc::new(rtdb_cell::membership::Membership::default());
+    let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, settings.runtime_clock)?);
+    let lifecycle = Arc::new(PoolLifecycle {
+        pool: pool.clone(),
+        api: LifecycleApi::new(
+            settings.registers.clone(), rtdb_store::directory::Cell::new(settings.identity.scope().cell.to_string()),
+            lifecycle_acts.clone(),
+            LifecycleOptions { pool: Some(pool.clone()), tier: settings.lifecycle_tier,
+                armed_by: settings.identity.node().to_string(), ..LifecycleOptions::default() },
+            settings.runtime_clock,
+        ),
+    });
+    settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(crate::handoff::HandToSuccessor::new(
         &settings.identity, Arc::clone(&membership), settings.runtime_clock,
     )?));
@@ -196,7 +211,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.heads.attach_pool_watch(pool.clone(), settings.runtime_clock);
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
-            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, membership,
+            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, Arc::clone(&membership),
         ))
     }.await;
     let databases = match opened {
@@ -237,13 +252,21 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
+    let _ = lifecycle_acts.agent.set(Arc::downgrade(&agent));
+    let expiry = Arc::clone(&lifecycle.api);
+    let expiry_member = rtdb_store::directory::NodeId::new(settings.identity.node().to_string());
+    let expiry_cancel = cancellation.clone();
+    tasks.spawn(async move {
+        expiry.run_expiry(&membership, &expiry_member, expiry_cancel).await;
+        Ok(())
+    });
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight });
     tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
-    Ok(RunningNode { server, agent, peer_address, client_address, cancellation, tasks })
+    Ok(RunningNode { server, agent, lifecycle, peer_address, client_address, cancellation, tasks })
 }
 
 impl RunningNode {

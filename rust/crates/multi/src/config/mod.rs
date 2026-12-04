@@ -159,8 +159,7 @@ impl NodeConfiguration {
         self
     }
 
-    /// Serves the adapter's lifecycle verbs on the ordinary Flight listener through `route`, which relays them to the
-    /// control plane.
+    /// Mounts the pool's lifecycle route on the ordinary Flight listener.
     #[cfg(feature = "multi")]
     pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<dyn rtdb_adapter_server::AdapterLifecycleRoute>) -> Self {
         self.adapter_lifecycle = Some(route);

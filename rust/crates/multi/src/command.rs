@@ -9,7 +9,6 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
 use rtdb_log::keeper::{Scale, Zones};
-use rtdb_cell::peer::Dialer;
 use rtdb_cell::zone_peers;
 use rtdb_store::directory::{ConditionalStore, Registers};
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
@@ -21,7 +20,6 @@ use tokio_rustls::rustls;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{AgentOptions, admission::AdmissionOptions};
-use crate::lifecycle_api::LifecycleRelay;
 use crate::process::{self, NodeSettings, RunningNode};
 
 pub const HELP: &str = "RTDB cell processes\n\n\
@@ -32,12 +30,12 @@ Usage: rtdb-multi --build-info\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--node-buckets N] [--witness-reuse-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--peer-cache-port PORT] [--control ADDR] [--local [--ready-file FILE] [--parent-stdin]]\n\
+                  [--peer-cache-port PORT] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT] [--local]\n\
        rtdb-multi ingress --cell CELL --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
                   [--k N] [--max-connections N] [--max-connections-per-pool N] [--shutdown-grace SECONDS]\n\
-       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
+       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb-multi drain IDENTITY --node ADDR\n\
@@ -58,9 +56,7 @@ resolve or restore_points; see `admin::Request`.\n\
 source-credential stores the file's credential in the key home of the configuration's storage domain as NAME, the name a\n\
 source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
 write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
-The control process also serves the adapter's lifecycle actions for nodes, each only for its own pool: a node's\n\
-create places its database in that pool, and an operator's in --lifecycle-pool (without one, refused), at\n\
---lifecycle-tier (free or standard, default standard).\n\
+A node serves adapter lifecycle requests for its own pool and creates at --lifecycle-tier (free or standard, default standard).\n\
 A node terminates client TLS on --client-port (default 6432, on the IP of --peer) with the cell's client certificate\n\
 (--tls-certificate, --tls-private-key: a SAN per pool hostname or a wildcard for the cell). The edge (`ingress`) holds\n\
 no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to a node's --client-port\n\
@@ -74,8 +70,6 @@ const IDENTITY_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "priva
 pub struct StartedNode {
     pub running: RunningNode,
     pub registers: Registers,
-    /// The control process's lifecycle verbs, sent under this node's certificate (`--control`).
-    pub lifecycle: Option<LifecycleRelay>,
     _renewal: Option<rtdb_identity::Renewal>,
 }
 
@@ -113,14 +107,10 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         let logs = Arc::clone(&logs);
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
     }
-    // The adapter's lifecycle verbs on the node's Flight listener, relayed to the control process under the caller.
-    let lifecycle = match arguments.optional("control") {
-        Some(control) => Some(LifecycleRelay::new(Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::new(runtime_clock))?, control)),
-        None => None,
-    };
-    let configuration = match &lifecycle {
-        Some(relay) => configuration.with_adapter_lifecycle(Arc::new(relay.clone())),
-        None => configuration,
+    let lifecycle_tier = match arguments.optional("lifecycle-tier") {
+        None | Some("standard") => rtdb_store::directory::registers::route::Tier::Standard,
+        Some("free") => rtdb_store::directory::registers::route::Tier::Free,
+        Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
     };
     let heads = crate::heads::NodeHeads::new(
         registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
@@ -167,9 +157,9 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
         sources,
-        agent,
+        agent, lifecycle_tier,
     }).await?;
-    Ok(StartedNode { running, registers, lifecycle, _renewal: renewal })
+    Ok(StartedNode { running, registers, _renewal: renewal })
 }
 
 /// `--peer-cache-port`, else `zone_peers::PEER_CACHE_PORT`.
@@ -290,7 +280,6 @@ pub fn local_process_arguments(arguments: &Arguments, bind_flag: &str) -> Result
         return Err(usage("--local requires absolute file registers and a pre-issued local identity".into()));
     }
     if !arguments.address(bind_flag)?.ip().is_loopback() || arguments.present("advertise-host")
-        || arguments.optional("control").is_some_and(|address| !address.parse::<SocketAddr>().is_ok_and(|addr| addr.ip().is_loopback()))
     {
         return Err(usage("--local requires loopback addresses".into()));
     }
@@ -312,14 +301,14 @@ impl Arguments {
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
                 "zones", "node-buckets", "witness-reuse-ms",
-                "tls-certificate", "tls-private-key", "client-port", "control", "local", "ready-file", "parent-stdin",
+                "tls-certificate", "tls-private-key", "client-port", "lifecycle-tier", "local", "ready-file", "parent-stdin",
             ],
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port", "local"],
             "ingress" => &[
                 "cell", "registers", "listen", "flight-listen", "node-client-port", "k", "max-connections",
                 "max-connections-per-pool", "shutdown-grace",
             ],
-            "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier", "local", "ready-file", "parent-stdin"],
+            "control" => &["registers", "listen", "local", "ready-file", "parent-stdin"],
             "admin" => &["control", "request"],
             "move" => &["node", "db-id", "to"],
             "drain" => &["node"],
@@ -393,12 +382,8 @@ mod tests {
         }
 
         assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "127.0.0.1:8000"]).is_ok());
-        assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "127.0.0.1:8000",
-            "--control", "127.0.0.1:8001"]).is_ok());
         assert!(check(&["--local", "--registers", "s3://registers", "--peer", "127.0.0.1:8000"]).is_err());
         assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "0.0.0.0:8000"]).is_err());
-        assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "127.0.0.1:8000",
-            "--control", "192.0.2.1:8001"]).is_err());
     }
 
     #[test]

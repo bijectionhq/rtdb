@@ -79,6 +79,13 @@ class CheckTests(unittest.TestCase):
         policy = POLICY.replace('["name"]', '[] # "name/${unit.pool}/v2/"')
         self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["name/<pool>/v2/ has no IAM grant"])
 
+    def test_old_route_prefix_cannot_grant_hashed_routes(self):
+        policy = POLICY.replace('"route/${local.multi_config.cell}/v2/"', '"route/${local.multi_config.cell}/"')
+        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), [
+            "route/<cell>/v2/ has no IAM grant",
+            "route/ must grant only its versioned hash layout",
+        ])
+
     def test_a_grant_without_a_register(self):
         policy = POLICY.replace('"masking-mark/${local.multi_domain}/"', '"masking-mark/${local.multi_domain}/", "extra/${unit.pool}/"')
         self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["extra/ has an IAM grant but no registers.rs table row"])

@@ -31,6 +31,13 @@ impl CellLifecycle {
     /// [`CellLifecycle::create_as`]: a repeat finds the child its earlier attempt made and binds it, rather than fork
     /// again.
     pub async fn fork_as(&self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>) -> Result<Outcome> {
+        self.fork_routed_as(parent, child, from, window, planned, None).await
+    }
+
+    pub(crate) async fn fork_routed_as(
+        &self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>,
+        tier: Option<rtdb_store::directory::registers::route::Tier>,
+    ) -> Result<Outcome> {
         rtdb_types::lineage::validate_deployment_name(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
         let (parent_db, _) = match self.bound(parent).await? {
@@ -48,6 +55,7 @@ impl CellLifecycle {
         // by the `fork_edge` timer that attempt armed.
         if planned.is_some() && let Some(existing) = self.head(db).await? {
             let existing = unended(child, existing)?;
+            if let Some(tier) = tier { self.reserve_route(child, tier).await?; }
             self.bind(child, db).await?;
             if decide::ended_before_bind(self.head(db).await?.as_ref(), existing.version) {
                 self.unbind(child, db).await?;
@@ -75,7 +83,10 @@ impl CellLifecycle {
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
-        let settled = self.settle_child(child, db, point).await;
+        let settled = async {
+            if let Some(tier) = tier { self.reserve_route(child, tier).await?; }
+            self.settle_child(child, db, point).await
+        }.await;
         match self.storage.close_fork_edge(parent_db, db).await {
             Ok(()) => self.clear(&edge).await,
             Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open until its timer"),
@@ -174,10 +185,11 @@ impl CellLifecycle {
         Ok(Outcome::Created { db: child })
     }
 
-    pub async fn attach_fork(&self, name: &str, db: Db) -> Result<Outcome> {
+    pub(crate) async fn attach_fork(&self, name: &str, db: Db, tier: rtdb_store::directory::registers::route::Tier) -> Result<Outcome> {
         let _turn = self.hold_turn(db).await;
         let current = self.head(db).await?.ok_or_else(|| unknown(name))?;
         let current = unended(name, current)?;
+        self.reserve_route(name, tier).await?;
         self.bind(name, db).await?;
         if decide::ended_before_bind(self.head(db).await?.as_ref(), current.version) {
             self.unbind(name, db).await?;

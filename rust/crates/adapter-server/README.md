@@ -185,7 +185,8 @@ The router registers Handoff with `handoff_exchange` and a `HandoffBackend`; `rt
 `rtdb_adapter_server::NodeSubmit` resolves each submission as one adapter operation in the database's ordered transaction pipeline, and `rtdb_adapter_server::NodeRead` seeks every requested range by key at one admitted cut, reading only the pages whose key bounds meet it until its page holds its limit, with the read's plaintext view as its delivery fence, the digest of the frame committed at the cut as its evidence, and each row's write position, with the ancestor's database id for a row a fork inherited, as its origin.
 The router registers Changes with `changes_exchange` and a `ChangesBackend`; `rtdb_adapter_server::NodeChanges` reads the requested ranges' touches after the cursor at the head, selects them with `select_changes`, and returns a restore's marker for a cursor inside its undone interval.
 The server registers Read, Submit, Changes, Handoff, Erase and Hold in production.
-The node's Flight router serves the lifecycle verbs with `lifecycle_exchange` over the `AdapterLifecycleRoute` hook, which `rtdb-multi node --control ADDR` installs as a `LifecycleRelay` bound to the authenticated principal; the relay forwards each request to the control process, which authorizes and acts.
+The node's Flight router binds lifecycle exchanges to the authenticated principal and executes them in its own pool.
+Writer redirects stay within the pool.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The binding carries the database id, the log database id and the writer epoch; the backend must check the log and epoch at ordered append and return a typed fence after a handoff supersedes the binding.

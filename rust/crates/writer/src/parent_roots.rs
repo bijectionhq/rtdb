@@ -89,7 +89,9 @@ impl ParentRoots {
     }
 
     fn insert(&self, parent: DbRef, digest: Digest32, root: FetchedRoot) {
-        let weight = root.bytes.len().saturating_add(1024);
+        let mut basis = Vec::new();
+        root.basis.put(&mut basis);
+        let weight = root.bytes.len().saturating_add(basis.len()).saturating_add(1024);
         self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert((parent, digest), root, weight);
     }
 
@@ -215,7 +217,7 @@ mod tests {
 
     #[test]
     fn parent_root_eviction_uses_byte_weight_and_recency() {
-        let roots = ParentRoots { cached: Mutex::new(Lru::new(2056)), ..ParentRoots::cached() };
+        let roots = ParentRoots { cached: Mutex::new(Lru::new(2060)), ..ParentRoots::cached() };
         for contents in [b"one", b"two"] {
             let root = FetchedRoot {
                 bytes: Bytes::from_static(contents), db: parent(), through: logkeeper_contract::Lsn(0),

@@ -99,6 +99,16 @@ impl ConditionalStore for S3Store {
             .map_err(|error| failed("DeleteObject", error, false))
     }
 
+    async fn delete_version(&self, key: &str, tag: &Tag) -> Result<bool> {
+        check_key(key)?;
+        match self.client.delete_object().bucket(&self.bucket).key(self.path(key)).if_match(&tag.0).send().await {
+            Ok(_) => Ok(true),
+            Err(error) if status(&error) == Some(404) => Ok(true),
+            Err(error) if matches!(status(&error), Some(409 | 412)) => Ok(false),
+            Err(error) => Err(failed("DeleteObject", error, true)),
+        }
+    }
+
     async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         let mut keys = Vec::new();
         let mut token: Option<String> = None;

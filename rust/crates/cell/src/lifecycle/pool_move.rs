@@ -85,7 +85,14 @@ impl CellLifecycle {
         Ok(Outcome::Done)
     }
 
-    /// Pool move, in `A` (step 6, hygiene, after the control plane moved the route): `Bound{db} → Moved{B}`.
+    pub(crate) async fn adopt_routed(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
+        self.adopt_moved(name, from, db).await?;
+        super::super::edge::Control { registers: self.registers.clone(), cell: self.cell().clone() }
+            .move_route(name, from, self.pool()).await?;
+        Ok(Outcome::Done)
+    }
+
+    /// Pool move, in `A` (step 6, hygiene, after the destination moved the route): `Bound{db} → Moved{B}`.
     pub async fn mark_moved(&self, name: &str, to: &Pool) -> Result<Outcome> {
         if let Some(observed) = self.registers.names().name(&self.options.pool, name).await?
             && matches!(observed.value, NameRecord::Bound { .. })

@@ -1,10 +1,9 @@
 //! A node of a cell inside a host process, serving the host one database by name.
 //!
 //! The host gives the node the arguments of `rtdb-multi node` and the database's name. The node joins its cell as any
-//! node does (`command::start_node`), so the host needs the cell's registers, its Logkeeper deployment and, to create a
-//! database, its control process (`--control`): there is no single-process cell. The node attaches the database the
-//! name binds in its pool, creating it first through the control process when none does, and keeps it in use while it
-//! is attached, so it is never parked under the host's sessions. Another node taking the database over ends the
+//! node does (`command::start_node`), so the host needs the cell's registers and its Logkeeper deployment.
+//! The node creates the database in its own pool when the name is unbound and keeps it in use while attached.
+//! Another node taking the database over ends the
 //! attachment; the host opens it again.
 
 use rtdb_cell::peer::{Verdict, catalog_name};
@@ -21,8 +20,6 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use crate::agent::InUse;
 use crate::command::{Arguments, StartedNode, start_node};
 
-/// No database binds the name, and the node was started without the control process that would create one.
-pub const NO_CONTROL: &str = "rtdb.multi/embedded-no-control";
 /// The cell lets another node write the database.
 pub const NOT_SERVED: &str = "rtdb.multi/embedded-not-served";
 
@@ -95,16 +92,13 @@ async fn bound(registers: &Registers, pool: &Pool, name: &str) -> Result<Option<
     })
 }
 
-/// Creates `name` in the node's pool through the control process. A create another process won first answers the
+/// Creates `name` in the node's pool. A create another process won first answers the
 /// database it bound.
 async fn create(node: &StartedNode, name: &str) -> Result<LineageDbId> {
-    let lifecycle = node.lifecycle.as_ref().ok_or_else(|| Anomaly::incorrect(
-        NO_CONTROL, format!("No database binds {name}, and creating one needs the cell's control process (--control)"),
-    ))?;
     let request = admin::CreateDeploymentRequest { deployment: name.to_owned(), database_id: None };
-    match lifecycle.create_deployment(request).await {
+    match node.running.lifecycle.create_deployment(request).await {
         Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(LineageDbId)
-            .map_err(|_| Anomaly::fault("rtdb.multi/database-id", "The control process answered a malformed database id")),
+            .map_err(|_| Anomaly::fault("rtdb.multi/database-id", "The pool answered a malformed database id")),
         Err(error) if error.code == "rtdb/name-taken" => bound(&node.registers, node.running.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name")),
         Err(error) => Err(error),

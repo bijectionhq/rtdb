@@ -13,7 +13,7 @@ import org.apache.arrow.memory.BufferAllocator;
 
 /** The cell the binding tests' databases join.
  * {@code xtdb.native.cell} names a JSON file holding an array of {@code rtdb-multi node} argument arrays, one per node
- * identity the cell issued for the tests, each naming the cell's control process ({@code --control}).
+ * identity the cell issued for the tests.
  * Successive opens take the identities in turn, so a test holds at most as many databases open at once as the file has
  * identities.
  */

@@ -197,7 +197,7 @@ A certificate names `{node, cell, pool}` and never a role; there is no cell-wide
 - **Certificates.** Every certificate carries the node, cell and pool URIs, and the constant `urn:logkeeper:role:node` only because Logkeeper's keepers refuse a certificate without a role URI (`src/stream/transport.rs`).
   `Subject::from_uris` refuses any other role URI.
 - **Authorization.** `peer::admits` decides by pool: a takeover or handoff claim needs a peer of the receiver's own pool that the pool's member registers list as an unexpired node (`relay::NodeHandler`); operator requests and lifecycle acts need the `control` pool.
-  The control process confines a lifecycle request from a node to that node's pool (`lifecycle_api::Caller`).
+  A pool node follows lifecycle redirects only to a current member of its own pool.
   Jobs and the zone peer cache admit only certificates of the process's own pool (`admit_pool`).
 
 ### The issuance function and the cell CA
@@ -348,7 +348,7 @@ Authority is the head register's alone (IDEAL draft 4, SPEC r4 §3). Every lifec
 `rtdb_log::keeper::log::Log`, plus create-only and CAS writes on the registers around it. The control plane
 writes no seal of its own.
 
-**Registers** (`directory/src/registers.rs`, `store.rs`, `s3.rs`). `route/<cell>/<name>`, `name/<pool>/<name>`
+**Registers** (`directory/src/registers.rs`, `store.rs`, `s3.rs`). `route/<cell>/v2/<hh>/<name>`, `name/<pool>/v2/<hh>/<name>`
 (`Bound{db} | Dropped{db} | Moved{pool}`, no intent states, no fork depth), `member/<pool>/<ring>/<node>` and
 `due/<pool>/<hh>/<at>/<kind>/<id>`, on a `ConditionalStore`: `FileStore` for development, `S3Store` (feature `s3`)
 in production. Every put sends `If-None-Match: *` or `If-Match`. `SlowDown`/503 answers `Overloaded`, so callers
@@ -419,14 +419,14 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 
 **The control process** (`multi/src/control.rs`, `rtdb-multi control`, role `control`). It serves the admin API over
 the peer protocol (`rtdb-multi admin --control ADDR --request JSON`): `create`, `drop`, `fork`, `restore` with
-`keep_undone`, `move` (pool move), `declare_loss`, `route`, `set_history_window`, `set_tier` and `restore_points`. It writes only `route/` (`cell::edge::Control`); every
+`keep_undone`, `move` (pool move), `declare_loss`, `route`, `set_history_window`, `set_tier` and `restore_points`. It can repair a route, set its tier and record a declared loss. Every
 other step is a `cell::wire::Act` sent to a ranked node of the database's pool, which runs it on its own
 `CellLifecycle` under the pool's IAM grants and answers `Redirect` to the writer or `Elsewhere`. A declared loss is
 operator-only and carries termination evidence: at least two distinct segment keepers by id, the terminated
 instances, a statement and `confirmed`.
 
 **Readers moved onto the registers.**
-- Ingress resolves through `cell::edge::Edge` (`route/` → `name/` → ranked ring) and moves a redirect target to the
+- The pool edge ranks TLS targets by pool SNI from its membership snapshot. Name routing follows the route and name rows and moves a redirect target to the
   front of the cached ring.
 - Workers advertise `member/<pool>/` records with `role: worker`; writers dispatch jobs over them
   (`databases::MemberWorkers`). They take no slot of `rank`'s ring, so a pool with workers still yields `k` node
@@ -453,7 +453,7 @@ are back as acts.
 
 **The tier (O7), on the route.** Owner decision: a name's tier lives on its route record, which only the control
 process writes.
-- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_store::directory::registers::route::Tier`, `free` or `standard`), register
+- `route/<cell>/v2/<hh>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_store::directory::registers::route::Tier`, `free` or `standard`), register
   format 1. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
   predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
 - Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_fold::meta::MAX_HISTORY_WINDOW`) for
@@ -532,35 +532,17 @@ wired; `domain_storage` takes no `WitnessSource`.
 
 ### Draft 4: the adapter's lifecycle actions
 
-The client-facing adapter proto (`rtdb.adapter.v1`, `396a8616d8`) defines `create`, `drop`, `fork` and `restore` for
-the control plane, naming databases by their 16-byte id. They are served by the control process
-(`multi/src/lifecycle_api.rs`), not a node: only the control role may write `route/`, `named/` and `retry/`, and the
-control process already routes every act to a ranked node of the database's pool and follows `Redirect` to the writer.
-Clients never dial it. The node whose Flight server authenticated the client serves the exchange with
-`rtdb_adapter_server::protocol::lifecycle_exchange(relay.bind(principal), first, requests)` over a `LifecycleRelay`, which forwards
-each decoded request as `peer::Request::Lifecycle{principal, verb, request}` under the node's certificate (the node
-vouches for the principal, as ingress does for pgwire); the control process answers `Answer::Lifecycle` with the
-verb's reply. `peer::admits` takes it from `node` and `control` certificates.
+The Flight node binds the adapter lifecycle API to the authenticated principal and its own pool.
+It executes the act locally or follows an authenticated writer redirect within the pool.
+The node binding a name creates or compare-and-sets the route row.
+Creates use the node's `--lifecycle-tier` (default `standard`), and a named fork uses the parent tier unless the operator chooses another.
+The operator API coordinates cross-pool moves and declared losses, repairs routes, and sets tiers.
 
-| Action | Before the act | Act | Answer |
-| --- | --- | --- | --- |
-| `create{name, window_micros?}` | route `name → --lifecycle-pool, --lifecycle-tier` | `Create{window_secs, db}` | `Created{db}`, after `named/<db>` |
-| `drop{database_id}` | resolve the id | `Drop` | `Dropped` |
-| `fork{database_id, child_name, at}` | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, Cut{parent, at, time}}`, after `named/<child>` |
-| `restore{database_id, to_micros, keep_undone?}` | resolve the id; route the kept name at the tier | `Restore{keep_as, kept}` | `RestoreDone{ChangesRestored?, kept}`, after `named/<kept>` |
-
-- **Tier and window at birth.** A create is born at `--lifecycle-tier` (default `standard`) with the request's
-  window (whole seconds), else the tier's default; a fork and a kept fork take the parent's tier and window, capped by
-  it. There is no second window step. Without `--lifecycle-pool` a create is refused `Unsupported{create.pool}`.
 - **The fork's cut time.** After the fork, the node reads the parent's last batch at or below `at` (`CellLifecycle::cut_time`) and the act answers it beside the outcome; at position zero there is none.
   A batch at or below a fork's position stays, so a re-driven retry answers the same time.
-- **Ids to names.** `named/<cell>/<db> = {name, loss?, fork_decision?, succeeds?}` is a reverse index of `name/`: a hint, never
-  authority. The control process writes it only after `name/<pool>/<name>` binds the database (an adapter or admin
-  create, fork, kept fork, or declared-loss successor), and `name_database` writes nothing when the name does not bind
-  it; a record naming another name is repaired. Every reader confirms the hint: it follows `route/<cell>/<name>` to the pool and
-  reads `name/<pool>/<name>`, which must bind the id. A stale entry (a crash between the bind and the `named/` write,
-  a rebind, a drop) resolves to `Gone`, never to the name. A crash before the `named/` write is repaired by the retry's
-  re-drive, which finds the name bound and writes it.
+- **Ids to names.** A birth record under `named/<cell>/<db>` carries the name and tenant access for a reserved database.
+  Readers follow the route and confirm that the name currently binds the id.
+  A re-drive repairs a missing reverse index after a completed bind.
 - **A declared loss is recorded before it is sealed.** The control process drives it in two acts with a successor `D′` it plans (`lifecycle_api::declare_loss`, `Act::DeclareLost.step`).
   `Prepare` makes `D′` and answers the prefix it shares with `D`: the cut of `D′`'s birth root (`Storage::birth_cut`), a position and the system time of its last batch, none at position zero (`CellLifecycle::prepare_loss`).
   The control process writes `loss: {successor, surviving, stage: pending}` into `D`'s `named/` record and `succeeds: D` into `D′`'s, then `Seal` seals `D` lost to `D′` and moves the name (`CellLifecycle::seal_loss`).
@@ -580,22 +562,13 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
   `RestoreDone.restored`. A restore that undoes nothing (at or past the head's time) succeeds idempotently with
   `RestoreDone` and no marker.
 
-**Retry keys, per principal.** Before acting, a request arms `due/<cell>/retry/<hh>/<at>/<principal>.<key>` and then
-stores the create-only `retry/<cell>/<hh>/<principal digest>/<key>` (timer before decision): the hex SHA-256 of the
-verb and request (retry key aside), the planned database, and, once decided, the encoded reply. The same key and
-request answers the recorded reply, or re-drives an unfinished one with its planned database. Another request under
-the key is refused `rtdb.multi/retry-key-reused`, `KeyConflict` on the wire. Undecided replies (`Unavailable`,
-`Overloaded`, `Redirect`, `NotWriter`) are not recorded. The control process lists the 256 retry prefixes every
-5 minutes and deletes records whose timer is due, 24 hours after the request (`lifecycle_api::RETRY_FOR`): record
-first, then timer.
-
-**A fork's decision is kept.** A `Forked` reply is recorded with `kept: true` in the same CAS, once the child's `named/` record names the retry record (`fork_decision`); a pointer that cannot be written leaves the record unkept, so a kept record always has one.
-A fired timer leaves a kept record and deletes only itself, so the key answers the same `Forked` (child id and parent cut with its time) for the child's life.
-The child's drop, by the adapter or the admin API, deletes the record its `named/` names; the key then holds no decision, as an expired key holds none.
-A drop that stopped before deleting it is finished by any later drop of the id that finds it `Gone{DROPPED}` or `Gone{REBOUND}`, and by an admin drop of a name already `Dropped{db}` (`lifecycle_api::drop_named`).
-A lost child's decision moves to its successor when the loss is decided, and the successor's drop deletes it; a pool move keeps the id, so the record stays found.
-`ForkRequest.mode = REPLAY_ONLY` changes nothing: it answers the decision the key holds, `NoDecision` when it holds none, `KeyConflict` when it holds another request's, and `Unavailable` while an earlier attempt may still be deciding.
-The mode is not part of the request's digest; an unknown mode is refused `Unsupported{mode}`.
+**Retry keys, per pool and principal.** Before acting, a request arms `due/<pool>/retry-v3/<hh>/<at>/<principal>.<key>`.
+It then creates `retry/<pool>/v3/<hh>/<principal digest>/<key>` with the request digest and any planned database.
+A retry reads the stored reply or re-drives the same planned database.
+A different request using the same key is refused.
+Pool nodes rank each prefix from their membership snapshot and list only the prefixes they own.
+The runner conditionally deletes an expired ordinary receipt by tag and compare-and-sets an expired fork receipt to a durable refusal, after witnessing its expiry.
+It removes the timer after settling the record.
 
 **Outcomes.** `Created` is `Created`. `Redirect{writer}` is `Redirect{node, addr}` of the writer's member.
 `Elsewhere{pool}` is `Gone{MOVED, rescope.pool}`. A database whose `named/` record keeps a decided loss is `Gone{LOST,
@@ -621,7 +594,7 @@ The control role already reads `name/` and `member/` and writes `route/`. Nodes 
 **Open.**
 - The Flight router hook: `rtdb_flight_sql`'s adapter routes have no lifecycle entry yet. The node needs one that calls
   `lifecycle_exchange` over `LifecycleRelay::new(dialer, control_addr).bind(principal)`, and `rtdb-multi node` needs
-  the control process's address. Both are the storage session's (`flight-sql`, `server/src/runtime.rs`).
+  the pool's lifecycle route. Both are the storage session's (`flight-sql`, `server/src/runtime.rs`).
 - `ChangesRestored.cap_time_micros` is absent until storage's restore result exposes the cap's system time
   (`TODO(restore cap time)` in `agent.rs`).
 - A taken name answers `Forbidden` until `Refusal.name_taken = 38` is on main (`TODO(name_taken)`). A window past the

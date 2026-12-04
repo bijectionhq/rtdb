@@ -79,6 +79,11 @@ pub trait ConditionalStore: Send + Sync {
     /// Deletes `key`, unconditionally. Only a key's own writer deletes it: a member its own item, a timer runner a
     /// marker it fired. Deleting nothing succeeds.
     async fn delete(&self, key: &str) -> Result<()>;
+    /// Deletes the observed version, returning false if a different value holds the key.
+    async fn delete_version(&self, _key: &str, _tag: &Tag) -> Result<bool> {
+        Err(Anomaly::unsupported("rtdb.directory/delete-version", "The register store does not support conditional deletion"))
+    }
+
     /// Keys under `prefix` in lexical order, after `after` when given, at most `limit`.
     async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>>;
 }
@@ -245,6 +250,25 @@ impl ConditionalStore for FileStore {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(io(error)),
+            }),
+        }
+    }
+
+    async fn delete_version(&self, key: &str, tag: &Tag) -> Result<bool> {
+        check_key(key)?;
+        match &self.backend {
+            Backend::Memory(objects) => {
+                let mut objects = objects.lock();
+                if objects.get(key).is_some_and(|bytes| content_tag(bytes) != *tag) { return Ok(false); }
+                objects.remove(key);
+                Ok(true)
+            }
+            Backend::Directory { root } => Self::locked(root, || {
+                let path = root.join(key);
+                let Some(bytes) = Self::read_file(&path)? else { return Ok(true); };
+                if content_tag(&bytes) != *tag { return Ok(false); }
+                fs::remove_file(path).map_err(io)?;
+                Ok(true)
             }),
         }
     }

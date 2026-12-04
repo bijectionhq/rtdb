@@ -270,6 +270,21 @@ resource "aws_iam_role_policy" "multi" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_role_policy[each.value.role] })
 }
 
+resource "aws_iam_role_policy" "multi_node_retry_expiry" {
+  for_each = local.multi_node_units
+  name     = "rtdb-node-retry-expiry"
+  role     = aws_iam_role.multi[each.key].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "s3:DeleteObject"
+      Resource  = ["${local.multi_registers_arn}/retry/${each.value.pool}/v3/*"]
+      Condition = { Null = { "s3:if-match" = "false" } }
+    }]
+  })
+}
+
 # The node's removals: disposal of dropped databases and the domain's collection, scoped to the domain's data
 # objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings and custody keys
 # by an If-Match tombstone, never a delete. Two key-bucket deletes: disposing the last member of a fork family destroys

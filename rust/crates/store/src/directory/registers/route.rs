@@ -10,8 +10,7 @@ use super::{Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
 use crate::directory::{Cell, Pool};
 use crate::directory::store::{ConditionalStore, Put, Tag};
 
-/// `route/<cell>/v2/<hh>/<name>`: the pool a name lives in, and its tier. Written only by the control plane, read-only for
-/// nodes, cached by the edge.
+/// `route/<cell>/v2/<hh>/<name>`: the pool a name lives in, and its tier. Written by pool lifecycle acts and the operator API.
 ///
 /// Wire shape (format 2): `{"pool": "<pool>", "tier": "free" | "standard"}`. Every route is written with its tier,
 /// `Standard` included (a hard cutover: no reader that predates the field is kept). A route with no `tier` decodes as
@@ -85,7 +84,7 @@ impl RouteRegisters<'_> {
         read_at(self.store, &Self::route_key(cell, name)?, ROUTING_FORMAT).await
     }
 
-    /// The control plane's CAS on a route. Nodes hold no IAM grant to write `route/`.
+    /// Creates a route or replaces its exact observed version.
     pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<Put> {
         component("pool", record.pool.as_str())?;
         cas_at(self.store, &Self::route_key(cell, name)?, observed, record, ROUTING_FORMAT).await

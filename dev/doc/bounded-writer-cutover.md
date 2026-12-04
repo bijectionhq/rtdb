@@ -597,6 +597,7 @@ The register of formats:
 | 126 | Terminal register format 2 carries a cause including a split's ordered filtered children. Logkeeper format 17 carries the split end, and the head-change feed publishes it as kind 14. Readers refuse format 125 stores and terminal registers written with format 1. |
 | 127 | Hosted lineage keys use RLP1 envelopes carrying their birth cell and pool. The node wraps each family key locally under a key derived from that pool’s KEK. Its KEK lives in both key-home buckets under `lineage-kek/<cell>/<pool>`. Readers refuse the preceding KMS-wrapped lineage envelopes. |
 | 128 | Family birth records use format 2 and identify the founder directly. A materialized fork folds a depth of zero and closes its active edge. Readers refuse unframed family records and pre-cutover fold formats. |
+| 129 | Lifecycle retry receipts use format 3 under their pool and retry deadlines use the pool timer namespace. Readers refuse older receipt envelopes. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

@@ -107,28 +107,8 @@ pub enum Request {
     Act(crate::wire::Act),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
-    /// A node (vouching for the principal its Flight server authenticated) or an operator: one adapter lifecycle
-    /// request to the control process (`lifecycle_api`), confined to the sender's own pool unless it is the control
-    /// pool's.
-    Lifecycle(LifecycleCall),
     /// One adapter exchange relayed by a same-pool node with the certificate from its client TLS session.
     Adapter { client_certificate: Option<[u8; 32]>, client_addr: Option<std::net::SocketAddr> },
-}
-
-/// The verb of a [`LifecycleCall`]. `CreateDeployment` and `DeleteDeployment` carry an `rtdb.admin.v1` request and are
-/// answered with a `CreateReply` and a `DropReply`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Verb { Create, Drop, Fork, Attach, Restore, BindSource, UnbindSource, SealTerminal, Suspend, ReadSuspension, Resume, CreateDeployment, DeleteDeployment, EditDeadline }
-
-/// `Request::Lifecycle`: one lifecycle request, for `principal`, its protobuf in hex. Answered
-/// `Answer::Lifecycle` with the verb's reply (`CreateReply`, ...) in hex.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LifecycleCall {
-    pub principal: String,
-    pub verb: Verb,
-    pub request: String,
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -154,8 +134,6 @@ pub enum Answer {
     Done,
     Acted(crate::wire::Acted),
     Admin(crate::admin::Reply),
-    /// The lifecycle request's reply (`CreateReply`, ...), its protobuf in hex.
-    Lifecycle(String),
     AdapterReady,
     Refused { code: String, message: String },
 }
@@ -172,8 +150,9 @@ impl Answer {
 pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
-        Request::Move { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => peer.scope.is_control(),
-        Request::Lifecycle(_) => own.is_control(),
+        Request::Act(act) => !own.is_control() && (peer.scope.is_control()
+            || (peer.scope.same_pool(own) && act.follows_pool_writer())),
+        Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
 }
 
@@ -319,6 +298,19 @@ mod tests {
         let seal = Request::SealHandoff { db_id: LineageDbId(uuid::Uuid::from_u128(7)), handed: 3, last_writer: [0; 32] };
         assert!(!admits(&pool_b, &certified("pool-a"), &seal));
         assert!(!admits(&pool_b, &certified(CONTROL_POOL), &seal), "the control plane writes no database");
+    }
+
+    #[test]
+    fn only_same_pool_nodes_follow_a_lifecycle_redirect() {
+        let own = Scope::new("cell-a", "pool-b").unwrap();
+        let db = rtdb_store::directory::Db(uuid::Uuid::from_u128(7));
+        let request = Request::Act(crate::wire::Act::DropBound { name: "orders".into(), db,
+            origin: Default::default() });
+        assert!(admits(&own, &certified("pool-b"), &request));
+        assert!(!admits(&own, &certified("pool-a"), &request));
+        let repair = Request::Act(crate::wire::Act::DropQuarantined { name: "orders".into(), db });
+        assert!(!admits(&own, &certified("pool-b"), &repair));
+        assert!(admits(&own, &certified(CONTROL_POOL), &repair));
     }
 
     #[test]

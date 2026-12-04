@@ -5,7 +5,7 @@
 //! | --- | --- | --- | --- |
 //! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
 //! | `headfeed-state/<pool>/<range>` | The feed tail and an unfinished head transition | that pool's nodes | create-only, then CAS |
-//! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | the control plane | CAS (`If-None-Match` / `If-Match`) |
+//! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | pool nodes and operators | CAS (`If-None-Match` / `If-Match`) |
 //! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
 //! | `membership/<pool>/snapshot` | One versioned view of pool members | a node of that pool | CAS |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | overwrite its own key and delete on drain |
@@ -20,9 +20,9 @@
 //! | `source-watch/<pool>/observed/<source>` | The durable upstream offset | a node of that pool | CAS |
 //! | `source-watch/<pool>/waiting/<source>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
-//! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
-//! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then CAS; retain an expired fork key |
-//! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | the control plane | create only, before the record; delete once done |
+//! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | pool nodes and operators | create-only, then CAS |
+//! | `retry/<pool>/v3/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | that pool's nodes | create-only, then CAS; retain an expired fork key |
+//! | `due/<pool>/retry-v3/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | that pool's nodes | create only, before the record; delete once done |
 //! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): evidence of the newest parked end | the node that parks it | CAS, before it drops the segment |
 //! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS |
 //! | `quarantine/<cell>/<db>` | [`QuarantineRecord`](quarantine::QuarantineRecord): writer equivocation, its seals and its resolution | the cell's nodes | create-only, then CAS |
@@ -68,6 +68,7 @@ pub mod parked_seal;
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
 const ROUTING_FORMAT: u32 = 2;
+#[cfg(test)]
 const PROVISIONING_FORMAT: u32 = 2;
 const SEAL_REGISTER_FORMAT: u32 = 2;
 
@@ -155,14 +156,6 @@ async fn cas<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Op
 async fn cas_at<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<Put> {
     let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
     store.put(key, encode_at(format, value)?, expect).await
-}
-
-async fn read_provisioning<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
-    read_at(store, key, PROVISIONING_FORMAT).await
-}
-
-async fn cas_provisioning<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
-    cas_at(store, key, observed, value, PROVISIONING_FORMAT).await
 }
 
 /// Every key under `prefix`, paging through the listing.
