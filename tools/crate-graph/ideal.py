@@ -41,6 +41,7 @@ MAP = {
     'rtdb-fold': ('fold', 0, 'pure fold decisions'),
     'rtdb-trie': ('fold', 0, 'trie config, memory trie, persisted trie'),
     'rtdb-format': ('fold', 1, 'file formats: keys, pages, catalog, IPC, envelopes'),
+    'rtdb-index-io': ('fold', 2, 'passive page and artefact file adapters'),
     'rtdb-index': ('fold', 2, 'catalog, fold meta, live index, snapshots'),
     'rtdb-plan': ('fold', 2, 'logical plan and catalog vocabulary'),
     'rtdb-xtql': ('fold', 3, 'XTQL front end'),

@@ -71,6 +71,7 @@ rust/crates/format/src/keys.rs	r-w3-storage
 rust/crates/gcs/**	r-w2-replication
 rust/crates/identity/**	eg-w8-access
 rust/crates/identity-issuer/**	eg-w8-access
+rust/crates/index-io/**	r-w5-compaction
 rust/crates/index/**	r-w5-compaction
 rust/crates/index/src/store/**	r-w9-retire-docs
 rust/crates/index/src/fold_meta/custody*	r-w7-erase

@@ -57,6 +57,8 @@ The local log writer owns its ordered input queue and durable file handle; its d
 Log progress and cache fetch completion are separate monitor objects.
 Readers own their log cursor, and only a successful read at the durable tip may report an empty poll.
 
+`rtdb-index-io` owns the passive object-backed copy-on-write page adapters.
+
 == Verification gate
 
 The Phase 1 source review must trace a client read, a data-dependent write, replica recovery, compaction retry, CDC restart, and database shutdown through concrete production implementations.

@@ -5610,6 +5610,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-index-io"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "rtdb-format",
+ "rtdb-storage",
+ "rtdb-types",
+ "tokio",
+]
+
+[[package]]
 name = "rtdb-java-date"
 version = "0.1.0"
 dependencies = [
@@ -6258,6 +6270,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-io",
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query",

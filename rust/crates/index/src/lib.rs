@@ -1,6 +1,5 @@
 pub mod artefact;
 pub mod catalog;
-pub mod cow_pages;
 pub mod derived;
 pub mod erase_inflight;
 mod event_revision;

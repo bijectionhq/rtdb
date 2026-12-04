@@ -153,6 +153,7 @@ flowchart TB
   The scan task plan and queue are passive, caller-owned transients.
 - `rtdb-query-system` owns system-table definitions, catalog bindings and allocation bounds.
   Definitions and bindings are passive values.
+
 ## God objects and the primitives that replace them
 
 Measured at `813756eeed` by counting inherent methods, trait methods, struct fields and parameters outside test modules.
@@ -286,6 +287,11 @@ Mutable binder state is scoped to the preparation call.
   Format owns the placed admission codec and the landing coordinates shared by storage and search.
 - Trace sinks and events live in `rtdb-metrics`.
 - The directory sync helper lives in `rtdb-directory`.
+
+## Fold crate cuts
+
+`rtdb-index-io` implements the fold's copy-on-write page storage port over the store.
+Its pooled and fresh page adapters are passive objects.
 
 ## Sequencing
 

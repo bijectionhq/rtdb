@@ -4,7 +4,7 @@ use rtdb_format::keys::TrieKey;
 use rtdb_types::AnomalyKind;
 use rtdb_format::{log::proto::{SearchRun, TermDirectoryRoot}, term_directory};
 use rtdb_plan::ColumnId;
-use rtdb_index::cow_pages::ObjectPageStore;
+use rtdb_index_io::ObjectPageStore;
 use rtdb_query::{RankOutcome, RankSource, RankWork};
 use rtdb_text::{RankScorer, Scorer};
 

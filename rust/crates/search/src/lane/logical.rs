@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, fs::File, io::BufWri
 use arrow_array::Array;
 use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
-use rtdb_index::cow_pages::ObjectPageStore;
+use rtdb_index_io::ObjectPageStore;
 use rtdb_format::{Retirement, keys::{ArtefactId, TableSlug, TrieKey}, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_index::{PartitionValue, Snapshot, StagedDerived, TrieCatalog, catalog::Decision};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
