@@ -40,6 +40,18 @@ pub mod erasure_incidents {
     static SEGMENT_DROP_HELD: AtomicU64 = AtomicU64::new(0);
     static SEGMENT_DROP_FORCED: AtomicU64 = AtomicU64::new(0);
 
+    /// Every incident counter by the name it is exported under, which `rtdb-metrics` exports each of.
+    pub const COUNTERS: [(&str, fn() -> u64); 8] = [
+        (PUNCTURE_LATE_TOTAL, puncture_late),
+        (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),
+        (REACHED_PAST_DEADLINE_TOTAL, reached_past_deadline),
+        (LOST_PAGE_TOTAL, lost_page),
+        (UNSEALED_TOTAL, unsealed),
+        (ISSUER_UNRESOLVED_TOTAL, issuer_unresolved),
+        (SEGMENT_DROP_HELD_TOTAL, segment_drop_held),
+        (SEGMENT_DROP_FORCED_TOTAL, segment_drop_forced),
+    ];
+
     pub fn puncture_late() -> u64 { PUNCTURE_LATE.load(Ordering::Relaxed) }
     pub fn reached_past_deadline() -> u64 { REACHED_PAST_DEADLINE.load(Ordering::Relaxed) }
     pub fn record_puncture_late() { PUNCTURE_LATE.fetch_add(1, Ordering::Relaxed); }
