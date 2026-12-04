@@ -10,7 +10,8 @@ use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_db::CredentialRef;
-use rtdb_directory::{Cell, Db, Pool, Registers, RetryId, now_ms};
+use rtdb_directory::{Cell, Db, Pool, Registers, now_ms};
+use rtdb_directory::registers::retry::RetryId;
 use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
@@ -530,7 +531,7 @@ async fn a_fork_decision_lives_until_its_child_is_dropped() {
     assert_eq!(registers.named_records().named(&Cell::new("c"), child).await.unwrap().unwrap().value.fork_decision, Some(id.clone()));
 
     api.bind("alice").drop_database(drop_request(child, 3)).await.expect("drop the child");
-    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_none(), "the child's drop deletes its decision");
+    assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_none(), "the child's drop deletes its decision");
     assert_eq!(api.bind("alice").fork(fork(proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})),
         "the key holds no decision once the child is gone");
 }
@@ -541,11 +542,11 @@ async fn retry_records_expire_by_their_timer() {
     let (api, _) = local(&registers);
     api.bind("alice").create(create("orders", 1)).await.expect("create");
     let id = RetryId::new("alice", &retry_key(1));
-    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_some());
+    assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_some());
     assert_eq!(api.expire_due(now_ms()).await.unwrap(), 0, "not due yet");
     let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     assert_eq!(api.expire_due(later).await.unwrap(), 1);
-    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_none());
+    assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_none());
     // The key is free again: another request under it acts.
     api.bind("alice").create(create("invoices", 1)).await.expect("a new request under an expired key");
 }
@@ -819,11 +820,11 @@ async fn a_lost_fork_childs_decision_moves_to_its_successor_once_and_goes_at_its
     assert_eq!(decision(successor).await, Some(id.clone()), "moved by the retry");
     assert_eq!(registers.named_records().named(&cell, child).await.unwrap().unwrap().value.loss.map(|loss| loss.stage), Some(LossStage::Decided),
         "decided, so no later retry moves it again");
-    assert!(registers.retry(&cell, &id).await.unwrap().is_some(), "the kept record stays");
+    assert!(registers.retries().retry(&cell, &id).await.unwrap().is_some(), "the kept record stays");
     assert_eq!(api.bind("alice").fork(fork(proto::LifecycleMode::ReplayOnly)).await, Ok(forked.clone()));
 
     api.bind("alice").drop_database(drop_request(successor, 3)).await.expect("drop the successor");
-    assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "the successor's drop deletes the decision");
+    assert!(registers.retries().retry(&cell, &id).await.unwrap().is_none(), "the successor's drop deletes the decision");
     assert_eq!(api.bind("alice").fork(fork(proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})));
 }
 
@@ -846,11 +847,11 @@ async fn a_drop_that_finds_its_child_already_dropped_still_deletes_the_kept_deci
     let (child, id) = forked_child(&api, &local).await;
     // A drop that ended the child and stopped before deleting the decision.
     local.node.lifecycle.drop_name("copy").await.expect("drop");
-    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_some());
+    assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_some());
 
     assert_eq!(api.bind("alice").drop_database(drop_request(child, 3)).await,
         Err(Reason::Gone(Gone { cause: GoneCause::Dropped.into(), rescope: None })), "another request finds it dropped");
-    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_none(), "and deletes the decision all the same");
+    assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_none(), "and deletes the decision all the same");
 }
 
 #[tokio::test]
@@ -861,14 +862,14 @@ async fn an_admin_drop_deletes_the_kept_decision_even_after_a_drop_that_stopped_
     let (_, id) = forked_child(&api, &local).await;
     assert_eq!(lifecycle_api::drop_named(&registers, &cell, local.as_ref(), &pool("p"), "copy").await.expect("drop"),
         rtdb_cell::decide::Outcome::Done);
-    assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "the admin drop deletes the child's decision");
+    assert!(registers.retries().retry(&cell, &id).await.unwrap().is_none(), "the admin drop deletes the child's decision");
 
     let registers = testing::registers();
     let (api, local) = self::local(&registers);
     let (_, id) = forked_child(&api, &local).await;
     local.node.lifecycle.drop_name("copy").await.expect("a drop that stopped before deleting the decision");
     lifecycle_api::drop_named(&registers, &cell, local.as_ref(), &pool("p"), "copy").await.expect("retried");
-    assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "a name already Dropped{{db}} still names the decision");
+    assert!(registers.retries().retry(&cell, &id).await.unwrap().is_none(), "a name already Dropped{{db}} still names the decision");
 }
 
 /// A pool whose node answers every act with one terminal answer, recording the acts it was sent.
@@ -922,7 +923,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     assert_eq!((sealed.r#final, sealed.capture_digest.as_ref()), (order.expected_head.clone(), &[9; 32][..]), "the final cut is the expected head");
     assert_eq!(db_of(&sealed.successor_database_id), successor);
     assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, replay: false, .. }] if *asked == decision));
-    assert!(registers.retry(&Cell::new("c"), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
+    assert!(registers.retries().retry(&Cell::new("c"), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
         "the terminal register keeps the decision, not a retry record");
 
     let (api, acts) = api_answering(Some(wire::TerminalAnswer::NoDecision));

@@ -1,0 +1,199 @@
+//! Retry registers pair a lifecycle request with its expiry timer.
+
+use rtdb_types::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::due::due_prefix;
+use super::{Db, FORMAT, Tagged, cas, component, read};
+use crate::{Cell, Millis};
+use crate::store::{ConditionalStore, Expect, Put, Tag};
+
+/// The kind component of a retry record's expiry timer, `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Pool timers
+/// are listed under `due/<pool>/<hh>/` with two hex digits, so a pool named like the cell never lists these.
+pub const RETRY_KIND: &str = "retry";
+
+/// The identity of one lifecycle retry record: the hex SHA-256 of the authenticated principal, and the request's retry
+/// key in hex. Retry keys are scoped per principal: two principals' equal keys are two records.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryId {
+    pub principal: String,
+    pub key: String,
+}
+
+fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+
+impl RetryId {
+    pub fn new(principal: &str, key: &[u8]) -> Self {
+        Self { principal: hex(&Sha256::digest(principal.as_bytes())), key: hex(key) }
+    }
+
+    fn id(&self) -> String { format!("{}.{}", self.principal, self.key) }
+
+    /// The hashed prefix the record and its timer share.
+    pub fn prefix(&self) -> u8 { due_prefix(&self.id()) }
+
+    pub fn record_key(&self, cell: &Cell) -> Result<String> {
+        component("cell", cell.as_str())?;
+        component("principal", &self.principal)?;
+        component("retry key", &self.key)?;
+        Ok(format!("retry/{cell}/{:02x}/{}/{}", self.prefix(), self.principal, self.key))
+    }
+}
+
+/// `retry/<cell>/<hh>/<principal>/<key>`: one lifecycle request under its retry key. Created (create-only) before the
+/// request acts, after its expiry timer; rewritten once, by CAS, to add the outcome. A retry with the same request
+/// reads the outcome back, or re-drives the request with what was `planned`; a retry with another request is refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryRecord {
+    /// Hex SHA-256 of the request: its verb and fields.
+    pub request: String,
+    /// The database the request planned before it acted: a create's or a fork's new database, or a restore's kept
+    /// fork. A re-drive acts with the same one, so it finds its own head and name rather than make another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned: Option<Db>,
+    /// The outcome once known, in the API's own encoding (hex). Absent while unfinished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// When the record's timer fires.
+    pub expires_at: Millis,
+    /// The outcome is a decision kept for as long as what it made can exist: the timer leaves the record, and the drop
+    /// of the database it made deletes it ([`NamedRecord::fork_decision`](super::named::NamedRecord::fork_decision) names it). Set in the same write as the
+    /// outcome.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
+}
+
+/// A retry record's expiry timer: `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Only the control process arms,
+/// lists and fires these.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RetryTimer {
+    pub cell: Cell,
+    pub at: Millis,
+    pub id: RetryId,
+}
+
+impl RetryTimer {
+    pub fn key(&self) -> Result<String> {
+        component("cell", self.cell.as_str())?;
+        Ok(format!("due/{}/{RETRY_KIND}/{:02x}/{:016}/{}", self.cell, self.id.prefix(), self.at.max(0), self.id.id()))
+    }
+
+    pub fn parse(key: &str) -> Result<Self> {
+        let invalid = || Anomaly::incorrect("rtdb.directory/due-key", format!("Not a retry timer key: {key}"));
+        let parts: Vec<&str> = key.split('/').collect();
+        let ["due", cell, kind, _, at, id] = parts.as_slice() else { return Err(invalid()) };
+        if *kind != RETRY_KIND { return Err(invalid()); }
+        let (principal, retry) = id.split_once('.').ok_or_else(invalid)?;
+        let timer = Self {
+            cell: Cell::new(*cell),
+            at: at.parse().map_err(|_| invalid())?,
+            id: RetryId { principal: principal.to_owned(), key: retry.to_owned() },
+        };
+        if timer.key()? != key { return Err(invalid()); }
+        Ok(timer)
+    }
+}
+
+pub struct RetryRegisters<'a> {
+    pub(super) store: &'a dyn ConditionalStore,
+}
+
+impl RetryRegisters<'_> {
+    /// One lifecycle request's retry record.
+    pub async fn retry(&self, cell: &Cell, id: &RetryId) -> Result<Option<Tagged<RetryRecord>>> {
+        read(self.store, &id.record_key(cell)?).await
+    }
+
+    /// The control plane's CAS on a retry record: create-only from absent, then once more to add the outcome.
+    pub async fn put_retry(&self, cell: &Cell, id: &RetryId, observed: Option<&Tag>, record: &RetryRecord) -> Result<Put> {
+        cas(self.store, &id.record_key(cell)?, observed, record).await
+    }
+
+    /// Arms a retry record's expiry timer: create-only, so arming it again is success.
+    pub async fn arm_retry(&self, timer: &RetryTimer, armed_by: &str) -> Result<()> {
+        let body = serde_json::json!({ "format": FORMAT, "kind": RETRY_KIND, "armed_by": armed_by });
+        let bytes = serde_json::to_vec(&body).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+        match self.store.put(&timer.key()?, bytes, Expect::Absent).await? {
+            Put::Applied(_) | Put::Conflict => Ok(()),
+        }
+    }
+
+    /// `cell`'s retry timers under hashed prefix `prefix` due by `until`, earliest first, at most `limit`.
+    pub async fn due_retries(&self, cell: &Cell, prefix: u8, until: Millis, limit: usize) -> Result<Vec<RetryTimer>> {
+        component("cell", cell.as_str())?;
+        let listing = format!("due/{cell}/{RETRY_KIND}/{prefix:02x}/");
+        let mut due = Vec::new();
+        for key in self.store.list(&listing, None, limit).await? {
+            let timer = RetryTimer::parse(&key)?;
+            if timer.at > until { break; }
+            due.push(timer);
+        }
+        Ok(due)
+    }
+
+    /// Deletes a retry record whatever it holds: a kept fork decision once its child is dropped.
+    pub async fn forget_retry(&self, cell: &Cell, id: &RetryId) -> Result<()> {
+        self.store.delete(&id.record_key(cell)?).await
+    }
+
+    /// A fired retry timer: the record first, unless it is [`RetryRecord::kept`], then the timer. A crash between
+    /// leaves the timer, which deletes nothing the next time.
+    pub async fn expire_retry(&self, timer: &RetryTimer) -> Result<()> {
+        let record = timer.id.record_key(&timer.cell)?;
+        if !read::<RetryRecord>(self.store, &record).await?.is_some_and(|observed| observed.value.kept) {
+            self.store.delete(&record).await?;
+        }
+        self.store.delete(&timer.key()?).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::tests::{db, registers};
+    use crate::Pool;
+
+    #[tokio::test]
+    async fn a_retry_record_is_scoped_per_principal_and_expires_with_its_timer() {
+        let registers = registers();
+        let cell = Cell::new("c");
+        let alice = RetryId::new("alice", &[7; 16]);
+        let bob = RetryId::new("bob", &[7; 16]);
+        assert_ne!(alice.record_key(&cell).unwrap(), bob.record_key(&cell).unwrap(), "equal keys of two principals are two records");
+        let timer = RetryTimer { cell: cell.clone(), at: 50, id: alice.clone() };
+        assert_eq!(RetryTimer::parse(&timer.key().unwrap()).unwrap(), timer);
+        registers.retries().arm_retry(&timer, "control").await.unwrap();
+        registers.retries().arm_retry(&timer, "control").await.unwrap();
+        let record = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50, kept: false };
+        registers.retries().put_retry(&cell, &alice, None, &record).await.unwrap().applied().unwrap();
+        assert_eq!(registers.retries().put_retry(&cell, &alice, None, &record).await.unwrap(), Put::Conflict, "create-only");
+        let observed = registers.retries().retry(&cell, &alice).await.unwrap().unwrap();
+        let finished = RetryRecord { outcome: Some("0a".into()), ..record };
+        registers.retries().put_retry(&cell, &alice, Some(&observed.tag), &finished).await.unwrap().applied().unwrap();
+        assert_eq!(registers.retries().retry(&cell, &alice).await.unwrap().unwrap().value, finished);
+        assert!(registers.retries().due_retries(&cell, alice.prefix(), 49, 10).await.unwrap().is_empty(), "not due yet");
+        let due = registers.retries().due_retries(&cell, alice.prefix(), 50, 10).await.unwrap();
+        assert_eq!(due, vec![timer.clone()]);
+        assert!(registers.timers().due(&Pool::new("c"), alice.prefix(), i64::MAX, 10).await.unwrap().is_empty(), "a pool named like the cell lists none");
+        registers.retries().expire_retry(&timer).await.unwrap();
+        assert!(registers.retries().retry(&cell, &alice).await.unwrap().is_none());
+        assert!(registers.retries().due_retries(&cell, alice.prefix(), i64::MAX, 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_kept_retry_record_outlives_its_timer() {
+        let registers = registers();
+        let cell = Cell::new("c");
+        let id = RetryId::new("alice", &[8; 16]);
+        let timer = RetryTimer { cell: cell.clone(), at: 50, id: id.clone() };
+        registers.retries().arm_retry(&timer, "control").await.unwrap();
+        let kept = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: Some("0a".into()), expires_at: 50, kept: true };
+        registers.retries().put_retry(&cell, &id, None, &kept).await.unwrap().applied().unwrap();
+        registers.retries().expire_retry(&timer).await.unwrap();
+        assert_eq!(registers.retries().retry(&cell, &id).await.unwrap().unwrap().value, kept, "the decision stays");
+        assert!(registers.retries().due_retries(&cell, id.prefix(), i64::MAX, 10).await.unwrap().is_empty(), "the timer is gone");
+    }
+}

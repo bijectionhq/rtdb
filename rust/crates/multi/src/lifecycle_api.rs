@@ -67,7 +67,8 @@ use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
-use rtdb_directory::{Cell, Db, Millis, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, now_ms};
+use rtdb_directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged, now_ms};
+use rtdb_directory::registers::retry::{RetryId, RetryRecord, RetryTimer};
 use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
@@ -458,7 +459,7 @@ impl LifecycleApi {
                 _ => false,
             };
             let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), kept, ..record.value.clone() };
-            if let Err(error) = self.registers().put_retry(self.cell(), &id, Some(&record.tag), &value).await {
+            if let Err(error) = self.registers().retries().put_retry(self.cell(), &id, Some(&record.tag), &value).await {
                 tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
             }
         }
@@ -483,7 +484,7 @@ impl LifecycleApi {
 
     /// The decision `id` holds for `request`, changing nothing.
     async fn replay(&self, id: &RetryId, request: &Request) -> Reply<Done> {
-        let record = match self.registers().retry(self.cell(), id).await {
+        let record = match self.registers().retries().retry(self.cell(), id).await {
             Ok(Some(record)) => record.value,
             Ok(None) => return Err(Reason::NoDecision(Empty {})),
             Err(_) => return Err(unavailable()),
@@ -497,7 +498,7 @@ impl LifecycleApi {
     /// create-only after its expiry timer. Another request under the key refuses [`RETRY_KEY_REUSED`].
     async fn begin(&self, id: &RetryId, request: &str, planned: Option<Db>) -> Result<Begun> {
         for _ in 0..4 {
-            match self.registers().retry(self.cell(), id).await? {
+            match self.registers().retries().retry(self.cell(), id).await? {
                 Some(record) if record.value.request != request => {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED,
                         "This retry key was used for another request by the same principal"));
@@ -510,9 +511,9 @@ impl LifecycleApi {
                     let expires_at = now_ms().saturating_add(millis(self.options.retry_for));
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { cell: self.cell().clone(), at: expires_at, id: id.clone() };
-                    self.registers().arm_retry(&timer, &self.options.armed_by).await?;
+                    self.registers().retries().arm_retry(&timer, &self.options.armed_by).await?;
                     let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, kept: false };
-                    match self.registers().put_retry(self.cell(), id, None, &value).await? {
+                    match self.registers().retries().put_retry(self.cell(), id, None, &value).await? {
                         Put::Applied(tag) => return Ok(Begun::Drive { record: Tagged { value, tag }, again: false }),
                         // A concurrent first attempt stored it: read it as a retry does.
                         Put::Conflict => continue,
@@ -526,7 +527,7 @@ impl LifecycleApi {
     /// A new planned database for a record whose earlier attempt made nothing.
     async fn replan(&self, id: &RetryId, record: &Tagged<RetryRecord>) -> Result<Tagged<RetryRecord>> {
         let value = RetryRecord { planned: Some(fresh()), ..record.value.clone() };
-        match self.registers().put_retry(self.cell(), id, Some(&record.tag), &value).await? {
+        match self.registers().retries().put_retry(self.cell(), id, Some(&record.tag), &value).await? {
             Put::Applied(tag) => Ok(Tagged { value, tag }),
             Put::Conflict => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record changed; retry")),
         }
@@ -781,8 +782,8 @@ impl LifecycleApi {
     pub async fn expire_due(&self, now: Millis) -> Result<usize> {
         let mut expired = 0;
         for prefix in 0..=u8::MAX {
-            for timer in self.registers().due_retries(self.cell(), prefix, now, 1_000).await? {
-                self.registers().expire_retry(&timer).await?;
+            for timer in self.registers().retries().due_retries(self.cell(), prefix, now, 1_000).await? {
+                self.registers().retries().expire_retry(&timer).await?;
                 expired += 1;
             }
         }
@@ -971,7 +972,7 @@ pub(crate) async fn drop_named(registers: &Registers, cell: &Cell, acts: &dyn Ac
 /// returned, so a retried drop deletes it.
 pub(crate) async fn forget_fork_decision(registers: &Registers, cell: &Cell, db: Db) -> Result<()> {
     if let Some(id) = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.fork_decision) {
-        registers.forget_retry(cell, &id).await?;
+        registers.retries().forget_retry(cell, &id).await?;
     }
     Ok(())
 }

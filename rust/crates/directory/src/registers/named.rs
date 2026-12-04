@@ -3,7 +3,8 @@
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{Db, RetryId, Tagged, cas, component, read};
+use super::retry::RetryId;
+use super::{Db, Tagged, cas, component, read};
 use crate::Cell;
 use crate::store::{ConditionalStore, Put, Tag};
 

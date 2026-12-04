@@ -21,9 +21,7 @@ pub mod store;
 #[cfg(feature = "s3")]
 pub mod s3;
 
-pub use registers::{
-    Db, Registers, RetryId, RetryRecord, RetryTimer, Tagged,
-};
+pub use registers::{Db, Registers, Tagged};
 pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
 #[cfg(feature = "s3")]
 pub use s3::S3Store;

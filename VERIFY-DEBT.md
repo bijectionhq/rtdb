@@ -262,6 +262,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `build(release): retire classic native packaging and configuration qualification` (codex-rtdbconfig): built: no. Run `cargo check --locked -p rtdb-server -p rtdb-multi --features rtdb-multi/s3,rtdb-multi/aws,rtdb-server/all-backends --tests`, `cargo test --locked -p rtdb-server --test config startup_rejects_postgres_remote_configuration`, `cargo test --locked -p rtdb-server --lib hosted_fields_check_nested_settings_and_provider_tags` and the Python release matrix, build and packaged provenance unit tests in `test_matrix_plan.py`, `test_verify_matrix.py`, `test_build.py` and `test_run_clients.py`. Verify the Multi image and its compiled build report on the selected Linux platforms.
 - `build(crate-graph): drop the offline qualification error from the format inventory` (codex-rtdbconfig): built: no. No Cargo check or test filters apply to this inventory-only edit.
+- `refactor(directory): split out retry registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-multi --tests` and `cargo test --locked -p rtdb-directory --lib registers::retry::tests`.
 
 ## Regressions
 
