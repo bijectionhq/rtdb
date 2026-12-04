@@ -389,8 +389,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 - status: todo
 - files: `rust/crates/trie/src/leaf_sort_step.rs` (`sort_rows_by_iid`), `rust/crates/trie/src/partition_step.rs` (`group_base4_rows`) and `rust/crates/trie/src/leaf_split_step.rs` (`split_child`).
-- obligation: Recheck `trie_leaf_merge` and `iid_partition` after the switch to early error propagation with `?`.
-  A failed IID lookup still returns the same error at the first unreadable row.
+- obligation: Recheck `trie_leaf_merge` after the sort switches to early error propagation with `?`.
+  When simplifying the match in `group_base4_rows`, update the `iid_partition` mutation `route_unreadable_iid_as_zero` so it still detects routing an unreadable row.
+  A failed IID lookup must return the same error at the first unreadable row.
   Group the page limit and recursion mode at `split_child` to clear its arity lint, and update the contract that refers to both parameters.
   Retain the split proof's ordering, path, multiplicity, depth and page-bound guarantees, and keep the nonempty-child mutation effective.
 - maps-to: `allium/memory-hash-trie.allium` `BuildSubtree`, `SplitIntoBranch`, `MergeSort` and `Compare`.
