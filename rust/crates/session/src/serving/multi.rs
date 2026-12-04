@@ -998,7 +998,7 @@ impl WorkloadFeed for MultiServing {
 impl AdapterReader for MultiServing {
     async fn adapter_read(
         &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: crate::AdapterReadEvidence, cancellation: &CancellationToken,
-    ) -> Result<(crate::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
+    ) -> Result<(crate::AdapterRows, Arc<dyn crate::AdapterReadDelivery>)> {
         use crate::{AdapterReadEvidence::{self, Digest, Exact}, adapter_read::{adapter_read_cut, read_adapter_ranges_at}};
         use rtdb_keys::storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
@@ -1030,7 +1030,7 @@ impl AdapterReader for MultiServing {
                     Ok::<_, Anomaly>(crate::AdapterRows { frame_digest, exact_seal, ..rows })
                 })).await
             })).await.ok_or_else(interrupted)??;
-            Ok((rows, view))
+            Ok((rows, view as Arc<dyn crate::AdapterReadDelivery>))
         }).await
     }
 
@@ -3153,9 +3153,9 @@ mod tests {
         }];
         let (read, view) = driver.adapter_read(ranges, None, crate::AdapterReadEvidence::Digest, &CancellationToken::new()).await.unwrap();
         assert_eq!(read.ranges, vec![crate::AdapterPage { rows: vec![], resume: None }]);
-        let grant = view.grant().await.unwrap();
+        let grant = view.grant(&CancellationToken::new()).await.unwrap();
         assert!(grant.is_bounded());
-        grant.check().unwrap();
+        grant.transport().check().unwrap();
     }
 
     /// A byte-table writer that flushes after each of its writes but the last, so that each earlier write lands in a

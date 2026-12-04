@@ -1386,3 +1386,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query-functions): own batch function selection` (cut-query): built: no. Run `cargo test --locked -p rtdb-query-functions --lib function::tests` and `cargo test --locked -p rtdb-expr --lib double_functions_and_rounding_agree`.
 - `refactor(adapter): lower byte submissions onto the session receipt port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-tx --lib adapter`, `cargo test --locked -p rtdb-adapter-server --lib protocol::native`, and `cargo test --locked -p rtdb-session --lib an_exact_adapter_read`.
+
+- `refactor(session): own the adapter read custody grant` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib adapter_read` and `cargo test --locked -p rtdb-adapter-server --lib`.

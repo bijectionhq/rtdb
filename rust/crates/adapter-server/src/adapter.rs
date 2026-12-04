@@ -20,7 +20,7 @@ use rtdb_session::retained_changes::{GroupAdmission, Retained, feed::{Effect, Ke
 use rtdb_cell::AdapterLifecycle;
 use rtdb_session::{Adapter, AdapterAttachment};
 use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdentity}};
-use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
+use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -853,21 +853,6 @@ pub struct AdapterRead {
     pub delivery: Arc<dyn AdapterReadDelivery>,
 }
 
-#[async_trait::async_trait]
-pub trait AdapterReadDelivery: Send + Sync {
-    async fn grant(
-        &self,
-        cancellation: &CancellationToken,
-    ) -> rtdb_types::Result<PlaintextDelivery>;
-}
-
-#[async_trait::async_trait]
-impl AdapterReadDelivery for PlaintextView {
-    async fn grant(&self, _: &CancellationToken) -> rtdb_types::Result<PlaintextDelivery> {
-        self.grant().await
-    }
-}
-
 impl<D: AdapterAttachment> AdapterServer<D> {
     async fn adapter_exchange(
         &self,
@@ -1032,7 +1017,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 match read_grant(call.as_ref(), view.as_ref()).await {
                     Ok(grant) => {
                         let (headers, cutoff) = call
-                            .delivery_headers(&grant, true)
+                            .delivery_headers(grant.transport(), true)
                             .map_err(|error| call.error(error))?;
                         (headers, cutoff, Ok(Some(grant)))
                     }
@@ -1052,7 +1037,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 call.check_attachment(&database)?;
             }
             if let Some(grant) = first_grant? {
-                call.handoff(grant, cutoff)?;
+                call.handoff(grant.into_transport(), cutoff)?;
             }
             yield retain_frame(first, call.memory(), 1)?;
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
@@ -1063,7 +1048,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     return;
                 }
                 call.check_attachment(&database)?;
-                call.handoff(grant?, cutoff)?;
+                call.handoff(grant?.into_transport(), cutoff)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1298,7 +1283,7 @@ async fn next_frame<D: AdapterAttachment>(
 async fn read_grant<D: AdapterAttachment>(
     call: &dyn ExchangeCall<D, Principal>,
     view: &dyn AdapterReadDelivery,
-) -> Result<PlaintextDelivery, Status> {
+) -> Result<AdapterReadGrant, Status> {
     let grant = call.cancellation()
         .run_until_cancelled(view.grant(call.cancellation()))
         .await

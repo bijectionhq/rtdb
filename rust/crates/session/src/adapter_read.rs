@@ -14,7 +14,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::Cut;
 use rtdb_fold::persisted::KeySeek;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_keys::storage::{cache::BufferPool, sealing::{PlaintextDelivery, PlaintextView}};
 use rtdb_types::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};
@@ -303,11 +303,47 @@ pub trait AdapterReader: Send + Sync {
     /// fences its delivery.
     async fn adapter_read(
         &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: AdapterReadEvidence, cancellation: &CancellationToken,
-    ) -> Result<(AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)>;
+    ) -> Result<(AdapterRows, Arc<dyn AdapterReadDelivery>)>;
 
     /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
     async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
 
     /// Waits until this database applies a position above `observed`, including one applied before the call.
     async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;
+}
+
+/// The session's custody grant for handing one adapter response frame to the transport.
+pub struct AdapterReadGrant(PlaintextDelivery);
+
+impl AdapterReadGrant {
+    pub fn is_bounded(&self) -> bool {
+        self.0.is_bounded()
+    }
+
+    pub fn transport(&self) -> &PlaintextDelivery {
+        &self.0
+    }
+
+    pub fn into_transport(self) -> PlaintextDelivery {
+        self.0
+    }
+}
+
+impl From<PlaintextDelivery> for AdapterReadGrant {
+    fn from(delivery: PlaintextDelivery) -> Self {
+        Self(delivery)
+    }
+}
+
+/// Acquires custody for one frame from the retained view that admitted the read.
+#[async_trait]
+pub trait AdapterReadDelivery: Send + Sync {
+    async fn grant(&self, cancellation: &CancellationToken) -> Result<AdapterReadGrant>;
+}
+
+#[async_trait]
+impl AdapterReadDelivery for PlaintextView {
+    async fn grant(&self, _: &CancellationToken) -> Result<AdapterReadGrant> {
+        self.grant().await.map(AdapterReadGrant::from)
+    }
 }

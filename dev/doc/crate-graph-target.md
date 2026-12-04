@@ -227,7 +227,6 @@ The `path` row gives the source file and the file it mounts.
 | dev | `rtdb-search` | `rtdb-store-fs` | `cut-wiring` | The test opens the filesystem provider directly. Supply a store from a shared test fixture. |
 | dev | `rtdb-store-fs` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |
 | dev | `rtdb-writer` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |
-| normal | `rtdb-adapter-server` | `rtdb-keys` | `cut-wiring` | Get custody and storage evidence through cell or session ports. |
 | normal | `rtdb-conformance` | `rtdb-testkit` | `cut-wiring` | Move fixture reuse behind a dev-dependency. |
 | normal | `rtdb-edge` | `rtdb-store` | `cut-wiring` | Resolve routes and membership through the cell port. |
 | normal | `rtdb-flight-sql` | `rtdb-erasure` | `cut-wiring` | Send erasure through the cell lifecycle port. |
