@@ -188,7 +188,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
     assert_eq!(adopted.value, Head::Cold { root, through: end, chain, basis, last_masking },
         "the adopted head carries the chain and root basis of the end it continues");
     assert_eq!(adopted.version, HeadVersion(ended.version.0 + 1), "B's versions continue A's");
-    assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
+    assert_eq!(registers.routes().route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
     assert!(matches!(registers.name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
     assert_eq!(registers.name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
     // A answers Elsewhere; B wakes it. A repeat of the move is a no-op.
@@ -237,7 +237,7 @@ async fn a_moved_end_with_a_forged_certificate_is_refused_before_anything_is_ado
     assert_eq!(refused.code, "rtdb/fence-certificate");
     assert!(matches!(y.db(db).head().await, Err(Refusal::NotFound)), "B adopted nothing");
     assert!(registers.name(&b, "n").await.expect("name").is_none(), "B bound nothing");
-    assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(a.clone()), "the route stays in A");
+    assert_eq!(registers.routes().route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(a.clone()), "the route stays in A");
     assert_eq!(y.lifecycle.adopt_moved("n", &a, db).await.unwrap_err().code, "rtdb/fence-certificate");
 
     // A node of A reading the forged End refuses to follow its successor, to move it again, or to drop it.
@@ -1178,7 +1178,7 @@ async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
     assert_eq!(x.lifecycle.set_history_window("n", 7 * DAY).await.expect("set"), Outcome::Done);
 
     assert_eq!(control.set_tier("n", Tier::Free, x.lifecycle.as_ref()).await.expect("downgrade"), Outcome::Done);
-    let route = registers.route(&Cell::new("c"), "n").await.expect("route").expect("routed").value;
+    let route = registers.routes().route(&Cell::new("c"), "n").await.expect("route").expect("routed").value;
     assert_eq!((route.pool, route.tier), (p.clone(), Tier::Free));
     assert_eq!(*storage.window.lock(), DAY, "the 7 d window was narrowed to the free cap");
     // A repeat finds nothing left to do.
@@ -1197,7 +1197,7 @@ async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let old = Registers::route_key(&Cell::new("c"), "old").expect("key");
+    let old = rtdb_directory::registers::route::RouteRegisters::route_key(&Cell::new("c"), "old").expect("key");
     registers.store().put(&old, br#"{"format":1,"value":{"pool":"p"}}"#.to_vec(), Expect::Absent).await.expect("old route");
     assert_eq!(x.lifecycle.tier("old").await.expect("tier"), Tier::Standard);
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };

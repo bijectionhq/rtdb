@@ -67,7 +67,8 @@ use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
-use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
+use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, now_ms};
+use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
@@ -740,7 +741,7 @@ impl LifecycleApi {
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
         let Some(named) = self.registers().named(self.cell(), db).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
         let name = named.value.name.clone();
-        let Some(route) = self.registers().route(self.cell(), &name).await? else { return Ok(Err(gone(GoneCause::Dropped))) };
+        let Some(route) = self.registers().routes().route(self.cell(), &name).await? else { return Ok(Err(gone(GoneCause::Dropped))) };
         if !caller.admits(&route.value.pool) { return Ok(Err(Reason::Forbidden(Empty {}))) }
         let state = self.registers().name(&route.value.pool, &name).await?.map(|observed| observed.value);
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {

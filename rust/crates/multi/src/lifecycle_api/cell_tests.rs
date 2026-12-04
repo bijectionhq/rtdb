@@ -10,7 +10,8 @@ use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_db::CredentialRef;
-use rtdb_directory::{Cell, Db, LossRecord, LossStage, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, Tier, now_ms};
+use rtdb_directory::{Cell, Db, LossRecord, LossStage, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, now_ms};
+use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
 use rtdb_cell::seam::SourceDeclaration;
@@ -133,7 +134,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     testing::parked_checkpoint(&local.node, orders).await;
     assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
     assert_eq!(registers.named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
-    assert_eq!(registers.route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.tier, Tier::Standard, "born at the API's tier");
+    assert_eq!(registers.routes().route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.tier, Tier::Standard, "born at the API's tier");
 
     let forked = backend.fork(proto::ForkRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "orders-copy".into(), at: 5, ..Default::default()
@@ -430,7 +431,7 @@ async fn a_node_of_pool_q_is_refused_an_operation_on_a_pool_p_database() {
     let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(4), to_micros: 10, keep_undone: None };
     assert_eq!(other.restore(restore).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders), "nothing acted");
-    assert!(registers.route(&Cell::new("c"), "copy").await.unwrap().is_none(), "nothing routed");
+    assert!(registers.routes().route(&Cell::new("c"), "copy").await.unwrap().is_none(), "nothing routed");
 
     let own = api.bind_for(Caller::Pool(pool("p")), "alice");
     own.drop_database(drop).await.expect("a node of the database's own pool drops it");

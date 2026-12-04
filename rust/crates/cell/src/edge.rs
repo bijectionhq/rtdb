@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, Pool, Put, Registers, RouteRecord, Tagged, Tier, now_ms};
+use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, Pool, Put, Registers, Tagged, now_ms};
+use rtdb_directory::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -71,7 +72,7 @@ impl Edge {
     pub async fn route(&self, name: &str) -> Result<Pool> {
         let now = now_ms();
         if let Some(pool) = self.fresh(self.routes.lock().get(name), now) { return Ok(pool); }
-        let Some(route) = self.registers.route(&self.cell, name).await? else {
+        let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
         };
         self.routes.lock().insert(name.to_owned(), Cached { value: route.value.pool.clone(), at: now });
@@ -227,7 +228,7 @@ impl Control {
         let taken = |why: &str| Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} {why}"))
             .with_context("name", name.to_string().into());
         let wanted = RouteRecord::new(pool.clone(), tier);
-        let observed = self.registers.route(&self.cell, name).await?;
+        let observed = self.registers.routes().route(&self.cell, name).await?;
         if let Some(route) = &observed {
             if route.value == wanted { return Ok(()); }
             match self.registers.name(&route.value.pool, name).await?.map(|observed| observed.value) {
@@ -238,7 +239,7 @@ impl Control {
                 Some(NameRecord::Dropped { .. }) | None => {}
             }
         }
-        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &wanted).await? {
+        match self.registers.routes().put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &wanted).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(taken("was routed concurrently")),
         }
@@ -250,11 +251,11 @@ impl Control {
         if self.registers.name(pool, name).await?.and_then(|observed| observed.value.serving()).is_none() {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/route", format!("{name} is not bound in {pool}")));
         }
-        let observed = self.registers.route(&self.cell, name).await?;
+        let observed = self.registers.routes().route(&self.cell, name).await?;
         if observed.as_ref().is_some_and(|route| route.value.pool == *pool) { return Ok(()); }
         // A repaired route keeps the tier it had; a name with no route left is `Standard` until `set_tier` says otherwise.
         let tier = observed.as_ref().map_or_else(Tier::default, |route| route.value.tier);
-        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord::new(pool.clone(), tier)).await? {
+        match self.registers.routes().put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord::new(pool.clone(), tier)).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
         }
@@ -265,14 +266,14 @@ impl Control {
         if self.registers.name(to, name).await?.and_then(|observed| observed.value.serving()).is_none() {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} is not bound in {to} yet")));
         }
-        let Some(route) = self.registers.route(&self.cell, name).await? else {
+        let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
         };
         if route.value.pool == *to { return Ok(()); }
         if route.value.pool != *from {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move", format!("{name} routes to {}, not {from}", route.value.pool)));
         }
-        match self.registers.put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(to.clone(), route.value.tier)).await? {
+        match self.registers.routes().put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(to.clone(), route.value.tier)).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
         }
@@ -280,7 +281,7 @@ impl Control {
 
     /// `name`'s route as the register holds it now (never the edge's cache: a tier just changed must bind).
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
-        self.registers.route(&self.cell, name).await?
+        self.registers.routes().route(&self.cell, name).await?
             .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")))
     }
 
@@ -291,7 +292,7 @@ impl Control {
     pub async fn set_tier(&self, name: &str, tier: Tier, side: &(impl WindowSide + ?Sized)) -> Result<Outcome> {
         let route = self.route_record(name).await?;
         if route.value.tier != tier {
-            match self.registers.put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(route.value.pool.clone(), tier)).await? {
+            match self.registers.routes().put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(route.value.pool.clone(), tier)).await? {
                 Put::Applied(_) => {}
                 Put::Conflict => {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route changed; retry")));

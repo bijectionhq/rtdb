@@ -3,7 +3,7 @@
 //!
 //! | Key | Value | Only writer | Write |
 //! | --- | --- | --- | --- |
-//! | `route/<cell>/<name>` | [`RouteRecord`]: the name's pool and [`Tier`] | the control plane | CAS (`If-None-Match` / `If-Match`) |
+//! | `route/<cell>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | the control plane | CAS (`If-None-Match` / `If-Match`) |
 //! | `name/<pool>/<name>` | [`NameRecord`]: `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`]: a hint, of a node or a worker | that node or worker | its own key; delete on drain |
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`]: the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
@@ -39,7 +39,6 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -48,6 +47,7 @@ use sha2::{Digest, Sha256};
 use crate::store::{ConditionalStore, Expect, Put, Tag};
 use crate::{Cell, Domain, FormatVersion, Millis, NodeId, Pool};
 
+pub mod route;
 pub mod terminal;
 
 /// The format every record this module writes carries (L8).
@@ -77,66 +77,6 @@ pub struct Tagged<T> {
 pub fn ring_position(key: &str) -> String {
     let digest = Sha256::digest(key.as_bytes());
     digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// `route/<cell>/<name>`: the pool a name lives in, and its tier. Written only by the control plane, read-only for
-/// nodes, cached by the edge.
-///
-/// Wire shape (format 1): `{"pool": "<pool>", "tier": "free" | "standard"}`. Every route is written with its tier,
-/// `Standard` included (a hard cutover: no reader that predates the field is kept). A route with no `tier` decodes as
-/// `Standard`, for robustness only.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RouteRecord {
-    pub pool: Pool,
-    #[serde(default)]
-    pub tier: Tier,
-}
-
-impl RouteRecord {
-    pub fn new(pool: Pool, tier: Tier) -> Self { Self { pool, tier } }
-}
-
-const DAY: Duration = Duration::from_secs(86_400);
-
-/// A name's service tier (owner decision O7), carried on its route. It bounds the history window: `Free` keeps at most
-/// one day of superseded versions, `Standard` at most 35 days (storage's `MAX_HISTORY_WINDOW`). Only the control
-/// process writes it; the node that applies a window re-reads it from the route.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Tier {
-    Free,
-    #[default]
-    Standard,
-}
-
-impl Tier {
-    /// The widest history window the tier allows: 1 day for `Free`, 35 days for `Standard`.
-    pub const fn max_history_window(self) -> Duration {
-        match self {
-            Self::Free => DAY,
-            Self::Standard => Duration::from_secs(35 * 86_400),
-        }
-    }
-
-    /// The window a new database of the tier keeps unless asked otherwise: 1 day for `Free`, 7 days for `Standard`.
-    pub const fn default_history_window(self) -> Duration {
-        match self {
-            Self::Free => DAY,
-            Self::Standard => Duration::from_secs(7 * 86_400),
-        }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Free => "free",
-            Self::Standard => "standard",
-        }
-    }
-}
-
-impl fmt::Display for Tier {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.as_str()) }
 }
 
 /// `name/<pool>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
@@ -546,26 +486,12 @@ impl Registers {
 
     pub fn store(&self) -> &Arc<dyn ConditionalStore> { &self.store }
 
+    pub fn routes(&self) -> route::RouteRegisters<'_> {
+        route::RouteRegisters { store: self.store.as_ref() }
+    }
+
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
         terminal::TerminalRegisters { store: self.store.as_ref() }
-    }
-
-    // route/<cell>/<name>
-
-    pub fn route_key(cell: &Cell, name: &str) -> Result<String> {
-        component("cell", cell.as_str())?;
-        component("name", name)?;
-        Ok(format!("route/{cell}/{name}"))
-    }
-
-    pub async fn route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
-        read(self.store.as_ref(), &Self::route_key(cell, name)?).await
-    }
-
-    /// The control plane's CAS on a route. Nodes hold no IAM grant to write `route/`.
-    pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<Put> {
-        component("pool", record.pool.as_str())?;
-        cas(self.store.as_ref(), &Self::route_key(cell, name)?, observed, record).await
     }
 
     // name/<pool>/<name>
@@ -1082,9 +1008,9 @@ mod tests {
     use super::*;
     use crate::store::FileStore;
 
-    fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
+    pub(super) fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
 
-    fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+    pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
 
     #[tokio::test]
     async fn a_masking_mark_only_moves_forward() {
@@ -1106,23 +1032,6 @@ mod tests {
         let refused = registers.bind_pool_domain(&pool, &Domain::new("green")).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.directory/pool-domain");
         assert_eq!(registers.pool_domain(&pool).await.unwrap(), Some(Domain::new("blue")), "a refused bind leaves the pool's domain");
-    }
-
-    #[test]
-    fn every_route_is_written_with_its_tier_and_one_without_reads_as_standard() {
-        let old = br#"{"format":1,"value":{"pool":"p"}}"#;
-        assert_eq!(decode::<RouteRecord>(old).unwrap(), RouteRecord::new(Pool::new("p"), Tier::Standard));
-        let standard = encode(&RouteRecord::new(Pool::new("p"), Tier::Standard)).unwrap();
-        assert_eq!(standard, br#"{"format":1,"value":{"pool":"p","tier":"standard"}}"#.to_vec(), "a standard route names its tier");
-        let free = encode(&RouteRecord::new(Pool::new("p"), Tier::Free)).unwrap();
-        assert_eq!(free, br#"{"format":1,"value":{"pool":"p","tier":"free"}}"#.to_vec());
-        assert_eq!(decode::<RouteRecord>(&free).unwrap().tier, Tier::Free);
-        assert_eq!(decode::<RouteRecord>(br#"{"format":1,"value":{"pool":"p","tier":"standard"}}"#).unwrap().tier, Tier::Standard);
-        assert!(decode::<RouteRecord>(br#"{"format":1,"value":{"pool":"p","tier":"gold"}}"#).is_err());
-        assert_eq!(Tier::Free.max_history_window(), Duration::from_secs(86_400));
-        assert_eq!(Tier::Standard.max_history_window(), Duration::from_secs(35 * 86_400));
-        assert_eq!(Tier::Free.default_history_window(), Duration::from_secs(86_400));
-        assert_eq!(Tier::Standard.default_history_window(), Duration::from_secs(7 * 86_400));
     }
 
     #[test]

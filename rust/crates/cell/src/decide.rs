@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_directory::{Db, DueKind, Pool, Tier};
+use rtdb_directory::{Db, DueKind, Pool};
+use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{
     Checkpoint, DbId, Digest32, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,

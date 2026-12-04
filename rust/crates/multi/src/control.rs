@@ -35,7 +35,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, Domain, NameRecord, Pool, Registers, Tier, now_ms};
+use rtdb_directory::{Cell, Db, Domain, NameRecord, Pool, Registers, now_ms};
+use rtdb_directory::registers::route::Tier;
 use rtdb_identity::{Certified, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
@@ -177,7 +178,7 @@ impl ControlPlane {
             }
             Request::Resolve { name } => {
                 rtdb_lineage::validate_deployment_name(&name)?;
-                let route = self.registers().route(&self.control.cell, &name).await?;
+                let route = self.registers().routes().route(&self.control.cell, &name).await?;
                 let db = match route {
                     Some(route) => self.bound(&route.value.pool, &name).await?,
                     None => None,

@@ -451,7 +451,7 @@ are back as acts.
 
 **The tier (O7), on the route.** Owner decision: a name's tier lives on its route record, which only the control
 process writes.
-- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_directory::Tier`, `free` or `standard`), register
+- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_directory::registers::route::Tier`, `free` or `standard`), register
   format 1. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
   predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
 - Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_db::MAX_HISTORY_WINDOW`) for

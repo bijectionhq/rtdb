@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rtdb_directory::{Cell, Db, FileStore, MemberRecord, MemberRole, NameRecord, NodeId, Pool, Registers, RouteRecord, Tier, now_ms};
+use rtdb_directory::{Cell, Db, FileStore, MemberRecord, MemberRole, NameRecord, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::registers::route::{RouteRecord, Tier};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
@@ -108,7 +109,7 @@ impl Cluster {
     async fn new() -> Self {
         let cluster = Self { registers: Registers::new(Arc::new(FileStore::in_memory())), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
         cluster.bind("pool-a").await;
-        cluster.registers.put_route(&cluster.cell, "orders", None, &RouteRecord::new(Pool::new("pool-a"), Tier::default())).await.unwrap();
+        cluster.registers.routes().put_route(&cluster.cell, "orders", None, &RouteRecord::new(Pool::new("pool-a"), Tier::default())).await.unwrap();
         cluster
     }
 
@@ -124,8 +125,8 @@ impl Cluster {
     }
 
     async fn move_route(&self, to: &str) {
-        let route = self.registers.route(&self.cell, "orders").await.unwrap().unwrap();
-        self.registers.put_route(&self.cell, "orders", Some(&route.tag), &RouteRecord::new(Pool::new(to), Tier::default())).await.unwrap();
+        let route = self.registers.routes().route(&self.cell, "orders").await.unwrap().unwrap();
+        self.registers.routes().put_route(&self.cell, "orders", Some(&route.tag), &RouteRecord::new(Pool::new(to), Tier::default())).await.unwrap();
     }
 
     fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {

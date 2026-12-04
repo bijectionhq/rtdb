@@ -122,8 +122,8 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let (identity, _standing, _renewal) = identity(&arguments).await?;
             let registers = registers(arguments.required("registers")?).await?;
             let tier = match arguments.optional("lifecycle-tier") {
-                None | Some("standard") => rtdb_directory::Tier::Standard,
-                Some("free") => rtdb_directory::Tier::Free,
+                None | Some("standard") => rtdb_directory::registers::route::Tier::Standard,
+                Some("free") => rtdb_directory::registers::route::Tier::Free,
                 Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
             };
             let lifecycle = rtdb_multi::lifecycle_api::LifecycleOptions {

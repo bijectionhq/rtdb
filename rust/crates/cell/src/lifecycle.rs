@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, SurvivingCut, Tagged, Tier};
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, SurvivingCut, Tagged};
+use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -560,7 +561,7 @@ impl CellLifecycle {
     /// name with no route reads as `Standard`: the control process routes every name before its create or fork, and
     /// routes are inert (T9), so this only bounds what an operator may ask.
     pub async fn tier(&self, name: &str) -> Result<Tier> {
-        Ok(self.registers.route(&self.options.cell, name).await?.map_or_else(Tier::default, |route| route.value.tier))
+        Ok(self.registers.routes().route(&self.options.cell, name).await?.map_or_else(Tier::default, |route| route.value.tier))
     }
 
     /// The writer tick's beacons: each database this node writes whose keeper witness has waited `beta` with no append
