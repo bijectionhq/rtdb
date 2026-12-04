@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 default = ["search"]
 checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-metrics/checkpoint-bench"]
-search = ["dep:rtdb-search"]
+search = ["dep:rtdb-search", "rtdb-vector/native-ivf"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 
 [dependencies]

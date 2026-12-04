@@ -1,99 +1,20 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_index::meta::RankedIndexDeclaration;
-use rtdb_plan::Catalog as _;
-use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, rtdb_v1::RANKED_IVF};
+use rtdb_query::{QueryContext, QueryCursor, ranked_ivf::{RankedCatalog, Request, Target}};
+use rtdb_types::Result;
 
-#[derive(Clone, PartialEq, Eq)]
-pub struct Target {
-    pub table: TableRef,
-    pub index: String,
-    pub generation: u64,
-}
+#[cfg(feature = "native-ivf")]
+use rtdb_plan::Catalog as _;
+#[cfg(feature = "native-ivf")]
+use rtdb_query::ranked_ivf::invalid;
+#[cfg(feature = "native-ivf")]
+use rtdb_types::{Anomaly, AnomalyCategory};
+#[cfg(not(feature = "native-ivf"))]
+use rtdb_query::ranked_ivf::unsupported;
 
-pub struct Request {
-    pub target: Target,
-    pub valid: Timestamp,
-    pub k: usize,
-    pub probe: Vec<f32>,
-    pub filters: Vec<(String, Vec<Vec<u8>>)>,
-    pub staged: Vec<Staged>,
-}
-
-pub struct Staged {
-    pub identity_key: Vec<u8>,
-    pub replacement: Option<Replacement>,
-}
-
-pub struct Replacement {
-    pub embedding: Vec<f32>,
-    pub filter_values: Vec<Option<Vec<u8>>>,
-}
-
-impl Request {
-    pub fn validate(&self) -> Result<()> {
-        let name =
-            |name: &str| !name.is_empty() && name.len() <= 255 && !name.contains(['\0', '/']);
-        if self.target.generation == 0
-            || !name(&self.target.table.schema)
-            || !name(&self.target.table.table)
-            || matches!(
-                self.target.table.schema.as_str(),
-                "xt" | "information_schema" | "pg_catalog"
-            )
-            || TableRef::retired_owned_schema(&self.target.table.schema)
-            || !name(&self.target.index)
-            || !(1..=256).contains(&self.k)
-            || !(1..=4096).contains(&self.probe.len())
-            || self.probe.iter().any(|value| !value.is_finite())
-            || !self.probe.iter().any(|&value| value != 0.0)
-            || self.filters.len() > 8
-            || self.staged.len() > 64
-            || self.filters.iter().any(|(column, values)| {
-                !name(column)
-                    || !(1..=64).contains(&values.len())
-                    || values.iter().any(|value| value.len() > 1024)
-            })
-            || self.staged.iter().any(|row| {
-                row.identity_key.len() > 4096
-                    || row.replacement.as_ref().is_some_and(|replacement| {
-                        replacement.embedding.len() != self.probe.len()
-                            || replacement.embedding.iter().any(|value| !value.is_finite())
-                            || replacement.filter_values.len() != self.filters.len()
-                            || replacement
-                                .filter_values
-                                .iter()
-                                .flatten()
-                                .any(|value| value.len() > 1024)
-                    })
-            })
-        {
-            return Err(invalid());
-        }
-        if self
-            .filters
-            .iter()
-            .map(|(column, _)| column)
-            .collect::<BTreeSet<_>>()
-            .len()
-            != self.filters.len()
-        {
-            return Err(invalid());
-        }
-        let mut masks = BTreeSet::new();
-        for row in &self.staged {
-            let id = rtdb_columnar::EntityIdRef::from_handle_bytes(&row.identity_key)?;
-            if !masks.insert(id) {
-                return Err(invalid());
-            }
-        }
-        Ok(())
-    }
-}
-
-pub struct Catalog {
+pub struct RankedIvfCatalog {
     pub(crate) target: Target,
     pub(crate) declaration: RankedIndexDeclaration,
     pub(crate) physical: rtdb_types::CatalogCut,
@@ -101,17 +22,18 @@ pub struct Catalog {
     pub(crate) mounted: bool,
 }
 
-impl Catalog {
-    pub fn mounted_storage(&self) -> Option<&Arc<BufferPool>> {
+#[async_trait::async_trait]
+impl RankedCatalog for RankedIvfCatalog {
+    fn mounted_storage(&self) -> Option<&Arc<BufferPool>> {
         self.mounted.then_some(&self.storage)
     }
 
-    pub async fn execute(
-        self,
+    async fn execute(
+        self: Box<Self>,
         context: Arc<QueryContext>,
         request: Request,
     ) -> Result<(QueryCursor, usize, bool)> {
-        #[cfg(not(feature = "search"))]
+        #[cfg(not(feature = "native-ivf"))]
         {
             let _ = (
                 self.target,
@@ -123,11 +45,11 @@ impl Catalog {
             );
             Err(unsupported())
         }
-        #[cfg(feature = "search")]
+        #[cfg(feature = "native-ivf")]
         {
             use rtdb_columnar::EntityIdRef;
             use rtdb_index::meta::RankedIndexKind;
-            use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
+            use crate::{HeldVectorOverlay, NativeNearest, NearestQuery};
 
             if request.target != self.target {
                 return Err(uncovered());
@@ -201,7 +123,7 @@ impl Catalog {
                 let key = rtdb_fold::table_catalog::DefinitionKey { scope: "xt".into(), id: self.target.index.clone(),
                     version: i64::try_from(self.declaration.position).map_err(|_| uncovered())? };
                 let ordinal = rtdb_query::definition_ordinal(&context, &key)?.ok_or_else(uncovered)?;
-                let definition = rtdb_vector::mounted_native_definition(&self.target.table, &self.target.index, &self.declaration, ordinal)?;
+                let definition = crate::mounted_native_definition(&self.target.table, &self.target.index, &self.declaration, ordinal)?;
                 nearest.query_mounted(context, &query, &overlay, &definition).await
             } else {
                 nearest.query(context, &query, &overlay).await
@@ -210,24 +132,11 @@ impl Catalog {
     }
 }
 
-pub fn unsupported() -> Anomaly {
-    Anomaly::unsupported(
-        "rtdb.vector/native-unsupported",
-        format!("The route does not support {RANKED_IVF}"),
-    )
-}
-
-pub(crate) fn uncovered() -> Anomaly {
+#[cfg(feature = "native-ivf")]
+fn uncovered() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Unavailable,
         "rtdb.vector/native-uncovered",
         "The native IVF generation cannot cover this bounded exact-cut query",
-    )
-}
-
-fn invalid() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb.vector/native-request",
-        "Invalid bounded native IVF request",
     )
 }

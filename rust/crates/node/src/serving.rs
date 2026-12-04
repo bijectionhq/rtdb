@@ -26,9 +26,8 @@ pub(crate) mod custody;
 pub mod custody_release;
 #[cfg(test)]
 mod reads;
-pub mod ranked_ivf;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
-use rtdb_session::{QueryHead, QueryView, RowVisibility};
+use rtdb_session::{QueryHead, QueryView, RankedIvf, RowVisibility};
 
 /// A scope that names the whole database, the only read scope since in-database branches retired.
 pub fn claim_scope(basis: Basis) -> ClaimScope {
@@ -207,14 +206,6 @@ pub trait Health: Send + Sync {
     /// Runs a flush cut on this node's writer if policy calls for one, and reports whether one published; a follower
     /// has none to run.
     async fn finish_block(&self) -> Result<bool>;
-}
-
-/// Ranked IVF reads, served by an attachment whose catalog publishes ranked index files.
-#[async_trait]
-pub trait RankedIvf: Send + Sync {
-    async fn query_ranked_ivf(
-        &self, source: QuerySource, target: &ranked_ivf::Target, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<(QueryView, ranked_ivf::Catalog)>;
 }
 
 /// An admitted database attachment. Each mode establishes its own barriers and publishes only applied state.

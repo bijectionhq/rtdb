@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod ranked_ivf;
+pub use ranked_ivf::RankedIvf;
+
 mod workload;
 pub use workload::Workload;
 

@@ -13,6 +13,8 @@ mod lane;
 mod nearest;
 mod probe;
 mod readiness;
+mod ranked_ivf;
+pub use ranked_ivf::RankedIvfCatalog;
 mod shortlist;
 mod rows;
 

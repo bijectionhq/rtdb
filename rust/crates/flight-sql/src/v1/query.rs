@@ -21,7 +21,8 @@ use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_keys::storage::crypt::tokens::{PageToken, TokenIssuer};
 use rtdb_index::meta::erase_inflight::InflightBasis;
-use rtdb_node::{Database, serving::{ServingDriver, ranked_ivf}};
+use rtdb_node::{Database, serving::ServingDriver};
+use rtdb_query::ranked_ivf;
 use rtdb_session::{CustodyScan, QueryView, ScopedLabels, ServingScope};
 use rtdb_session::{PreparedSql, ResultSignaturePolicy, auth::SessionIdentity, cut::{QuerySource, Reads}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
@@ -731,7 +732,7 @@ impl Service {
             };
             let cut = view.cut.system_time;
             let inflight = InflightBasis::of(&view.snapshot);
-            let mounted = ranked_catalog.as_ref().and_then(ranked_ivf::Catalog::mounted_storage);
+            let mounted = ranked_catalog.as_ref().and_then(|catalog| catalog.mounted_storage());
             let (context, clock) = if let Some(storage) = mounted {
                 let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(storage), rtdb_query::open_source);
                 let context = self.scoped_wire_context(call, snapshot, cut)?
