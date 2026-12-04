@@ -335,7 +335,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   A loopback S3 replay checks the version-qualified request, verifies continued listing, and requires an exact negative observation before reporting success.
 * `verus/shared_reference_revision` checks the lineage revision arithmetic and settlement predicates used by the directory implementations.
   The directory contract exercises preparation and disposal admission in memory, over TCP and against a configured DynamoDB Local fixture.
-  The Classic shared-fork publication study is archived at its original revision. link:https://github.com/bijectionhq/rtdb/blob/555fe7ec62c8bb45d495573120382147f464fe1d/verification/tla/SharedReferenceRevision.tla[Original TLC model] · link:https://github.com/bijectionhq/rtdb/blob/555fe7ec62c8bb45d495573120382147f464fe1d/verification/lean/SharedReferenceRevision.lean[Original Lean proof]
+  The Classic shared-fork publication study and its original inputs are in the historical results. link:results/2026-11-21.adoc#_shared_reference_publication_and_the_retirement_generation[Historic publication study]
   The maintained checks keep the shared reference revision stable at a fixed cut. link:tla/RTDBReclaim-shared-reference-revision.cfg[Shared reference configuration] · link:rtdb/RTDB/Reclaim/ReferenceRevision.lean[Revision and reachability laws]
 * `tla/LineageRetirementAdmission.tla` checks the next authority's preparation generation, provider-read admission, referrer transfer and settlement.
   It separates stale fork preparation from whether the lineage currently admits publication.
