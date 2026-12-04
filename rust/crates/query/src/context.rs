@@ -132,7 +132,7 @@ pub struct CatalogSnapshot {
     pub(crate) fragmenter: Option<Arc<dyn crate::fragment::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<crate::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_storage::ReadLease>>,
-    read_view: Arc<tokio::sync::OnceCell<Arc<rtdb_storage::HeldView>>>,
+    read_view: Arc<async_lock::OnceCell<Arc<rtdb_storage::HeldView>>>,
     delivery_owner: Option<(Arc<dyn Send + Sync>, Instant)>,
     statement_residency: Option<Arc<dyn StatementResidency>>,
 }

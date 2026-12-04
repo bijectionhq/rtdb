@@ -15,6 +15,7 @@ aes = "0.8"
 ctr = "0.9"
 ring = "0.17"
 stacker.workspace = true
+async-lock = "3.5"
 async-stream.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true

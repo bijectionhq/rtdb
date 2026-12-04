@@ -1,9 +1,9 @@
 use std::sync::Arc;
+use async_lock::Mutex;
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_types::{Anomaly, Result};
-use tokio::sync::Mutex;
 use crate::{
     QueryContext,
     columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, poll_nested_batch},

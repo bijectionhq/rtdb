@@ -51,7 +51,7 @@ impl PreparedSearchQuery {
 }
 
 #[derive(Default)]
-pub(crate) struct SearchQueries(tokio::sync::Mutex<Vec<((Expr, rtdb_text::Analyzer), Option<Arc<PreparedSearchQuery>>)>>);
+pub(crate) struct SearchQueries(async_lock::Mutex<Vec<((Expr, rtdb_text::Analyzer), Option<Arc<PreparedSearchQuery>>)>>);
 
 /// What an accelerator sees of one partition's scan before it opens.
 #[derive(Clone, Copy)]

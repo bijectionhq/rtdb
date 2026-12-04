@@ -6028,6 +6028,7 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "arrow-select",
+ "async-lock",
  "async-stream",
  "async-trait",
  "bytes",
