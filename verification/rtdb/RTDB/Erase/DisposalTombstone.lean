@@ -68,6 +68,44 @@ theorem a_link_or_pin_keeps_the_tombstone (marked stillChild pinned : Bool) :
     mayForgetChild marked stillChild pinned = true ↔ marked = true ∧ stillChild = false ∧ pinned = false := by
   cases marked <;> cases stillChild <;> cases pinned <;> decide
 
+def canForgetChildVersion (marked linked manifest birth pinned : Bool) : Bool :=
+  mayForgetChild marked linked pinned && !manifest && !birth
+
+theorem a_child_version_goes_only_after_its_lineage_and_pins
+    (marked linked manifest birth pinned : Bool) :
+    canForgetChildVersion marked linked manifest birth pinned = true ↔
+      marked = true ∧ linked = false ∧ manifest = false ∧ birth = false ∧ pinned = false := by
+  cases marked <;> cases linked <;> cases manifest <;> cases birth <;> cases pinned <;> decide
+
+def removeObserved (observed current : List Nat) : List Nat :=
+  current.filter fun version => decide (version ∉ observed)
+
+theorem a_stale_delete_preserves_a_replacement_version (observed current : List Nat) (version : Nat)
+    (present : version ∈ current) (fresh : version ∉ observed) :
+    version ∈ removeObserved observed current := by
+  simp [removeObserved, present, fresh]
+
+def memberAfterRefresh (linked disposed : Bool) : Option Bool :=
+  if linked then some disposed else none
+
+theorem refresh_excludes_a_child_unlinked_since_the_snapshot (disposed : Bool) :
+    memberAfterRefresh false disposed = none := rfl
+
+def replayPinReleases (persisted registry : List Nat) : List Nat :=
+  persisted.filter fun child => decide (child ∉ registry)
+
+theorem a_pin_release_remains_replayable_after_deregistration
+    (persisted registry : List Nat) (child : Nat)
+    (recorded : child ∈ persisted) (unpinned : child ∉ registry) :
+    child ∈ replayPinReleases persisted registry := by
+  simp [replayPinReleases, recorded, unpinned]
+
+def timerNeedsDisposal (filesRemain tombstone : Bool) : Bool :=
+  filesRemain || tombstone
+
+theorem the_child_timer_retries_while_its_tombstone_remains :
+    timerNeedsDisposal false true = true := rfl
+
 inductive Head where
   | live | ended
 

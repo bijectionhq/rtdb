@@ -254,6 +254,29 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements("disposal-tombstone", law, children, ("",))
         self.check_rejected_replacements("disposal-tombstone", law, "if pinned { return Ok(()); }", ("",))
 
+    def test_disposal_preserves_the_child_manifest_and_retries_the_tombstone(self):
+        for law, original, replacement in (
+            ("the child retains the tombstone's parent through unlink and collection",
+             "let parent = tombstone.parent();", "let parent = lineage.parent();"),
+            ("the child retains the tombstone's parent through unlink and collection",
+             "deleted += Box::pin(self.collect_after_head(parent, true)).await?.deleted;", ""),
+            ("a child tombstone stays while the parent names or pins the child",
+             " || lineage::exists(store, child).await?", ""),
+            ("the revalidated tree excludes a child that has left",
+             "&& !lineage::lineage(store, *parent).await?.children.contains(&member)", "&& false"),
+            ("pin release intents survive deregistration and replay before deletion",
+             'Passthrough::collection(&format!("{prefix}/{}", pin.child.simple()))?.write(store, Bytes::new()).await?;',
+             ""),
+            ("pin release intents survive deregistration and replay before deletion",
+             "forget_left_child(store, db_id, child).await?;\n            delete_missing_ok(store, &intent.key).await?;",
+             "delete_missing_ok(store, &intent.key).await?;\n            forget_left_child(store, db_id, child).await?;"),
+            ("only the observed immutable tombstone version is deleted",
+             "versioned::delete_missing_ok(store, &self.key).await", "Ok(())"),
+            ("a still marked disposal leaves its timer armed",
+             "if self.databases.storage().disposed(ended.db()).await? {", "if false {"),
+        ):
+            self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
+
     def test_absence_cannot_ignore_existing_roots_or_a_loss_release(self):
         guard = "rooted || released(store, db_id).await?"
         self.check_rejected_replacements(
