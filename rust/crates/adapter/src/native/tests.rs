@@ -317,18 +317,16 @@ fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() 
 fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
     let (request, _) = put();
     let mut view = View {
-        head: head(3, 100),
+        head: head(3, 83),
         receipt: None,
         values: BTreeMap::new(),
     };
     let SubmitDecision::Append(batch) =
-        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(110), 0).unwrap()
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(85), 0).unwrap()
     else {
         panic!("expected a prepared refusal");
     };
-    let cause = tx::Refusal::NotAfterPredecessor {
-        predecessor: Timestamp(100),
-    };
+    let cause = tx::Refusal::LeadsTooFar;
     assert_eq!(batch.outcome(), &tx::BatchOutcome::Refused(cause));
     let refused_at = head(batch.position().0, batch.time().0);
     view.head = head(8, 120);
@@ -350,9 +348,7 @@ fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
     assert_eq!(replayed, cut(DATABASE, refused_at));
     assert_eq!(
         reason,
-        proto::refusal::Reason::NotAfterPredecessor(proto::refusal::NotAfterPredecessor {
-            predecessor_micros: Some(100),
-        })
+        proto::refusal::Reason::LeadsTooFar(proto::Empty {})
     );
 }
 

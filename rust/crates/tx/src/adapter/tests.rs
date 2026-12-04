@@ -354,19 +354,27 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
 }
 
 #[test]
-fn nonadvancing_and_excessive_times_refuse_at_the_ordered_fallback() {
+fn a_nonadvancing_time_leaves_the_retry_key_available() {
     let mut request = submit();
     request.ops.push(put(b"body"));
     let view = View::default();
     request.requested = Timestamp(100);
-    let refusal = append(decide(&view, &request));
-    assert_eq!(refusal.time, Timestamp(120));
     assert_eq!(
-        refusal.outcome,
-        BatchOutcome::Refused(Refusal::NotAfterPredecessor {
-            predecessor: Timestamp(100)
-        })
+        decide(&view, &request),
+        Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(100) })
     );
+
+    request.requested = Timestamp(101);
+    let accepted = append(decide(&view, &request));
+    assert_eq!(accepted.time, Timestamp(101));
+    assert!(matches!(accepted.outcome, BatchOutcome::Writes { .. }));
+}
+
+#[test]
+fn excessive_times_refuse_at_the_ordered_fallback() {
+    let mut request = submit();
+    request.ops.push(put(b"body"));
+    let view = View::default();
     request.requested = Timestamp(121);
     assert_eq!(
         append(decide(&view, &request)).outcome,
@@ -678,13 +686,6 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
 #[test]
 fn submit_frame_recovers_each_recorded_time_refusal() {
     for (requested, lead, cause) in [
-        (
-            100,
-            0,
-            Refusal::NotAfterPredecessor {
-                predecessor: Timestamp(100),
-            },
-        ),
         (111, 10, Refusal::LeadsTooFar),
         (i64::MAX, u64::MAX, Refusal::ClockExhausted),
     ] {

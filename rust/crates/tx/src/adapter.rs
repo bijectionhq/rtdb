@@ -664,6 +664,8 @@ pub fn resolve(
             let writes = materialize(view, writes, ops)?;
             (Timestamp(time), BatchOutcome::Writes { branch, writes })
         }
+        // The caller can propose a new time under the same key after this check.
+        Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }) => return Err(refusal.into()),
         Err(refusal) => {
             let automatic = system_time::assign(lead, previous, TimeReq::Observed(observed.0))?;
             (Timestamp(automatic), BatchOutcome::Refused(refusal.into()))

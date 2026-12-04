@@ -2350,7 +2350,7 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
 -- An empty selected program returns Validated at the confirmed predecessor and commits no batch or durable receipt.
 -- A resend revalidates at the current confirmed predecessor and returns that position.
 -- A writing adapter batch uses its exact requested time when it advances the predecessor and lies within the authorized lead.
--- A non-advancing request reports the predecessor's recorded time.
+-- A non-advancing request reports the predecessor's recorded time and appends nothing, so its key can be used again with a newer time.
 
 -- An adapter receipt expires once the folded keeper-witnessed lower bound on now passes its history time by the receipt retention.
 -- The retention is 24 hours, or the database's readable history window when that is shorter.
