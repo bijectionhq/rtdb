@@ -29,7 +29,7 @@ impl ArtefactJob {
     pub fn tries(&self) -> Vec<TrieKey> { self.owner.tries() }
     /// The scope the artefact's records carry.
     pub fn scope(&self) -> ArtefactScope { match self.owner { ArtefactOwner::Trie(_) => ArtefactScope::Trie, ArtefactOwner::Group(_) => ArtefactScope::PartGroup, ArtefactOwner::Pack(_) => ArtefactScope::Pack } }
-    fn first_trie(&self) -> TrieKey { self.tries().swap_remove(0) }
+    pub fn first_trie(&self) -> TrieKey { self.tries().swap_remove(0) }
 }
 
 /// Where an artefact is built from: its trie's data file already on this node's disk, as compaction has just written it, or the stored object, which the builder fetches.

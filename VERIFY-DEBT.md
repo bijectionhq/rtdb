@@ -73,6 +73,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - - refactor(storage,metrics) the cache meters live in rtdb-storage: cargo check --locked -p rtdb-metrics -p rtdb-storage -p rtdb-server --tests; cargo test --locked -p rtdb-storage cache_metrics
 - - refactor(maintenance) the object input reads are their own module: cargo check --locked -p rtdb-maintenance -p rtdb-search -p rtdb-vector -p rtdb-spatial --tests
 - - refactor(storage,maintenance) the object input reads live in rtdb-storage: cargo check --locked -p rtdb-storage -p rtdb-maintenance -p rtdb-search -p rtdb-vector -p rtdb-spatial --tests
+- - tidy(maintenance) ArtefactJob::first_trie is pub: cargo check --locked -p rtdb-maintenance
 
 ## Regressions
 
