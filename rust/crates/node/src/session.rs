@@ -1,94 +1,28 @@
-use std::sync::Arc;
-
 use async_trait::async_trait;
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_index::read::Read;
+use rtdb_index_meta::Cut;
+use rtdb_session::{HeldQueryRead, QueryCapture, SessionCapture};
+use rtdb_types::{Result, TableRef};
 
-pub struct LogQueryCapture {
-    pub(crate) attachment: std::sync::Weak<crate::Database>,
-    pub(crate) read: crate::serving::QueryHead,
+use crate::{Database, serving::{QueryHead, cut}};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacedQueryCapture(pub(crate) QueryCapture<Database, QueryHead>);
+
+impl PlacedQueryCapture {
+    pub fn is_log(&self) -> bool { matches!(&self.0, QueryCapture::DbLog(_)) }
 }
 
-impl std::fmt::Debug for LogQueryCapture {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LogQueryCapture").field("cut", &self.read.cut).finish_non_exhaustive()
-    }
-}
-
-impl LogQueryCapture {
-    /// The capture's partition with `tables` resident.
-    pub(crate) async fn resident(&self, tables: &[rtdb_types::TableRef]) -> Result<rtdb_index::read::Read> {
-        crate::serving::cut::resident(&self.read, tables).await
-    }
-}
-
-/// A log capture's residency for the statements of one query context: the capture's own database from its head, and
-/// any other database the context holds as the context captured it.
-pub(crate) struct CaptureResidency {
-    pub(crate) capture: Arc<LogQueryCapture>,
-    pub(crate) database: String,
-    pub(crate) others: std::collections::BTreeSet<String>,
-}
-
-impl CaptureResidency {
-    pub(crate) fn new(capture: Arc<LogQueryCapture>, database: &str, catalog: &rtdb_query::CatalogSnapshot) -> Result<Self> {
-        let others = catalog.database_names().filter(|name| *name != database).map(str::to_owned).collect();
-        Ok(Self { capture, database: database.to_owned(), others })
-    }
+impl SessionCapture for PlacedQueryCapture {
+    fn clock_floor(&self) -> Option<rtdb_types::Instant> { self.0.clock_floor() }
 }
 
 #[async_trait]
-impl rtdb_query::StatementResidency for CaptureResidency {
-    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Option<Vec<rtdb_index::read::Read>>> {
-        if database == self.database { return Ok(Some(vec![self.capture.resident(tables).await?])); }
-        if !self.others.contains(database) {
-            return Err(Anomaly::fault("rtdb/capture-residency", "The statement scans a database its context did not capture"));
-        }
-        Ok(None)
-    }
-}
+impl HeldQueryRead for QueryHead {
+    fn cut(&self) -> Cut { self.cut }
 
-/// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far.
-pub struct TransactionCapture {
-    pub(crate) attachment: std::sync::Weak<crate::Database>,
-    pub(crate) read: rtdb_index::read::Read,
-    /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
-    pub(crate) inflight: rtdb_index_meta::erase_inflight::InflightBasis,
-    pub(crate) groups: std::collections::BTreeSet<rtdb_index_meta::CustodyGroupId>,
-    pub(crate) claim_reads: Arc<rtdb_query::ClaimReads>,
-    /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
-    pub(crate) current_time: Timestamp,
-}
-
-impl std::fmt::Debug for TransactionCapture {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TransactionCapture").field("cut", &self.read.cut()).finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone, Debug)]
-pub enum QueryCapture {
-    DbLog(Arc<LogQueryCapture>),
-    Transaction(Arc<TransactionCapture>),
-}
-
-impl PartialEq for QueryCapture {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::DbLog(left), Self::DbLog(right)) => Arc::ptr_eq(left, right),
-            (Self::Transaction(left), Self::Transaction(right)) => Arc::ptr_eq(left, right),
-            _ => false,
-        }
-    }
-}
-
-impl Eq for QueryCapture {}
-
-impl rtdb_session::SessionCapture for QueryCapture {
-    fn clock_floor(&self) -> Option<rtdb_types::Instant> {
-        match self {
-            Self::DbLog(db_log) => Some(db_log.read.cut.system_time.into()),
-            Self::Transaction(_) => None,
-        }
+    async fn resident(&self, tables: &[TableRef]) -> Result<Read> {
+        cut::resident(self, tables).await
     }
 }
 
@@ -114,7 +48,7 @@ mod capture_tests {
         kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication},
     };
 
-    use super::{CaptureResidency, LogQueryCapture};
+    use rtdb_session::{CaptureResidency, LogQueryCapture};
     use crate::serving::{ChangeImages, ChangeOrder, Changes, QueryHead, cut::{self, HeadResidency}};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -176,10 +110,10 @@ mod capture_tests {
         assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
         let cut = head.cut();
         let capture = Arc::new(LogQueryCapture {
-            attachment: std::sync::Weak::new(),
+            attachment: std::sync::Weak::<crate::Database>::new(),
             read: QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: None },
         });
-        let residency = CaptureResidency { capture, database: "xtdb".into(), others: BTreeSet::new() };
+        let residency = CaptureResidency::new(capture, "xtdb", std::iter::empty());
 
         let partitions = residency.resident("xtdb", &[docs()]).await.unwrap().unwrap();
         assert_eq!(partitions.len(), 1);

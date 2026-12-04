@@ -17,9 +17,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timest
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{QueryBasis, TransactionWrite};
+use rtdb_session::{QueryBasis, QueryCapture, TransactionCapture, TransactionWrite};
 
-use crate::{Database, QueryCapture, TransactionCapture};
+use crate::{Database, PlacedQueryCapture};
 use crate::serving::{QuerySource, ServingDriver, Writer, claim_scope, cut::Reads};
 
 /// How many attempts a write its client did not read inside is decided in: each one after a decided conflict is
@@ -58,14 +58,14 @@ impl OpenWrite {
 
     /// The snapshot with the transaction's writes so far, for a read inside it; from then on a conflict at commit is
     /// the client's to retry.
-    pub(crate) fn read(&mut self) -> Result<crate::TransactionCapture> {
+    pub(crate) fn read(&mut self) -> Result<TransactionCapture<Database>> {
         self.read = true;
         self.capture()
     }
 
     /// [`Self::read`] for preparing a statement, which shows the client no rows.
-    pub(crate) fn capture(&self) -> Result<crate::TransactionCapture> {
-        Ok(crate::TransactionCapture {
+    pub(crate) fn capture(&self) -> Result<TransactionCapture<Database>> {
+        Ok(TransactionCapture {
             attachment: self.attachment.clone(),
             read: self.batch.read()?,
             inflight: rtdb_index_meta::erase_inflight::InflightBasis::of(self.batch.base()),
@@ -88,25 +88,25 @@ impl OpenWrite {
 }
 
 #[async_trait]
-impl TransactionWrite<QueryCapture> for OpenWrite {
+impl TransactionWrite<PlacedQueryCapture> for OpenWrite {
     type Operation = ScheduledOperation;
 
     async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> {
         OpenWrite::apply(self, operation).await
     }
 
-    fn read_basis(&mut self, timezone: String) -> Result<QueryBasis<QueryCapture>> {
+    fn read_basis(&mut self, timezone: String) -> Result<QueryBasis<PlacedQueryCapture>> {
         Ok(transaction_basis(self.read()?, timezone))
     }
 
-    fn prepare_basis(&self, timezone: String) -> Result<QueryBasis<QueryCapture>> {
+    fn prepare_basis(&self, timezone: String) -> Result<QueryBasis<PlacedQueryCapture>> {
         Ok(transaction_basis(self.capture()?, timezone))
     }
 }
 
-fn transaction_basis(capture: TransactionCapture, timezone: String) -> QueryBasis<QueryCapture> {
+fn transaction_basis(capture: TransactionCapture<Database>, timezone: String) -> QueryBasis<PlacedQueryCapture> {
     QueryBasis {
-        snapshot: rtdb_types::TimeBasis::default(), current_time: capture.current_time.into(), capture: Some(QueryCapture::Transaction(Arc::new(capture))),
+        snapshot: rtdb_types::TimeBasis::default(), current_time: capture.current_time.into(), capture: Some(PlacedQueryCapture(QueryCapture::Transaction(Arc::new(capture)))),
         resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
     }
 }

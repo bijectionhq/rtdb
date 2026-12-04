@@ -10,7 +10,7 @@ use rtdb_tx::UserMetadata;
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{NativeSession};
+use crate::{NativeSession, PlacedQueryCapture};
 use rtdb_session::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ControlFrontend { #[default] Native, PostgreSql, Adbc, FlightSql }
@@ -97,7 +97,7 @@ impl NativeSession {
 
     /// Revalidates and awaits this session before opening the supplied captured basis.
     /// `cancellation` must descend from `state().cancellation()`; this does not resolve the current transaction's access mode.
-    pub async fn query_context_at(&mut self, basis: &rtdb_session::QueryBasis<crate::QueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    pub async fn query_context_at(&mut self, basis: &rtdb_session::QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             self.state.prepare_basis().await?;
             Ok(self.instrument_query_context(self.service.query_context(self.state.database(), basis, cancellation).await?))
@@ -106,7 +106,7 @@ impl NativeSession {
 
     /// Opens a checked read like [`Self::query_context_with`] and also returns the basis it pinned, so that a caller can replay that basis later.
     /// `cancellation` must descend from `state().cancellation()`.
-    pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(rtdb_session::QueryBasis<crate::QueryCapture>, Arc<QueryContext>)> {
+    pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(rtdb_session::QueryBasis<PlacedQueryCapture>, Arc<QueryContext>)> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
             let context = self.instrument_query_context(self.service.query_context(self.state.database(), &basis, cancellation).await?);

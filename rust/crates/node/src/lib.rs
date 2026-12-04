@@ -24,7 +24,7 @@ mod kafka_connect;
 #[cfg(feature = "kafka-connect")]
 pub use kafka_connect::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactory};
 
-pub use session::{LogQueryCapture, QueryCapture, TransactionCapture};
+pub use session::PlacedQueryCapture;
 pub use sql_write::OpenWrite;
 mod placed_receipts;
 pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec, ProtectedReadIndex, ReplicaReadIndex};

@@ -1,0 +1,113 @@
+use std::sync::{Arc, Weak};
+
+use async_trait::async_trait;
+use rtdb_index::read::Read;
+use rtdb_index_meta::Cut;
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
+
+use crate::SessionCapture;
+
+#[async_trait]
+pub trait HeldQueryRead: Send + Sync + 'static {
+    fn cut(&self) -> Cut;
+    async fn resident(&self, tables: &[TableRef]) -> Result<Read>;
+}
+
+pub struct LogQueryCapture<A, R> {
+    pub attachment: Weak<A>,
+    pub read: R,
+}
+
+impl<A, R: HeldQueryRead> std::fmt::Debug for LogQueryCapture<A, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LogQueryCapture").field("cut", &self.read.cut()).finish_non_exhaustive()
+    }
+}
+
+/// A log capture's residency for the statements of one query context: the capture's own database from its head, and
+/// any other database the context holds as the context captured it.
+pub struct CaptureResidency<A, R> {
+    capture: Arc<LogQueryCapture<A, R>>,
+    database: String,
+    others: std::collections::BTreeSet<String>,
+}
+
+impl<A, R> CaptureResidency<A, R> {
+    pub fn new<'a>(capture: Arc<LogQueryCapture<A, R>>, database: &str, databases: impl Iterator<Item = &'a str>) -> Self {
+        let others = databases.filter(|name| *name != database).map(str::to_owned).collect();
+        Self { capture, database: database.to_owned(), others }
+    }
+}
+
+#[async_trait]
+impl<A: Send + Sync + 'static, R: HeldQueryRead> rtdb_query::StatementResidency for CaptureResidency<A, R> {
+    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Option<Vec<rtdb_index::read::Read>>> {
+        if database == self.database { return Ok(Some(vec![self.capture.read.resident(tables).await?])); }
+        if !self.others.contains(database) {
+            return Err(Anomaly::fault("rtdb/capture-residency", "The statement scans a database its context did not capture"));
+        }
+        Ok(None)
+    }
+}
+
+/// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far.
+pub struct TransactionCapture<A> {
+    pub attachment: Weak<A>,
+    pub read: rtdb_index::read::Read,
+    /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
+    pub inflight: rtdb_index_meta::erase_inflight::InflightBasis,
+    pub groups: std::collections::BTreeSet<rtdb_index_meta::CustodyGroupId>,
+    pub claim_reads: Arc<rtdb_query::ClaimReads>,
+    /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
+    pub current_time: Timestamp,
+}
+
+impl<A> std::fmt::Debug for TransactionCapture<A> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TransactionCapture").field("cut", &self.read.cut()).finish_non_exhaustive()
+    }
+}
+
+pub enum QueryCapture<A, R> {
+    DbLog(Arc<LogQueryCapture<A, R>>),
+    Transaction(Arc<TransactionCapture<A>>),
+}
+
+impl<A, R> Clone for QueryCapture<A, R> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::DbLog(read) => Self::DbLog(Arc::clone(read)),
+            Self::Transaction(read) => Self::Transaction(Arc::clone(read)),
+        }
+    }
+}
+
+impl<A, R: HeldQueryRead> std::fmt::Debug for QueryCapture<A, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DbLog(read) => f.debug_tuple("DbLog").field(read).finish(),
+            Self::Transaction(read) => f.debug_tuple("Transaction").field(read).finish(),
+        }
+    }
+}
+
+impl<A, R> PartialEq for QueryCapture<A, R> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::DbLog(left), Self::DbLog(right)) => Arc::ptr_eq(left, right),
+            (Self::Transaction(left), Self::Transaction(right)) => Arc::ptr_eq(left, right),
+            _ => false,
+        }
+    }
+}
+
+impl<A, R> Eq for QueryCapture<A, R> {}
+
+impl<A: Send + Sync + 'static, R: HeldQueryRead> SessionCapture for QueryCapture<A, R> {
+    fn clock_floor(&self) -> Option<rtdb_types::Instant> {
+        match self {
+            Self::DbLog(db_log) => Some(db_log.read.cut().system_time.into()),
+            Self::Transaction(_) => None,
+        }
+    }
+}

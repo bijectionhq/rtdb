@@ -1,5 +1,8 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod capture;
+pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
+
 pub mod restart;
 mod store_watch;
 pub use store_watch::{StoreTouches, StoreWatch, StoreWatchResult};

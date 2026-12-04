@@ -4,7 +4,6 @@ use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::QueryCapture;
 use rtdb_session::QueryBasis;
 use rtdb_types::{Anomaly, TimeBasis, Timestamp};
 use rtdb_types::Instant;
@@ -65,7 +64,7 @@ pub(crate) enum Cut {
 
 impl TicketBasis {
     /// `databases` are those the node now holds, so that one attached after the cut was captured stays empty.
-    pub fn query_basis(&self, databases: BTreeSet<String>) -> QueryBasis<QueryCapture> {
+    pub fn query_basis<C>(&self, databases: BTreeSet<String>) -> QueryBasis<C> {
         let (snapshot, resume_token) = match &self.cut {
             Cut::Snapshot(token) => (TimeBasis::default(), Some(token.clone())),
             Cut::Visible(visible) => (TimeBasis { databases: databases.into_iter().chain(visible.keys().cloned()).map(|name| {
@@ -451,7 +450,7 @@ mod tests {
             assert_eq!(decoded.params, Some(params));
             let Cut::Visible(cut) = &decoded.basis.cut else { panic!("visible cut") };
             assert_eq!((cut["empty"], cut["xtdb"]), (None, Some(instant)));
-            let basis = decoded.basis.query_basis(BTreeSet::from(["attached".to_owned()]));
+            let basis = decoded.basis.query_basis::<()>(BTreeSet::from(["attached".to_owned()]));
             assert_eq!(basis.current_time, Instant::new(-1, 999_999_999).unwrap());
             assert_eq!((basis.timezone.as_str(), basis.snapshot_time, basis.resume_token), ("Europe/Paris", Some(Timestamp(-1)), None));
             assert_eq!(basis.snapshot.databases["empty"], [Some(Instant::from(Timestamp::MIN))]);
@@ -460,7 +459,7 @@ mod tests {
 
             let snapshot = run(Cut::Snapshot("token".into()), None).encode(&signer, &memory).unwrap();
             let Ok(Ticket::Run(decoded)) = Ticket::decode(&snapshot, &signer) else { panic!("snapshot ticket") };
-            let basis = decoded.basis.query_basis(BTreeSet::from(["attached".to_owned()]));
+            let basis = decoded.basis.query_basis::<()>(BTreeSet::from(["attached".to_owned()]));
             assert_eq!((basis.resume_token.as_deref(), basis.snapshot.databases.len(), decoded.params), (Some("token"), 0, None));
         }
         assert_eq!(memory.used_bytes(), 0);
