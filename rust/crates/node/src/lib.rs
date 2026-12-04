@@ -52,7 +52,7 @@ pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
 #[cfg(feature = "search")]
 pub use rtdb_search::{
-    HeldTextCorpus, TextShadows, OwnedSearchBatch, OwnedSearchPage, owned_ranked as rank_owned_cut,
+    HeldTextCorpus, TextShadows, OwnedRankQuery, OwnedSearchBatch, OwnedSearchPage, owned_ranked as rank_owned_cut,
     owned_ranked_overlay_batch as rank_owned_overlay_batch, owned_ranked_with_overlay as rank_owned_overlay_cut,
     owned_search_analyzer, owned_text_column,
 };

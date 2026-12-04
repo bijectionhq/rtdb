@@ -846,14 +846,15 @@ pub async fn owned_ranked(
     context: Arc<QueryContext>, owner: &str, partitions: &[(OwnedRelation, OwnedRelation)], text: &str,
     offset: usize, limit: usize, valid_at: Option<Timestamp>,
 ) -> Result<OwnedSearchPage> {
-    owned_ranked_with_overlay(context, owner, partitions, text, offset, limit, valid_at, None).await
+    let rank = OwnedRankQuery { owner, partitions, text, offset, limit, valid_at };
+    owned_ranked_with_overlay(context, rank, None).await
 }
 
 /// Rank the admitted archive and original overlay with one set of statistics and one rank window.
 pub async fn owned_ranked_with_overlay(
-    context: Arc<QueryContext>, owner: &str, partitions: &[(OwnedRelation, OwnedRelation)], text: &str,
-    offset: usize, limit: usize, valid_at: Option<Timestamp>, overlay: Option<crate::HeldTextCorpus>,
+    context: Arc<QueryContext>, rank: OwnedRankQuery<'_>, overlay: Option<crate::HeldTextCorpus>,
 ) -> Result<OwnedSearchPage> {
+    let OwnedRankQuery { owner, partitions, text, offset, limit, valid_at } = rank;
     owned_ranked_overlay_batch(context, owner, partitions, text, offset, limit, valid_at, overlay).await?.into_page()
 }
 
@@ -894,13 +895,13 @@ pub async fn owned_ranked_overlay_batch(
     rank_owned_exact(&context, rank, analyzer, overlay).await
 }
 
-struct OwnedRankQuery<'a> {
-    owner: &'a str,
-    partitions: &'a [(OwnedRelation, OwnedRelation)],
-    text: &'a str,
-    offset: usize,
-    limit: usize,
-    valid_at: Option<Timestamp>,
+pub struct OwnedRankQuery<'a> {
+    pub owner: &'a str,
+    pub partitions: &'a [(OwnedRelation, OwnedRelation)],
+    pub text: &'a str,
+    pub offset: usize,
+    pub limit: usize,
+    pub valid_at: Option<Timestamp>,
 }
 
 async fn rank_owned_exact(
