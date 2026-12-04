@@ -201,9 +201,6 @@ struct Writer {
     acknowledged: Lsn,
     recovering: bool,
     flush_pressure: bool,
-    /// The newest hour of kept adapter seals this writer has swept, or `None` before its first sweep, which lists every
-    /// hour the database keeps once; later sweeps list only the hours that expired since.
-    kept_seals_swept: Option<u64>,
 }
 
 impl Writer {

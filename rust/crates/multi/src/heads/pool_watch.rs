@@ -3,9 +3,11 @@ use std::collections::BTreeMap;
 use logkeeper_contract::{CheckpointEvidence, Predecessor, RootBasis, chain_base};
 use rtdb_adapter_server::protocol::seal_evidence::{VerifiedSeal, decode, verify};
 use rtdb_keys::storage::{
-    ObjectStore,
+    ObjectStore, seal_archive::Archive,
     crypt::lineage::{Birth, lineage},
 };
+
+use rtdb_types::writer_seal::WriterSeal;
 
 use super::*;
 use proto::pool_watch_change::Outcome;
@@ -194,8 +196,18 @@ impl PoolWatch {
             }
         };
         let recorded = head.recorded();
+        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
+        if after.0 < archive.floor().await.map_err(|error| refusal(&error))? {
+            return Err(Reason::CutRetired(proto::refusal::CutRetired {
+                cut: Some(proto::Cut {
+                    database_id: Bytes::copy_from_slice(log.database().as_bytes()),
+                    position: after.0,
+                    time_micros: None,
+                }),
+            }));
+        }
         if after < recorded {
-            let archived = self.archived(log, cursor, after, recorded).await?;
+            let archived = archived(&archive, log, cursor, after, recorded).await?;
             if !archived.is_empty() {
                 return Ok(archived);
             }
@@ -204,7 +216,7 @@ impl PoolWatch {
         let Some(mut segment) = head.segment() else {
             return match after.cmp(&recorded) {
                 std::cmp::Ordering::Equal => Ok(Vec::new()),
-                std::cmp::Ordering::Less => self.archive_after_reclaim(log, resume.as_ref(), after, recorded).await,
+                std::cmp::Ordering::Less => require_archived(&archive, log, cursor, after, recorded).await,
                 std::cmp::Ordering::Greater => Err(regressed(log, recorded)),
             };
         };
@@ -221,9 +233,7 @@ impl PoolWatch {
                     previous
                 }
                 Ok(_) | Err(Refusal::NotFound | Refusal::Punctured) => {
-                    return self
-                        .archive_after_reclaim(log, resume.as_ref(), after, recorded)
-                        .await;
+                    return require_archived(&archive, log, cursor, after, recorded).await;
                 }
                 Err(error) => return Err(refusal(&log_error(error))),
             };
@@ -235,9 +245,7 @@ impl PoolWatch {
         {
             Ok(seals) => seals,
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
-                return self
-                    .archive_after_reclaim(log, resume.as_ref(), after, recorded)
-                    .await;
+                return require_archived(&archive, log, cursor, after, recorded).await;
             }
             Err(error) => return Err(refusal(&log_error(error))),
         };
@@ -245,7 +253,7 @@ impl PoolWatch {
             return Err(refusal(&log_error(Refusal::Corrupted)));
         }
         if path.is_empty() && after < recorded {
-            return self.archive_after_reclaim(log, resume.as_ref(), after, recorded).await;
+            return require_archived(&archive, log, cursor, after, recorded).await;
         }
         let mut prior = cursor;
         let mut through = after;
@@ -263,75 +271,26 @@ impl PoolWatch {
             .collect()
     }
 
-    async fn archive_after_reclaim(
-        &self,
-        log: &DatabaseLog,
-        cursor: Option<&(SegmentRef, VerifiedSeal)>,
-        after: Lsn,
-        recorded: Lsn,
-    ) -> Reply<Vec<proto::SealEvidence>> {
-        let archived = self.archived(log, cursor.map(|(_, seal)| *seal), after, recorded).await?;
-        if !archived.is_empty() {
-            return Ok(archived);
-        }
-        if let Some((segment, _)) = cursor {
-            match log.reads.seal_holding(segment, after).await {
-                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
-                    return Err(Reason::CutRetired(proto::refusal::CutRetired {
-                        cut: Some(proto::Cut {
-                            database_id: Bytes::copy_from_slice(log.database().as_bytes()),
-                            position: after.0,
-                            time_micros: None,
-                        }),
-                    }));
-                }
-                Err(error) => return Err(refusal(&log_error(error))),
-                Ok(_) => {}
-            }
-        }
-        Err(incomplete())
-    }
+}
 
-    async fn archived(
-        &self,
-        log: &DatabaseLog,
-        mut prior: Option<VerifiedSeal>,
-        mut after: Lsn,
-        recorded: Lsn,
-    ) -> Reply<Vec<proto::SealEvidence>> {
-        let mut batches = Vec::new();
-        while after < recorded && batches.len() < SEALS_PER_DATABASE {
-            let kept = rtdb_writer::read_kept_cut(
-                self.store.as_ref(),
-                &self.domain,
-                log.database(),
-                Lsn(after.0 + 1),
-            )
-            .await
-            .map_err(|error| refusal(&error))?;
-            let Some((
-                _,
-                WriterSeal {
-                    genesis,
-                    seal: Some(seal),
-                },
-            )) = kept
-            else {
-                break;
-            };
-            if seal.last > recorded {
-                return Err(incomplete());
-            }
-            prior = Some(linked(log, prior, after, &genesis, &seal)?);
-            after = seal.last;
-            batches.push(seal_evidence(
-                &genesis,
-                Some(&seal),
-                proto::SealKind::Covering,
-            ));
-        }
-        Ok(batches)
-    }
+async fn require_archived(
+    archive: &Archive<'_>, log: &DatabaseLog, prior: Option<VerifiedSeal>, after: Lsn, recorded: Lsn,
+) -> Reply<Vec<proto::SealEvidence>> {
+    let batches = archived(archive, log, prior, after, recorded).await?;
+    if batches.is_empty() { return Err(incomplete()); }
+    Ok(batches)
+}
+
+async fn archived(
+    archive: &Archive<'_>, log: &DatabaseLog, mut prior: Option<VerifiedSeal>, mut after: Lsn, recorded: Lsn,
+) -> Reply<Vec<proto::SealEvidence>> {
+    let seals = archive.seals_after(after.0, recorded.0, SEALS_PER_DATABASE).await.map_err(|error| refusal(&error))?;
+    seals.into_iter().map(|WriterSeal { genesis, seal }| {
+        let seal = seal.ok_or_else(incomplete)?;
+        prior = Some(linked(log, prior, after, &genesis, &seal)?);
+        after = seal.last;
+        Ok(seal_evidence(&genesis, Some(&seal), proto::SealKind::Covering))
+    }).collect()
 }
 
 fn cursor(log: &DatabaseLog, last: &proto::SealEvidence) -> Reply<(SegmentRef, VerifiedSeal)> {

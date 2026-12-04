@@ -43,11 +43,9 @@
         "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
-        "exact submit retries read the kept seal before asking the writer or keepers": "if\\s+let\\s+Some\\(bytes\\)\\s+=\\s+receipt_seals::seal\\(store,\\s+domain,\\s+database,\\s+receipt\\.system_time,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+kept\\(bytes\\)\\.map\\(Some\\);\\s+\\}\\s*let\\s+position\\s*=\\s*receipt\\.basis\\.position\\(\\);\\s*let\\s+seal\\s*=\\s*match\\s+self\\.kept_cut\\(position\\)\\.await\\?\\s*\\{\\s*Some\\(\\(_,\\s*seal\\)\\)\\s*=>\\s*Some\\(seal\\),\\s*None\\s*=>\\s*self\\.original_cut_seal\\(position\\)\\.await\\?,\\s*\\};",
-        "a fresh exact submit faults rather than replying without evidence": "if\\s+!receipt\\.replayed\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/submit\\-unsealed\",[\\s\\S]*?return\\s+Ok\\(None\\);",
-        "exact submit publishes the kept seal and replies with the stored winner": "receipt_seals::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+receipt\\.system_time,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+bytes\\s+=\\s+receipt_seals::seal\\(store,\\s+domain,\\s+database,\\s+receipt\\.system_time,\\s+key\\)\\.await\\?[\\s\\S]*?kept\\(bytes\\)\\.map\\(Some\\)",
+        "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::fault\\(\"rtdb\\.adapter/submit-unsealed\",[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
         "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match\\s+seat\\.log\\.reads\\.seal_holding\\(holding,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+sealed\\(seal\\),",
-        "catch up sweeps only the expired hours": "Some\\(through\\)\\s+if\\s+expired\\s+\\-\\s+through\\s+<=\\s+receipt_seals::CATCH_UP_HOURS\\s+=>\\s+\\(through\\s+\\+\\s+1\\.\\.=expired\\)\\.collect\\(\\),[\\s\\S]*?\\.filter\\(\\|hour\\|\\s+\\*hour\\s+<=\\s+expired\\)\\.collect\\(\\),[\\s\\S]*?receipt_seals::sweep_hour\\(store,\\s+domain,\\s+database,\\s+hour\\)\\.await\\?;"
+        "exact submit retries use the original receipt position": "let seal = self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -55,8 +53,7 @@
         "rust/crates/keys/src/storage/receipt_seals.rs"
       ],
       "require": {
-        "the last expired hour ends no later than the expiry cut": "u64::try_from\\(expired_before\\.0\\.div_euclid\\(HOUR_MICROS\\)\\)\\.ok\\(\\)\\?\\.checked_sub\\(1\\)",
-        "an exact submit seal is create only and preserves a racing winner": "keep\\(sealing,\\s*seal_key\\(domain,\\s*database,\\s*time,\\s*key\\)\\?,\\s*seal\\)\\.await[\\s\\S]*?let name = crate::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = crate::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -163,7 +160,7 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "parking keeps the segment's Exact evidence before fencing": "keep_segment_evidence\\(&seat\\.log,\\s*&seat\\.segment\\(\\),\\s*end\\)\\.await\\?;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(fenced, recovered\\) = fenced_end"
+        "parking keeps the exact fenced segment before exposing the park": "if fenced != end \\{\\s*return Err\\(tail_moving\\(\\)\\);\\s*\\}\\s*self\\.database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, &seat\\.log, &seat\\.segment\\(\\), end\\)\\.await\\?;\\s*Ok\\(ColdParked"
       }
     },
     {
@@ -171,7 +168,8 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "archived Exact evidence requires the frame's signed batch": "batch\\.span_valid\\(seal\\.genesis\\.base\\)\\s*&&\\s*batch\\.holds\\(at\\)\\s*&&\\s*batch\\.verifies_batch\\(&seal\\.genesis\\.header\\(\\)\\)"
+        "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = self\\.cut_segment\\(at\\)\\.await\\?\\s*&& let Some\\(seal\\) = Self::original_batch_seal\\(log, &segment, at\\)\\.await\\?\\s*\\{\\s*return Ok\\(Some\\(WriterSeal \\{ genesis: segment\\.genesis, seal: Some\\(seal\\) \\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(position\\)\\.await\\?\\.map\\(\\|\\(_, seal\\)\\| seal\\)\\)",
+        "the pack lands before the segment key is released": "let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, digests\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await"
       }
     },
     {
@@ -224,6 +222,22 @@
       ],
       "require": {
         "erase records and fork receipts carry the writer seal type": "^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*^\\}[\\s\\S]*?^message EraseRecorded \\{[^}]*?^  ReadCutEvidence evidence = 5;[\\s\\S]*?^message Forked \\{[^}]*?^  SealEvidence sealed = 3;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/types/src/seal_pack.rs"
+      ],
+      "require": {
+        "archived Exact evidence requires the frame signed batch": "!batch\\.span_valid\\(genesis\\.base\\) \\|\\| batch\\.last\\.0 > header\\.last \\|\\| !batch\\.verifies_batch\\(&genesis\\.header\\(\\)\\)[\\s\\S]*?map_or_else\\(\\|\\| batch\\.holds\\(Lsn\\(position\\)\\), \\|before\\| batch\\.links_onto\\(before\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/storage/seal_archive.rs"
+      ],
+      "require": {
+        "collection retires packs strictly below the published floor": "range\\.last < floor"
       }
     }
   ]

@@ -691,21 +691,28 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let tags = rtdb_keys::storage::upload_tags::of(store, db).await?;
         let ended = family.disposed.contains(&db) || released(store, db).await?;
-        let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
+        let registry = read_registry(store, db).await?.unwrap_or_default();
+        let registered = registry.epoch;
+        let archive = rtdb_keys::storage::seal_archive::Archive::new(store, self.storage.domain_name(), db);
+        let expired: BTreeSet<_> = archive.retired(registry.archive_floor).await?.into_iter().collect();
         let collectable = |tag: &rtdb_keys::storage::upload_tags::Tag| ended || match tag.db_writer {
             rtdb_keys::storage::upload_tags::TagWriter::Epoch(epoch) => epoch < registered,
             rtdb_keys::storage::upload_tags::TagWriter::EraseNamed => true,
             rtdb_keys::storage::upload_tags::TagWriter::ErasePending => false,
         };
-        let ended: Vec<(&ObjectKey, &Vec<rtdb_keys::storage::upload_tags::Tag>)> = tags.iter()
-            .filter(|(_, tags)| tags.iter().all(collectable)).collect();
+        let mut ended: BTreeMap<_, &[rtdb_keys::storage::upload_tags::Tag]> = tags.iter()
+            .filter(|(_, tags)| tags.iter().all(collectable))
+            .map(|(key, tags)| (key, tags.as_slice())).collect();
+        for key in &expired {
+            ended.insert(key, tags.get(key).map_or(&[], Vec::as_slice));
+        }
         if ended.is_empty() {
             return Ok(0);
         }
         let kept = self.unrooted(db).await?;
         let ended: Vec<_> = ended.into_iter().filter(|(key, _)| {
-            !kept.contains(*key)
-                && (family.disposed.contains(&db) || !rtdb_keys::storage::receipt_seals::owns(self.storage.domain_name(), db, key))
+            expired.contains(*key) || (!kept.contains(*key)
+                && (family.disposed.contains(&db) || !rtdb_keys::storage::receipt_seals::owns(self.storage.domain_name(), db, key)))
         }).collect();
         let candidates: Vec<ObjectKey> = ended.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&candidates).await?.into_iter().collect();

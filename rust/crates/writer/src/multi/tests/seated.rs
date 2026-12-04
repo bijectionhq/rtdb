@@ -188,9 +188,13 @@ async fn park_after_a_roll(after: bool) {
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     let mut last = first.writes().transact(&put(1, 1, "on S1")).await.unwrap();
+    first.flush_writer().flush().await.unwrap();
+    let first_cut = last.basis.position();
+    let evidence = first.write_view().adapter_cut_evidence(first_cut).await.unwrap().unwrap();
     let s1 = segment(&handle).await;
     let (mut second, won) = resealed(&cell, &log, &handle, first).await;
     assert_eq!(won.tail, vec![s1.clone()]);
+    let next_base = second.db_log.seat().unwrap().segment().genesis.base.0;
     if after {
         last = second.writes().transact(&put(2, 2, "on S2")).await.unwrap();
     }
@@ -198,10 +202,19 @@ async fn park_after_a_roll(after: bool) {
     let sealed = second.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(!log.holds_key(s1.id), "the park dropped S1's K_S before sealing Cold");
     assert_eq!(handle.reads.read(&s1, Lsn(1), 1).await, Err(Refusal::Punctured));
+    let kept = crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(first_cut)).await.unwrap();
+    assert_eq!(kept, Some(evidence));
 
     let woken = wake(&cell, &handle, sealed).await;
     assert_eq!(woken.head().cut().basis, last.basis);
     assert_eq!(super::visible_docs(&woken).await, if after { 2 } else { 1 });
+
+    use rtdb_keys::storage::root_registry::{read_registry, register_roots};
+    let store = cell.store.as_ref();
+    let current = read_registry(store, DATABASE).await.unwrap().unwrap();
+    register_roots(store, DATABASE, current.epoch, current.live, None, current.pins, next_base).await.unwrap();
+    rtdb_erasure::Reclamation::over(cell.passes.storage()).collect_db(&handle).await.unwrap();
+    assert!(crate::read_kept_cut(store, "test", DATABASE, Lsn(first_cut)).await.unwrap().is_none());
 }
 
 #[tokio::test]

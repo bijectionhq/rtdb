@@ -1,5 +1,5 @@
 {
- "format_version": 116,
+ "format_version": 117,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -10,7 +10,6 @@
    "rtdb.adapter/fenced",
    "rtdb.adapter/frame-unavailable",
    "rtdb.adapter/invalid-submit-frame",
-   "rtdb.adapter/kept-seal",
    "rtdb.adapter/not-a-byte-table",
    "rtdb.adapter/replay",
    "rtdb.adapter/seal-unavailable",

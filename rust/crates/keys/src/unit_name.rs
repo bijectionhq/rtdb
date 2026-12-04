@@ -16,7 +16,7 @@ pub enum KeyFamily {
     /// `data/<domain>/patches/`: an erase's patch objects, each holding the descriptors successors replace files by,
     /// create-only.
     ErasurePatch,
-    /// `data/<domain>/adapter-seals/`: exact submit receipts and archived cut evidence, create-only.
+    /// `data/<domain>/adapter-seals/`: sealed segment packs and restore retry receipts, create-only.
     AdapterEvidence,
     /// `~rtdb-v1/<db>/`: token keys wrapped by the key service.
     WrappedTokenKey,

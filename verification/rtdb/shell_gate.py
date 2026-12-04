@@ -620,15 +620,14 @@ class ShellTests(unittest.TestCase):
             ("message Forked {\n  FenceBacked sealed = 3;",),
         )
 
-    def test_receipt_seals_keep_the_first_reply_and_sweep_only_closed_hours(self):
-        kept = ("if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {\n"
-                "            return kept(bytes).map(Some);\n        }")
+    def test_receipt_seals_follow_the_original_cut_until_its_pack_retires(self):
         for law, original, replacement in (
-            ("exact submit retries read the kept seal before asking the writer or keepers", kept, ""),
-            ("exact submit publishes the kept seal and replies with the stored winner",
-             "publication.keys.publish().await?;", ""),
-            ("the last expired hour ends no later than the expiry cut",
-             ".div_euclid(HOUR_MICROS)).ok()?.checked_sub(1)", ".div_euclid(HOUR_MICROS)).ok()"),
+            ("exact submit retries use the original receipt position",
+             "let seal = self.original_cut_seal(receipt.basis.position()).await?;", "let seal = None;"),
+            ("the pack lands before the segment key is released",
+             "archive.keep(publication.store.as_ref(), range, bytes).await?;", ""),
+            ("collection retires packs strictly below the published floor",
+             "range.last < floor", "range.last <= floor"),
             ("submit deduplicates genesis only for covering seals",
              ".filter(|sealed| sealed.kind() == proto::SealKind::Covering)", ""),
             ("a fresh erase faults rather than replying without evidence",

@@ -2912,7 +2912,10 @@ rule WriterCoversRolledSegments {
     -- A roll in place, like an open above a fenced segment, flushes at once to cover the segment it left.
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
     -- Nothing holds a covered segment back: a Store watch reads its changes from the roots and the fold, never from the log below them.
-    -- Before releasing a covered segment's key, the writer keeps each batch seal with its committed frame evidence, so a pool watch can resume below the replay tail.
+    -- Before releasing a covered segment's key, the writer publishes one immutable pack with its original batch seals and frame digests indexed by position.
+    -- The writer builds the digest index while applying committed frames and recovering a seat.
+    -- The seat rolls before an append would grow the segment beyond its evidence pack limit.
+    -- A pool watch resumes through packs at or above the folded history floor, which the root registry carries for collection.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.
     -- See: writer/src/multi/flush.rs (cover_rolled, drop_covered_segments)
     when: SegmentRolled(database)

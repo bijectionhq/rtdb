@@ -445,8 +445,8 @@ No prover runs until the final pass: a written task names its checker command in
   See SEALREC-v1 for the public post-drop replay blocker.
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
-- proof: The kept receipt seal wins a retry even when the log cannot supply it, and sweeping a complete hour excludes every unexpired receipt in that hour.
-  The shell binds exact submit and erase retry order, inline genesis, parked evidence and disposal.
+- proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the monotone published floor, or on disposal`.
+  Replace the per-retry object winner premise with `the authenticated folded receipt supplies the original batch position, and the keeper or immutable pack yields that position's original signed span`.
 - question: `validate::custody_seal` checks an inline seal's kind, decoding, span and cut, but does not call `seal_evidence::verify`; changing only the signature bytes can leave validation successful.
   Is clause (5) conditioned on a receipt produced by the writer, with cryptographic verification at the consumer, or must the adapter validator reject a bad signature itself?
 - answered: `validate::custody_seal` calls `seal_evidence::verify` on the inlined genesis and batch seal and checks that the verified batch holds the cut before an erase, terminal seal or fork receipt can carry it.

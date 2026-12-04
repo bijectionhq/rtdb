@@ -1929,14 +1929,8 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     node.kill().await;
 }
 
-// No anchor at an old cut after a drop (SEALREC-v1).
-// Setup: one cell, one node.
-// Actions and assertions:
-// 1. Create P, write at p, write again, and park it: the park drops the segment holding p.
-// 2. A fork of P at p carries no seal: no keeper holds that batch, and the parked checkpoint's seal is of a later one.
-// Must NOT happen: a seal of another batch offered for p.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_no_seal() {
+async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = node.create("parent").await.unwrap();
@@ -1945,6 +1939,6 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_no_seal() {
     node.park(parent).await.unwrap();
     let acted = fork_at(&node, "parent", "child", old).await;
     assert!(matches!(acted.outcome.outcome().unwrap(), Outcome::Created { .. }));
-    assert_eq!(acted.sealed, None);
+    exact_seal(acted.sealed, old);
     node.kill().await;
 }

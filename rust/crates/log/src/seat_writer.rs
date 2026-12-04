@@ -34,6 +34,7 @@ pub struct SeatWriter {
     /// Replaced whole, and by a roll only while it holds `held` for writing.
     stand: Mutex<Arc<Stand>>,
     lifetime: Duration,
+    archive_limit: Option<u64>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
 }
 
@@ -111,12 +112,17 @@ impl SeatWriter {
             held: RwLock::new(writer),
             stand: Mutex::new(Arc::new(Stand::seated(segment, tail, runtime_now()))),
             lifetime: D_SEG,
+            archive_limit: None,
             runtime_now: Box::new(runtime_now),
         }
     }
 
     /// A writer whose client rolls segments after `lifetime` rather than `D_SEG`.
     pub fn rolling_within(self, lifetime: Duration) -> Self { Self { lifetime, ..self } }
+
+    pub fn with_archive_limit(self, records: u64) -> Self {
+        Self { archive_limit: Some(records), ..self }
+    }
 
     /// The stand as published now, which a roll in flight has not replaced yet.
     pub fn stand(&self) -> Arc<Stand> { Arc::clone(&lock(&self.stand)) }
@@ -157,12 +163,16 @@ impl SeatWriter {
         Ok((recorded_epoch, owns_head))
     }
 
-    /// Appends at `at`. A batch refused `Expired` holds nowhere (API-v1 §5.2), so the seat rolls in place
-    /// ([`Self::roll`]) and sends it once more at `at`. Every other outcome is the caller's: an `Unknown` is settled by
+    /// When an append would outgrow the archive, the seat rolls before sending it.
+    /// An `Expired` batch holds nowhere (API-v1 §5.2), so the seat rolls in place and sends it again at `at`.
+    /// Every other outcome is the caller's: an `Unknown` is settled by
     /// the recovered end and the caller's keyed retry, never sent again here.
     pub async fn append(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Appended> {
         let expired = match self.held.read().await.as_ref() {
             None => return Err(WriteError::Definite(Refusal::Fenced)),
+            Some(writer) if self.archive_limit.is_some_and(|limit| {
+                at.0.saturating_sub(writer.segment().genesis.base.0).saturating_add(records.len() as u64) > limit
+            }) => writer.segment().id,
             Some(writer) => match self.append_on(writer.as_ref(), at, records.clone()).await {
                 Err(WriteError::Definite(Refusal::Expired)) => writer.segment().id,
                 outcome => return outcome,

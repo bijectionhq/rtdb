@@ -399,11 +399,10 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
     let (mut writer, epoch) = writer_with_history(&cell).await;
     for retry in 1..=3 {
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
-        let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
         let receipt = submit(&mut writer, epoch, write).await;
-        let seal = seals_exactly(writer.write_view().adapter_seal(&receipt, &key, true).await.unwrap(), receipt.basis.position());
+        let seal = seals_exactly(writer.write_view().adapter_seal(&receipt, true).await.unwrap(), receipt.basis.position());
         assert_eq!(seal.last.0, receipt.basis.position(), "the original seal of the batch it ends");
-        assert!(writer.write_view().adapter_seal(&receipt, &key, false).await.unwrap().is_none(), "no exact seal unasked");
+        assert!(writer.write_view().adapter_seal(&receipt, false).await.unwrap().is_none(), "no exact seal unasked");
     }
 }
 
@@ -444,9 +443,8 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let applied = submit(&mut writer, epoch, write.clone()).await;
-    let first = writer.write_view().adapter_seal(&applied, &key, true).await.unwrap().expect("a fresh submit is sealed");
+    let first = writer.write_view().adapter_seal(&applied, true).await.unwrap().expect("a fresh submit is sealed");
 
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -457,16 +455,15 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
         "the reopened writer no longer holds the batch, and the keepers serve the seal stored with it");
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    assert_eq!(writer.write_view().adapter_seal(&resent, &key, true).await.unwrap(), Some(first), "the kept seal answers");
+    assert_eq!(writer.write_view().adapter_seal(&resent, true).await.unwrap(), Some(first), "the kept seal answers");
 }
 
 #[tokio::test]
-async fn a_resend_whose_first_attempt_kept_no_seal_takes_the_batchs_seal_from_the_keepers_after_the_writer_rolled() {
+async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let applied = submit(&mut writer, epoch, write.clone()).await;
 
     drop(writer);
@@ -474,48 +471,8 @@ async fn a_resend_whose_first_attempt_kept_no_seal_takes_the_batchs_seal_from_th
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    let taken = writer.write_view().adapter_seal(&resent, &key, true).await.unwrap();
+    let taken = writer.write_view().adapter_seal(&resent, true).await.unwrap();
     let seal = seals_exactly(taken.clone(), applied.basis.position());
     assert_eq!(seal.last.0, applied.basis.position(), "the batch the submit ended");
-    assert_eq!(writer.write_view().adapter_seal(&resent, &key, true).await.unwrap(), taken, "kept once taken, so every resend answers it");
-}
-
-#[tokio::test]
-async fn a_kept_seal_is_swept_once_its_receipt_has_expired() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
-    let applied = submit(&mut writer, epoch, write).await;
-    writer.write_view().adapter_seal(&applied, &key, true).await.unwrap().expect("a fresh submit is sealed");
-    let kept = || rtdb_keys::storage::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, applied.system_time, &key);
-    assert!(kept().await.unwrap().is_some());
-    assert_eq!(writer.writes().sweep_kept_seals().await.unwrap(), 0, "a live receipt keeps its seal");
-
-    let retention = rtdb_tx::transact::adapter_receipt_retention(writer.options.adapter_receipt_retention, writer.head().meta.retention().readable_window());
-    let hour = 3_600_000_000;
-    cell.at(applied.system_time.0 + i64::try_from(retention.as_micros()).unwrap() + 2 * hour);
-    drop(writer);
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.writes().transact(&put(2, 2, "witnessed")).await.unwrap();
-    writer.writes().transact(&put(3, 3, "folds the witness")).await.unwrap();
-    assert_eq!(writer.writes().sweep_kept_seals().await.unwrap(), 1, "the receipt's hour has expired");
-    assert!(kept().await.unwrap().is_none());
-
-    let swept = writer.write_state.writer.as_ref().unwrap().kept_seals_swept.expect("the sweep records the hour it reached");
-    let behind = rtdb_types::Timestamp(i64::try_from(swept).unwrap() * hour);
-    rtdb_keys::storage::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, behind, b"late", bytes::Bytes::from_static(b"seal"))
-        .await.unwrap();
-    assert_eq!(writer.writes().sweep_kept_seals().await.unwrap(), 0, "a later sweep lists only the hours that expired since");
-    assert!(rtdb_keys::storage::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, behind, b"late").await.unwrap().is_some());
-}
-
-#[test]
-fn the_last_expired_hour_is_the_newest_that_ends_by_the_expiry() {
-    use rtdb_keys::storage::receipt_seals::last_expired_hour;
-    let hour = 3_600_000_000;
-    assert_eq!(last_expired_hour(rtdb_types::Timestamp(hour - 1)), None, "no hour has ended yet");
-    assert_eq!(last_expired_hour(rtdb_types::Timestamp(hour)), Some(0));
-    assert_eq!(last_expired_hour(rtdb_types::Timestamp(3 * hour + 5)), Some(2));
+    assert_eq!(writer.write_view().adapter_seal(&resent, true).await.unwrap(), taken, "every resend returns the original batch seal");
 }

@@ -54,7 +54,8 @@ An exact seal is the seal of the batch that holds the cut, `previous_last < cut 
 Two seals of one segment equivocate when they end at one position under another span, previous chain or chain, when one starts where the other ends under another chain, or when their batches overlap; a re-signature keeps its batch's span, `previous` and chain.
 An explicit read position always carries Exact evidence, and an erase is always Exact.
 Submit, head lookup and changes can request a seal kind with `seal_evidence`.
-An applied submit keeps the original seal stored with its batch before replying.
+An applied submit returns its original batch seal when requested.
+The keeper holds that seal until the writer packs the segment's batch seals and frame digests before dropping it.
 An Exact retry with the same key returns that seal, the inline segment genesis and the original frame digest for the receipt's retention.
 A read at a retained position returns its rows and the same Exact frame evidence after a roll or park drops the log segment.
 A position below the published history floor receives a definite `CutRetired` refusal, without rows.
@@ -69,7 +70,7 @@ The original stored seal's signed commit watermark may be lower than its batch e
 The response's cut records the committed position.
 
 - A parked database's committed checkpoint carries the writer's seal at its end, with the genesis its parker kept, so a `seal_terminal`, and a fork at that end, carry an exact seal after the segment is dropped.
-- A fork reply can omit its seal at position zero, at a cut inside an older batch of a dropped segment, or where the parked checkpoint only has a keeper fence certificate.
+- A fork reply can omit its seal at position zero or at a cut for which the parked checkpoint supplies only keeper fence evidence and no writer batch covers the cut.
 - A terminal reply at cut zero carries no seal.
 - No seal holds a segment: segments drop on their own schedule.
 

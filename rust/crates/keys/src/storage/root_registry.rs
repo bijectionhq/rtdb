@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{ObjectStore, sealing::Register, versioned::{Versioned, framed, unframed}};
 
 /// The root registry's format; a node refuses a registry of another (L8).
-const REGISTRY_FORMAT: u8 = 1;
+const REGISTRY_FORMAT: u8 = 2;
 
 /// A registered root: the position it covers and its top digest.
 pub type RegisteredRoot = (u64, [u8; 32]);
@@ -28,6 +28,7 @@ pub struct RegisteredPin {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Registry {
     pub epoch: u64,
+    pub archive_floor: u64,
     pub live: Vec<RegisteredRoot>,
     pub pins: Vec<RegisteredPin>,
     pub(crate) pending: Vec<(u64, [u8; 32])>,
@@ -41,7 +42,7 @@ pub fn registry(db_id: Uuid) -> Versioned {
 /// `pending` is about to be.
 pub async fn register_roots(
     store: &dyn ObjectStore, db_id: Uuid, epoch: u64, roots: impl IntoIterator<Item = RegisteredRoot>,
-    pending: Option<RegisteredRoot>, pins: Vec<RegisteredPin>,
+    pending: Option<RegisteredRoot>, pins: Vec<RegisteredPin>, archive_floor: u64,
 ) -> Result<()> {
     let mut roots: Vec<RegisteredRoot> = roots.into_iter().collect();
     let mut unpublished = Vec::new();
@@ -58,7 +59,10 @@ pub async fn register_roots(
         if observed.bytes.is_some() && current.epoch > epoch {
             return Ok(());
         }
-        let next = Registry { epoch: epoch, live: roots.clone(), pins: pins.clone(), pending: unpublished.clone() };
+        let next = Registry {
+            epoch, live: roots.clone(), pins: pins.clone(), pending: unpublished.clone(),
+            archive_floor: current.archive_floor.max(archive_floor),
+        };
         if registry.swap(store, &observed, encode_registry(&next)?).await? {
             return Ok(());
         }
@@ -102,7 +106,7 @@ pub async fn deregister_roots(store: &dyn ObjectStore, db_id: Uuid, released: &[
         let Some(bytes) = observed.bytes.as_ref() else { return Ok(()) };
         let current = decode_registry(bytes)?;
         let pins = current.pins.into_iter().filter(|pin| !released.contains(pin)).collect();
-        let next = Registry { epoch: current.epoch, live: Vec::new(), pins, pending: Vec::new() };
+        let next = Registry { epoch: current.epoch, archive_floor: current.archive_floor, live: Vec::new(), pins, pending: Vec::new() };
         if next.pins.is_empty() {
             return registry.remove(store).await;
         }
@@ -128,6 +132,7 @@ fn malformed() -> Anomaly { Anomaly::fault("rtdb/root-registry", "A root registr
 
 fn encode_registry(registry: &Registry) -> Result<Bytes> {
     let mut bytes = registry.epoch.to_be_bytes().to_vec();
+    bytes.extend_from_slice(&registry.archive_floor.to_be_bytes());
     let live = u32::try_from(registry.live.len()).map_err(|_| Anomaly::fault("rtdb/root-registry", "Too many registered roots"))?;
     bytes.extend_from_slice(&live.to_be_bytes());
     for root in &registry.live {
@@ -157,8 +162,9 @@ fn encode_root(bytes: &mut Vec<u8>, (through, digest): &RegisteredRoot) -> Resul
 fn decode_registry(bytes: &[u8]) -> Result<Registry> {
     let bytes = unframed(bytes, REGISTRY_FORMAT, "rtdb/root-registry-format", "A root registry")?;
     let (epoch, rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+    let (archive_floor, rest) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
     let (live, mut rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
-    let mut registry = Registry { epoch: u64::from_be_bytes(*epoch), ..Registry::default() };
+    let mut registry = Registry { epoch: u64::from_be_bytes(*epoch), archive_floor: u64::from_be_bytes(*archive_floor), ..Registry::default() };
     for _ in 0..u32::from_be_bytes(*live) {
         let (root, tail) = decode_root(rest)?;
         registry.live.push(root);
@@ -202,6 +208,7 @@ mod tests {
     fn a_root_registry_of_an_unknown_format_is_refused() {
         let registry = Registry {
             epoch: 3,
+            archive_floor: 2,
             live: vec![(9, [1; 32])],
             pins: vec![RegisteredPin { child: Uuid::from_u128(2), root: (4, [2; 32]) }],
             pending: vec![(9, [1; 32])],
@@ -210,7 +217,7 @@ mod tests {
         assert_eq!(decode_registry(&bytes).unwrap(), registry);
 
         let mut other = bytes.to_vec();
-        other[0] = REGISTRY_FORMAT + 1;
+        other[0] = REGISTRY_FORMAT - 1;
         let refused = decode_registry(&other).unwrap_err();
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
     }

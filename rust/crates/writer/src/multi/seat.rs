@@ -210,7 +210,8 @@ impl SeatLifecycle<'_> {
         }
         let clock = self.database.runtime_clock();
         self.database.db_log = self.database.db_log.seated(Seat {
-            log, writer: Arc::new(SeatWriter::new(writer, tail, move || clock.runtime_now())), epoch: writer_epoch.epoch,
+            log, writer: Arc::new(SeatWriter::new(writer, tail, move || clock.runtime_now())
+                .with_archive_limit(rtdb_types::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.witnessed),
         });
         self.database.seat_state.seating = Seating::Seated(WriterSeat { version, opened });
@@ -225,6 +226,7 @@ impl SeatLifecycle<'_> {
         if let Some(marks) = self.database.options.domain_storage.masking_marks() {
             marks.repair(self.database.store.as_ref(), self.database.options.database).await?;
         }
+        self.database.recover_archive_prefix(opened).await?;
         self.database.refresh().await?;
         self.database.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {

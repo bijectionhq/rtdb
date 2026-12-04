@@ -418,9 +418,6 @@ impl FlushWriter<'_> {
         }
         let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Pos(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
         self.drop_covered_segments(writer_epoch).await?;
-        if let Err(error) = self.database.writes().sweep_kept_seals().await {
-            tracing::warn!(code = %error.code, database = %self.database.options.database, "Expired adapter seals were not swept; the next flush sweeps them");
-        }
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         Ok(Some(root_published))
     }
@@ -671,7 +668,7 @@ impl FlushWriter<'_> {
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
         let result = database.db_log.drop_covered(&coverage, database.drop_limit(), |segment, end| async move {
-            database.write_view().keep_segment_evidence(log, &segment, end).await
+            database.write_view().keep_segment_evidence(writer_epoch, log, &segment, end).await
         }).await;
         match result {
             Ok(()) => {}
@@ -867,7 +864,14 @@ impl FlushRead<'_> {
         let pins = state.transactions.head().meta.retention().fork_pins()
             .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
-        rtdb_keys::storage::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins).await
+        let head = state.transactions.head();
+        let floor = head.catalog.fold().read_floor();
+        let archive_floor = if floor == Timestamp::MIN {
+            0
+        } else {
+            rtdb_fold::persisted::batch_written_at(head, &self.database.buffers, floor).await?
+        };
+        rtdb_keys::storage::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins, archive_floor).await
     }
 }
 

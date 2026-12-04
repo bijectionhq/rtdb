@@ -71,41 +71,6 @@ impl Writes<'_> {
         }
     }
 
-    /// Deletes the kept seals of every hour whose receipts have all expired, by the keeper-witnessed lower bound on now
-    /// and the receipts' retention, as a retry of them would be refused `KeyExpired`. Lists only the hours that expired
-    /// since this writer's last sweep, and every hour once, at its first. Returns how many it deleted.
-    pub async fn sweep_kept_seals(&mut self) -> Result<usize> {
-        use rtdb_keys::storage::receipt_seals;
-
-        let head = self.database.head();
-        let Some(lo) = head.meta.witnessed_lo() else { return Ok(0) };
-        let retention = rtdb_tx::transact::adapter_receipt_retention(
-            self.database.options.adapter_receipt_retention, head.meta.retention().readable_window(),
-        );
-        let expired_before = rtdb_types::Timestamp(lo.0.saturating_sub(i64::try_from(retention.as_micros()).unwrap_or(i64::MAX)));
-        let Some(expired) = receipt_seals::last_expired_hour(expired_before) else { return Ok(0) };
-        let Some(writer) = self.database.write_state.writer.as_ref() else { return Err(no_writer()) };
-        let swept = writer.kept_seals_swept;
-        let deleted = {
-            let site = self.database.erasure().erase_site();
-            let (store, domain, database) = (site.store.as_ref(), site.domain.as_str(), site.database);
-            let hours: Vec<u64> = match swept {
-                Some(through) if through >= expired => Vec::new(),
-                Some(through) if expired - through <= receipt_seals::CATCH_UP_HOURS => (through + 1..=expired).collect(),
-                Some(_) | None => receipt_seals::hours(store, domain, database).await?.into_iter().filter(|hour| *hour <= expired).collect(),
-            };
-            let mut deleted = 0;
-            for hour in hours {
-                deleted += receipt_seals::sweep_hour(store, domain, database, hour).await?;
-            }
-            deleted
-        };
-        if let Some(writer) = self.database.write_state.writer.as_mut() {
-            writer.kept_seals_swept = Some(expired);
-        }
-        Ok(deleted)
-    }
-
     /// Resolves one submission by `principal` under the writer epoch its exchange bound.
     /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
@@ -119,11 +84,11 @@ impl WriteView<'_> {
     /// The digest named by the applied adapter receipt at `position`, or the stored frame for other cuts.
     /// Reads the archived digest when the segment has been dropped.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
-        if let Some((digest, _)) = self.kept_cut(position).await? { return Ok(digest); }
         let state = self.database.state();
         let lsn = state.coordinates.lsn(position)?;
-        if lsn < state.log_floor || lsn > state.head {
-            return Err(frame_unavailable());
+        if lsn > state.head { return Err(frame_unavailable()); }
+        if lsn < state.log_floor || self.database.db_log.seat().is_none() {
+            return self.kept_cut(position).await?.map(|(digest, _)| digest).ok_or_else(frame_unavailable);
         }
         let page = self.database.db_log.read(lsn).await.map_err(rtdb_log::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
@@ -148,19 +113,15 @@ impl WriteView<'_> {
         Ok(Some(WriterSeal { genesis, seal: Some(seal) }))
     }
 
-    /// The writer's seal of the batch holding `position`, which verifies on its own with its genesis however long after
-    /// the segment is dropped: signed afresh where the writer still holds that batch end, and otherwise the seal the
-    /// keepers stored with the batch. `None` where neither has it: this node holds no writer, the position is above the
-    /// committed head, or its segment was dropped or trimmed below it.
+    /// The seal of the batch holding `position`, with the genesis needed to verify it after a drop.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        if let Some((_, seal)) = self.kept_cut(position).await? { return Ok(Some(seal)); }
-        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
+        let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)); };
         let at = Lsn(position);
         if at > self.database.state().head {
             return Ok(None);
         }
         let stand = seat.stand();
-        let Some(holding) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(None) };
+        let Some(holding) = stand.newest_first().find(|segment| at >= segment.genesis.base) else { return Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)); };
         let sealed = |seal| Ok(Some(WriterSeal { genesis: holding.genesis.clone(), seal: Some(seal) }));
         let failed = |error| Err(rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)));
         match seat.writer.committed_seal_holding(at).await {
@@ -170,45 +131,21 @@ impl WriteView<'_> {
         }
         match seat.log.reads.seal_holding(holding, at).await {
             Ok(seal) => sealed(seal),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)),
             Err(error) => failed(error),
         }
     }
 
-    /// With `exact`, the seal of the batch an applied adapter receipt under `key` committed, kept beside the receipt
-    /// (SEALREC-v1). A submission ends its own batch. The first answer keeps that batch's original seal before replying.
-    /// A retry reads back the winner, including after the segment was dropped.
-    pub async fn adapter_seal(&self, receipt: &Receipt, key: &[u8], exact: bool) -> Result<Option<WriterSeal>> {
-        use rtdb_keys::storage::receipt_seals;
-
+    /// The receipt supplies the original batch position for both the live lookup and the packed archive.
+    pub async fn adapter_seal(&self, receipt: &Receipt, exact: bool) -> Result<Option<WriterSeal>> {
         if !exact || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
-        let site = self.database.erasure().erase_site();
-        let (store, domain, database) = (site.store.as_ref(), site.domain.as_str(), site.database);
-        let kept = |bytes: bytes::Bytes| WriterSeal::decode(&bytes)
-            .ok_or_else(|| Anomaly::fault("rtdb.adapter/kept-seal", "An adapter receipt's kept seal does not decode"));
-        if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {
-            return kept(bytes).map(Some);
+        let seal = self.original_cut_seal(receipt.basis.position()).await?;
+        if !receipt.replayed && seal.is_none() {
+            return Err(Anomaly::fault("rtdb.adapter/submit-unsealed", "An adapter submit did not end its own batch, so its writer cannot seal it"));
         }
-        let position = receipt.basis.position();
-        let seal = match self.kept_cut(position).await? {
-            Some((_, seal)) => Some(seal),
-            None => self.original_cut_seal(position).await?,
-        };
-        let Some(seal) = seal else {
-            if !receipt.replayed {
-                return Err(Anomaly::fault("rtdb.adapter/submit-unsealed", "An adapter submit did not end its own batch, so its writer cannot seal it"));
-            }
-            return Ok(None);
-        };
-        let bytes = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.adapter/kept-seal", "An exact seal carries no seal"))?;
-        let publication = self.database.erasure().erase_publication();
-        receipt_seals::record_seal(publication.store.as_ref(), domain, database, receipt.system_time, key, bytes::Bytes::from(bytes)).await?;
-        publication.keys.publish().await?;
-        let bytes = receipt_seals::seal(store, domain, database, receipt.system_time, key).await?
-            .ok_or_else(|| Anomaly::fault("rtdb.adapter/kept-seal", "An adapter receipt's kept seal does not read back"))?;
-        kept(bytes).map(Some)
+        Ok(seal)
     }
 
     fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {

@@ -64,6 +64,17 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], rtdb_log::scoped_head::
     }
 }
 
+/// The digest an Exact read gives an already decoded frame.
+pub fn exact_frame_digest(record: &Record, stored: [u8; 32]) -> Result<[u8; 32]> {
+    if let Record::Tx { payload, .. } = record
+        && let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?
+        && let Some(rtdb_types::adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
+    {
+        return Ok(batch_digest);
+    }
+    Ok(stored)
+}
+
 /// The applied record and its byte digest, when the caller read the log bytes at the head.
 pub struct AppliedLogHead<'a> {
     pub at: Lsn,

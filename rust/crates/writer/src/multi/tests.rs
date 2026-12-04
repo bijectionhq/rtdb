@@ -2161,7 +2161,7 @@ async fn present(cell: &Cell, files: &[rtdb_types::store::ObjectKey]) -> bool {
 
 async fn register(cell: &Cell, writer: &MultiDatabase, roots: Vec<rtdb_keys::storage::root_registry::RegisteredRoot>) {
     let epoch = writer.authority().unwrap().epoch;
-    rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, roots, None, Vec::new()).await.unwrap();
+    rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, roots, None, Vec::new(), 0).await.unwrap();
 }
 
 #[tokio::test]
@@ -2284,13 +2284,13 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (_writer, _, _) = flushed(&cell).await;
-    let time = rtdb_types::Timestamp(1_000);
-    rtdb_keys::storage::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, time, b"key", bytes::Bytes::from_static(b"seal"))
+    let retry = [7; 32];
+    rtdb_keys::storage::receipt_seals::record_restore(cell.units().as_ref(), "test", DATABASE, &retry, bytes::Bytes::from_static(b"seal"))
         .await.unwrap();
     collect_all(&cell).await;
     Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
-    assert!(rtdb_keys::storage::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, time, b"key").await.unwrap().is_none(),
+    assert!(rtdb_keys::storage::receipt_seals::restore(cell.store.as_ref(), "test", DATABASE, &retry).await.unwrap().is_none(),
         "disposal sweeps the kept seals with the database's other prefixes");
 }
 
@@ -3110,8 +3110,8 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(cell.passes.storage());
     let witness = lost_to(DATABASE, CHILD);
-    let at = Timestamp(1_000);
-    rtdb_keys::storage::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, at, b"key", bytes::Bytes::from_static(b"seal"))
+    let retry = [7; 32];
+    rtdb_keys::storage::receipt_seals::record_restore(cell.units().as_ref(), "test", DATABASE, &retry, bytes::Bytes::from_static(b"seal"))
         .await.unwrap();
 
     reclamation.release_lost(witness).await.unwrap();
@@ -3119,13 +3119,13 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert_eq!(rtdb_keys::storage::crypt::lineage_secrets::lineage_of(store, CHILD).await.unwrap(), DATABASE);
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
-    assert!(rtdb_keys::storage::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_some());
+    assert!(rtdb_keys::storage::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_some());
 
     Collector::over(cell.passes.storage()).dispose(cell.end(CHILD).await).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
-    assert!(rtdb_keys::storage::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_none());
+    assert!(rtdb_keys::storage::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_none());
     assert_eq!(rtdb_keys::storage::crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
     assert!(!rtdb_keys::storage::disposal::released(store, DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
@@ -3773,7 +3773,7 @@ async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds()
     writer.writes().transact(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
-    rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, [], None, Vec::new()).await.unwrap();
+    rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, [], None, Vec::new(), 0).await.unwrap();
     let files = current_files(&writer).await;
     assert!(!files.is_empty());
     // Tagged as though an ended writer epoch had uploaded them, so only a current root keeps them.
@@ -3801,7 +3801,7 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     let newest = rtdb_fold::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     cell.store.delete(&rtdb_fold::placed_roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
-    rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, [], None, Vec::new()).await.unwrap();
+    rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, [], None, Vec::new(), 0).await.unwrap();
     assert!(rtdb_fold::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
     collect_all(&cell).await;
 
@@ -3880,7 +3880,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
         let root_publish = writer.state().root_publishes.clone().unwrap().1.root_publish;
         let epoch = writer.authority().unwrap().epoch;
-        rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), db_id, epoch.0, vec![(root_publish.through.0, root_publish.root)], None, Vec::new())
+        rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), db_id, epoch.0, vec![(root_publish.through.0, root_publish.root)], None, Vec::new(), 0)
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
             name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),

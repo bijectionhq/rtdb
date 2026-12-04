@@ -1,6 +1,6 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
@@ -110,6 +110,7 @@ pub struct Committed {
     witnesses: std::collections::BTreeMap<Lsn, logkeeper_contract::TimeWitness>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
+    archived_frames: BTreeMap<Lsn, bytes::BytesMut>,
 }
 
 /// A flush cut between its `FlushCut` and its `RootPublish`: the live rows through `hi` are frozen in their own segment, and
@@ -238,6 +239,7 @@ impl Committed {
             witnessed: None,
             witnesses: std::collections::BTreeMap::new(),
             tail: None,
+            archived_frames: BTreeMap::new(),
         }
     }
 
@@ -392,8 +394,11 @@ impl Committed {
                 }
                 // A failed entry may have applied part of itself, so the state
                 // is no longer a prefix of the log.
+                let stored = Sha256::digest(&bytes).into();
+                let exact = crate::log_entry::exact_frame_digest(&entry.record, stored)
+                    .map_err(|error| ReplayError::failed(error, None))?;
                 state.apply(lsn, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
-                state.tail = Some(Sha256::digest(&bytes).into());
+                state.read_back(stored, exact);
             }
             match replay_order::after_page(from.0, state.head.0, end.0) {
                 replay_order::PageProgress::Complete => {
@@ -464,8 +469,10 @@ impl Committed {
         }
         for Retained { at, entry: (entry, charge), digest } in decoded {
             state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
+            let exact = crate::log_entry::exact_frame_digest(&entry.record, digest)
+                .map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
-            state.tail = Some(digest);
+            state.read_back(digest, exact);
         }
         if state.head < end {
             return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
@@ -482,6 +489,13 @@ impl Committed {
         self.retained_bytes_complete = true;
         self.floor = floor;
         self.log_floor = floor;
+        let older = std::mem::take(&mut self.archived_frames);
+        for (first, mut bytes) in older {
+            let records = floor.0.saturating_sub(first.0);
+            if records >= (bytes.len() / 32) as u64 { continue; }
+            let _retired = bytes.split_to(records as usize * 32);
+            self.archived_frames.insert(first.max(floor), bytes);
+        }
         if let Some((previous, _)) = self.root_publishes.as_mut()
             && previous.as_ref().is_some_and(|previous| previous.at < floor)
         {
@@ -521,8 +535,26 @@ impl Committed {
     }
 
     /// Records the digest of the log bytes of the record just applied at the head.
-    pub fn read_back(&mut self, digest: [u8; 32]) {
-        self.tail = Some(digest);
+    pub fn read_back(&mut self, stored: [u8; 32], exact: [u8; 32]) {
+        self.tail = Some(stored);
+        self.index_frame(self.head, exact);
+    }
+
+    pub fn index_frame(&mut self, at: Lsn, digest: [u8; 32]) {
+        if let Some((first, bytes)) = self.archived_frames.last_entry().map(|entry| (*entry.key(), entry.into_mut()))
+            && first.0 + (bytes.len() / 32) as u64 == at.0
+        {
+            bytes.extend_from_slice(&digest);
+        } else {
+            self.archived_frames.insert(at, bytes::BytesMut::from(digest.as_slice()));
+        }
+    }
+
+    pub fn frame_digests(&self, first: Lsn, last: Lsn) -> Option<&[u8]> {
+        let (base, bytes) = self.archived_frames.range(..=first).next_back()?;
+        let start = (first.0 - base.0).checked_mul(32)?;
+        let end = (last.0 - base.0).checked_add(1)?.checked_mul(32)?;
+        bytes.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
     }
 
     /// Whether `bytes` at `lsn`, the head, are the record this state applied there.

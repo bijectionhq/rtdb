@@ -137,5 +137,6 @@ pub mod tenant_access;
 pub mod log_address;
 pub mod fence_backed;
 pub mod writer_seal;
+pub mod seal_pack;
 pub mod lost_end;
 pub mod terminal_memo;

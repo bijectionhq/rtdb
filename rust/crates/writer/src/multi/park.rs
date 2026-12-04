@@ -74,7 +74,6 @@ impl SeatLifecycle<'_> {
             let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
             let time = root.root_publish.t_through;
             let recorded = RecordedCut::parked((time != Timestamp::MIN).then_some(time.0), frame);
-            self.database.write_view().keep_segment_evidence(&seat.log, &seat.segment(), end).await?;
             seat.stand().mark_fenced();
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
@@ -83,6 +82,7 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
+            self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
             Ok(ColdParked { owing, root, chain: recovered, recorded })
         }.await;
         self.end_parking(parked.is_ok());

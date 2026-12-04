@@ -31,6 +31,7 @@ pub mod retirements;
 pub mod upload_tags;
 pub mod custody_due;
 pub mod receipt_seals;
+pub mod seal_archive;
 pub mod search_staging;
 mod remote_version_step;
 pub mod durability;

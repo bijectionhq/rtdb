@@ -1161,7 +1161,8 @@ rule DisposeNativeApplication {
 -- Each database's watch cursor is the writer's last processed batch seal, qualified by its segment.
 -- The watch reports consecutive committed batches above each cursor from retained segments or the archive of covered segments.
 -- A parked database serves available batches from its head and archive and leaves its head unchanged.
--- When the backlog is absent and the cursor's segment has been dropped, the watch reports a definite CutRetired for that database and the caller rebuilds from its current head.
+-- A cursor below the folded history floor receives a definite CutRetired for that database and the caller rebuilds from its current head.
+-- At or above the floor, the watch can continue through every dropped segment on the signed path.
 -- An empty successor segment contributes no batch, and a discontinuity refuses that database without advancing its cursor.
 -- See: multi/src/heads/pool_watch.rs and dev/doc/adapter-pool-watch.md.
 
@@ -1226,16 +1227,19 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- A custody receipt keeps its evidence before it is sent and returns it for every retry.
     -- An erase, revocation or fork receipt can anchor on Exact writer evidence.
     -- A terminal receipt at an empty continuation can instead carry FenceBacked evidence of the certified end.
-    -- An applied submit ends its own batch and keeps the seal stored with the append before replying.
+    -- An applied submit ends its own batch and its Exact reply uses the seal stored with that append.
     -- An Exact replay under its original retry key returns that seal with the original frame digest and inline segment genesis for the receipt's retention.
-    -- Before parking or dropping a covered segment, the writer keeps each committed frame's digest and original batch seal in a sealed object tied to the database and position.
+    -- Before parking or dropping a covered segment, the writer publishes one sealed pack with its genesis, original batch seals in order and a frame-digest index keyed by position.
+    -- An authenticated submit retry uses its folded receipt position to recover the original seal from the keeper or the same pack.
+    -- The root registry projects the fold's retained history floor, and collection retires whole packs below it and all packs at disposal.
     -- A named read of a retained frame returns its rows and this Exact evidence while the published history window or a pin protects the cut.
     -- A read below the published floor receives the definite CutRetired refusal.
     -- An Exact request at a position that was never written receives the definite CutUnsealable refusal.
     -- A committed frame whose Exact batch seal is pending receives the retryable SealUnavailable refusal.
     -- The adapter verifies an Exact seal under its inline genesis before sending it in a custody receipt.
     -- A park can keep the writer's seal at its end with the genesis of the segment it drops, giving a terminal seal or a fork Exact evidence at the parked cut.
-    -- A fork at an older cut inside a dropped segment or over a fence-certificate checkpoint can lack the Exact seal a custody anchor requires.
+    -- A fork at a retained cut inside a dropped segment uses the original seal in its pack.
+    -- A fence-certificate checkpoint alone provides no batch seal.
     -- No receipt holds a segment.
     -- A keeper fence certificate proves the fenced end and confers no batch coverage.
     -- An append a keeper answers as equivocation, whether every member refused it or one may hold it, is a paged incident, `rtdb/writer-equivocated`, counted in `rtdb_writer_equivocated_total` and carrying the writer's seal and the keeper's where it verified: a writer bug or a second process signing with the segment's key.

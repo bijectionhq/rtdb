@@ -24,7 +24,7 @@ use rtdb_store::directory::registers::terminal::TerminalCut;
 use super::fork::{ForkHistory, Forks};
 use rtdb_log::db_log::{Entry, Epoch, next};
 use rtdb_log::scoped_head::{RecordedCut, restoring};
-use super::cut_evidence::CutEvidence;
+use super::cut_evidence::archive_range;
 use rtdb_tx::log_entry::RecordLog;
 
 use rtdb_tx::replay::Committed;
@@ -229,7 +229,7 @@ impl Forks<'_> {
         let digest = rtdb_fold::digest::stored_frame_digest(&frame.bytes);
         let state = self.database.committed.as_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply(at, entry, charge)?;
-        state.read_back(digest);
+        state.read_back(digest, digest);
 
         if let Some(checkpoint) = base.value.checkpoint()
             && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
@@ -246,10 +246,10 @@ impl Forks<'_> {
         {
             return Err(invalid_restore());
         }
-        let evidence = CutEvidence { frame_digest: digest, seal: WriterSeal { genesis: segment.genesis, seal: Some(seal) } };
+        let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
         let restore = self.database.state().transactions.head().meta.lineage().restores().last().cloned()
             .ok_or_else(invalid_restore)?;
-        let recorded = RecordedRestore { restore, marker: restore_seal((digest, evidence.seal.clone()))? };
+        let recorded = RecordedRestore { restore, marker: restore_seal((digest, marker))? };
         if saved.as_ref().is_some_and(|saved| saved != &recorded) { return Err(invalid_restore()); }
 
         let epoch = WriterEpoch { epoch: Epoch(successor_epoch(base.version)?) };
@@ -257,7 +257,12 @@ impl Forks<'_> {
         let root = self.database.flush_writer().cut_root(epoch, at, chain, at).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
-        receipt_seals::record_cut(publication.store.as_ref(), &options.domain, options.database, at.0, evidence.encode()?).await?;
+        let archive = rtdb_keys::storage::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        let range = archive_range(&segment, at);
+        if !archive.contains(range).await? {
+            let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &digest)?;
+            archive.keep(publication.store.as_ref(), range, pack).await?;
+        }
         receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?).await?;
         publication.keys.publish().await?;
         if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {

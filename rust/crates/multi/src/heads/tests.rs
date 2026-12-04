@@ -166,14 +166,21 @@ impl Fixture {
             .await.unwrap()
     }
 
-    async fn archive(&self, db: Db, segment: &SegmentRef, at: u64) {
-        let seal = self.log.seal_holding(segment, Lsn(at)).await.unwrap();
-        let writer = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
-        let mut bytes = b"RTDB-CUT\x01".to_vec();
-        bytes.extend_from_slice(&[0; 32]);
-        bytes.extend_from_slice(&writer.bytes().unwrap());
-        rtdb_keys::storage::receipt_seals::record_cut(self.archive.as_ref(), "domain", db.0, at, bytes.into()).await.unwrap();
+    async fn archive(&self, db: Db, segment: &SegmentRef, through: u64) {
+        use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
+        let first = segment.genesis.base.0;
+        let seals = self.log.seals_after(segment, Lsn(first - 1), 32).await.unwrap();
+        let frames = vec![0; (through - first + 1) as usize * 32];
+        let bytes = rtdb_types::seal_pack::encode(&segment.genesis, &seals, &frames).unwrap();
+        let range = SegmentRange { first, last: through, segment: segment.id.0 };
+        Archive::new(self.archive.as_ref(), "domain", db.0).keep(self.archive.as_ref(), range, bytes).await.unwrap();
     }
+
+    async fn archive_floor(&self, db: Db, first: u64) {
+        rtdb_keys::storage::root_registry::register_roots(self.archive.as_ref(), db.0, 1, [], None, Vec::new(), first)
+            .await.unwrap();
+    }
+
 }
 
 #[tokio::test]
@@ -378,42 +385,44 @@ async fn pool_watch_resumes_after_segment_reclamation_park_and_wake() {
     let first_segment = writer.segment();
     writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
     let first = watched(fixture.watch(&principal, vec![]).await, db).pop().unwrap().1;
-    writer.append(Lsn(2), vec![Record::plain(Bytes::from_static(b"two"))]).await.unwrap();
+    fixture.archive_floor(db, 1).await;
+    for at in 2..=4 {
+        writer.append(Lsn(at), vec![Record::plain(Bytes::from_static(b"first segment"))]).await.unwrap();
+    }
     writer.roll(first_segment.id, None).await.unwrap();
     let second_segment = writer.segment();
-    writer.append(Lsn(3), vec![Record::plain(Bytes::from_static(b"three"))]).await.unwrap();
-    let last = writer.append(Lsn(4), vec![Record::plain(Bytes::from_static(b"four"))]).await.unwrap();
-    for (segment, positions) in [(&first_segment, [1, 2]), (&second_segment, [3, 4])] {
-        for at in positions { fixture.archive(db, segment, at).await; }
-    }
-    let compacted = Bytes::from_static(b"compacted@4");
-    let checkpoint = writer.checkpoint(Lsn(4), root_digest(&compacted), Lsn(0)).await.unwrap();
+    writer.append(Lsn(5), vec![Record::plain(Bytes::from_static(b"five"))]).await.unwrap();
+    let last = writer.append(Lsn(6), vec![Record::plain(Bytes::from_static(b"six"))]).await.unwrap();
+    fixture.archive(db, &first_segment, 4).await;
+    fixture.archive(db, &second_segment, 6).await;
+    let compacted = Bytes::from_static(b"compacted@6");
+    let checkpoint = writer.checkpoint(Lsn(6), root_digest(&compacted), Lsn(0)).await.unwrap();
     fixture.roots.0.lock().unwrap().push(FetchedRoot {
-        bytes: compacted, db: address.clone(), through: Lsn(4), chain: last.chain,
+        bytes: compacted, db: address.clone(), through: Lsn(6), chain: last.chain,
         basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
     });
     fixture.log.drop_segment(&first_segment, &checkpoint).await.unwrap();
     assert_eq!(fixture.log.seal_holding(&first_segment, Lsn(2)).await, Err(Refusal::Punctured));
     let reclaimed = watched(fixture.watch(&principal, vec![first]).await, db);
-    assert_eq!(reclaimed.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [2]);
-    let first = reclaimed[0].1.clone();
+    assert_eq!(reclaimed.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [2, 3, 4]);
+    let first = reclaimed.last().unwrap().1.clone();
 
     let hot = fixture.log.head(&address).await.unwrap().unwrap();
-    let root = Bytes::from_static(b"root@4");
+    let root = Bytes::from_static(b"root@6");
     let parked = fixture.log.seal(&address, hot.version, Next::Park {
-        root: root.clone(), through: Lsn(4), chain: last.chain, last_masking: Lsn(0),
+        root: root.clone(), through: Lsn(6), chain: last.chain, last_masking: Lsn(0),
     }).await.unwrap().into_head();
     let checkpoint = parked.value.checkpoint().unwrap();
     fixture.roots.0.lock().unwrap().push(FetchedRoot {
-        bytes: root, db: address.clone(), through: Lsn(4), chain: last.chain,
+        bytes: root, db: address.clone(), through: Lsn(6), chain: last.chain,
         basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
     });
     fixture.log.drop_segment(&second_segment, checkpoint).await.unwrap();
-    assert_eq!(fixture.log.seal_holding(&second_segment, Lsn(3)).await, Err(Refusal::Punctured));
+    assert_eq!(fixture.log.seal_holding(&second_segment, Lsn(5)).await, Err(Refusal::Punctured));
     fixture.take();
 
     let backlog = watched(fixture.watch(&principal, vec![first]).await, db);
-    assert_eq!(backlog.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [3, 4]);
+    assert_eq!(backlog.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [5, 6]);
     let cursor = backlog.last().unwrap().1.clone();
     assert!(fixture.watch(&principal, vec![cursor.clone()]).await.changes.is_empty());
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 2)])));
@@ -422,9 +431,9 @@ async fn pool_watch_resumes_after_segment_reclamation_park_and_wake() {
     let (_, writer) = fixture.log.seal(&address, parked.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     assert!(fixture.watch(&principal, vec![cursor.clone()]).await.changes.is_empty());
-    writer.append(Lsn(5), vec![Record::plain(Bytes::from_static(b"after wake"))]).await.unwrap();
+    writer.append(Lsn(7), vec![Record::plain(Bytes::from_static(b"after wake"))]).await.unwrap();
     let woke = watched(fixture.watch(&principal, vec![cursor]).await, db);
-    assert_eq!(woke.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [5]);
+    assert_eq!(woke.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [7]);
 }
 
 #[tokio::test]
@@ -452,6 +461,11 @@ async fn pool_watch_reports_a_retired_cursor_as_a_definite_database_change() {
         basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
     });
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
+    let missing = fixture.watch(&principal, vec![cursor.clone()]).await;
+    assert!(matches!(&missing.changes.last().unwrap().outcome,
+        Some(proto::pool_watch_change::Outcome::Refusal(proto::Refusal { reason: Some(Reason::IncompleteHistory(_)), .. }))));
+    fixture.archive_floor(db, 2).await;
+
 
     let other_address = address(other);
     let other_head = fixture.log.head(&other_address).await.unwrap().unwrap();

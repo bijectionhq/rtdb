@@ -240,7 +240,10 @@ impl CellLifecycle {
             return Ok(Some(rtdb_types::writer_seal::WriterSeal { genesis, seal: Some(seal) }));
         }
         let Some(head) = self.head(db).await? else { return Ok(None) };
-        self.parked_seal_at(db, &head.value, at).await
+        if let Some(seal) = self.parked_seal_at(db, &head.value, at).await? {
+            return Ok(Some(seal));
+        }
+        self.storage.kept_fork_seal(db, position).await
     }
 
     /// The system time of `parent`'s cut at `position`, which a fork there read: its last batch at or below `position`,

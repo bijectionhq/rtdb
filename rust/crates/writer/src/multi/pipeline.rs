@@ -523,6 +523,7 @@ pub(super) struct Appended {
     /// which refuses every before-T write.
     upper: Timestamp,
     accepted: Acknowledged<Append>,
+    frame_digests: Vec<[u8; 32]>,
 }
 
 impl Authority {
@@ -576,6 +577,10 @@ impl Authority {
         };
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
         self.budget.admit(bytes, append).map_err(AttemptError::Local)?;
+        let frame_digests = writes.iter().zip(&records).map(|(write, (_, record))| {
+            let stored = Sha256::digest(&record.bytes).into();
+            rtdb_tx::log_entry::exact_frame_digest(&write.entry.record, stored)
+        }).collect::<Result<Vec<_>>>().map_err(AttemptError::Local)?;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1.bytes).into();
         let trace = diagnostic_trace::enabled().then(|| {
             writes.iter().zip(&records).filter_map(|(write, (at, record))| {
@@ -633,7 +638,7 @@ impl Authority {
             }
         }
         hold_store_gate(gate, store_fields.as_ref(), "after_choice").await;
-        Ok(Appended { upper, accepted })
+        Ok(Appended { upper, accepted, frame_digests })
     }
 }
 
@@ -810,14 +815,13 @@ async fn run(
             }
             Command::AdapterSubmit { epoch, principal, submit, exact, grant_expiry, reply } => {
                 let result = Box::pin(async {
-                    let key = rtdb_types::adapter::receipt_key(&principal, &submit.retry_key);
                     let mut database = database.lock().await;
                     let receipt = match grant_expiry {
                         Some(expiry) => database.writes().transact_at_epoch(&Transact::adapter(principal, *submit), epoch, expiry).await?,
                         None => database.writes().adapter_submit(epoch, principal, *submit).await?,
                     };
-                    let seal = database.write_view().adapter_seal(&receipt, &key, true).await?;
-                    Ok((receipt, seal.filter(|_| exact)))
+                    let seal = database.write_view().adapter_seal(&receipt, exact).await?;
+                    Ok((receipt, seal))
                 }).await;
                 let appended = result.as_ref().is_ok_and(|(receipt, _)| {
                     !receipt.replayed && matches!(receipt.adapter, Some(rtdb_types::adapter::Evidence::Applied { .. }))
@@ -1097,7 +1101,7 @@ async fn burst(
                 }
             }
         };
-        let Appended { upper, accepted } = match result {
+        let Appended { upper, accepted, frame_digests } = match result {
             Ok(appended) => appended,
             Err(error) => {
                 fail(database, &mut staged, waiters, error).await;
@@ -1106,7 +1110,7 @@ async fn burst(
         };
         let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
         let mut database_guard = database.lock().await;
-        let mut receipts = match database_guard.writes().publish_staged(authority.writer_epoch, accepted).await {
+        let mut receipts = match database_guard.writes().publish_staged(authority.writer_epoch, accepted, frame_digests).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
                 drop(database_guard);
@@ -1667,9 +1671,13 @@ impl Writes<'_> {
         &mut self,
         writer_epoch: WriterEpoch,
         accepted: Acknowledged<Append>,
+        frame_digests: Vec<[u8; 32]>,
     ) -> Result<Vec<Receipt>> {
         self.database.require_quarantine_clear().await?;
         let (cut, writes, charges, tail) = accepted.into_parts();
+        if frame_digests.len() != writes.len() {
+            return Err(order_error("The acknowledged group does not index every frame"));
+        }
         if !acknowledged::belongs_to(&cut, self.database.db_log.number(), writer_epoch.epoch.0) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
@@ -1691,7 +1699,7 @@ impl Writes<'_> {
         }
         let mut state = self.database.committed.take().ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
-        for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
+        for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
             if at > state.head {
                 // A failed entry may have applied part of itself, so the state is no longer a prefix of the log.
                 let applied = match state.make_resident(at, &entry).await {
@@ -1705,7 +1713,9 @@ impl Writes<'_> {
                     return Err(error);
                 }
                 if at == through {
-                    state.read_back(tail);
+                    state.read_back(tail, exact);
+                } else {
+                    state.index_frame(at, exact);
                 }
             }
         }
@@ -1902,12 +1912,12 @@ impl Writes<'_> {
         Box::pin(async move {
         self.database.write_view().require_append_admitted(&write.entry.record)?;
         let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { upper, accepted } = match authority.append(vec![write], reserve).await {
+        let Appended { upper, accepted, frame_digests } = match authority.append(vec![write], reserve).await {
             Ok(appended) => appended,
             Err(error) => return Err(self.append_failed(error).await),
         };
         let receipts = self
-            .publish_staged(writer_epoch, accepted)
+            .publish_staged(writer_epoch, accepted, frame_digests)
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok((upper, receipts))
@@ -1921,11 +1931,11 @@ impl Writes<'_> {
             self.database.write_view().require_append_admitted(&write.entry.record)?;
         }
         let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { accepted, .. } = match authority.append(writes, 0).await {
+        let Appended { accepted, frame_digests, .. } = match authority.append(writes, 0).await {
             Ok(appended) => appended,
             Err(error) => return Err(self.append_failed(error).await),
         };
-        self.publish_staged(writer_epoch, accepted)
+        self.publish_staged(writer_epoch, accepted, frame_digests)
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
         }).await
@@ -2035,7 +2045,6 @@ impl Writes<'_> {
             acknowledged: self.database.state().head,
             recovering: false,
             flush_pressure: false,
-            kept_seals_swept: None,
         });
         Ok(())
     }
@@ -2228,6 +2237,7 @@ impl Writes<'_> {
         };
         let encoded = self.database.db_log.encode(at, &mut entry, None)?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
+        let exact = rtdb_tx::log_entry::exact_frame_digest(&entry.record, tail)?;
         let charge = retained_charge(encoded.bytes.len());
         self.database.write_view().log_budget().admit(charge, LogAppend::Settlement)?;
         match self.database.db_log.append(vec![(at, encoded)]).await {
@@ -2264,7 +2274,7 @@ impl Writes<'_> {
                 return Err(error);
             }
         };
-        state.read_back(tail);
+        state.read_back(tail, exact);
         self.database.install_committed(state);
         Ok(receipt)
     }

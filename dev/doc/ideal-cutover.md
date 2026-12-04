@@ -173,3 +173,12 @@ The pool queue orders invitations by time within a hash-prefix shard.
 A full shard splits by the next hash bit, and old invitations remain available until their replacements are durable.
 The ring ranks runners by shard, and each runner fires a bounded number of markers concurrently.
 A failed fire schedules a replacement at the backoff time and carries forward the original payload and deadline.
+
+## Retained batch evidence
+
+A segment with retained history publishes one sealed evidence pack before its key is released.
+The pack stores the segment genesis, the original seals in batch order, a sparse index of batch ends and the frame digests in position order.
+The writer accumulates frame digests during append and recovery.
+The submit receipt's folded position identifies its original seal in the keeper's log or the pack, with no separate receipt object or receipt sweep.
+The existing root registry publishes the fold's history floor for watch admission and collection.
+Collection removes each pack once its end passes below the floor and removes every pack on disposal.
