@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/storage/src/log/mod.rs"],
+      "forbid": {
+        "uncommitted trim on the generic log port": "\\bfn trim_before\\s*\\("
+      }
+    },
+    {
       "paths": [
         "rust/crates/replication/src/driver/writer_session.rs"
       ],

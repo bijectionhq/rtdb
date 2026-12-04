@@ -607,7 +607,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        replica.trim_before(LogOffset(1)).await.unwrap();
+        replica.truncate_before(LogOffset(1)).unwrap();
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
         let logs = PartitionLogs::new(
@@ -688,7 +688,7 @@ mod tests {
             .durable()
             .await
             .unwrap();
-        replica.trim_before(LogOffset(2)).await.unwrap();
+        replica.truncate_before(LogOffset(2)).unwrap();
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
@@ -770,7 +770,7 @@ mod tests {
         ] {
             replica.enqueue(bytes, Timestamp(42)).await.unwrap().durable().await.unwrap();
         }
-        replica.trim_before(LogOffset(1)).await.unwrap();
+        replica.truncate_before(LogOffset(1)).unwrap();
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
         let logs = PartitionLogs::new(

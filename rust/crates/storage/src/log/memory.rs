@@ -70,7 +70,7 @@ impl MemoryLog {
     /// The offset of the oldest record still retained.
     pub fn first_retained(&self) -> LogOffset { LogOffset(self.shared.records.lock().first) }
 
-    /// The caller must retain every record at and above the last recoverable block boundary.
+    /// Releases the in-memory prefix before `boundary`.
     pub fn truncate_before(&self, boundary: LogOffset) -> Result<()> {
         let mut records = self.shared.records.lock();
         if boundary.0 < records.first || boundary.0 > records.next {
@@ -216,11 +216,6 @@ impl Log for MemoryLog {
 
     async fn retained_floor(&self) -> Result<Option<LogOffset>> {
         Ok(Some(LogOffset(self.shared.records.lock().first)))
-    }
-
-    async fn trim_before(&self, boundary: LogOffset) -> Result<()> {
-        if boundary.0 <= self.first_retained().0 { return Ok(()); }
-        self.truncate_before(boundary)
     }
 
     async fn recovery_tail(&self, after: LogOffset) -> Result<Option<Box<dyn LogTail>>> {
@@ -511,12 +506,13 @@ mod retained_capacity_tests {
     }
 
     #[tokio::test]
-    async fn trimming_releases_the_prefix_and_repeats_as_a_no_op() {
+    async fn memory_truncation_cannot_move_the_prefix_backward() {
         let log = MemoryLog::new(1024);
         for _ in 0..3 { log.enqueue(Bytes::from_static(b"r"), Timestamp(0)).await.unwrap().durable().await.unwrap(); }
-        Log::trim_before(&log, LogOffset(2)).await.unwrap();
+        log.truncate_before(LogOffset(2)).unwrap();
         assert_eq!(log.first_retained(), LogOffset(2));
-        Log::trim_before(&log, LogOffset(1)).await.unwrap();
+        assert!(matches!(log.truncate_before(LogOffset(1)),
+            Err(Error::UnavailableLogRange { requested: 1, first_retained: 2 })));
         assert_eq!(log.first_retained(), LogOffset(2));
     }
 

@@ -371,7 +371,6 @@ impl Log for TimedOriginals {
     }
     fn latest(&self) -> rtdb_storage::Result<LogOffset> { Log::latest(self.0.as_ref()) }
     async fn retained_floor(&self) -> rtdb_storage::Result<Option<LogOffset>> { self.0.retained_floor().await }
-    async fn trim_before(&self, boundary: LogOffset) -> rtdb_storage::Result<()> { self.0.trim_before(boundary).await }
     async fn recovery_tail(&self, after: LogOffset) -> rtdb_storage::Result<Option<Box<dyn LogTail>>> { self.0.recovery_tail(after).await }
     async fn tail(&self, after: LogOffset) -> rtdb_storage::Result<Box<dyn LogTail>> { self.0.tail(after).await }
     async fn range(&self, from: LogOffset, to: LogOffset) -> rtdb_storage::Result<Box<dyn LogRange>> { self.0.range(from, to).await }
