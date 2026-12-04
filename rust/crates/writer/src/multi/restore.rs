@@ -4,7 +4,7 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
-use rtdb_index::placed_roots::{ColdImage, ColdRoot};
+use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, log_anomaly, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
@@ -180,7 +180,7 @@ impl Forks<'_> {
                 .map_err(write_anomaly)?.into_head();
             let image = ColdImage::of_cold_head(&sealed.value)
                 .ok_or_else(|| Anomaly::fault("rtdb/restore-head", "A cold restore's seal installed no Cold head"))?;
-            rtdb_index::placed_roots::publication::put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;
+            rtdb_fold::placed_roots::publication::put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;
             Ok((sealed, Restored { cap: time, ..unchanged }))
         }).await
     }
@@ -188,14 +188,14 @@ impl Forks<'_> {
     /// Installs this database's newest root object, a root it cut or the birth root it was created with, as the head a
     /// read of a parked database answers from. A database opened without a seat holds an empty head until then.
     pub async fn load_newest_root(&mut self) -> Result<()> {
-        let image = rtdb_index::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?
+        let image = rtdb_fold::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/no-root", "The database has no root object"))?;
         self.install_cold(&image).await
     }
 
     /// [`Forks::load_newest_root`] for the birth root this database was created with.
     pub async fn load_birth_root(&mut self) -> Result<()> {
-        let image = rtdb_index::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, Lsn(0)).await?;
+        let image = rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, Lsn(0)).await?;
         self.install_cold(&image).await
     }
 
@@ -258,7 +258,7 @@ enum Undo {
 /// A head with every row flushed into the root published through `at`, whose top-page digest is `root`, and `cap`, the
 /// system time below it that a restore goes back to.
 struct FlushedPoint {
-    head: rtdb_index::head::HeadState,
+    head: rtdb_fold::head::HeadState,
     at: u64,
     root: Digest,
     cap: Timestamp,

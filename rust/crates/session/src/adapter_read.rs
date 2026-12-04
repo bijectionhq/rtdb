@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{AdapterChanges, AdapterChangesRequest};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::Cut;
 use rtdb_fold::persisted::{KeySeek, OrderedWork, TableWork};
 use rtdb_keys::storage::cache::BufferPool;
@@ -100,7 +100,7 @@ pub async fn read_adapter_ranges(
         Some(position) => {
             let system_time = if position == 0 { Timestamp::MIN } else { rtdb_fold::persisted::batch_time(head, storage, position).await? };
             let cut = Cut { basis: Basis::new(current.basis.database_id(), position), system_time };
-            rtdb_index::read::within_floor(cut, head.catalog.fold().read_floor())?;
+            rtdb_fold::read::within_floor(cut, head.catalog.fold().read_floor())?;
             cut
         }
     };
@@ -111,7 +111,7 @@ pub async fn read_adapter_ranges(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let erasures = rtdb_index::read::masks(head);
+    let erasures = rtdb_fold::read::masks(head);
     let bounds = ranges.iter().map(AdapterRange::bounds).collect::<Result<Vec<_>>>()?;
     let mut admission = rtdb_fold::persisted::read_admission(ADAPTER_READ_BYTES)?;
     let mut found = vec![Vec::new(); ranges.len()];

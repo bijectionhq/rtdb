@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::Cut;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
@@ -16,7 +16,7 @@ mod tests {
     /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
     async fn head_without_the_later_docs_file() -> (HeadState, Arc<BufferPool>) {
         use rtdb_types::object_keys::published_object_key;
-        use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache};
+        use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, PageCache};
         use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
         use rtdb_fold::live::IndexBatch;
         use rtdb_fold::meta::FoldMeta;
@@ -137,7 +137,7 @@ mod tests {
     #[tokio::test]
     async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
         use crate::{changed_store_keys, store_touches};
-        use rtdb_index::store::StoreChanges;
+        use rtdb_fold::store::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
@@ -152,7 +152,7 @@ mod tests {
         let below = store_touches(&head, &storage, &memory, at(1), tip).await.unwrap();
         assert_eq!((below.restored, below.through), (None, at(2)), "a watch from below the cap stops at the cap");
 
-        let ranges = || vec![rtdb_index::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+        let ranges = || vec![rtdb_fold::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let from_cap = StoreChanges::new(ranges(), at(2), tip, None, 10).unwrap();
         let page = changed_store_keys(&head, &storage, &memory, &from_cap, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)));

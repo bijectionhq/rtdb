@@ -725,7 +725,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                     system_from: (temporal.min_system_from, temporal.max_system_from),
                     valid: (temporal.min_valid_from, temporal.max_valid_to),
                 };
-                rtdb_index::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
+                rtdb_fold::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
                 let reservation = self.read.execution.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
                 self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation, _charge: None });
                 Ok(())

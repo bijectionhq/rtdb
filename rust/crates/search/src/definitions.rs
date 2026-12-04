@@ -144,9 +144,9 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::collections::BTreeMap;
 
-    use rtdb_index::{HeadState, PartitionState};
+    use rtdb_fold::{HeadState, PartitionState};
     use rtdb_fold::live::TransactionBuffer;
-    use rtdb_index::pages::{BoundedCatalog, PageCache};
+    use rtdb_fold::pages::{BoundedCatalog, PageCache};
     use rtdb_fold::meta::{Cut, FoldMeta};
     use rtdb_fold::erase_mask::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;
@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     async fn read_definitions(head: &HeadState, storage: &Arc<BufferPool>) -> Result<Vec<SearchDefinition>> {
-        let read = DatabaseSnapshot::new(vec![rtdb_index::read::read(head, None, head.cut())?], Arc::clone(storage), rtdb_query::open_source);
+        let read = DatabaseSnapshot::new(vec![rtdb_fold::read::read(head, None, head.cut())?], Arc::clone(storage), rtdb_query::open_source);
         definitions_in("xtdb", read, MemoryBudget::new(1 << 26), Timestamp(1_000).into(), &CancellationToken::new()).await
     }
 

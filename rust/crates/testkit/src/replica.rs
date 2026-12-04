@@ -234,7 +234,7 @@ mod tests {
     use super::*;
     use rtdb_tx::ipc;
     use rtdb_format::data::{StoredEvent, owned_event_batch};
-    use rtdb_index::PartitionState;
+    use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{EntityId, Iid};
 

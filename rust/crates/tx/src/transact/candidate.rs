@@ -30,7 +30,7 @@ pub(super) struct Candidate<'a> {
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
     /// The store balances this arm moved, as they stand after its writes; written as rows by [`Self::into_effects`].
-    sizes: BTreeMap<rtdb_index::store::sizes::SizeBucket, rtdb_index::store::sizes::SizeBalance>,
+    sizes: BTreeMap<rtdb_fold::store::sizes::SizeBucket, rtdb_fold::store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
     counts: BTreeMap<rtdb_fold::meta::CountedGroup, rtdb_fold::meta::GroupCount>,
     /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head

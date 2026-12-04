@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/ledger/erase_ledger.rs"
+        "rust/crates/fold/src/ledger/erase_ledger.rs"
       ],
       "require": {
         "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+\\}",

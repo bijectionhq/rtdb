@@ -1,6 +1,6 @@
 # BranchIndex table generation across drop and redeclaration
 
-This projection describes the historical BranchIndex source at [`c57d08231a`](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/index/src/branches.rs).
+This projection describes the historical BranchIndex source at [`c57d08231a`](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/fold/src/branches.rs).
 The bounded cutover moved those source paths. [BranchIndex source move](https://github.com/bijectionhq/rtdb/commit/a774d655cbd5e36f8b2ffda8c34c8430d3bfd5e3).
 
 This local Lean slice covers a selected ordinary Root relation with an existing table definition, a table drop, a schema redeclaration, and an admitted put immediately after that redeclaration in effect order.

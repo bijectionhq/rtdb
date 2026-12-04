@@ -94,7 +94,7 @@ The new allocation retains catalog entries with recorded slugs and looks for a f
 Names-only blocks retain their historical resolution rule.
 Lean proves that distinct positive decimal suffixes give distinct keys and that at most one more candidate than the number of occupied slugs is enough.
 The preservation theorem assumes the existing registry has distinct slugs.
-The runner rejects selecting occupied slugs, dropping recorded entries, and reducing the candidate count to the number of occupied slugs. [Table slug theorems](../../verification/lean/TableSlugs.lean) · [Rust catalog regression](../../rust/crates/index/tests/catalogs.rs) · [JVM catalog regression](../../core/src/test/kotlin/xtdb/catalog/TableCatalogTest.kt) · [Native SQL regression](../../rust/crates/node/tests/native.rs)
+The runner rejects selecting occupied slugs, dropping recorded entries, and reducing the candidate count to the number of occupied slugs. [Table slug theorems](../../verification/lean/TableSlugs.lean) · [Rust catalog regression](../../rust/crates/fold/tests/catalogs.rs) · [JVM catalog regression](../../core/src/test/kotlin/xtdb/catalog/TableCatalogTest.kt) · [Native SQL regression](../../rust/crates/node/tests/native.rs)
 
 The Logkeeper theorems assume that seal replies represent recorded promises for the same log identities in a fixed ensemble and that later promise events replay with `max`.
 The rank theorem assumes a same-epoch seal reply covers the commit slot and proves a rank bound, leaving payload identity and completeness as separate obligations.
@@ -159,7 +159,7 @@ The public bucketer validates the path first.
 For any IID and any path of length at most 64, the proof establishes that equality means every path digit matches and that the first differing digit determines any non-equal result.
 The native contract test compares the public bucketer with an independent unsigned lexicographic oracle at every path depth, including the empty path and a first difference at the last digit.
 Verus 0.2026.11.05.31e44e6 checked nine functions and rejected all five mutations, including one that accepts an IID with a smaller first differing digit. [Verus study](../../verification/verus/iid_partition/area.json)
-The native run passed 495 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Rust contract test](../../rust/crates/format/tests/trie_contracts.rs)
+The native run passed 495 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Rust contract test](../../rust/crates/format/tests/trie_contracts.rs)
 
 ### Same-block staged resolution prefix
 
@@ -300,7 +300,7 @@ The proof assumes a finite exact-size iterator obeying the Rust iterator specifi
 The child-path law composes the production comparator and digit selector to show that child membership is parent membership plus agreement on the next digit.
 The native tests exercise the last IID digit, repeated rows, and a read failure whose suffix remains unread.
 Verus 0.2026.11.05.31e44e6 checked thirteen functions and rejected all eight mutations, including wrong-child placement, reversed order, and admitting an unreadable row.
-The native run passed 497 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production grouping and tests](../../rust/crates/format/src/trie/partition_step.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
+The native run passed 497 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Production grouping and tests](../../rust/crates/format/src/trie/partition_step.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
 
 ### Production leaf split
 
@@ -313,7 +313,7 @@ A recursive split ends at a fitting page or at maximum depth.
 The proof assumes a valid ordered input run, a fixed IID lookup result per ordinal during the split, and a node constructor that reflects its path and leaf runs in bucket order.
 The native regressions compare one-level and maximum-depth recursive splits of a repeated-ordinal run and replay an IID failure during recursion through the public insertion API.
 Verus 0.2026.11.05.31e44e6 checked twenty-five functions and rejected thirteen controls, including dropping a child, swapping child slots, appending an incorrect path digit, splitting past maximum depth, and ignoring one-level mode.
-The native run passed 510 tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production split](../../rust/crates/format/src/trie/leaf_split_step.rs) · [Native node construction](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
+The native run passed 510 tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Production split](../../rust/crates/format/src/trie/leaf_split_step.rs) · [Native node construction](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
 
 ### Trie sibling traversal order
 
@@ -348,7 +348,7 @@ Given an ordered stored run and representable total capacity, both results are o
 A returned error comes from an input-row lookup.
 The new native regression checks that a read failure stops each sort, a retry returns the full duplicate-preserving order, and a failed bulk insertion leaves the original trie readable.
 Verus 0.2026.11.05.31e44e6 checked thirty-one functions and rejected fourteen mutations, including reversing the sort, discarding projected rows, and losing a run at either composed merge.
-The native run passed 506 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production sort and composition](../../rust/crates/format/src/trie/leaf_sort_step.rs) · [Trie call sites](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/trie_leaf_merge/area.json)
+The native run passed 506 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Production sort and composition](../../rust/crates/format/src/trie/leaf_sort_step.rs) · [Trie call sites](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/trie_leaf_merge/area.json)
 
 The consolidated branch uses the Rust `Ord` interface for keyed rows and calls `sort_unstable`.
 Verus checks the three comparison methods against the existing rank and discharges the standard sort contract's ordering-law premise.
@@ -369,7 +369,7 @@ Lean proves that the sign-bit flip realizes unsigned comparison and that compari
 The mapping assumes both readers deliver each row's stable sixteen IID bytes, the Arrow word loads represent those bytes in the documented order, and admitted row indices fit the JVM representation.
 Lean 4.35.0 audited seven theorems and rejected signed-word comparison, reversed IID comparison, older-first row ties and a reversed ordinal suffix in the rank.
 The Rust and JVM regressions each insert 4,096 rows and check the leaf against an independent order reference across single-byte values at every IID position, including duplicate IIDs.
-The native run passed 504 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`.
+The native run passed 504 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`.
 Run the JVM case from the repository root with the [Gradle wrapper](../../gradlew) and arguments `:xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
 JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [Lean ordering law](../../verification/rtdb/RTDB/Core/Values.lean) · [Rust regression](../../rust/crates/format/tests/trie_contracts.rs) · [JVM regression](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
 
@@ -394,7 +394,7 @@ A reader error propagates when either lookup of the current pair fails.
 The regressions check repeated indices, an inversion confined to the final pair and a failed read after the path pass.
 The persisted-order area uses the comparator and rank contracts checked by the leaf merge area.
 Verus 0.2026.11.20.9da409b checked three functions for persisted-order validation and rejected four controls that skip the final pair, read the wrong row, admit an inversion, or reject equal rows.
-The branch run passed 508 native tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production validator](../../rust/crates/format/src/trie/leaf_load_step.rs) · [Importer](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/trie_leaf_load/area.json)
+The branch run passed 508 native tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Production validator](../../rust/crates/format/src/trie/leaf_load_step.rs) · [Importer](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/trie_leaf_load/area.json)
 
 ### Leaf runs, compaction and persisted order
 
@@ -423,7 +423,7 @@ The join model assumes the Arrow concatenation produces the original rows in the
 The native tests check chunk boundaries, repeated starts, retained reads after actual chunk coalescing, and trie reads from snapshots retained through discard and block rollover.
 Lean 4.35.0 audited five theorems and rejected both mutations.
 Verus 0.2026.11.05.31e44e6 checked nine functions and rejected five mutations.
-The native run passed 503 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Lean model](../../verification/lean/LiveRowAddress.lean) · [Verus study](../../verification/verus/live_row_address/area.json) · [Snapshot regression](../../rust/crates/index/tests/live_index.rs)
+The native run passed 503 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Lean model](../../verification/lean/LiveRowAddress.lean) · [Verus study](../../verification/verus/live_row_address/area.json) · [Snapshot regression](../../rust/crates/fold/tests/live_index.rs)
 
 ### Retained IID contents in native chunks
 
@@ -432,7 +432,7 @@ The checked reader returns the value at the unique owning cell of every in-range
 Appending a chunk preserves that value for every retained ordinal, including when an overflowing append returns an error.
 Replacing the tail pair preserves the same value when the replacement's cells equal the earlier payload followed by the later payload.
 The study rejects reading the first cell instead of the located cell, ignoring the appended length, and reversing the two payloads while preserving their combined extent.
-The payload premise still needs to be established by Arrow concatenation and the live table's cached header reader. [Typed IID correspondence](../../verification/verus/live_iid_contents/contents.rs) · [Production row-address operations](../../rust/crates/index/src/row_address.rs) · [Live table and header reader](../../rust/crates/fold/src/live/state.rs)
+The payload premise still needs to be established by Arrow concatenation and the live table's cached header reader. [Typed IID correspondence](../../verification/verus/live_iid_contents/contents.rs) · [Production row-address operations](../../rust/crates/fold/src/row_address.rs) · [Live table and header reader](../../rust/crates/fold/src/live/state.rs)
 
 ### JVM shared snapshot ownership
 

@@ -27,13 +27,22 @@ rtdb-types.workspace = true
 sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
+store.workspace = true
+tracing.workspace = true
+logkeeper-contract.workspace = true
+rtdb-log.workspace = true
+bincode.workspace = true
+ciborium.workspace = true
+chrono.workspace = true
+futures.workspace = true
+prost.workspace = true
 
 [dev-dependencies]
-bincode.workspace = true
 rtdb-testkit.workspace = true
-ciborium.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

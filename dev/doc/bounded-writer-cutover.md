@@ -93,7 +93,7 @@ Policy triggers a cut when live bytes reach `FlushPolicy::bytes` (default `U / 2
 `admit_bytes` refuses only when flushing falls behind.
 `image_complete`: an `RootPublish` is admitted only if `∀ t, lastWrite_t ≤ flushed_t ≤ through`; otherwise it is refused at `admit` (`rtdb-fold`).
 
-### 2.4 Bounded catalog (`rust/crates/index/src/catalog/{publish,pages}.rs`)
+### 2.4 Bounded catalog (`rust/crates/fold/src/catalog/{publish,pages}.rs`)
 
 ```text
 TableCat := { live: Name ⇀ LiveFile,   -- LiveFile = the published proto File descriptor; FileMeta is derived from it
@@ -154,7 +154,7 @@ pub async fn prefetch(head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, admis
 * Whole-table predicates (`Unchanged` over a table region, `require_history_conforms`, index declarations over existing rows) become `Range` reads over the table's key range; their cost is the range read, bounded by the per-transaction limit.
 
 ```rust
-// rust/crates/index/src/head.rs
+// rust/crates/fold/src/head.rs
 pub struct HeadState { pub snapshot: Snapshot, pub catalog: Arc<BoundedCatalog>, pub meta: Arc<FoldMeta> }
 ```
 
@@ -214,7 +214,7 @@ Manifests (`Manifest`, `ReservedManifest`, `VerifiedManifest`) are deleted; the 
 ### 3.1 Errors (`rust/crates/types`)
 
 ```rust
-pub enum OverloadCause { UnpublishedBytes, CompactionBacklog }   // re-exported by rtdb-index::catalog::pressure
+pub enum OverloadCause { UnpublishedBytes, CompactionBacklog }   // re-exported by rtdb-fold::catalog::pressure
 impl Anomaly { pub fn overloaded(cause: OverloadCause) -> Self; pub fn overload_cause(&self) -> Option<OverloadCause>; }
 ```
 
@@ -252,8 +252,8 @@ Every lane uses these paths; the catalog lane creates them.
 
 | Today | After |
 | --- | --- |
-| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/index/src/branches.rs#L33) | `rtdb_fold::meta::Cut { basis, system_time }` |
-| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/index/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold::store_writer` for writer claims and handoffs |
+| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches.rs#L33) | `rtdb_fold::meta::Cut { basis, system_time }` |
+| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold::store_writer` for writer claims and handoffs |
 | custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_fold::meta::*`, same names, held by `FoldMeta` |
 | `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_fold::meta::visible_version` and its private projection |
 | `RowImage`, `BranchEvent` | deleted: rows are `StoredEvent` (`rtdb_format::data`) |
@@ -662,7 +662,7 @@ A pass over `db`:
 A deletion of a missing object succeeds, and each collector re-checks the lineage before each deletion, so two collectors of one database each delete only what they found unreachable.
 The keyring step, puncturing the keys of the deleted objects and deleting a keyring once its objects are gone, is the hook `DomainStorage::puncture_retired`, a no-op until `eg-w4/keyring` lands.
 
-Root objects are retired by `rtdb_index::placed_roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
+Root objects are retired by `rtdb_fold::placed_roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
 It keeps the newest published root's object and the one before it, every object above the newest published, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any published after the restore floor, and the newest published at or below it.
 A root object is tagged for its writer epoch before it is written, so one whose `RootPublish` never landed leaves once that writer epoch has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.

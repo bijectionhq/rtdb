@@ -27,7 +27,6 @@ rtdb-session.workspace = true
 rtdb-observe.workspace = true
 sha2.workspace = true
 rtdb-format.workspace = true
-rtdb-index.workspace = true
 rtdb-testkit.workspace = true
 rtdb-query.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

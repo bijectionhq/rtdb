@@ -3,18 +3,18 @@ use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, io::BufWriter, sync:
 use arrow_array::Array;
 use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
-use rtdb_index::io::ObjectPageStore;
+use rtdb_fold::io::ObjectPageStore;
 use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
-use rtdb_index::PartitionValue;
+use rtdb_fold::PartitionValue;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_fold::artefact_contracts::StagedDerived;
 use rtdb_keys::storage::artefact_io::{StagingDirectory, stage_blocking};
-use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
-use rtdb_index::artefact_contracts::{ArtefactPublisher, SnapshotSource};
-use rtdb_index::artefact_contracts::ArtefactDefinition;
+use rtdb_fold::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
+use rtdb_fold::artefact_contracts::{ArtefactPublisher, SnapshotSource};
+use rtdb_fold::artefact_contracts::ArtefactDefinition;
 use rtdb_keys::storage::artefact_io::download;
 use rtdb_keys::storage::{HeldView, IoRegion};
 use rtdb_types::store::ObjectKey;
@@ -756,7 +756,7 @@ impl SearchBuilder {
             (contents, charge, count) = stage_blocking(self.runtime.stager, move || {
                 let (mut reader, _opening) = open_search_input(input, if documents { &columns } else { &[] }, &memory)?;
                 for page in 0..reader.page_count() {
-                    let batch = rtdb_index::io::read_page(&mut reader, page, &memory)?;
+                    let batch = rtdb_fold::io::read_page(&mut reader, page, &memory)?;
                     let batch = rtdb_format::data::EventBatch::new(batch.batch().clone())?;
                     count = count.checked_add(batch.len() as i64).ok_or_else(|| fault("Search repair row count overflow"))?;
                     record_source(&batch, &columns, analyzer, documents, &mut contents, &mut charge, &token)?;
@@ -949,7 +949,7 @@ impl SearchBuilder {
         let base = planned.head()?.catalog.at();
         let staged = super::Staged::new(self.runtime.stager, file._dir, file.path, change.to_artefact()?)?;
         let entry = planned.table_catalog().require_entry(&index.table)?;
-        settle(rtdb_index::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(catalog.as_ref()), entry, base, &[TrieKey::l0(anchor)?],
+        settle(rtdb_fold::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_fold::io::TriePublication(catalog.as_ref()), entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires, None).await)
     }
 }
@@ -1009,7 +1009,7 @@ fn run_object(run: &SearchRun) -> Result<ObjectName> {
 async fn retire_runs(publisher: &dyn ArtefactPublisher, planned: &PartitionValue, table: &TableRef, runs: Vec<ObjectName>) -> Result<()> {
     let base = planned.head()?.catalog.at();
     let entry = planned.table_catalog().require_entry(table)?;
-    settle(rtdb_index::io::retire_derived(publisher, entry, base, runs.into_iter().map(Retirement::File).collect()).await)
+    settle(rtdb_fold::io::retire_derived(publisher, entry, base, runs.into_iter().map(Retirement::File).collect()).await)
 }
 
 /// The outcome of a logical publication: `InputNotLive` means a trie left the catalog after the plan, and
@@ -1089,13 +1089,13 @@ mod tests {
     use super::*;
     use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
     use rtdb_types::object_keys::PhysicalObjectName;
-    use rtdb_index::pages::{BoundedCatalog, PageCache};
-    use rtdb_index::PartitionState;
+    use rtdb_fold::pages::{BoundedCatalog, PageCache};
+    use rtdb_fold::PartitionState;
     use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
-    use rtdb_index::artefact_contracts::DerivedPublisher;
+    use rtdb_fold::artefact_contracts::DerivedPublisher;
     use rtdb_fold::meta::FoldMeta;
     use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
-    use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
+    use rtdb_fold::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store_fs::LocalStore;
     use rtdb_keys::storage::ObjectStore;
@@ -1435,7 +1435,7 @@ mod tests {
         assert_eq!(builder.unmergeable.lock().len(), 1);
         assert!(published.records.lock().is_empty());
 
-        use rtdb_index::artefact_contracts::ArtefactBuilder;
+        use rtdb_fold::artefact_contracts::ArtefactBuilder;
         builder.maintain_independent(&published.partition, &published, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
 
         assert!(index.records(&published.partition.value().snapshot()).is_empty());

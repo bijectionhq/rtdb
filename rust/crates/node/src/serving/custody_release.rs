@@ -1,6 +1,6 @@
 use rtdb_session::CustodyContributors;
 use async_trait::async_trait;
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::Admission;
 use rtdb_fold::meta::{CustodyGroupId, CustodyRelease, FoldMeta};
 use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease, read_until};
@@ -430,7 +430,7 @@ mod tests {
 
     fn head(store: &Arc<dyn rtdb_keys::storage::ObjectStore>) -> HeadState {
         HeadState::empty(rtdb_types::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
-            rtdb_index::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
+            rtdb_fold::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
 
     struct TestClock;

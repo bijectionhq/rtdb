@@ -18,15 +18,15 @@ The writer dissolution used existing crates throughout.
 | 3 · keys | `domain/lineage.rs` birth records, lineage manifests, fork edges and loss links | `rtdb-crypt::lineage` |
 | 3 · keys | `domain/lineage_secrets.rs` birth lookup, key-home access and checked revocation | `rtdb-crypt::lineage_secrets` |
 | 3 · keys | `domain/source_credentials.rs` credential storage and lookup | `rtdb-crypt::source_credentials`, with the passive reference in `rtdb-types` |
-| 4 · fold | `head.rs` opening catalog roots, catalog events, and `flush_cut::write_root` persistence | `rtdb-index::catalog::roots` |
-| 4 · fold | `multi/roots.rs` root image codec, checkpoint reads, and birth, loss-successor and tagged root writes | `rtdb-index::placed_roots` and its `publication` adapter |
-| 4 · fold | `multi/seat.rs` won and withdrawn capabilities, root recovery, verified predecessor walk and reseal | `rtdb-index::placed_roots::recovery` |
+| 4 · fold | `head.rs` opening catalog roots, catalog events, and `flush_cut::write_root` persistence | `rtdb-fold::catalog::roots` |
+| 4 · fold | `multi/roots.rs` root image codec, checkpoint reads, and birth, loss-successor and tagged root writes | `rtdb-fold::placed_roots` and its `publication` adapter |
+| 4 · fold | `multi/seat.rs` won and withdrawn capabilities, root recovery, verified predecessor walk and reseal | `rtdb-fold::placed_roots::recovery` |
 | 5 · writer | Parent-root fetching for fork and recovery checks | `rtdb-writer::parent_roots` |
 | 3 · keys | Root registry, disposal tombstones and retained lineage pins | `rtdb-keys::storage` |
 | 4 · fold | `domain/erase_ledger.rs` cached erase and revocation reads, masking leases and record I/O | `rtdb-index-ledger::erase_ledger` |
 | 4 · fold | `domain/erase_predicate.rs`, erase ledger mark and source-read contracts | `rtdb-index-mask::erase_predicate` and `rtdb-index-mask` |
 | 4 · fold | `multi/store_hold.rs` held basis checks, quota, retention effects and Store hold values | `rtdb-index-store::holds` |
-| 4 · fold | Restorable range and fork cap, and read mirrors of verified heads | `rtdb-fold::persisted::history` and `rtdb-index::exact_mirror` |
+| 4 · fold | Restorable range and fork cap, and read mirrors of verified heads | `rtdb-fold::persisted::history` and `rtdb-fold::exact_mirror` |
 | 5 · transaction policy | `log_entry.rs` typed codec, masking and suspension classification, committed record application, and Store delivery read checks | `rtdb-tx::{log_entry,replay,store_delivery}` |
 | 6 · erasure | Concrete collection and erasure passes, adapter erasure, differential cases, and collection after a fork edge closes | `rtdb-erasure`, especially `passes::{collection,collector,adapter_erase,erase_progress,erasure}` |
 | 7 · cell | `terminal.rs` terminal ordering, decision, reply and kept seal | `rtdb-cell::lifecycle::terminal` |

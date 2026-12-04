@@ -209,7 +209,7 @@
     }
   },
   "live_row_address": {
-    "rust/crates/index/src/row_address.rs": {
+    "rust/crates/fold/src/row_address.rs": {
       "ordered_starts": "RTDB.Repr.Layout.LiveRowAddress.startsAreOrdered"
     }
   },

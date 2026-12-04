@@ -21,7 +21,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
-use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob};
+use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_fold::erase_mask::{ErasedSource, LedgerMark};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
@@ -132,7 +132,7 @@ pub trait JobBuilder: Send + Sync {
 
 /// The compaction `output` of `table` among the jobs `catalog` offers under `horizon`.
 pub async fn offered_compaction(
-    catalog: &rtdb_index::pages::BoundedCatalog, erasures: &std::sync::Arc<dyn ErasedSource>, table: &TableRef, output: &str,
+    catalog: &rtdb_fold::pages::BoundedCatalog, erasures: &std::sync::Arc<dyn ErasedSource>, table: &TableRef, output: &str,
     horizon: Option<Timestamp>,
 ) -> Result<Option<CompactionJob>> {
     Ok(crate::available_jobs_erasing(catalog, erasures, horizon).await?.into_iter()

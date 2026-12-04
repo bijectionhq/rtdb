@@ -55,10 +55,10 @@ mod prefix;
 #[path = "../../../rust/crates/fold/src/writer_fence.rs"]
 mod writer_fence;
 
-#[path = "../../../rust/crates/index/src/store/stamp.rs"]
+#[path = "../../../rust/crates/fold/src/store/stamp.rs"]
 mod stamp;
 
-#[path = "../../../rust/crates/index/src/store/range.rs"]
+#[path = "../../../rust/crates/fold/src/store/range.rs"]
 mod range;
 
 mod laws;

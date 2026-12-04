@@ -5,12 +5,12 @@
   "controls": {
     "drop_a_matching_candidate": {
       "mutate": [{
-        "file": "rust/crates/index/src/store/page.rs",
+        "file": "rust/crates/fold/src/store/page.rs",
         "find": "        entries.push(entry);",
         "replace": "        if entries.len() != 0 { entries.push(entry); }"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/store/page.rs",
+        "file": "rust/crates/fold/src/store/page.rs",
         "function": "collect_page",
         "category": "invariant not satisfied at end of loop body"
       }],
@@ -18,12 +18,12 @@
     },
     "hide_a_successful_lookahead": {
       "mutate": [{
-        "file": "rust/crates/index/src/store/page.rs",
+        "file": "rust/crates/fold/src/store/page.rs",
         "find": "            return Ok((entries, true));",
         "replace": "            return Ok((entries, false));"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/store/page.rs",
+        "file": "rust/crates/fold/src/store/page.rs",
         "function": "collect_page",
         "category": "postcondition not satisfied"
       }],
@@ -31,12 +31,12 @@
     },
     "treat_a_full_final_page_as_continued": {
       "mutate": [{
-        "file": "rust/crates/index/src/store/page.rs",
+        "file": "rust/crates/fold/src/store/page.rs",
         "find": "            return Ok((entries, false));",
         "replace": "            let full = entries.len() == limit;\n            return Ok((entries, full));"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/store/page.rs",
+        "file": "rust/crates/fold/src/store/page.rs",
         "function": "collect_page",
         "category": "postcondition not satisfied"
       }],
@@ -109,14 +109,14 @@
     "ascending_continuation_includes_resume_key": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/store/range.rs",
+          "file": "rust/crates/fold/src/store/range.rs",
           "find": "        let lower = match resume {\n            Some(key) => LowerBound::Excluded(key),",
           "replace": "        let lower = match resume {\n            Some(key) => LowerBound::Included(key),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/store/range.rs",
+          "file": "rust/crates/fold/src/store/range.rs",
           "function": "continuation_bounds",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
     "reverse_continuation_ignores_resume_key": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/store/range.rs",
+          "file": "rust/crates/fold/src/store/range.rs",
           "find": "        let upper = match resume {\n            Some(key) => UpperBound::Excluded(key),",
           "replace": "        let upper = match resume {\n            Some(_) => UpperBound::Unbounded,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/store/range.rs",
+          "file": "rust/crates/fold/src/store/range.rs",
           "function": "continuation_bounds",
           "category": "postcondition not satisfied"
         }

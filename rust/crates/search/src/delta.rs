@@ -257,7 +257,7 @@ fn read_batch(buffer: Buffer, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> 
 mod tests {
     use super::*;
     use arrow_array::StringArray;
-    use rtdb_index::{StoredEvent, StoredOperation};
+    use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_fold::live::TableWrite;
     use rtdb_fold::live::IndexBatch;
     use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value};

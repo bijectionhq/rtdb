@@ -115,7 +115,7 @@ Targets that stand for one of upstream's main loggers also answer to that logger
 |===
 |Rust target |Upstream logger
 
-|`rtdb_tx`, `rtdb_index`, `rtdb_writer` |`xtdb.indexer`
+|`rtdb_tx`, `rtdb_fold`, `rtdb_writer` |`xtdb.indexer`
 |`rtdb_maintenance::gc`, `rtdb_maintenance::retention` |`xtdb.garbage-collector`
 |`rtdb_maintenance` (otherwise) |`xtdb.compactor`
 |`rtdb_pgwire` |`xtdb.pgwire`

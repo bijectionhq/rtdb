@@ -15,12 +15,12 @@
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
 
-use rtdb_index::pages::{BoundedCatalog, PageCache};
+use rtdb_fold::pages::{BoundedCatalog, PageCache};
 use rtdb_types::lineage::Digest;
 use rtdb_types::ObjectNameKey;
 
 use super::*;
-use rtdb_index::placed_roots::{self, ColdRoot};
+use rtdb_fold::placed_roots::{self, ColdRoot};
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.

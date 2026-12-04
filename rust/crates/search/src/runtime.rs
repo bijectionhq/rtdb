@@ -1216,7 +1216,7 @@ impl SearchRuntime {
 pub struct SearchRunAudit;
 
 #[async_trait::async_trait]
-impl rtdb_index::io::SearchAudit for SearchRunAudit {
+impl rtdb_fold::io::SearchAudit for SearchRunAudit {
     fn record_reveals_values(&self, record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
         crate::file::record_reveals_values(record)
     }
@@ -1290,7 +1290,7 @@ mod tests {
 
     #[test]
     fn arrow_build_live_pages_keep_the_delta_slice_and_its_charge() {
-        use rtdb_index::{StoredEvent, StoredOperation};
+        use rtdb_format::data::{StoredEvent, StoredOperation};
         use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
         use rtdb_fold::live::IndexBatch;
         use rtdb_types::{EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value};

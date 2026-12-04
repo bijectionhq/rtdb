@@ -8,7 +8,7 @@ use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_format::{data::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
-use rtdb_index::{PartitionState, PartitionValue};
+use rtdb_fold::{PartitionState, PartitionValue};
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
@@ -604,7 +604,7 @@ async fn a_statement_reads_the_partitions_its_residency_makes_resident_for_its_s
     struct Resident { snapshot: Snapshot, asked: parking_lot::Mutex<Vec<(String, Vec<TableRef>)>> }
     #[async_trait::async_trait]
     impl rtdb_query::StatementResidency for Resident {
-        async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<rtdb_index::read::Read>>> {
+        async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<rtdb_fold::read::Read>>> {
             self.asked.lock().push((database.to_owned(), tables.to_vec()));
             Ok(Some(vec![rtdb_testkit::snapshot::over_bare_snapshot(self.snapshot.clone())]))
         }
@@ -801,7 +801,7 @@ async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
     persist_with_blooms(state, store, false).await
 }
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
-    use rtdb_index::pages::{BoundedCatalog, PageCache};
+    use rtdb_fold::pages::{BoundedCatalog, PageCache};
     use rtdb_fold::meta::FoldMeta;
     use rtdb_types::kernel::DatabaseId;
 

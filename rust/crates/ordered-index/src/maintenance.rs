@@ -13,12 +13,12 @@ use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder};
 use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey};
 use rtdb_fold::inventory::{CatalogTrie, TrieCatalog, TrieState};
-use rtdb_index::PartitionValue;
+use rtdb_fold::PartitionValue;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index::artefact_contracts::StagedDerived;
-use rtdb_index::io::read_page;
+use rtdb_fold::artefact_contracts::DerivedPublisher;
+use rtdb_fold::artefact_contracts::StagedDerived;
+use rtdb_fold::io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, ReadReservation};
@@ -121,7 +121,7 @@ impl OrderedIndexMaintenance {
             if retired.is_empty() { continue; }
             let entry = value.table_catalog().require_entry(table)?;
             let base = value.head()?.catalog.at();
-            settle(rtdb_index::io::retire_derived(publisher, entry, base, retired.into_iter().map(Retirement::File).collect()).await)?;
+            settle(rtdb_fold::io::retire_derived(publisher, entry, base, retired.into_iter().map(Retirement::File).collect()).await)?;
         }
         Ok(())
     }
@@ -216,8 +216,8 @@ impl OrderedIndexMaintenance {
         }
         let live = live_tries(catalog, &definition.table);
         if let Err(refusal) = admit_rebuild(&live, &self.memory) {
-            rtdb_index::artefact_contracts::refusals::record_ordered_index_rebuild_refused();
-            tracing::warn!(metric = rtdb_index::artefact_contracts::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
+            rtdb_fold::artefact_contracts::refusals::record_ordered_index_rebuild_refused();
+            tracing::warn!(metric = rtdb_fold::artefact_contracts::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
                 table = %definition.table.schema_and_table(), index = %definition.name, bytes = refusal.bytes, budget = refusal.budget,
                 "Ordered index rebuild refused: its table's live data exceeds the rebuild budget, so the table is read without the index");
             return Ok(());
@@ -230,7 +230,7 @@ impl OrderedIndexMaintenance {
         let mut roots = RevisionRoots::default();
         let masks = Some(snapshot);
         let rows = replay_merged(&tree, definition, &sources, inputs, through, &mut roots, cancellation, masks).await?;
-        let raw = head.catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors)).tries(&definition.table).await?;
+        let raw = head.catalog.with_successors(Arc::new(rtdb_fold::pages::NoSuccessors)).tries(&definition.table).await?;
         let id = definition.artefact_id()?;
         let retires = raw.descriptors().iter().flat_map(|file| &file.artefacts)
             .filter(|file| file.metadata.as_ref().is_some_and(|record| pack::names(record, &id, definition.version)))
@@ -269,7 +269,7 @@ impl OrderedIndexMaintenance {
         let head = value.head()?;
         let base = head.catalog.at();
         let erase = (span.after == -1).then(|| head.catalog.last_erase(&definition.table)).flatten();
-        settle(rtdb_index::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(catalog.as_ref()), entry, base, &anchors,
+        settle(rtdb_fold::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_fold::io::TriePublication(catalog.as_ref()), entry, base, &anchors,
             StagedDerived { file: &path, sha256, length, record }, retires, erase).await)
     }
 }

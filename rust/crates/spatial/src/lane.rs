@@ -4,14 +4,14 @@ use async_trait::async_trait;
 use geometry::GeometryWork;
 use rtdb_format::{data::EventBatch, ipc::ArrowFileWriter, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_index::PartitionValue;
+use rtdb_fold::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_fold::artefact_contracts::DerivedPublisher;
+use rtdb_fold::artefact_contracts::StagedDerived;
 use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};
-use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactKind};
-use rtdb_index::artefact::ArtefactDatabase;
-use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactKind};
+use rtdb_fold::artefact::ArtefactDatabase;
+use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -85,10 +85,10 @@ impl ArtefactBuilder<PartitionValue> for Builder {
     ) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
-        rtdb_index::io::publish_derived_file(
+        rtdb_fold::io::publish_derived_file(
             self.database.store.as_ref(),
             publisher,
-            &rtdb_index::io::TriePublication(snapshot.trie_catalog().as_ref()),
+            &rtdb_fold::io::TriePublication(snapshot.trie_catalog().as_ref()),
             entry,
             base,
             &job.tries(),
@@ -136,7 +136,7 @@ impl Builder {
             .ok_or_else(|| fault("Unknown spatial relation"))?;
         let dir = self.stager.directory("rtdb-spatial-").map_err(fault)?;
         let source = match source.local_input() {
-            Some((_, open)) => open().map_err(fault)?,
+            Some((_, path)) => rtdb_keys::storage::artefact_io::open_file(path).map_err(fault)?,
             None => {
                 let catalogued = snapshot
                     .trie_catalog()
@@ -164,7 +164,7 @@ impl Builder {
         let stager = self.stager;
         let (size, root, sha256) = stage_blocking(stager, move || {
             let _geometry = memory.reserve(kernel::WORK_BYTES)?;
-            let (mut reader, _metadata) = rtdb_index::io::open_input(source, &memory)?;
+            let (mut reader, _metadata) = rtdb_fold::io::open_input(source, &memory)?;
             let mut postings = postings::Postings::new(&memory)?;
             let mut put_columns = definition.partition.clone();
             put_columns.push(definition.geometry.clone());

@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_index::read::{Read, with_own_writes};
+use rtdb_fold::read::{Read, with_own_writes};
 use rtdb_observe::SpanContext;
 use rtdb_query::{ClaimReads, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::SubmitOptions;

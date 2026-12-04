@@ -102,7 +102,7 @@ mod tests {
     use super::*;
     use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
     use rtdb_fold::inventory::CatalogTrie;
-    use rtdb_index::PartitionValue;
+    use rtdb_fold::PartitionValue;
     use rtdb_fold::table_catalog::TableCatalog;
     use rtdb_types::{Interval, Timestamp};
 

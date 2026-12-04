@@ -505,7 +505,7 @@ impl Changes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::{StoredEvent, StoredOperation};
+    use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_fold::live::IndexBatch;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;

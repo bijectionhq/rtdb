@@ -30,8 +30,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `storage` | 5,618 | keys | object store composition, I/O admission, and storage capabilities | keys |
 | `store-remote` | 1,316 | keys | shared remote object transport and conditional publication | keys |
 | `unit-store` | 1,131 | keys | opens and publishes sealed units over the object store | keys |
-| `fold` | — | fold | fold decisions, captured state, persisted reads and prefetch | fold |
-| `index` | 2,989 | fold | catalog, fold meta, live index, snapshots | fold |
+| `fold` | — | fold | index catalog, fold decisions, captured state and persisted reads | fold |
 | `index-artefact` | 230 | fold | artefact job and staged-file contracts | index |
 | `index-catalog` | 605 | fold | table definitions, identities and statistics | fold |
 | `index-footprint` | 297 | fold | erased version and page locators | fold |

@@ -182,7 +182,7 @@ fn catalog_row(catalog: &TableRef) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::PartitionState;
+    use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{TransactionKey, TxId};
 

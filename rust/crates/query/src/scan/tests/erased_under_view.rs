@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_index::PartitionState;
+use rtdb_fold::PartitionState;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_plan::{Relation, RelationNode, SetOperator, TemporalFilter};
 use rtdb_sql::PrepareOptions;

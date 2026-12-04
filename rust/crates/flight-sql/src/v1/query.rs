@@ -1552,7 +1552,7 @@ mod tests {
     async fn a_label_scoped_view_reads_only_the_rows_its_scope_reads() {
         use std::collections::BTreeMap;
 
-        use rtdb_index::PartitionState;
+        use rtdb_fold::PartitionState;
         use rtdb_fold::live::TransactionBuffer;
         use rtdb_fold::meta::Visibility;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};

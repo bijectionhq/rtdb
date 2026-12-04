@@ -9,15 +9,15 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::{PublishRecord, db_log::Record};
 use rtdb_types::object_keys::published_object_key;
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
-use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
-use rtdb_index::head::HeadState;
+use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
+use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::Limits;
 use rtdb_fold::live::FrozenLive;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_fold::meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
-use rtdb_index::catalog::roots::write_root;
+use rtdb_fold::catalog::roots::write_root;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::upload_tags::UploadTag;
@@ -34,7 +34,7 @@ use rtdb_store::directory::obligations::{Obligation, ObligationReason, Obligatio
 use super::{WriterEpoch, MultiDatabase};
 use rtdb_keys::storage::root_registry::RegisteredPin;
 use rtdb_keys::storage::retirements::{self, Retirement};
-use rtdb_index::placed_roots::RootRef;
+use rtdb_fold::placed_roots::RootRef;
 use rtdb_log::db_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -242,7 +242,7 @@ impl FlushWriter<'_> {
         match reply {
             JobReply::Built(record) => {
                 let decision = match self.publish_derived(record, request.ledger.clone()).await {
-                    Err(error) if error.code == rtdb_index::ledger::erase_ledger::OVERTAKEN => return Ok(None),
+                    Err(error) if error.code == rtdb_fold::ledger::erase_ledger::OVERTAKEN => return Ok(None),
                     decided => decided?,
                 };
                 // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
@@ -276,7 +276,7 @@ impl FlushWriter<'_> {
             return Ok(());
         }
         let end = Lsn(stand.tail.get(1).unwrap_or(&stand.segment).genesis.base.0.saturating_sub(1));
-        let covered = rtdb_index::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
+        let covered = rtdb_fold::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|checkpoint| checkpoint.through >= end);
         if !covered {
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
@@ -466,10 +466,10 @@ impl FlushWriter<'_> {
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
-            for erase in rtdb_index::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
+            for erase in rtdb_fold::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
                 self.database.writes().append_control(writer_epoch, Record::Punctured { issuer, erase }).await?;
                 let publication = self.database.flush_read().publications().publication();
-                rtdb_index::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
+                rtdb_fold::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
             }
         }
@@ -500,7 +500,7 @@ impl FlushWriter<'_> {
         let catalog = head.catalog.with_fold_meta(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&rtdb_index::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
+            None => Arc::clone(&rtdb_fold::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.database.flush_read().chain_at(through).await?;
@@ -578,7 +578,7 @@ impl FlushWriter<'_> {
             let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
-                return Err(rtdb_index::ledger::erase_ledger::overtaken_refusal());
+                return Err(rtdb_fold::ledger::erase_ledger::overtaken_refusal());
             }
             self.database.writes().append_group(writer_epoch, vec![Record::Publish(record)]).await?;
             self.database.erasure_work().masked_under(&planned);
@@ -661,7 +661,7 @@ impl FlushWriter<'_> {
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
     pub(super) async fn drop_covered_segments(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let Some(coverage) = rtdb_index::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
+        let Some(coverage) = rtdb_fold::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
             return Ok(());
         };
         self.database.require_authority(writer_epoch)?;
@@ -671,7 +671,7 @@ impl FlushWriter<'_> {
     }
 
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
-    /// seal that installs it gives it a basis ([`rtdb_index::placed_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
+    /// seal that installs it gives it a basis ([`rtdb_fold::placed_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
         &mut self, writer_epoch: WriterEpoch, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
@@ -690,7 +690,7 @@ impl FlushWriter<'_> {
         let catalog = head.catalog.with_fold_meta(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&rtdb_index::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
+            None => Arc::clone(&rtdb_fold::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
@@ -751,7 +751,7 @@ impl FlushRead<'_> {
     pub(super) async fn record_retirement(
         &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root_publish: &RootPublish,
     ) -> Result<bool> {
-        let root = rtdb_index::catalog::roots::root(self.database.options.database, root_publish);
+        let root = rtdb_fold::catalog::roots::root(self.database.options.database, root_publish);
         let changes = since.changes_to(catalog).await?;
         let published = |names: BTreeSet<ObjectName>| names.into_iter()
             .map(|name| Ok(ObjectKey::new(published_object_key(name)?)?))
@@ -765,7 +765,7 @@ impl FlushRead<'_> {
         let mut added = changes.added_pages;
         added.extend(published(changes.added_objects)?);
         added.insert(root_key(&root, names)?);
-        added.insert(rtdb_index::placed_roots::root_key(self.database.options.database, self.database.state().coordinates.lsn(root_publish.through.0)?)?);
+        added.insert(rtdb_fold::placed_roots::root_key(self.database.options.database, self.database.state().coordinates.lsn(root_publish.through.0)?)?);
         let retires = !retired.is_empty();
         let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);
         retirements::record(self.database.store.as_ref(), self.database.options.database, &retirement).await?;
@@ -802,7 +802,7 @@ impl FlushRead<'_> {
         let through = self.database.state().coordinates.lsn(root_publish_through)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };
-        let digest = logkeeper_contract::root_digest(&rtdb_index::placed_roots::ColdRoot::Root(root.clone()).encode()?);
+        let digest = logkeeper_contract::root_digest(&rtdb_fold::placed_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
         let sealed = self.database.state().cut.as_ref().filter(|cut| cut.through() == root_publish_through).map(|cut| cut.seal);
@@ -814,7 +814,7 @@ impl FlushRead<'_> {
             _ => seat.writer.checkpoint(through, digest, last_masking).await
                 .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?,
         };
-        rtdb_index::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
+        rtdb_fold::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
@@ -872,7 +872,7 @@ impl FlushRead<'_> {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(rtdb_index::pages::database_id(self.database.options.database)), state.log_floor)
+                (chain_seed(rtdb_fold::pages::database_id(self.database.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };

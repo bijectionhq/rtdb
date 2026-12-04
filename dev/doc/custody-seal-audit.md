@@ -14,12 +14,12 @@ The specs read were `allium/rtdb-multi.allium` (`RestoreInPlace`, `ForkPinsRelea
 
 ### The FoldMeta custody state
 
-`index/src/fold_meta.rs:496-504` holds five custody fields: `custody`, `custody_transfers`, `inherited_custody`, `latest_custody_revocation` and `used_custody_placements`.
-`custody` is a map of `CustodyGroup` records with origin, creation, revocation, original occurrence, reservations and releases (`index/src/fold_meta/custody.rs:37-56`).
-`used_custody_placements` is a grow-only set that refuses placement-id reuse (`index/src/fold_meta/custody_placement.rs:225-226`, `:326-327`, `:389`).
-`latest_custody_revocation` is the basis of the newest revocation, set in `Custody::revoke_group` (`index/src/fold_meta/custody.rs:324-337`).
-`custody_transfers` and `inherited_custody` are the source and destination halves of the native checkpoint transfer (`index/src/fold_meta/custody_transfer.rs`).
-Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`), so each effect is a pure fold of a committed log record and replays deterministically.
+`fold/src/fold_meta.rs:496-504` holds five custody fields: `custody`, `custody_transfers`, `inherited_custody`, `latest_custody_revocation` and `used_custody_placements`.
+`custody` is a map of `CustodyGroup` records with origin, creation, revocation, original occurrence, reservations and releases (`fold/src/fold_meta/custody.rs:37-56`).
+`used_custody_placements` is a grow-only set that refuses placement-id reuse (`fold/src/fold_meta/custody_placement.rs:225-226`, `:326-327`, `:389`).
+`latest_custody_revocation` is the basis of the newest revocation, set in `Custody::revoke_group` (`fold/src/fold_meta/custody.rs:324-337`).
+`custody_transfers` and `inherited_custody` are the source and destination halves of the native checkpoint transfer (`fold/src/fold_meta/custody_transfer.rs`).
+Every mutation goes through `FoldMeta::apply` (`fold/src/fold_meta.rs:720-734`), so each effect is a pure fold of a committed log record and replays deterministically.
 
 ### Path by path
 
@@ -55,13 +55,13 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
 - Fence: the child is a distinct database id with its own head; the parent and child never write the same log.
   They share custody group keys under `lineage/<lineage>/custody/<origin>/<group>` (`CustodyKeysInTheKeyHome`), and the vault lets only the origin destroy one (`crypt/src/custody.rs:66-68`, `db/src/multi/reclaim.rs:146`).
 - Erasures reach the child by descent; revocations reach it through the parent's revocation records and a `Revoke` due item armed on every descendant (`db/src/multi/reclaim.rs:108-137`, walk in `db/src/domain/lineage.rs:216-231`), and the child revokes in its own fold (`db/src/multi/reclaim.rs:71-86`).
-- The fold copies the parent's custody groups through `CustodyGroup::in_child_at` (`index/src/fold_meta/custody.rs:121-133`) and resets `custody_transfers`, `inherited_custody` and `latest_custody_revocation` (`index/src/fold_meta/fork_child.rs:34-37`), as `dev/doc/db.allium:3434` requires.
+- The fold copies the parent's custody groups through `CustodyGroup::in_child_at` (`fold/src/fold_meta/custody.rs:121-133`) and resets `custody_transfers`, `inherited_custody` and `latest_custody_revocation` (`fold/src/fold_meta/fork_child.rs:34-37`), as `dev/doc/db.allium:3434` requires.
   A capped fork keeps reservations and the original occurrence placed after the cap; see defect D4.
 
 #### 5. Restore
 
 - One atomic decision: the `Restored` record under the writer's own epoch (`RestoreInPlace`).
-- `FoldMeta::restored` keeps `custody_transfers`, `inherited_custody`, `latest_custody_revocation` and `used_custody_placements` whole (`index/src/fold_meta/restore.rs:91-160`), and `CustodyGroup::restored_at` keeps every group created before the cut as it stands, revocation and releases included (`index/src/fold_meta/custody.rs:137-141`).
+- `FoldMeta::restored` keeps `custody_transfers`, `inherited_custody`, `latest_custody_revocation` and `used_custody_placements` whole (`fold/src/fold_meta/restore.rs:91-160`), and `CustodyGroup::restored_at` keeps every group created before the cut as it stands, revocation and releases included (`fold/src/fold_meta/custody.rs:137-141`).
   That satisfies `RevocationsNeverRevert` (`allium/rtdb-multi.allium:222`).
 - It also keeps reservations and originals placed after the cut; see defect D4.
 
@@ -70,25 +70,25 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
 - One atomic decision: `seal(End{successor: D′, lost})`, the CAS Logkeeper refuses `NotLost` when a quorum fence lands (`cell/src/lifecycle.rs:1008-1025`).
 - Durable before acting: `D′` is created as a `DeclaredLoss` fork held from service, its `Fork` and `ForkEdge` timers armed first (`cell/src/lifecycle.rs:1087-1100`); the name moves only after the seal.
 - Fence: the lost writer cannot append without a quorum; a refused seal disposes of `D′` like an abandoned fork.
-- `D′` folds `succeeds_loss` (`db/src/replay.rs:315-319`) but nothing in custody reads it: `CustodyVault::owns` is "origin equals my own id" (`crypt/src/custody.rs:58-68`) and `custody_erase_by` filters on the same (`index/src/fold_meta/custody.rs:265-270`).
+- `D′` folds `succeeds_loss` (`db/src/replay.rs:315-319`) but nothing in custody reads it: `CustodyVault::owns` is "origin equals my own id" (`crypt/src/custody.rs:58-68`) and `custody_erase_by` filters on the same (`fold/src/fold_meta/custody.rs:265-270`).
   A `Sweep` owed by `D` on an `End{lost}` head is dropped by `backstop_disposal` (`cell/src/timers.rs:398-399`).
   See defect D1.
 
 #### 7. Custody placement (reserve, activate, derived)
 
-- One atomic decision per step: `ReserveCustodyPlacement` and `ActivateCustodyOccurrence` are separate committed fold effects (`index/src/fold_meta/custody_placement.rs:318-392`).
+- One atomic decision per step: `ReserveCustodyPlacement` and `ActivateCustodyOccurrence` are separate committed fold effects (`fold/src/fold_meta/custody_placement.rs:318-392`).
 - Fence: `used_custody_placements` refuses a reused destination or link, and activation requires the exact reservation commitment, carrier and link digests (`:233-250`).
 - The checks and the insert run in the same `apply`, so a crash between reserve and activate leaves a pending reservation the next activation completes or nothing uses; deterministic.
 
 #### 8. Custody release (Private, Promoted, Cancelled, Disposed)
 
-- One atomic decision per phase, folded through `FoldMetaEffect::CustodyRelease` (`index/src/fold_meta.rs:731`).
+- One atomic decision per phase, folded through `FoldMetaEffect::CustodyRelease` (`fold/src/fold_meta.rs:731`).
 - Fence against two Original writers: `CustodyWriterFence`, a `Guard::Version` on the Original writer's row that must still carry the fenced write at its valid time and now (`tx/src/transact/custody_release.rs:7-60`).
-- A fork child holds live releases as drained, so its own revocation does not wait on them (`index/src/fold_meta/custody.rs:143-148`).
+- A fork child holds live releases as drained, so its own revocation does not wait on them (`fold/src/fold_meta/custody.rs:143-148`).
 
 #### 9. Custody revocation and key destruction
 
-- One atomic decision: the `RevokeCustodyGroup` fold effect (`index/src/fold_meta/custody.rs:297-309`), idempotent.
+- One atomic decision: the `RevokeCustodyGroup` fold effect (`fold/src/fold_meta/custody.rs:297-309`), idempotent.
 - Durable before acting: the revocation record is written and the masking mark advanced before any key is destroyed (`db/src/multi/reclaim.rs:139-158` calls `record_revocations` first), so a descendant that meets the missing key finds the explanation `MissingKeyNeedsAnExplanation` demands.
 - Two parties at once: any number of writers may destroy the same key; the destroy is idempotent and fold-derived.
 - Reach: own groups are destroyed by the origin; inherited groups are only hidden (`CustodyKeysInTheKeyHome`).
@@ -97,17 +97,17 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
 
 #### 10. Native checkpoint transfer (`custody_transfers`, `inherited_custody`)
 
-- The source half is a two-step fold: `(None, None)` enrols a `Forward` with no destination, then `(Some(destination), Some(prior, None))` records the destination (`index/src/fold_meta/custody_transfer.rs:110-160`); dependents are enrolled and disposed after (`custody_transfer/dependent.rs:300-330`).
+- The source half is a two-step fold: `(None, None)` enrols a `Forward` with no destination, then `(Some(destination), Some(prior, None))` records the destination (`fold/src/fold_meta/custody_transfer.rs:110-160`); dependents are enrolled and disposed after (`custody_transfer/dependent.rs:300-330`).
   Each step is checked and applied in one `apply`, so a crash leaves a fold that replays to the same state.
 - It is not reachable: `Transact::native_custody_transfer` and `Transact::native_dependent_custody` (`tx/src/transact.rs:248-262`) have no caller, wire decoding rejects both ops (`tx/src/transact.rs:454-461`), and the node refuses them with `rtdb/native-checkpoint-command` (`node/src/multi_serving.rs:1244-1246`).
-- `inherited_custody` is never set to `Some` anywhere: it is `None` in `FoldMeta::new` (`index/src/fold_meta.rs:570`), reset by `fork_child`, and passed through by `restored`.
+- `inherited_custody` is never set to `Some` anywhere: it is `None` in `FoldMeta::new` (`fold/src/fold_meta.rs:570`), reset by `fork_child`, and passed through by `restored`.
   So `native_destination_scope` (`custody_transfer/dependent.rs:25-36`) always refuses and `require_local_custody` always passes.
   See defect D5.
 
 ### Defects, ranked
 
 1. **D1, high: a group whose origin is lost or ended before its key destroy lands is never crypto-erased within a bound.**
-   `D′` succeeds `D` but `CustodyVault::owns` and `custody_erase_by` key on the fold's own database id (`crypt/src/custody.rs:66-68`, `index/src/fold_meta/custody.rs:265-270`), so a group `D` created, revoked in `D`'s acknowledged suffix or by `D′` through `revoke_inherited`, keeps its key until the whole family is disposed (`db/src/domain/lineage_secrets.rs:98-103`).
+   `D′` succeeds `D` but `CustodyVault::owns` and `custody_erase_by` key on the fold's own database id (`crypt/src/custody.rs:66-68`, `fold/src/fold_meta/custody.rs:265-270`), so a group `D` created, revoked in `D`'s acknowledged suffix or by `D′` through `revoke_inherited`, keeps its key until the whole family is disposed (`db/src/domain/lineage_secrets.rs:98-103`).
    `D`'s own owed `Sweep` is dropped on its `End{lost}` head (`cell/src/timers.rs:344-353`, `:398-399`).
    The fold still hides the rows, so no read leaks; the obligation that fails is the legal bound on key material.
    Fix: let the declared successor of a lost origin own that origin's groups (`with_origins` maps the lost id to `D′`), and give `custody_erase_by` the same rule.
@@ -122,8 +122,8 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
    Fix: the drop runs a reclaim pass under the turn before the `End` seal, or disposal destroys every revoked group the ended origin owns.
    Fixed in `538d2899b2`: disposal executes the family's owed destroys before the lineage key goes, and refuses to dispose while one stays owed.
 4. **D4, medium: a capped fork and a restore keep custody placements made after their cut, and the fold still lets them be activated.**
-   `in_child_at` documents reservations as kept "only to refuse a reuse" (`index/src/fold_meta/custody.rs:120`), but it clones `original` and `reservations` whole (`:143-148`), and `check_custody_occurrence` accepts any pending reservation with no cut check (`index/src/fold_meta/custody_placement.rs:233-250`).
-   `restored_at` does the same (`index/src/fold_meta/custody.rs:137-141`).
+   `in_child_at` documents reservations as kept "only to refuse a reuse" (`fold/src/fold_meta/custody.rs:120`), but it clones `original` and `reservations` whole (`:143-148`), and `check_custody_occurrence` accepts any pending reservation with no cut check (`fold/src/fold_meta/custody_placement.rs:233-250`).
+   `restored_at` does the same (`fold/src/fold_meta/custody.rs:137-141`).
    A capped child can activate a reservation whose reserving transaction it does not hold, and a post-cut `original` blocks the child from placing its own.
    Whether the resolver refuses earlier is unverified.
    Fix: filter `original` and each reservation's activatability by the cap, keeping only the ids in `used_custody_placements`.
@@ -138,9 +138,9 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
 - `allium/rtdb-multi.allium:142` says the forks a lost database took before its loss count as its successor's descendants, but `record_revocations` arms `Revoke` only on `descendants(D′)`, which walks `D′`'s own manifest children (`db/src/domain/lineage.rs:216-231`); the pre-loss forks of `D` are children of `D`.
   They still read `D`'s ledger, so only the wake signal is missing.
 - `allium/rtdb-multi.allium:250` says only the origin's revocation destroys a key, and is silent on a lost origin; with `:142` and `:204` (the declared successor issues the lost root's family-wide erase), the intended rule is probably that `D′` inherits the origin's authority (D1).
-- `index/src/fold_meta/custody.rs:120` against its own body (D4); `dev/doc/db.allium:3438` versions custody groups at the cut but not their placements, which the spec does not say.
+- `fold/src/fold_meta/custody.rs:120` against its own body (D4); `dev/doc/db.allium:3438` versions custody groups at the cut but not their placements, which the spec does not say.
 - `dev/doc/rtdb-v1.allium:10-24` against path 10 (D5).
-- `allium/rtdb-multi.allium:261` says there are no key generations, while `dev/doc/rtdb-v1.allium:7` and `:12` speak of a database's key generation, and `CustodyResponseAdmission::key_generation` exists for the classic engine only (`index/src/fold_meta/custody_release.rs:99-101`).
+- `allium/rtdb-multi.allium:261` says there are no key generations, while `dev/doc/rtdb-v1.allium:7` and `:12` speak of a database's key generation, and `CustodyResponseAdmission::key_generation` exists for the classic engine only (`fold/src/fold_meta/custody_release.rs:99-101`).
   Both hold, for different engines; the specs should say which engine each sentence is about.
 
 ## Part 2: SEAL-ALL
@@ -185,17 +185,17 @@ Wrapper delegation inside `ObjectStore` implementations and non-`ObjectStore` re
 | `replication/src/crash_log.rs:151` | crash logs | SEALED by the caller, generation 1 |
 | `replication/src/serving/source.rs:96` | `~rtdb-v1/<db>/source-admission-key`, a raw 32-byte secret | UNCLEAR, see S1 |
 | `replication/src/driver/intake.rs:802` | `skipped-txs/<pos>` payload | UNCLEAR, see S2 |
-| `index/src/derived.rs:53` | derived artefact, classic publication branch | CONFIG |
-| `index/src/derived.rs:59` | derived artefact | SEALED in Multi, CONFIG in Classic |
-| `index/src/catalog/pages.rs:684` | sketch catalog page | SEALED in Multi, CONFIG in Classic |
+| `fold/src/derived.rs:53` | derived artefact, classic publication branch | CONFIG |
+| `fold/src/derived.rs:59` | derived artefact | SEALED in Multi, CONFIG in Classic |
+| `fold/src/catalog/pages.rs:684` | sketch catalog page | SEALED in Multi, CONFIG in Classic |
 | `maintenance/src/allocation.rs:77` | compaction output | SEALED |
 | `maintenance/src/rewrite.rs:77` | rewritten or successor object | SEALED |
 | `crypt/src/token_keys.rs` | token key wrapped by the key service | PASSTHROUGH |
 | `store/src/objects.rs:110`, `:116` | writer object | SEALED by the caller; no production caller outside `store` |
 | `node/src/database/tokens.rs:87` | `database_id` marker | CONFIG |
-| `ordered-index/src/maintenance.rs` (`publish`), through `index/src/derived.rs:59` | ordered-index pack: its pages and checkpoint | SEALED, derived artefact family |
+| `ordered-index/src/maintenance.rs` (`publish`), through `fold/src/derived.rs:59` | ordered-index pack: its pages and checkpoint | SEALED, derived artefact family |
 | `search/src/lane/forward.rs:66` | `tables/.../*.bin` search artefact | CONFIG, a family `UnitStore` would refuse |
-| `index/src/cow_pages.rs:46` | term-directory pages | CONFIG |
+| `fold/src/cow_pages.rs:46` | term-directory pages | CONFIG |
 | `storage/src/log/mod.rs:506` | offloaded replica-log payload | CONFIG |
 | `storage/src/sealing/classic.rs:141` | classic vault anchor | PASSTHROUGH, raw store |
 | `storage/src/reclaim/ledger.rs:393` | reclaim ledger revision (`create_ledger_revision`) | PASSTHROUGH |
@@ -284,9 +284,9 @@ Why it is enforced by types:
 
 ### Call sites that change
 
-- To `Sealer::seal` plus `put_unit`: `db/src/domain/erasure.rs:67`, the eight `db/src/domain/erase_ledger.rs` sites, `replication/src/flush.rs:260`, `:311`, `:320`, `index/src/derived.rs:53`, `:59`, `index/src/catalog/pages.rs:684`, `maintenance/src/allocation.rs:77`, `maintenance/src/rewrite.rs:77`, `replication/src/crash_log.rs:151`, `store/src/objects.rs:110`, `:116`.
+- To `Sealer::seal` plus `put_unit`: `db/src/domain/erasure.rs:67`, the eight `db/src/domain/erase_ledger.rs` sites, `replication/src/flush.rs:260`, `:311`, `:320`, `fold/src/derived.rs:53`, `:59`, `fold/src/catalog/pages.rs:684`, `maintenance/src/allocation.rs:77`, `maintenance/src/rewrite.rs:77`, `replication/src/crash_log.rs:151`, `store/src/objects.rs:110`, `:116`.
 - To `put_passthrough`: `db/src/domain.rs:286`, `db/src/multi/roots.rs:457`, `:483`, `db/src/domain/versioned.rs:53`, `db/src/domain/tags.rs:93`, `db/src/domain/lineage_secrets.rs:42`, `db/src/domain/collection.rs:824`, `db/src/domain/collection/retirements.rs:80`, `:152`, `crypt/src/token_keys.rs`, `storage/src/reclaim/ledger.rs:393`, `storage/src/sealing/classic.rs:141`, `s3/src/terminal.rs:116`, `:117`.
-- Needing a family or a seal decision first: `replication/src/serving/source.rs:96` (S1), `replication/src/driver/intake.rs:802` (S2), `node/src/database/tokens.rs:87`, `search/src/lane/forward.rs:66`, `index/src/cow_pages.rs:46`, `storage/src/log/mod.rs:506`.
+- Needing a family or a seal decision first: `replication/src/serving/source.rs:96` (S1), `replication/src/driver/intake.rs:802` (S2), `node/src/database/tokens.rs:87`, `search/src/lane/forward.rs:66`, `fold/src/cow_pages.rs:46`, `storage/src/log/mod.rs:506`.
 - Removed: `create_allocated` and `storage/src/reclaim/allocate.rs:164`, which has no production constructor; `put_private_file` and the `put_*_with_publication` pair fold into `put_unit`'s returned `StoredUnit`.
 - Wrappers: `UnitStore` and `EncryptingStore` become the two `Sealer` sources; `CachedStore` and `PinnedReads` become `RawStore` wrappers.
 
@@ -313,7 +313,7 @@ Commit 6 landed in slices without splitting the trait.
 `put_unit` and `put_unit_file` take a `UnitName` and have no default, so every store says what a unit write is: a leaf stores the bytes as given through `rtdb_keys::storage::raw_unit`, the unit store seals them, and a wrapper forwards them (`2e283c288e`).
 The db's erase ledger, progress records and erasure patches (`52e5b5596f`) and the flush's catalog delta pages (`dd3c49a8e8`) name their units, and the unit store then refuses a sealed family's `put`, `write` and `put_file`, so from above storage a sealed family reaches a provider only sealed.
 `tools/crate-graph/sealed.py` fails the pre-push check on production code outside `storage` that names `raw_unit`.
-What is left of it is the type split the proposal draws: `UnitName` is still parsed from an `ObjectKey` rather than built from typed parts, the refusal of a raw write is at run time in the unit store rather than absent from the upward trait, and the classic paths (`EncryptingStore`, `index/src/derived.rs`'s search-publication branch, the crash log) still write through `put`, and go with classic.
+What is left of it is the type split the proposal draws: `UnitName` is still parsed from an `ObjectKey` rather than built from typed parts, the refusal of a raw write is at run time in the unit store rather than absent from the upward trait, and the classic paths (`EncryptingStore`, `fold/src/derived.rs`'s search-publication branch, the crash log) still write through `put`, and go with classic.
 The write surface they build on is `ObjectStore::write(key, bytes, Precondition)`, which every leaf and wrapper implements; `put` is `write` under `Precondition::AbsentOrIdentical`, and the typed `create_ledger_revision` and `create_allocated` are `write` under `Precondition::Absent`.
 `Precondition` has only the two variants a leaf honours today; `Version(v)` joins it with the first leaf that compare-and-swaps, since every register is a chain of create-only revisions.
 `Passthrough` and `put_unit(SealedUnit)` therefore sit over `write`, choosing the precondition per family, and no family key is named on the trait.

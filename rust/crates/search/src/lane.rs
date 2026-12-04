@@ -8,13 +8,13 @@ use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_fold::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
-use rtdb_index::{PartitionValue, read::Read};
+use rtdb_fold::{PartitionValue, read::Read};
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_fold::artefact_contracts::DerivedPublisher;
+use rtdb_fold::artefact_contracts::StagedDerived;
 use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking, staged_reader_sha256};
-use rtdb_index::artefact_contracts::ArtefactBuilder;
-use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob};
+use rtdb_fold::artefact_contracts::ArtefactBuilder;
+use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
@@ -23,7 +23,7 @@ use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
-use rtdb_index::io::read_page;
+use rtdb_fold::io::read_page;
 use rtdb_keys::storage::artefact_io::download;
 
 mod logical;
@@ -46,10 +46,10 @@ impl SearchArtefacts {
     pub fn with_runtime(runtime: Arc<crate::SearchRuntime>) -> Self { Self { runtime } }
 }
 
-impl rtdb_index::artefact_contracts::ArtefactKind<PartitionValue> for SearchArtefacts {
+impl rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue> for SearchArtefacts {
     fn name(&self) -> &str { KIND }
     fn enables_event_history(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
-    fn builder(&self, database: rtdb_index::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
+    fn builder(&self, database: rtdb_fold::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         let clock = Arc::clone(&database.clock);
         Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime)).with_history(database.history)))
     }
@@ -65,7 +65,7 @@ pub struct SearchBuilder {
     runtime: Arc<crate::SearchRuntime>,
     /// Each artefact id's indexed columns and analyzer, by table, id and definition version.
     columns: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
-    history: Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>,
+    history: Option<Arc<dyn rtdb_fold::table_history::TableHistorySource>>,
     scrubbed: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), [u8; 32]>>,
     unmergeable: Mutex<logical::UnmergeablePairs>,
 }
@@ -74,7 +74,7 @@ impl SearchBuilder {
     pub fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>) -> Self {
         Self { database, store, storage, memory, clock, runtime, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
     }
-    fn with_history(mut self, history: Option<Arc<dyn rtdb_index::table_history::TableHistorySource>>) -> Self {
+    fn with_history(mut self, history: Option<Arc<dyn rtdb_fold::table_history::TableHistorySource>>) -> Self {
         self.history = history;
         self
     }
@@ -160,7 +160,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         }
     }
 
-    async fn maintain_independent(&self, snapshots: &dyn rtdb_index::artefact_contracts::SnapshotSource<PartitionValue>, publisher: &dyn rtdb_index::artefact_contracts::ArtefactPublisher,
+    async fn maintain_independent(&self, snapshots: &dyn rtdb_fold::artefact_contracts::SnapshotSource<PartitionValue>, publisher: &dyn rtdb_fold::artefact_contracts::ArtefactPublisher,
         _storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         if self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION {
             let before = snapshots.snapshot();
@@ -244,7 +244,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
 
     async fn wait_for_work(&self) { self.runtime.repairs().reported(&self.database).await }
 
-    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_index::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_fold::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
         let staged = if definition.id.encoding.ends_with("f16w") {
@@ -253,7 +253,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
             self.stage(job, source, snapshot, cancellation).await?
         };
         let entry = snapshot.table_catalog().require_entry(&definition.table)?;
-        let decision = rtdb_index::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
+        let decision = rtdb_fold::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_fold::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }).await?;
         self.runtime.repairs().clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
             artefact_id: definition.id.clone(), version: definition.version });
@@ -280,7 +280,7 @@ impl Staged {
 }
 
 impl SearchBuilder {
-    async fn stage(&self, job: &ArtefactJob, source: rtdb_index::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
+    async fn stage(&self, job: &ArtefactJob, source: rtdb_fold::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
         let definition = &job.definition;
         let history = definition.id.encoding.ends_with("f16h");
         let format = definition.id.encoding.rsplit_once('f').and_then(|(_, format)| {
@@ -312,7 +312,7 @@ impl SearchBuilder {
         let stager = self.runtime.stager;
         let workdir = stager.directory("rtdb-search-").map_err(fault)?;
         let seal = match (&job.owner, source) {
-            (ArtefactOwner::Trie(trie), rtdb_index::artefact_contracts::ArtefactSource::Local { .. })
+            (ArtefactOwner::Trie(trie), rtdb_fold::artefact_contracts::ArtefactSource::Local { .. })
                 if format == crate::file::PACKED_FORMAT_VERSION && trie.level() == 0 => {
                     let view = snapshot.snapshot();
                     view.iter_segments(&definition.table).next().cloned()
@@ -321,11 +321,11 @@ impl SearchBuilder {
             _ => None,
         };
         let (inputs, size) = match source.local_input() {
-            Some((size, open)) => {
+            Some((size, path)) => {
                 if !matches!(job.owner, ArtefactOwner::Trie(_)) {
                     return Err(fault("A local compaction output covers one trie"));
                 }
-                (vec![open().map_err(fault)?], i64::try_from(size).unwrap_or(i64::MAX))
+                (vec![rtdb_keys::storage::artefact_io::open_file(path).map_err(fault)?], i64::try_from(size).unwrap_or(i64::MAX))
             }
             None => {
                 let tries = job.tries();
@@ -517,7 +517,7 @@ pub fn search_pages<'a>(data: &[u8], columns: &'a [String], analyzer: rtdb_text:
 fn open_search_input(
     reader: impl std::io::Read + std::io::Seek + Send + 'static, columns: &[String], memory: &Arc<MemoryBudget>,
 ) -> Result<(ArrowFile, Arc<MemoryReservation>)> {
-    let (mut reader, opening) = rtdb_index::io::open_input(reader, memory)?;
+    let (mut reader, opening) = rtdb_fold::io::open_input(reader, memory)?;
     reader.project_event_payload(columns);
     Ok((reader, opening))
 }

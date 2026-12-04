@@ -31,7 +31,6 @@ MAP = {
     'rtdb-keys': ('keys', 0, 'lineage keyrings, sealed units and storage I/O'),
     'rtdb-fold': ('fold', 0, 'fold decisions, captured state and persisted read adapters'),
     'rtdb-format': ('base', 3, 'file formats: keys, pages, trie, catalog, IPC, envelopes'),
-    'rtdb-index': ('fold', 2, 'catalog, fold meta, live index, snapshots'),
     'rtdb-plan': ('fold', 2, 'Logical plan, catalog vocabulary and funded cursor contracts.'),
     'rtdb-xtql': ('fold', 3, 'XTQL front end'),
     'rtdb-expr': ('fold', 4, 'scalar expression kernels'),

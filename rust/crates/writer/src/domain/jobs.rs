@@ -14,16 +14,16 @@ use std::sync::{Arc, Mutex};
 
 use rtdb_format::PublishRecord;
 use rtdb_keys::storage::layout::CURRENT_STORAGE_VERSION;
-use rtdb_index::{PartitionValue, head::HeadState};
-use rtdb_index::pages::{BoundedCatalog, root_name};
+use rtdb_fold::{PartitionValue, head::HeadState};
+use rtdb_fold::pages::{BoundedCatalog, root_name};
 use rtdb_fold::live::LiveIndex;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_fold::erase_mask::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
-use rtdb_index::artefact_contracts::{ArtefactBuilder, SnapshotSource};
-use rtdb_index::artefact::ArtefactDatabase;
+use rtdb_fold::artefact_contracts::{ArtefactBuilder, SnapshotSource};
+use rtdb_fold::artefact::ArtefactDatabase;
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts};
-use rtdb_index::artefact_contracts::ArtefactSource;
+use rtdb_fold::artefact_contracts::ArtefactSource;
 use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_format::trie::TrieConfig;
@@ -55,7 +55,7 @@ impl SnapshotSource<PartitionValue> for AtRoot {
 struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
 
 #[async_trait::async_trait]
-impl rtdb_index::artefact_contracts::DerivedPublisher for Captured {
+impl rtdb_fold::artefact_contracts::DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.is_some() {
@@ -85,7 +85,7 @@ impl DomainStorage {
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
-        let name = root_name(rtdb_index::pages::database_id(db_id), Pos(root.through));
+        let name = root_name(rtdb_fold::pages::database_id(db_id), Pos(root.through));
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, cache).await {
@@ -128,14 +128,14 @@ impl DomainStorage {
 
     /// The erase ledgers of `db_id`'s lineage chain as they stand now.
     async fn ledger_mark(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<LedgerMark> {
-        rtdb_index::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &self.lineage_chain(db_id, catalog).await?).await
+        rtdb_fold::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &self.lineage_chain(db_id, catalog).await?).await
     }
 
     /// Whether some erase ledger of `db_id`'s lineage chain through `ancestors` holds an entry newer than `planned`, so
     /// that a job planned against `planned` may carry versions that entry erases into a new object.
     pub(crate) async fn ledger_overtaken(&self, db_id: Uuid, ancestors: Vec<Uuid>, planned: &LedgerMark) -> Result<bool> {
         let chain = self.chain_of(db_id, ancestors).await?;
-        rtdb_index::ledger::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
+        rtdb_fold::ledger::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
     }
 
     /// Every erase of `db_id`'s lineage chain through `ledger`, as the scoped erases of each table a merge drops by
@@ -144,7 +144,7 @@ impl DomainStorage {
         -> Result<Vec<ScopedErase>>
     {
         let chain = self.lineage_chain(db_id, catalog).await?;
-        let erased = rtdb_index::ledger::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes).await?;
+        let erased = rtdb_fold::ledger::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes).await?;
         Ok(erased.by_mark(table).into_iter().map(|(mark, iids)| ScopedErase { t_e: mark.time, ordinal: mark.ordinal, iids: Arc::new(iids) }).collect())
     }
 
@@ -166,8 +166,8 @@ impl DomainStorage {
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
     pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_fold::erase_mask::LineageErasures>> {
         let chain = self.lineage_chain(db_id, catalog).await?;
-        let mark = rtdb_index::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let erased = rtdb_index::ledger::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
+        let mark = rtdb_fold::ledger::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let erased = rtdb_fold::ledger::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
         Ok(Arc::new(erased))
     }
 }
@@ -210,9 +210,9 @@ impl DomainStorage {
     }
 
     /// The erases `db_id`'s erasure rewrites of `catalog` mask, from its erase ledger and those of the ancestors it records.
-    pub(crate) fn erasures(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<rtdb_index::ledger::erase_ledger::LedgerErasures> {
+    pub(crate) fn erasures(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<rtdb_fold::ledger::erase_ledger::LedgerErasures> {
         let ancestors = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.lineage().ancestors().to_vec()).unwrap_or_default();
-        Ok(rtdb_index::ledger::erase_ledger::LedgerErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), database: db_id, ancestors })
+        Ok(rtdb_fold::ledger::erase_ledger::LedgerErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), database: db_id, ancestors })
     }
 
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
@@ -271,7 +271,7 @@ impl DomainStorage {
                     .collect::<std::collections::BTreeSet<_>>();
                 if !retirements.is_empty() {
                     let entry = value.table_catalog().require_entry(&table)?;
-                    rtdb_index::io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await?;
+                    rtdb_fold::io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await?;
                 }
             }
         }

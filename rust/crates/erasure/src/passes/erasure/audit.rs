@@ -4,8 +4,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::TableSlug;
 use rtdb_fold::inventory::CatalogTrie;
-use rtdb_index::pages::NoSuccessors;
-use rtdb_index::io::SearchAudit;
+use rtdb_fold::pages::NoSuccessors;
+use rtdb_fold::io::SearchAudit;
 use rtdb_fold::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
@@ -25,7 +25,7 @@ use super::super::erase_progress;
 use super::plan::family;
 #[cfg(test)]
 use crate::erasure_writer::domain;
-use rtdb_index::ledger::erase_ledger;
+use rtdb_fold::ledger::erase_ledger;
 
 /// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
 /// retained root is walked as its database reads it, through its successors, and every file of an erased table it

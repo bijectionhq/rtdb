@@ -1,0 +1,361 @@
+//! Catalog roots, fork caps and the batch times a catalog serves.
+
+use std::sync::Arc;
+
+use rtdb_format::db_log::Record;
+use crate::pages::{BoundedCatalog, CatalogEvent, root_name};
+use crate::head::HeadState;
+use crate::live::LiveIndex;
+use crate::meta::{FoldMeta, Cut};
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_format::trie::TrieConfig;
+use rtdb_types::{
+    Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
+    kernel::{RootPublish, Cut as KernelCut, ForkEdge, ObjectRef, Pos},
+    rtdb_v1::Basis,
+};
+use uuid::Uuid;
+
+use crate::pages::{PageCache, Successors, database_id};
+use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::UnitName;
+
+/// Where replay reads the catalog root it opens from.
+#[derive(Clone)]
+pub struct Catalogs {
+    pub store: Arc<dyn ObjectStore>,
+    pub cache: Arc<PageCache>,
+    /// The budget the transaction state's decisions charge.
+    pub memory: Arc<rtdb_types::MemoryBudget>,
+    /// The caps on the fold metadata's maps, which an installed root does not carry.
+    pub fold_meta_limits: crate::meta::FoldMetaLimits,
+    /// The key of the database's lineage, which every head it opens derives iids under.
+    pub lineage_keys: rtdb_types::LineageKeys,
+    /// The successors each head of the database reads its files through.
+    pub successors: Arc<dyn FollowedSuccessors>,
+    pub batch_times: Arc<dyn ForkBatchTime>,
+    pub clock: &'static dyn rtdb_types::HostClock,
+}
+
+impl Catalogs {
+    /// `head` reading its files through the successors its database follows.
+    pub fn following(&self, head: HeadState) -> HeadState {
+        let successors = self.successors.of(&head.meta);
+        head.following(successors)
+    }
+}
+
+/// The successors a database's head follows, as of its fold metadata: those scoped to it and to its ancestors.
+/// The erasure band records successors; a head only reads through them.
+pub trait FollowedSuccessors: Send + Sync {
+    fn of(&self, meta: &FoldMeta) -> Arc<dyn Successors>;
+}
+
+/// Resolves a requested fork time against the opened parent's retained batches.
+#[async_trait::async_trait]
+pub trait ForkBatchTime: Send + Sync {
+    async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64>;
+}
+
+/// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
+/// parent's system time `cap` when the fork is at a cut below the root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkPin {
+    pub at: u64,
+    pub root: [u8; 32],
+    pub cap: Option<Timestamp>,
+}
+
+/// The head of a database no flush has published yet.
+pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
+    catalogs.following(HeadState::empty(database_id(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits),
+        &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone()))
+}
+
+/// Why a published root could not be installed, for the caller to act on: a deterministic refusal quarantines the
+/// database id, an unsupported format redirects it to a node that reads it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InstallRefusal {
+    Refused,
+    FormatUnsupported { floor: FormatFloor },
+}
+
+impl InstallRefusal {
+    pub const REFUSED: &'static str = "rtdb.fold/install-refused";
+    pub const FORMAT_UNSUPPORTED: &'static str = rtdb_format::FORMAT_UNSUPPORTED;
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Refused => Self::REFUSED,
+            Self::FormatUnsupported { .. } => Self::FORMAT_UNSUPPORTED,
+        }
+    }
+
+    /// The refusal `error` carries, if it is one.
+    pub fn of(error: &Anomaly) -> Option<Self> {
+        match error.code.as_str() {
+            Self::REFUSED => Some(Self::Refused),
+            Self::FORMAT_UNSUPPORTED => Some(Self::FormatUnsupported { floor: FormatFloor::READ }),
+            _ => None,
+        }
+    }
+
+    pub fn anomaly(self, detail: impl std::fmt::Display) -> Anomaly {
+        match self {
+            Self::Refused => Anomaly::fault(Self::REFUSED, format!("The published root cannot be installed: {detail}")),
+            Self::FormatUnsupported { floor } => Anomaly::unsupported(Self::FORMAT_UNSUPPORTED,
+                format!("The root needs page codec {detail}, above this node's {}", floor.v)),
+        }
+    }
+}
+
+/// The highest format this node reads: the writer format a log's `FormatFloor` names, and the page codec an
+/// `RootPublish` names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct FormatFloor {
+    pub v: u64,
+}
+
+impl FormatFloor {
+    pub const READ: Self = Self { v: rtdb_format::FORMAT_VERSION as u64 };
+
+    pub fn admits(self, version: u64) -> bool { version <= self.v }
+
+    /// Refuses a log or root floor above `FORMAT_VERSION`, and one below the lowest format this build reads,
+    /// a root with no recorded floor included; a floor past `u32` is above every build.
+    pub fn require(version: u64) -> Result<()> {
+        rtdb_format::require_format(u32::try_from(version).unwrap_or(u32::MAX))
+    }
+}
+
+/// The head opened from a published root: the catalog and fold metadata `HeadState::install` restores, the state after the
+/// record at `through`, with an empty live index above it.
+/// Every failure but unavailable storage is an `InstallRefusal`.
+pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalogs) -> Result<HeadState> {
+    if !FormatFloor::READ.admits(root_publish.codec) {
+        return Err(InstallRefusal::FormatUnsupported { floor: FormatFloor::READ }.anomaly(root_publish.codec));
+    }
+    let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
+    let tx_id = i64::try_from(root_publish.through.0).map(TxId)
+        .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
+    let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
+    let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
+        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone()).await
+        .map_err(|error| match error.category {
+            // Unavailable storage refuses nothing deterministically: the caller retries the install.
+            AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
+            _ => refused(&error),
+        })?
+        .with_limits(catalogs.fold_meta_limits);
+    FormatFloor::require(head.meta.format_floor().into())?;
+    if head.catalog.top_digest().map_err(|error| refused(&error))? != root_publish.root
+        || head.catalog.fold_digest().map_err(|error| refused(&error))? != root_publish.fold
+    {
+        return Err(refused(&"the installed catalog does not match its publication"));
+    }
+    if head.meta.head().basis.position() > root_publish.through.0 {
+        return Err(refused(&"the installed fold metadata runs past the position its root covers"));
+    }
+    Ok(catalogs.following(head))
+}
+
+/// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
+/// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
+/// The child's fold metadata is `FoldMeta::fork_child` of the parent's at the pinned root, as of the parent's last batch
+/// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
+/// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
+/// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
+pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
+    let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
+    let name = root_name(database_id(parent), Pos(pin.at));
+    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
+        .map_err(|error| match error.category {
+            AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
+            _ => refused(&error),
+        })?;
+    if catalog.top_digest().map_err(|error| refused(&error))? != pin.root {
+        return Err(refused(&"the parent's root does not match the digest the fork pinned"));
+    }
+    let parent_meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
+    FormatFloor::require(parent_meta.format_floor().into())?;
+    let cut = match pin.cap {
+        Some(time) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
+        None => None,
+    };
+    let catalog = catalog.reincarnate(database_id(database), Pos(pin.at))
+        .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
+    let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
+    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Pos(pin.at) }, evidence: pin.root };
+    let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
+        .map_err(|error| refused(&error))?;
+    let system_time = meta.head().system_time;
+    let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
+        catalogs.lineage_keys.clone())?;
+    Ok(catalogs.following(head))
+}
+
+/// The buffer pool a capped fork's open reads the parent root's batch times through.
+const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
+
+/// The parent's cut a fork capped at `time` reads its root as of: the last batch at or before `time`.
+async fn capped_cut(
+    catalog: &BoundedCatalog, parent_meta: &FoldMeta, parent: [u8; 16], at: u64, time: Timestamp, catalogs: &Catalogs,
+) -> Result<Cut> {
+    if time < catalog.fold().read_floor() {
+        return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's history floor"));
+    }
+    let tx_id = i64::try_from(at).map(TxId).map_err(|_| Anomaly::incorrect("rtdb/fork-position", "The fork position exceeds the transaction id range"))?;
+    let head = HeadState::from_parts(catalog.clone(), Arc::new(parent_meta.clone()),
+        LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()),
+        catalogs.lineage_keys.clone())?;
+    let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, catalogs.clock));
+    let position = catalogs.batch_times.batch_at(&head, &storage, time).await?;
+    if position < parent_meta.store().history_floor() {
+        return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's store history floor"));
+    }
+    Ok(Cut { basis: Basis::new(parent, position), system_time: time })
+}
+
+
+
+/// The root an `RootPublish` names: the top page named for its cut `through`.
+pub fn root(database: Uuid, root_publish: &RootPublish) -> ObjectRef {
+    ObjectRef { name: root_name(database_id(database), root_publish.through), digest: root_publish.root }
+}
+
+/// The catalog event a log record folds, if any.
+pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
+    match record {
+        Record::Publish(publish) => Some(CatalogEvent::Publish(publish.clone())),
+        Record::Removed { names } => Some(CatalogEvent::Removed(names.clone())),
+        Record::SketchesDropped { tables } => Some(CatalogEvent::DropSketches(tables.clone())),
+        _ => None,
+    }
+}
+
+/// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut
+/// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
+/// holding each sketch page by the digest storing it gave, which is what the root commits to.
+pub async fn write_root(
+    catalog: &BoundedCatalog,
+    since: &BoundedCatalog,
+    through: Pos,
+    store: &Arc<dyn ObjectStore>,
+) -> Result<(ObjectRef, BoundedCatalog)> {
+    let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
+    let delta = sealed.write_delta(since, through)?;
+    for (key, bytes) in delta.objects()? {
+        store.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await?;
+    }
+    let root = delta
+        .root()
+        .ok_or_else(|| Anomaly::fault("rtdb.replication/invalid-flush", "A catalog delta always ends with its top page"))?;
+    Ok((root, sealed))
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_store::ObjectStore as _;
+    use crate::pages::PageCache;
+    use crate::meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
+
+    use super::*;
+
+    #[test]
+    fn the_unit_envelope_format_is_registered_with_the_writer_format() {
+        assert_eq!((rtdb_keys::unit::FORMAT, rtdb_format::FORMAT_VERSION), (3, 100),
+            "a unit envelope change raises FORMAT_VERSION and registers both here");
+    }
+
+    const PARENT: Uuid = Uuid::from_u128(1);
+    const CHILD: Uuid = Uuid::from_u128(2);
+    const GROUP: [u8; 16] = [5; 16];
+
+    struct BatchTimes;
+
+    #[async_trait::async_trait]
+    impl ForkBatchTime for BatchTimes {
+        async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+            crate::persisted::batch_at(head, storage, time).await
+        }
+    }
+
+    fn catalogs() -> Catalogs {
+        let memory = MemoryBudget::new(64 << 20);
+        Catalogs {
+            batch_times: Arc::new(BatchTimes),
+            clock: &rtdb_testkit::TestHostClock,
+            store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
+            fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_testkit::keys::lineage_keys(),
+            successors: Arc::new(NoneFollowed),
+        }
+    }
+
+    struct NoneFollowed;
+
+    impl FollowedSuccessors for NoneFollowed {
+        fn of(&self, _: &FoldMeta) -> Arc<dyn crate::pages::Successors> { Arc::new(crate::pages::NoSuccessors) }
+    }
+
+    fn table() -> TableRef { TableRef::new("public", "docs") }
+
+    fn parent_meta() -> FoldMeta {
+        let cut = |position, time| Cut { basis: Basis::new(*PARENT.as_bytes(), position), system_time: Timestamp(time) };
+        let define = |generation| FoldMetaEffect::Define { table: table(), definition: BranchTable { generation, ..BranchTable::default() } };
+        FoldMeta::new(*PARENT.as_bytes()).raise_format_floor(rtdb_format::FORMAT_VERSION).advance(cut(1, 100)).unwrap()
+            .apply(define(1)).unwrap()
+            .apply(FoldMetaEffect::CreateCustodyGroup { group: GROUP }).unwrap()
+            .apply(FoldMetaEffect::ReclaimStoreHistory { keep_from: 1 }).unwrap()
+            .advance(cut(2, 200)).unwrap()
+            .apply(define(2)).unwrap()
+    }
+
+    /// The parent's root at its fold's head, as a flush publishes it.
+    async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
+        let at = meta.head().basis.position();
+        let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
+        let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
+        ForkPin { at, root: root.digest, cap: None }
+    }
+
+    #[tokio::test]
+    async fn a_fork_child_opens_with_its_parents_definitions_custody_and_store_floor_at_the_pin() {
+        let catalogs = catalogs();
+        let parent = parent_meta();
+        let pin = pinned(&catalogs, &parent).await;
+        let head = open_fork(CHILD, PARENT, pin, &catalogs).await.unwrap();
+        let meta = &head.meta;
+        assert_eq!(meta.head().basis, Basis::new(*CHILD.as_bytes(), pin.at));
+        assert_eq!(meta.definitions().definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
+            "a read before the fork resolves the definition the parent had then");
+        assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
+        assert_eq!(meta.custody().group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
+        assert_eq!(meta.store().history_floor(), parent.store().history_floor());
+        assert_eq!(meta.format_floor(), parent.format_floor());
+    }
+
+    #[tokio::test]
+    async fn a_fork_child_keeps_its_parents_format_floor_and_refuses_one_above_this_build() {
+        let catalogs = catalogs();
+        let at_build = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION);
+        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, &catalogs).await.unwrap();
+        assert_eq!(head.meta.format_floor(), rtdb_format::FORMAT_VERSION);
+
+        let above = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION + 1);
+        let refusal = open_fork(CHILD, PARENT, pinned(&catalogs, &above).await, &catalogs).await.unwrap_err();
+        assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::FORMAT_UNSUPPORTED));
+    }
+
+    #[test]
+    fn a_floor_one_store_and_a_store_without_a_floor_are_refused() {
+        for floor in [1, 0] {
+            let refusal = FormatFloor::require(floor).unwrap_err();
+            assert_eq!(refusal.code, rtdb_format::FORMAT_BELOW_FLOOR, "floor {floor}");
+            assert_eq!(InstallRefusal::of(&refusal), None, "no node reads it, so it redirects nowhere");
+        }
+    }
+}
+

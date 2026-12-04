@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache, Taint};
+use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::{ErasedSource, NoErasures};
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
@@ -150,7 +150,7 @@ async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
         .apply(FoldMetaEffect::CreateCustodyGroup { group }).unwrap()
         .advance(cut(5, 50)).unwrap()
         .apply(FoldMetaEffect::RevokeCustodyGroup { group }).unwrap();
-    let revoke = rtdb_index::pages::Revocation::of(&meta, group, Pos(5)).unwrap().unwrap();
+    let revoke = rtdb_fold::pages::Revocation::of(&meta, group, Pos(5)).unwrap().unwrap();
     let revoked = flushed.step(Pos(5), &revoke).unwrap().with_fold_meta(&meta).unwrap();
     let jobs = available_jobs(&revoked).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![3]],

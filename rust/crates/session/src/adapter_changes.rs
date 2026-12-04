@@ -14,7 +14,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_fold::meta::{FeedRestore, RestoreCoverage};
 use rtdb_fold::erase_mask::EraseMark;
@@ -136,7 +136,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
-    let erasures = rtdb_index::read::masks(head);
+    let erasures = rtdb_fold::read::masks(head);
     let withheld = scope.is_some() && head.meta.custody().has_groups();
     let iids = head.snapshot.iids(table);
     for (lo, hi) in ranges {

@@ -26,9 +26,9 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_log::FreshProbe;
-use rtdb_index::placed_roots::{ColdImage, ColdRoot};
+use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
-use rtdb_index::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
+use rtdb_fold::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_fold::persisted::history::ForkFrom;
 use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, Roll};
 use rtdb_fold::meta::{SourceBinding, SourceCursor};
@@ -854,7 +854,7 @@ impl Agent {
             key_digest: writer_digest(self.writer_key),
             peer_cache: self.options.peer_cache.clone(),
             cache: self.options.cache.clone(),
-            reads_up_to: rtdb_index::catalog::roots::FormatFloor::READ.v as u32,
+            reads_up_to: rtdb_fold::catalog::roots::FormatFloor::READ.v as u32,
             draining: self.is_draining(),
             utilization: (held as f64 / self.options.admission.max_open.max(1) as f64).min(1.0),
             expires_at: self.clock.unix_millis() + self.options.member_ttl.as_millis() as i64,
@@ -995,7 +995,7 @@ impl Storage for NodeStorage {
             let cold = ColdImage::empty(window)?;
             // Before `Log::create`: a failover finds the birth window only in this object.
             let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_index::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
+            rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
     }
@@ -1062,7 +1062,7 @@ impl Storage for NodeStorage {
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
             let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_index::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
+            rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })
     }
@@ -1088,7 +1088,7 @@ impl Storage for NodeStorage {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
             let store = buffers.object_store();
-            Ok(rtdb_index::placed_roots::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| rtdb_cell::seam::Durable { point, root }))
+            Ok(rtdb_fold::placed_roots::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| rtdb_cell::seam::Durable { point, root }))
         })
     }
 
@@ -1102,7 +1102,7 @@ impl Storage for NodeStorage {
                     let agent = self.agent()?;
                     let buffers = agent.databases.storage().buffers();
                     let store = buffers.object_store();
-                    rtdb_index::placed_roots::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
+                    rtdb_fold::placed_roots::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
                 }
             };
             Ok(ForkPoint { fork_root: cold.root, basis })
@@ -1264,7 +1264,7 @@ impl Writer for NodeWriter {
             // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes
             // through here too.
             let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_index::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
+            rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })
     }

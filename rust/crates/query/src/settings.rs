@@ -2,7 +2,7 @@
 use rtdb_types::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::MemoryReservation;
-use rtdb_index::read::Read;
+use rtdb_fold::read::Read;
 use rtdb_plan::{QuerySettings, SettingValue};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};
 use rtdb_types::Instant;
@@ -239,7 +239,7 @@ impl QueryContext {
 
     /// This context with its default database read through `read` instead, at `system_time`.
     pub fn with_wire_snapshot_store(
-        mut self: Arc<Self>, read: rtdb_index::read::Read, storage: Option<Arc<rtdb_keys::storage::cache::BufferPool>>,
+        mut self: Arc<Self>, read: rtdb_fold::read::Read, storage: Option<Arc<rtdb_keys::storage::cache::BufferPool>>,
         system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<Self>> {
         let context = Arc::make_mut(&mut self);
@@ -426,7 +426,7 @@ pub fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anoma
 mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use rtdb_index::PartitionState;
+    use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_testkit::memory_store::MemoryStore;

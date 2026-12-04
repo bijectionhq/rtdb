@@ -2,7 +2,7 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::PlacedAttempt;
-use rtdb_index::read::{Read, Suffix, read};
+use rtdb_fold::read::{Read, Suffix, read};
 use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
 
 use crate::{

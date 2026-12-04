@@ -29,7 +29,7 @@ pub use template::{DEFAULT_TEMPLATE_URI, JsonTemplate};
 /// Each target keeps its own `xtdb.<crate>.<module>` name too, and the more specific configured level of the two applies.
 pub const UPSTREAM_ALIASES: [(&str, &str); 23] = [
     ("rtdb_tx", "xtdb.indexer"),
-    ("rtdb_index", "xtdb.indexer"),
+    ("rtdb_fold", "xtdb.indexer"),
     // The reference's leader and follower log processors live in `xtdb.indexer`.
     ("rtdb_writer", "xtdb.indexer"),
     ("rtdb_maintenance::gc", "xtdb.garbage-collector"),
@@ -348,7 +348,7 @@ mod tests {
     fn upstream_logger_names_reach_the_rtdb_targets_that_stand_for_them() {
         let configured = config(&[("XTDB_LOGGING_LEVEL_INDEXER", "debug"), ("XTDB_LOGGING_LEVEL_GARBAGE-COLLECTOR", "error"), ("XTDB_LOGGING_LEVEL_COMPACTOR", "warn")]).unwrap();
         assert!(configured.enabled("rtdb_tx::transact", Level::DEBUG));
-        assert!(configured.enabled("rtdb_index::live", Level::DEBUG));
+        assert!(configured.enabled("rtdb_fold::live", Level::DEBUG));
         assert!(!configured.enabled("rtdb_maintenance::gc", Level::WARN));
         assert!(configured.enabled("rtdb_maintenance::gc", Level::ERROR));
         assert!(!configured.enabled("rtdb_maintenance::merge", Level::INFO));

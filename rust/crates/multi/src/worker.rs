@@ -44,7 +44,7 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
     let record = move |draining| MemberRecord {
         role: MemberRole::Worker,
         zone: zone.clone(), addr: addr.clone(), key_digest: String::new(), peer_cache: peer_cache.clone(), cache: cache.clone(),
-        reads_up_to: rtdb_index::catalog::roots::FormatFloor::READ.v as u32, draining, utilization: 0.0,
+        reads_up_to: rtdb_fold::catalog::roots::FormatFloor::READ.v as u32, draining, utilization: 0.0,
         expires_at: clock.unix_millis() + member_ttl.as_millis() as i64,
     };
     let refresh = {

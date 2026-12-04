@@ -10,7 +10,7 @@ use rtdb_testkit::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::ByReachability;
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::HeadState;
+use rtdb_fold::HeadState;
 use rtdb_fold::persisted::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;

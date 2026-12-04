@@ -1,11 +1,11 @@
-//! The writer's side of the erase ledger (`rtdb_index::ledger::erase_ledger`): the entry each erase owes is written before the
+//! The writer's side of the erase ledger (`rtdb_fold::ledger::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
 use std::sync::Arc;
 
 use rtdb_fold::erase_mask::LedgerMark;
-use rtdb_index::exact_mirror::ExactMasking;
-use rtdb_index::ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
+use rtdb_fold::exact_mirror::ExactMasking;
+use rtdb_fold::ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
 use rtdb_fold::meta::EraseBy;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_store::directory::registers::masking_mark::MaskingMark;
@@ -55,7 +55,7 @@ impl ErasureView<'_> {
         let Some(basis) = self.database.state().transactions.pending_erasure() else { return Ok(()) };
         // A timed erase's receipt follows its record by one position.
         let pending = [basis.position(), basis.position().saturating_sub(1)];
-        let written = rtdb_index::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, self.database.options.database).await?;
+        let written = rtdb_fold::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, self.database.options.database).await?;
         if written.iter().any(|at| pending.contains(at)) { return Ok(()); }
         if self.database.state().transactions.owed_notice().is_none_or(|owed| !pending.contains(&owed.at().0)) {
             return Err(Anomaly::fault("rtdb.multi/erase-ledger", "The pending erase owes no ledger entry in the replayed fold"));
@@ -78,7 +78,7 @@ impl ErasureView<'_> {
         let predicate = match self.database.state().transactions.pending_erasure_key() {
             Some(key) => {
                 let request = rtdb_fold::erase_mask::erase_predicate::request_digest(key);
-                rtdb_index::ledger::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
+                rtdb_fold::ledger::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
             }
             None => None,
         };
@@ -86,7 +86,7 @@ impl ErasureView<'_> {
             .chain(rtdb_keys::storage::crypt::lineage::descendants(store, database).await?).collect();
         let source_cursor = self.database.state().transactions.head().meta.source().cursor().cloned();
         let publication = self.database.flush_read().publications().publication();
-        rtdb_index::ledger::erase_ledger::write(
+        rtdb_fold::ledger::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,
             predicate, source_cursor, self.database.options.erase_inflight,
         ).await?;

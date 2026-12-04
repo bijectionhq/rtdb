@@ -407,14 +407,14 @@ Delivery can retain the holds independently of the captured rows.
 `rtdb-fold::live` owns the passive live index, staged writes, frozen blocks, row batches and revision proofs.
 The caller-owned transient relation packs those batches while holding stable row addresses for its published prefixes.
 
-`rtdb-index::io` also writes derived files and submits their publication or retirement.
+`rtdb-fold::io` also writes derived files and submits their publication or retirement.
 The passive derived-catalog port supplies the input objects and the files a rebuild replaces.
 
 The catalog decision belongs to `rtdb-fold::table_catalog`.
-Builders submit derived publications through the passive port in `rtdb-index::artefact_contracts` to the writer that owns the catalog.
+Builders submit derived publications through the passive port in `rtdb-fold::artefact_contracts` to the writer that owns the catalog.
 Maintenance plans artefact builds and retirements from the held trie inventory.
 
-`rtdb-index::artefact_contracts` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
+`rtdb-fold::artefact_contracts` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
 The build contract takes those values when it prepares an artefact against a captured catalog.
 The composed partition supplies its read, database and staged write types through the artefact view port.
 `rtdb-fold` defines the serving-search value and deltas shared by the live index and builders.
@@ -424,7 +424,7 @@ The in-flight erasure check compares the passive captured erase basis with the c
 The fold addresses rows through the table registry's passive oid lookup.
 A read keeps its typed mask memo with the fold-metadata version it read.
 
-`rtdb-index::store` owns the passive Store resolver, its cut-scoped view, and the index over retained writes.
+`rtdb-fold::store` owns the passive Store resolver, its cut-scoped view, and the index over retained writes.
 The Store row port and table identities live with fold metadata so the prefetched read set can supply rows to the resolver.
 
 `rtdb-fold::store_writer` is the passive sub-fold of Store writer claims, fences and handoffs.
@@ -437,14 +437,14 @@ The paged catalog supplies inherited erase coordinates when the registry decides
 `rtdb-erasure::footprint` owns the passive locators for erased versions in each file and for catalog sketch pages.
 The paged catalog implements the sketch lookup declared by `rtdb-fold` and supplies the page still exposed at the erase's position.
 
-`rtdb-index::ledger` implements the passive erase-ledger storage adapter and its masking mark leases.
+`rtdb-fold::ledger` implements the passive erase-ledger storage adapter and its masking mark leases.
 It supplies lineage masks through the fold's ledger read port.
 
 `rtdb-fold::erase_mask` holds the passive erase and revocation masks, the per-table erase coordinates and the remasking port.
 The read fold applies those masks, while the erasure band writes and reads the ledgers that supply them.
 `rtdb-types::lineage` owns the passive ancestor coordinate and format decodes the custody group cell.
 
-`rtdb-index::io` implements the fold's copy-on-write page storage port over the store.
+`rtdb-fold::io` implements the fold's copy-on-write page storage port over the store.
 Its pooled and fresh page adapters are passive objects.
 Artefact builders use the index to decode Arrow input and account for its pages.
 `rtdb-keys::storage::artefact_io` owns the passive local staging and download adapters and their funded reads.
@@ -452,7 +452,7 @@ Artefact builders use the index to decode Arrow input and account for its pages.
 `rtdb-fold::inventory` owns the passive resident trie inventory, including recovery naming, search manifests and page overlays.
 The derived-file I/O adapter projects the borrowed inventory through the publication port.
 
-`rtdb-index::pages` owns the passive paged catalog, including the root image and publication steps.
+`rtdb-fold::pages` owns the passive paged catalog, including the root image and publication steps.
 
 The root image accepts the fold metadata and its schema names through a port in `rtdb-fold`.
 The fold metadata also supplies recorded custody revocation positions for catalog taints.
@@ -472,7 +472,7 @@ The snapshot cap and read admission share the fold's history-window refusal.
 The head supplies the capture and makes the requested tables resident through the read basis port.
 The writer supplies the retained batch lookup when opening a fork at a time.
 
-`rtdb-index` owns the installed `HeadState` and the read that composes it with the requested cut.
+`rtdb-fold` owns the installed `HeadState` and the read that composes it with the requested cut.
 The composed partition supplies its snapshots to artefact builders.
 
 ## Sequencing
@@ -498,5 +498,5 @@ The node supplies typed query captures and open transactions through the passive
 
 Search, vector, spatial and ordered indexes supply their read or build ports through node wiring.
 The erasure audit receives the persisted search-file inspector independently of which indexes the node builds or accelerates.
-`rtdb-index::io` declares the passive `SearchAudit` port for this inspection.
+`rtdb-fold::io` declares the passive `SearchAudit` port for this inspection.
 `SearchRunAudit` reads the persisted search format on the audit caller's task and owns no state.

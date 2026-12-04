@@ -11,7 +11,6 @@ rtdb-fold.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true
 rtdb-format.workspace = true
-rtdb-index.workspace = true
 rtdb-log.workspace = true
 logkeeper-contract.workspace = true
 rtdb-plan.workspace = true

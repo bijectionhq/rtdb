@@ -1579,7 +1579,7 @@ mod tests {
 use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_index::PartitionState;
+    use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
     use rtdb_fold::live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};

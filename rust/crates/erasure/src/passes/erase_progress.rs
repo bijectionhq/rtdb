@@ -13,7 +13,7 @@ use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_index::ledger::erase_ledger;
+use rtdb_fold::ledger::erase_ledger;
 
 /// Every prefix `issuer`'s ledger and the progress recorded beside it live under in `domain`, which its disposal sweeps
 /// once no descendant reads it.

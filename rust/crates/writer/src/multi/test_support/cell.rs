@@ -10,7 +10,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use uuid::Uuid;
 
 use crate::erasure_test::collection::Reclamation;
-use rtdb_index::placed_roots::{ForkCut};
+use rtdb_fold::placed_roots::{ForkCut};
 use crate::{DomainOptions, DomainStorage, MultiDatabase};
 
 use crate::log_cell::LogCell;
@@ -90,7 +90,7 @@ fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
 impl Cell {
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
-            let [entries, revocations, ..] = rtdb_index::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
+            let [entries, revocations, ..] = rtdb_fold::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
             self.store.list_count(&entries) + self.store.list_count(&revocations)
         }).sum()
     }

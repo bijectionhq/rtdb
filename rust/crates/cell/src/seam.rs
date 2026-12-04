@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
-use rtdb_index::placed_roots::recovery::Withdrawn;
+use rtdb_fold::placed_roots::recovery::Withdrawn;
 use rtdb_writer::Roll;
 use rtdb_types::source::CredentialRef;
 use rtdb_fold::meta::{SourceCursor};

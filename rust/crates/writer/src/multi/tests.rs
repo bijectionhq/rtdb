@@ -1,4 +1,4 @@
-use rtdb_index::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_fold::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::erasure_test::{collection::{Collected, DisposalProgress, Reclamation}, collector::Collector};
-use rtdb_index::placed_roots::ForkCut;
+use rtdb_fold::placed_roots::ForkCut;
 use crate::{log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
 
 const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
@@ -359,7 +359,7 @@ async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
-        assert!(rtdb_index::placed_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
+        assert!(rtdb_fold::placed_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
     }
 }
 
@@ -573,7 +573,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
 
     parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
-    let database_id: String = rtdb_index::pages::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_fold::pages::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
         let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
         async move { store.list(Some(&rtdb_types::store::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
@@ -1365,7 +1365,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
     let (_, at, _) = pinned[0].clone();
-    let oldest = rtdb_index::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
+    let oldest = rtdb_fold::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_database(DATABASE).await.unwrap();
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
@@ -1819,7 +1819,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     prefix.records.retain(|(lsn, _)| lsn.0 <= cut.through());
     assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.records.iter().fold(
-        rtdb_fold::digest::chain_seed(rtdb_index::pages::database_id(DATABASE)),
+        rtdb_fold::digest::chain_seed(rtdb_fold::pages::database_id(DATABASE)),
         |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
     );
 
@@ -2216,7 +2216,7 @@ async fn current_files(writer: &MultiDatabase) -> Vec<rtdb_types::store::ObjectK
 }
 
 /// The files `catalog` names.
-async fn catalog_files(catalog: &rtdb_index::pages::BoundedCatalog) -> Vec<rtdb_types::store::ObjectKey> {
+async fn catalog_files(catalog: &rtdb_fold::pages::BoundedCatalog) -> Vec<rtdb_types::store::ObjectKey> {
     let mut files = Vec::new();
     let tables: Vec<_> = catalog.tables().cloned().collect();
     for table in tables {
@@ -2226,7 +2226,7 @@ async fn catalog_files(catalog: &rtdb_index::pages::BoundedCatalog) -> Vec<rtdb_
 }
 
 /// The files `catalog` names for `table`.
-async fn table_files(catalog: &rtdb_index::pages::BoundedCatalog, table: &TableRef) -> Vec<rtdb_types::store::ObjectKey> {
+async fn table_files(catalog: &rtdb_fold::pages::BoundedCatalog, table: &TableRef) -> Vec<rtdb_types::store::ObjectKey> {
     let mut files = Vec::new();
     for descriptor in catalog.tries(table).await.unwrap().descriptors() {
         for name in descriptor.object_names() {
@@ -2393,7 +2393,7 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
 /// What is left under `db_id`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
 async fn database_id_objects(cell: &Cell, db_id: Uuid) -> Vec<rtdb_types::store::ObjectKey> {
-    let database_id: String = rtdb_index::pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_fold::pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
     for prefix in [format!("roots/{}", db_id.simple()), format!("catalog/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()),
         format!("db/{db_id}")]
@@ -3595,11 +3595,11 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
 #[test]
 fn a_log_format_floor_above_this_node_redirects() {
     let above = u64::from(rtdb_format::FORMAT_VERSION) + 1;
-    let refusal = rtdb_index::catalog::roots::FormatFloor::require(above).unwrap_err();
-    assert_eq!(rtdb_index::catalog::roots::InstallRefusal::of(&refusal).map(rtdb_index::catalog::roots::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
+    let refusal = rtdb_fold::catalog::roots::FormatFloor::require(above).unwrap_err();
+    assert_eq!(rtdb_fold::catalog::roots::InstallRefusal::of(&refusal).map(rtdb_fold::catalog::roots::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
     assert_eq!(refusal.context.get("format-floor"), Some(&above.into()));
-    assert!(rtdb_index::catalog::roots::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
-    assert!(rtdb_index::catalog::roots::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
+    assert!(rtdb_fold::catalog::roots::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
+    assert!(rtdb_fold::catalog::roots::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
 }
 
 #[tokio::test]
@@ -3859,7 +3859,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
 
 #[tokio::test]
 async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
-    use rtdb_index::placed_roots::{ColdRoot, ForkCut, ForkRoot};
+    use rtdb_fold::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 
     let cell = Cell::new();
     let fork = ForkRoot {
@@ -3966,11 +3966,11 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     writer.flush_writer().flush().await.unwrap();
     let current = current_files(&writer).await;
 
-    let newest = rtdb_index::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
-    cell.store.delete(&rtdb_index::placed_roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
+    let newest = rtdb_fold::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    cell.store.delete(&rtdb_fold::placed_roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
     rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, [], None, Vec::new()).await.unwrap();
-    assert!(rtdb_index::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
+    assert!(rtdb_fold::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
     collect_all(&cell).await;
 
     for key in current {
@@ -4051,13 +4051,13 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), db_id, epoch.0, vec![(root_publish.through.0, root_publish.root)], None, Vec::new())
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
-            name: rtdb_index::pages::root_name(rtdb_index::pages::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
+            name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
             digest: root_publish.root,
         };
         let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
-        tops.push(rtdb_index::pages::root_key(&root, &names).unwrap());
-        let pages: Vec<rtdb_types::store::ObjectKey> = rtdb_index::pages::reachable_pages(
-            root, store.clone(), names, rtdb_index::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        tops.push(rtdb_fold::pages::root_key(&root, &names).unwrap());
+        let pages: Vec<rtdb_types::store::ObjectKey> = rtdb_fold::pages::reachable_pages(
+            root, store.clone(), names, rtdb_fold::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).try_collect().await.unwrap();
         reached.extend(pages);
     }
@@ -4078,8 +4078,8 @@ mod suspension;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.
 async fn root_objects(cell: &Cell, db_id: Uuid) -> Vec<(rtdb_types::store::ObjectKey, u64, [u8; 32])> {
-    rtdb_index::placed_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
-        rtdb_index::placed_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
+    rtdb_fold::placed_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
+        rtdb_fold::placed_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
         _ => None,
     }).collect()
 }
@@ -4172,7 +4172,7 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
 
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_types::store::ObjectKey> {
-    let database_id: String = rtdb_index::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_fold::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut objects = std::collections::BTreeSet::new();
     for prefix in [format!("catalog/{database_id}"), format!("db/{db}"), format!("roots/{}", db.simple()),
         format!("tags/{}", db.simple()), format!("collection/retired/{}", db.simple()), format!("lineage/{}", db.simple())]
@@ -4213,7 +4213,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     publish_root(&mut writer, 1).await;
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
-    let unlanded = rtdb_index::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
+    let unlanded = rtdb_fold::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
     rtdb_keys::storage::upload_tags::tag(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch.0, &unlanded).await.unwrap();
     let record = rtdb_keys::storage::retirements::Retirement::new(landed + 1, [9; 32], Default::default(), [unlanded.clone()].into());
     rtdb_keys::storage::retirements::record(cell.store.as_ref(), DATABASE, &record).await.unwrap();
@@ -4223,7 +4223,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     collect_all(&cell).await;
     let tags = rtdb_keys::storage::upload_tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's tag");
-    assert!(!tags.contains_key(&rtdb_index::placed_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
+    assert!(!tags.contains_key(&rtdb_fold::placed_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
         "the landed root a later cut superseded is governed by reachability");
 }
 
@@ -4256,7 +4256,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         let idle = Uuid::from_u128(0x9000 + n);
         let record = rtdb_types::store::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
         cell.store.put(&record, bytes::Bytes::from_static(b"not a record")).await.unwrap();
-        let root = rtdb_index::placed_roots::root_key(idle, Lsn(1)).unwrap();
+        let root = rtdb_fold::placed_roots::root_key(idle, Lsn(1)).unwrap();
         cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
     }
 
@@ -4668,7 +4668,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     let again = crate::erasure_test::adapter_erase::erase_rows(&mut writer, adapter_erase(11, IssuerAndDescendants)).await.expect("the same erase under a new key commits");
     assert!(again.erase_by >= again.system_time);
     assert_eq!(visible_adapter_rows(&writer).await, 0);
-    let ledger = rtdb_index::ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
+    let ledger = rtdb_fold::ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
         .await.unwrap();
     assert!(ledger.len() <= 2, "one entry per committed erase, and the refused attempt adds none: {ledger:?}");
     writer.erasure_work().refresh_ledgers().await.unwrap();

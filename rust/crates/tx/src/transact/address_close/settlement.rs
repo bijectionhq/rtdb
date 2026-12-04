@@ -1,4 +1,4 @@
-use rtdb_index::store::{Projection, StoreRead, StoreView, StoreWrite, closure_fence::PendingClosure, closure_fence::SURVIVOR_REPORT, closure_fence::closure_ready_from_key, closure_fence::survivor_selection_key};
+use rtdb_fold::store::{Projection, StoreRead, StoreView, StoreWrite, closure_fence::PendingClosure, closure_fence::SURVIVOR_REPORT, closure_fence::closure_ready_from_key, closure_fence::survivor_selection_key};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 
 use crate::transact::state::View;

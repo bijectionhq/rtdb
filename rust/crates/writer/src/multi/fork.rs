@@ -22,7 +22,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublis
 use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
-use rtdb_index::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef};
+use rtdb_fold::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef};
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
@@ -42,11 +42,11 @@ impl ForkOrigin {
     /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
     /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
     /// [`rtdb_fold::meta::MAX_HISTORY_WINDOW`].
-    /// Its creator writes it as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before [`rtdb_log::DatabaseLog::adopt_fork`]
+    /// Its creator writes it as the child's root object with [`rtdb_fold::placed_roots::put_birth_root`] before [`rtdb_log::DatabaseLog::adopt_fork`]
     /// creates the head.
     pub fn cold(&self, window: Duration) -> Result<ColdImage> {
         let cut = self.point.cap.map_or(ForkCut::Head, ForkCut::AsOf);
-        self.child_root(cut, rtdb_index::placed_roots::birth_window(window)?)
+        self.child_root(cut, rtdb_fold::placed_roots::birth_window(window)?)
     }
 
     fn child_root(&self, cut: ForkCut, window: Duration) -> Result<ColdImage> {
@@ -264,7 +264,7 @@ impl Forks<'_> {
 
     /// The checkpoint this database's root object at `through` carries: the one its flush took there.
     async fn root_checkpoint(&self, through: Lsn) -> Result<Checkpoint> {
-        let image = rtdb_index::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
+        let image = rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
         match image.basis {
             RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
             RootBasis::Checkpoint(_) => Err(Anomaly::fault("rtdb/root-mismatch", "A root object's checkpoint names other root bytes")),
@@ -277,11 +277,11 @@ impl Forks<'_> {
     /// writer, inheriting this database's newest root. The edge goes into this database's lineage manifest first,
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.
-    /// Its creator writes the result as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before
+    /// Its creator writes the result as the child's root object with [`rtdb_fold::placed_roots::put_birth_root`] before
     /// [`rtdb_log::DatabaseLog::adopt_fork`] creates the child's head.
     /// `window` is the child's from its first cut, refused as [`ForkOrigin::cold`] refuses it before the edge opens.
     pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
-        let window = rtdb_index::placed_roots::birth_window(window)?;
+        let window = rtdb_fold::placed_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
         Ok((basis.cold(window)?, basis.basis()))
     }
@@ -294,7 +294,7 @@ impl Forks<'_> {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database {
                 return Err(Anomaly::fault("rtdb/fork-parent", "A loss successor inherits another database's root"));
             }
-            let image = rtdb_index::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
+            let image = rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
             if root_digest(&image.root) != durable.root {
                 return Err(Anomaly::fault("rtdb/root-mismatch", "The lost database's root object is not the root its checkpoint names"));
             }
@@ -303,7 +303,7 @@ impl Forks<'_> {
             let basis = ForkOrigin { point, parent: durable.clone() };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
-            rtdb_index::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
+            rtdb_fold::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
             Ok((cold, basis.basis()))
         }).await
     }
@@ -316,7 +316,7 @@ impl Forks<'_> {
     /// `rtdb/fork-depth` when the child would be deeper than eight forks.
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
-            let image = rtdb_index::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
+            let image = rtdb_fold::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let parent = self.root_checkpoint(root.through).await?;
             let point = self.fork_over(root, child, from).await?;

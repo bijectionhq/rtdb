@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_format::data::StoredOperation;
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{Outcome, Receipt};

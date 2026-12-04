@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::data::StoredOperation;
-use rtdb_index::{PartitionState};
+use rtdb_fold::{PartitionState};
 use rtdb_testkit::snapshot::over_bare_snapshot;
 use rtdb_query::QueryOptions;
 use rtdb_testkit::memory_store::MemoryStore;

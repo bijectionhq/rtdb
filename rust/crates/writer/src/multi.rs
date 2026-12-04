@@ -1,13 +1,13 @@
 use rtdb_log::AppliedWatch;
 use rtdb_log::no_writer;
-use rtdb_index::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
+use rtdb_fold::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
 use rtdb_keys::storage::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::db_log::Record;
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_index::store::KeyRange;
+use rtdb_fold::store::KeyRange;
 use rtdb_fold::meta::{FoldMetaEffect, Cut};
 use logkeeper_contract::Lsn;
 use rtdb_keys::storage::ObjectStore;
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use rtdb_log::db_log::{DbLog, Epoch, db_log_error, next};
 
-use rtdb_index::catalog::roots::Catalogs;
+use rtdb_fold::catalog::roots::Catalogs;
 
 use rtdb_log::db_log::Entry;
 use rtdb_tx::replay::{Committed, LogCoordinates};
@@ -110,7 +110,7 @@ pub struct MultiOptions {
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
     /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
-    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_index::ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
+    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_fold::ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
     /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
     /// erases, bring it back under.
     pub erase_ledger_bytes: u64,
@@ -258,7 +258,7 @@ pub struct MultiDatabase {
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
-    ledger_reads: rtdb_index::ledger::erase_ledger::LedgerReads,
+    ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
     store_reads: store_hold::StoreReads,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
@@ -316,7 +316,7 @@ impl MultiDatabase {
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
-            ledger_reads: rtdb_index::ledger::erase_ledger::LedgerReads::default(),
+            ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
@@ -348,7 +348,7 @@ impl MultiDatabase {
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
-    /// [`rtdb_index::pages::FoldImage::read_floor`], the same on the writer and on every follower that has applied
+    /// [`rtdb_fold::pages::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
     pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog.fold().read_floor() }
 
@@ -392,7 +392,7 @@ impl MultiDatabase {
     pub fn head(&self) -> HeadState {
         let head = match &self.committed {
             Some(_) => self.durable_transactions().head().clone(),
-            None => rtdb_index::catalog::roots::empty(self.options.database, &self.catalogs),
+            None => rtdb_fold::catalog::roots::empty(self.options.database, &self.catalogs),
         };
         self.erasure().masked(&head)
     }
@@ -626,7 +626,7 @@ mod tests;
 struct ForkBatchTimes;
 
 #[async_trait::async_trait]
-impl rtdb_index::catalog::roots::ForkBatchTime for ForkBatchTimes {
+impl rtdb_fold::catalog::roots::ForkBatchTime for ForkBatchTimes {
     async fn batch_at(
         &self, head: &HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, time: Timestamp,
     ) -> Result<u64> {

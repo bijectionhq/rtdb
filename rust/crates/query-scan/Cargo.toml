@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 arrow-data.workspace = true
-rtdb-index.workspace = true
 event-listener = "5.4"
 rtdb-observe.workspace = true
 tokio-util.workspace = true

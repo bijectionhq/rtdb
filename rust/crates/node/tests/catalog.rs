@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, read_value};
-use rtdb_index::PartitionState;
+use rtdb_fold::PartitionState;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_plan::{CatalogRuntime, CatalogUser, CatalogUsers};

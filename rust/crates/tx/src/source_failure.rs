@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn a_failed_document_write_names_its_table_message_and_the_transactions_own_rows() {
         let memory = MemoryBudget::new(1 << 24);
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let table = TableRef::new("public", "docs");
         let mut buffer = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();

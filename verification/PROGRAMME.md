@@ -138,7 +138,7 @@ The hosted replay sends an installed release from the directory floor to the exa
 Source and external transaction resolution request a store catalog hold before evaluation.
 The local ledger fixture verifies that the transaction and its cursor retain the hold, then observes the floor advance after cursor drop and a subsequent stale capture refused.
 
-**Start from:** `storage/src/io_region.rs` and `reclaim/src/ledger/authenticated.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, and `index/src/partition.rs`.
+**Start from:** `storage/src/io_region.rs` and `reclaim/src/ledger/authenticated.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, and `fold/src/partition.rs`.
 The bounded configurations cover serving leases and retained reader I/O. [RTDBTakeover lease](tla/RTDBTakeover_lease.cfg) · [RTDBReclaim reader](tla/RTDBReclaim-reader.cfg) · [RTDBReclaim reader sweep](tla/RTDBReclaim-reader-sweep-exact.cfg)
 
 **Open obligations:**
@@ -340,8 +340,8 @@ For each eligible Store write, the candidate must contain the exact winning even
 The readback checks the binary key, optional value, written incarnation and position, and system time.
 The winner retains the raw event for this check, and ordinary reads mask it when its image is absent or expired.
 [Resolver and publication](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/tx/src/transact.rs) ·
-[BranchIndex apply](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/index/src/branches.rs) ·
-[Store readback](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/index/src/branches/store.rs)
+[BranchIndex apply](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/fold/src/branches.rs) ·
+[Store readback](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/fold/src/branches/store.rs)
 
 Verus 0.2026.11.05.31e44e6 checked 22 functions in the historical tombstone verifier at `7dd59b34f8`.
 All 32 cases passed across this area and the replayed row, retained range, and publication areas.
@@ -532,7 +532,7 @@ The current Multi cases expect the erased row to be absent in a successful older
 An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erasure laws](kernel/6-erasure.md)
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
-The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/index/src/ledger/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
+The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/fold/src/ledger/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
 An erase reaches every version at or below its `t_e` in the issuer and its descendants, a descendant's own versions written before it included, and nothing written after it (ER-12).
 The Multi rewrite uses the issuer's admission time, so a child-only write after `t_e` survives and one before it does not. [Scoped rewrite](../rust/crates/erasure/src/passes/erasure.rs) · [Erasure laws](kernel/6-erasure.md)
 The composed path still needs coverage for that boundary, lateness judged by a keeper witness (ER-11) and preservation of unaffected answers after rewrite. [Erasure laws](kernel/6-erasure.md)

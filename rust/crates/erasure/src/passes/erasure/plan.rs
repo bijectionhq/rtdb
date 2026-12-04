@@ -1,15 +1,15 @@
-use rtdb_index::ledger::erase_ledger;
+use rtdb_fold::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
-use rtdb_index::placed_roots::{ColdRoot, newest_cold};
+use rtdb_fold::placed_roots::{ColdRoot, newest_cold};
 use rtdb_keys::storage::root_registry::{RegisteredRoot, read_registry};
-use rtdb_index::pages::root_ref;
+use rtdb_fold::pages::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::storage::crypt::lineage::lineage;
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
 use rtdb_fold::inventory::CatalogTrie;
-use rtdb_index::pages::BoundedCatalog;
+use rtdb_fold::pages::BoundedCatalog;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_types::store::ObjectKey;
@@ -55,7 +55,7 @@ impl Erased<'_> {
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in self.subjects.tables.keys() {
-            let site = Site::Catalog { table, catalog, issuer: rtdb_index::pages::database_id(self.issuer), position: Pos(self.position) };
+            let site = Site::Catalog { table, catalog, issuer: rtdb_fold::pages::database_id(self.issuer), position: Pos(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
@@ -165,11 +165,11 @@ impl<'a> ErasePlan<'a> {
         for database in databases {
             let (root, through, born_of) = match newest_cold(self.storage.store().as_ref(), database).await? {
                 Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::pages::root_name(rtdb_index::pages::database_id(database), root.root_publish.through),
+                    name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(database), root.root_publish.through),
                     digest: root.root_publish.root,
                 }, root.root_publish.through.0, None),
                 Some(ColdRoot::Fork(fork)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::pages::root_name(rtdb_index::pages::database_id(fork.parent), Pos(fork.at)),
+                    name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(fork.parent), Pos(fork.at)),
                     digest: fork.root,
                 }, fork.at, Some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,

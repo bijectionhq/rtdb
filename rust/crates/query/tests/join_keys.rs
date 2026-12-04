@@ -656,7 +656,7 @@ async fn mixed_temporal_residuals_rescale_only_for_reached_candidates() {
 
 #[tokio::test]
 async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_spill() {
-    use rtdb_index::PartitionState;
+    use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
     use rtdb_plan::{AggregateExpr, AggregateFunction, Catalog, QualifiedTable, Scan, TemporalFilter};
     use rtdb_format::trie::TrieConfig;

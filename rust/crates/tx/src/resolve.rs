@@ -1,7 +1,7 @@
 //! The writer's port to resolution: the one boundary at which a logged input and a read become a decision.
 
 use async_trait::async_trait;
-use rtdb_index::read::Read;
+use rtdb_fold::read::Read;
 use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, TxId, kernel::Pos};
 use rtdb_format::PlacedAttempt;
 

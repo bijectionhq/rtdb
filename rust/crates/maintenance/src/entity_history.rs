@@ -5,20 +5,20 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_fold::inventory::CatalogTrie;
-use rtdb_index::PartitionValue;
+use rtdb_fold::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index::artefact_contracts::StagedDerived;
+use rtdb_fold::artefact_contracts::DerivedPublisher;
+use rtdb_fold::artefact_contracts::StagedDerived;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_index::io::read_page;
+use rtdb_fold::io::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
-use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactKind};
-use rtdb_index::artefact::ArtefactDatabase;
-use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactKind};
+use rtdb_fold::artefact::ArtefactDatabase;
+use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 pub struct EntityHistoryArtefacts;
 
@@ -53,7 +53,7 @@ impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
         let sha256 = rtdb_keys::storage::artefact_io::staged_file_sha256(&staged.output)?;
         let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
         let entry = value.table_catalog().require_entry(&job.definition.table)?;
-        rtdb_index::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
+        rtdb_fold::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_fold::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256, length, record: staged.record }).await
     }
 }
@@ -68,7 +68,7 @@ impl EntityHistoryBuilder {
         let table = value.table_catalog().entry(&job.definition.table).ok_or_else(|| crate::invalid("History table has no storage slug"))?;
         let temporary = Arc::new(tempfile::tempdir().map_err(crate::invalid)?);
         let input = match source.local_input() {
-            Some((_, open)) => PrimaryData::File(open().map_err(crate::invalid)?),
+            Some((_, path)) => PrimaryData::File(rtdb_keys::storage::artefact_io::open_file(path).map_err(crate::invalid)?),
             None => {
                 // A published trie's data file is named by its descriptor, which also records its stored digest and
                 // length, so this node's cache can take it from a zone peer.

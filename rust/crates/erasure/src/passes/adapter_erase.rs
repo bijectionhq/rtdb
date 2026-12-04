@@ -242,7 +242,7 @@ impl AdapterErase<'_> {
         if fresh && seal == EraseSeal::Unavailable {
             return Err(Anomaly::fault("rtdb.adapter/erase-unsealed", "An erase did not end its own batch, so its writer cannot seal it"));
         }
-        let entry = rtdb_index::ledger::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
+        let entry = rtdb_fold::ledger::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
             .await?;
         Ok(ErasedRows {
             basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
@@ -280,7 +280,7 @@ impl AdapterErase<'_> {
         let store = self.site.store.as_ref();
         let (domain, database) = (self.site.domain.as_str(), self.site.database);
         let mut waiting = 0;
-        for position in rtdb_index::ledger::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
+        for position in rtdb_fold::ledger::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
             if super::erase_progress::covered(store, domain, database, position).await?.contains_key(&database) {
                 break;
             }

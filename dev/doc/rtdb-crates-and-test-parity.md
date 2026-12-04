@@ -57,7 +57,7 @@ flowchart TD
 | `rtdb-trie` | Passive memory trie, segment traversal, IID bucketing, sorted leaf iterators, page summaries and conservative metadata comparisons | types, columnar |
 | `rtdb-format` | Passive codecs for Arrow data/meta files, keys, protobuf catalogs, source/replica envelopes, Transit payloads, legacy headers and storage-version dispatch | types, columnar, trie |
 | `rtdb-storage` | Passive block/range I/O and log transport contracts, memory and local implementations, buffer pool and cache leases; cache waiters are monitors owned by the cache | types, format |
-| `rtdb-index` | Passive live tables, staged write buffers, catalog transitions, partition generations, catalog queries and durable or transaction-local snapshots | types, columnar, trie, format |
+| `rtdb-fold` | Passive live tables, staged write buffers, catalog transitions, partition generations, catalog queries and durable or transaction-local snapshots | types, columnar, trie, format |
 
 The temporal crate accepts a borrowed event header and an opaque row reference.
 Its output can identify the winning row without knowing whether that row lives in a mutable batch, a mapped file or remote storage.

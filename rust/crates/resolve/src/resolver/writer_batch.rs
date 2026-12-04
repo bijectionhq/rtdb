@@ -2,7 +2,7 @@ use rtdb_fold::snapshot::Snapshot;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold::live::TransactionBuffer;
-use rtdb_index::read::Read;
+use rtdb_fold::read::Read;
 use rtdb_fold::live::StagedWrite;
 use rtdb_query::ClaimReads;
 use rtdb_fold::table_catalog::Admission;
@@ -48,7 +48,7 @@ impl WriterBatch {
 
     /// The read with the batch's writes so far: what its next operation reads.
     pub fn read(&self) -> Result<Read> {
-        rtdb_index::read::with_own_writes(&self.base, self.buffer.as_ref().ok_or_else(failed)?)
+        rtdb_fold::read::with_own_writes(&self.base, self.buffer.as_ref().ok_or_else(failed)?)
     }
 
     /// The system time standing in for the writer's, which its reads take as their clock.

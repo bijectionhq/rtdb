@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{head::HeadState, read::Read};
+use rtdb_fold::{head::HeadState, read::Read};
 use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_fold::meta::{Cut, ScopedHold, Visibility};
 use rtdb_fold::persisted::{projected, source_cut, visible_to_labels};

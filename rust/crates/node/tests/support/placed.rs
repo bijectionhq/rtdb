@@ -13,10 +13,10 @@ use std::{
 use async_trait::async_trait;
 use rtdb_writer::{DomainId, JobDispatcher, WorkerDirectory};
 use rtdb_identity::NodeId;
-use rtdb_index::HeadState;
+use rtdb_fold::HeadState;
 
-use rtdb_index::PartitionValue;
-use rtdb_index::artefact_contracts::ArtefactKind;
+use rtdb_fold::PartitionValue;
+use rtdb_fold::artefact_contracts::ArtefactKind;
 use rtdb_fold::inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};

@@ -5,7 +5,7 @@ use std::{
 };
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_index::PartitionState;
+use rtdb_fold::PartitionState;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::meta::Visibility;

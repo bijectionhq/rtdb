@@ -4,7 +4,7 @@
 //! database id that wrote it, so a fork child reads its parent's objects in place.
 
 
-use rtdb_index::PartitionValue;
+use rtdb_fold::PartitionValue;
 use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
@@ -23,14 +23,14 @@ use uuid::Uuid;
 use rtdb_log::db_log::DbLog;
 
 use crate::{MultiDatabase, MultiOptions};
-use rtdb_index::catalog::roots::FollowedSuccessors;
+use rtdb_fold::catalog::roots::FollowedSuccessors;
 use rtdb_keys::storage::crypt::lineage::{self, LossLinks};
 use rtdb_keys::storage::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
-use rtdb_index::pages::Successors;
+use rtdb_fold::pages::Successors;
 
 use rtdb_keys::storage::custody_due;
 mod dispatch;
-use rtdb_index::ledger::erase_ledger;
+use rtdb_fold::ledger::erase_ledger;
 mod jobs;
 
 pub(crate) use jobs::DomainJobs;
@@ -56,8 +56,8 @@ pub struct DomainOptions {
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
-    pub artefact_kinds: Vec<Arc<dyn rtdb_index::artefact_contracts::ArtefactKind<PartitionValue>>>,
-    pub search_audit: Arc<dyn rtdb_index::io::SearchAudit>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>,
+    pub search_audit: Arc<dyn rtdb_fold::io::SearchAudit>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
     pub read_cache: Option<Arc<rtdb_keys::storage::disk_cache::DiskCache>>,
@@ -331,7 +331,7 @@ impl DomainStorage {
             format_gate: self.format_gate.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_index::pages::database_id(db_id)),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold::pages::database_id(db_id)),
             custody_keys: self.families.custody_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,
@@ -359,7 +359,7 @@ impl DomainStorage {
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &dyn ObjectStore, opening: Option<rtdb_index::placed_roots::ColdRoot>,
+        root_store: &dyn ObjectStore, opening: Option<rtdb_fold::placed_roots::ColdRoot>,
     ) -> Result<MultiDatabase> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_database(log.database()).await?;
@@ -383,8 +383,8 @@ impl DomainStorage {
     }
 
     /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.
-    pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_index::placed_roots::ColdImage>> {
-        rtdb_index::placed_roots::newest_object(self.store.as_ref(), db).await
+    pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold::placed_roots::ColdImage>> {
+        rtdb_fold::placed_roots::newest_object(self.store.as_ref(), db).await
     }
 
     /// The declared losses a lineage seeded with `seeds` crosses, by [`loss_links`].
@@ -394,8 +394,8 @@ impl DomainStorage {
     }
 
     /// A declared-loss successor can wake only once the checked `End` of the database it succeeds
-    /// ([`rtdb_index::placed_roots::ColdRoot::lost`]) names `database` as its successor.
-    pub fn admits_cold_root(&self, database: Uuid, root: &rtdb_index::placed_roots::ColdRoot, lost_end: Option<Uuid>) -> bool {
+    /// ([`rtdb_fold::placed_roots::ColdRoot::lost`]) names `database` as its successor.
+    pub fn admits_cold_root(&self, database: Uuid, root: &rtdb_fold::placed_roots::ColdRoot, lost_end: Option<Uuid>) -> bool {
         root.lost().is_none() || lost_end == Some(database)
     }
 

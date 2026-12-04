@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_fold::inventory::CatalogTrie;
-use rtdb_index::pages::NoSuccessors;
+use rtdb_fold::pages::NoSuccessors;
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_keys::storage::ObjectStore;

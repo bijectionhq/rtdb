@@ -1,4 +1,4 @@
-use rtdb_index::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_fold::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -17,9 +17,9 @@ use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
-use rtdb_index::{PartitionValue, head::HeadState};
-use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactSource};
-use rtdb_index::store::KeyRange;
+use rtdb_fold::{PartitionValue, head::HeadState};
+use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactSource};
+use rtdb_fold::store::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
@@ -473,7 +473,7 @@ pub struct PlannedPublisher<'a> {
 }
 
 #[async_trait::async_trait]
-impl rtdb_index::artefact_contracts::DerivedPublisher for PlannedPublisher<'_> {
+impl rtdb_fold::artefact_contracts::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }
@@ -2415,7 +2415,7 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
 /// label the scope reads.
 async fn project_scoped_receipt(
-    head: &rtdb_index::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_columnar::MemoryBudget>, mut receipt: Receipt,
+    head: &rtdb_fold::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_columnar::MemoryBudget>, mut receipt: Receipt,
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_fold::meta::Cut { basis: receipt.basis, system_time: receipt.system_time };

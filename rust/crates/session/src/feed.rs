@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::meta::{CustodyGroupId, Cut, RestoreMark, store_rows::StoreReads};
 use rtdb_log::AppliedWatch;
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_keys::storage::cache::BufferPool;
 use crate::feed_batches::{AppliedBatch, read_applied_batches};

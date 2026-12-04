@@ -4,14 +4,14 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::storage::crypt::{CustodyKeys, CustodyVault};
-use rtdb_index::head::HeadState;
+use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
 use uuid::Uuid;
 
 use super::{erasure::ErasureView, flush::Publications};
-use rtdb_index::ledger::erase_ledger;
+use rtdb_fold::ledger::erase_ledger;
 use rtdb_fold::erase_mask::erase_predicate::{Resolver, key_id, request_digest};
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused

@@ -30,7 +30,7 @@ use logkeeper_contract::{
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
-use rtdb_index::placed_roots::recovery::Withdrawn;
+use rtdb_fold::placed_roots::recovery::Withdrawn;
 use rtdb_writer::Roll;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
 use rtdb_types::log_address;
@@ -224,11 +224,11 @@ async fn born_child(
     born.lock().insert(child, resolved);
     let cap = from.through;
     let basis = RootBasis::Fork { parent: Box::new(from), cap };
-    let root = rtdb_index::placed_roots::ColdRoot::Fork(rtdb_index::placed_roots::ForkRoot {
-        parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_index::placed_roots::ForkCut::Head, depth: 1, window: resolved,
+    let root = rtdb_fold::placed_roots::ColdRoot::Fork(rtdb_fold::placed_roots::ForkRoot {
+        parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_fold::placed_roots::ForkCut::Head, depth: 1, window: resolved,
     });
-    let cold = rtdb_index::placed_roots::ColdImage::of(&root, basis.clone())?;
-    rtdb_index::placed_roots::put_birth_root(objects, child.0, &cold).await?;
+    let cold = rtdb_fold::placed_roots::ColdImage::of(&root, basis.clone())?;
+    rtdb_fold::placed_roots::put_birth_root(objects, child.0, &cold).await?;
     Ok(ForkPoint { fork_root: cold.root, basis })
 }
 
@@ -562,8 +562,8 @@ impl Storage for FakeStorage {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
         Box::pin(async move {
-            let cold = rtdb_index::placed_roots::ColdImage::empty(window?)?;
-            rtdb_index::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
+            let cold = rtdb_fold::placed_roots::ColdImage::empty(window?)?;
+            rtdb_fold::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
     }
@@ -593,7 +593,7 @@ impl Storage for FakeStorage {
     /// `DeclaredLoss` names it as its parent (or, for the fake's checkpointed successors, a `loss:` root); the successor
     /// serves once that parent's checked lost `End` names it.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let parent = match rtdb_index::placed_roots::ColdRoot::decode(root) {
+        let parent = match rtdb_fold::placed_roots::ColdRoot::decode(root) {
             Ok(root) if root.lost().is_some() => root.lost().map(Db),
             _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
                 .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
@@ -640,7 +640,7 @@ impl Storage for FakeStorage {
             if let Some(flushed) = self.newest(db).await? {
                 return Ok(Some(Durable { point: DurablePoint::Checkpoint(Box::new(flushed.checkpoint)), root: flushed.root }));
             }
-            Ok(rtdb_index::placed_roots::durable_point(self.objects.as_ref(), db.0).await?.map(|(point, root)| Durable { point, root }))
+            Ok(rtdb_fold::placed_roots::durable_point(self.objects.as_ref(), db.0).await?.map(|(point, root)| Durable { point, root }))
         })
     }
 
@@ -653,7 +653,7 @@ impl Storage for FakeStorage {
                 let cap = durable.through;
                 return Ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } });
             }
-            let (cold, basis) = rtdb_index::placed_roots::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
+            let (cold, basis) = rtdb_fold::placed_roots::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }

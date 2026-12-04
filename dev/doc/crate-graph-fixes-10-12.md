@@ -175,7 +175,7 @@ Out of `rtdb-tx` into `rtdb-resolve`:
 Staying in `rtdb-tx`, the writer's own:
 - `TxResolver` (the staged queue and the RESOLVED head), `transact` (the pipeline, `db_writer`, `receipts`), `decision_clock`, `system_time`, `values`, `source`, `replica`, `adapter`, `ipc`, `inspection`, `idempotency_window`, `bounded_retry`, `replay_submission`, `guard_attribution`, and the `Resolve` port (new)
 
-Out of `rtdb-query` into the fold (`rtdb-index`):
+Out of `rtdb-query` into the fold (`rtdb-fold`):
 - `query::read_set` (`ReadKey`, `ReadSet`, `CountRange`, `prefetch`), so the pipeline's prefetch and `rtdb-db`'s and `rtdb-replication`'s reads of it stop naming `rtdb-query`
 - `read_set` reads persisted tries through `query::scan`'s reader (`trie_events_in`, `trie_events_admitted`, `KeyedTrie`, `trie_predecessor`, over `route_pages`, `read_metadata` and `DataFileReader`) and `query::entity_history`, so it moves only after that reader is the fold's own, the `PageReader` of fix 12
 
@@ -206,7 +206,7 @@ w5-iface's split of `OpenTransaction` lands inside this placement: the passive b
 - New: `resolve → tx`, `resolve → sql`, `resolve → query` and `node → resolve`, all pointing down or within the writer band.
 
 §5 puts `rtdb-tx` at depth 9, and at 7 once `tx → spatial` goes.
-Without `query` and `sql`, its depth is set by `rtdb-index` and `rtdb-expr`, and its closure loses the SQL front end and the query engine, most of the 331k lines it pulls today.
+Without `query` and `sql`, its depth is set by `rtdb-fold` and `rtdb-expr`, and its closure loses the SQL front end and the query engine, most of the 331k lines it pulls today.
 `rtdb-resolve` takes the depth `rtdb-tx` has today, and nothing below the serve band depends on it except through the port.
 
 ### Commit slices
@@ -269,7 +269,7 @@ Into the fold:
 - `storage::cow_pages` (`ObjectPageStore`, `FreshPages`) → `rtdb-index-io`; the search crate depends directly on the adapters (landed)
 - The `AllocatedPages` test fixture lives in `rust/crates/reclaim/src/ledger/allocated_pages.rs` and exercises allocation through `AllocationWriter` and `PageStore`.
 - `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index-io`, beside the copy-on-write page adapters (landed)
-- the page projections of `ObjectStore` → a passive `PageReader` in `rtdb-index` over `get(key, range)` and `UnitStore::open`, as the read half of the five-primitive cut
+- the page projections of `ObjectStore` → a passive `PageReader` in `rtdb-fold` over `get(key, range)` and `UnitStore::open`, as the read half of the five-primitive cut
 
 Into base:
 - `format::page_directory::frame_digest` → `rtdb-types`, called by `page_directory` and by the disk cache's frame check
@@ -305,8 +305,8 @@ The remaining slices concern the store and the fold.
 Each slice reruns `ideal.py --check` and deletes the allowlist lines it clears.
 
 1. `refactor(types,format,storage)`: move `frame_digest` to `rtdb-types`, and give `cache` its own object version value.
-2. `refactor(index,storage,query,search)`: move `cow_pages` to `rtdb-index`.
-3. `refactor(index,storage,maintenance,search,vector,spatial)`: move `input` to `rtdb-index`.
+2. `refactor(index,storage,query,search)`: move `cow_pages` to `rtdb-fold`.
+3. `refactor(index,storage,maintenance,search,vector,spatial)`: move `input` to `rtdb-fold`.
 4. Dropped: `pack` has no reader outside the store, and moving it to `rtdb-format` would add `store → fold` references rather than remove them.
 The page projections leave `ObjectStore` with the five-primitive cut, not as a slice of this fix.
 

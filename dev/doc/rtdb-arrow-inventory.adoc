@@ -65,7 +65,7 @@ Staging, block production, and query gathering copy nested Arrow intervals using
 Block flush and compaction join per-page statistics into the persisted Arrow metadata schema.
 |Trie navigation, event headers, temporal resolution and compaction decisions use Rust control values.
 Explicit event readers can produce a row for callers of the event API.
-See link:../../rust/crates/index/src/live.rs[live index], link:../../rust/crates/format/src/data.rs[event codec] and link:../../rust/crates/maintenance/src[maintenance].
+See link:../../rust/crates/fold/src/live.rs[live index], link:../../rust/crates/format/src/data.rs[event codec] and link:../../rust/crates/maintenance/src[maintenance].
 
 |Dispatch, scans and expressions
 |Ordinary plans, including semantic-page queries, scan, filter and project Arrow payloads and selected positions.

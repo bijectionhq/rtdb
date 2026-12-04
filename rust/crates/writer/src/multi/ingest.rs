@@ -14,7 +14,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Interv
 use uuid::Uuid;
 
 use super::{MultiDatabase, Role};
-use rtdb_index::ledger::{erase_ledger::self, erase_ledger::PredicateResolver};
+use rtdb_fold::ledger::{erase_ledger::self, erase_ledger::PredicateResolver};
 
 fn valid_time(valid_from: Timestamp, valid_to: Option<Timestamp>) -> Result<ValidTime> {
     Ok(ValidTime::Literal(Interval::new(valid_from, valid_to.unwrap_or(Timestamp::MAX))?))

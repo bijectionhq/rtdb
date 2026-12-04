@@ -1324,7 +1324,7 @@ rule ReplayOverAnEraseResurrectsNothing {
     -- Each erase ledger entry records its issuer's source cursor, and the fold keeps the furthest cursor any binding of the source read, which a rebind never lowers and a fork child inherits.
     -- A row below that furthest cursor is a replay: ingest drops a replayed put that an erase of the lineage chain removed, by keyed iid or by its predicate, when the row lies below that erase's recorded cursor, and keeps every other.
     -- A rebind at an explicit cursor sets where reading starts, never whether the filter applies.
-    -- See: writer/src/multi/ingest.rs (SourceIngest::lineage_erases), index/src/erase_ledger.rs (Entry::source_cursor)
+    -- See: writer/src/multi/ingest.rs (SourceIngest::lineage_erases), fold/src/erase_ledger.rs (Entry::source_cursor)
     when: SourceBatchRead(database, batch)
 
     requires: BatchReplaysBelowFurthestCursor(database, batch)
@@ -1339,7 +1339,7 @@ rule SnapshotOverAnEraseResurrectsNothing {
     -- Ingest drops a snapshot-phase put whose entity an erase of the lineage chain removed, by key or by predicate, whatever that erase's cursor, unless a stream-phase put of the entity was ingested after that erase.
     -- The fold keeps, per entity, the erases a stream-phase put superseded; a stream put that the writer's cached erasures did not yet show erased records nothing, so the filter fails closed.
     -- An RTDB erase does not erase upstream: the source still holds the row, and the customer erases it there too.
-    -- See: writer/src/multi/ingest.rs (SourceIngest::ingest), index/src/meta/fold_meta/source.rs (source_phase, source_reinstated)
+    -- See: writer/src/multi/ingest.rs (SourceIngest::ingest), fold/src/meta/fold_meta/source.rs (source_phase, source_reinstated)
     when: SourceBatchRead(database, batch)
 
     requires: BatchHoldsSnapshotRows(database, batch)
@@ -1378,7 +1378,7 @@ rule RebindReplacesTheRunningSource {
     -- A BindSource on a database that runs a source replaces the binding under a new bound_at, so a batch read under the old one is refused; an UnbindSource stops the source.
     -- Either way the replaced binding's cursor joins the furthest cursor any binding read, so a later binding replays below it through the erase filter.
     -- A driver that cannot resume a snapshot it lost restarts the same way, from upstream's start, rather than resuming against a different snapshot.
-    -- See: index/src/meta/fold_meta/source.rs (Source::bind, Source::unbind), writer/src/multi/ingest.rs (SourceIngest::restart_source)
+    -- See: fold/src/meta/fold_meta/source.rs (Source::bind, Source::unbind), writer/src/multi/ingest.rs (SourceIngest::restart_source)
     when: SourceRebound(database)
 
     requires: SourceRunsOn(database)

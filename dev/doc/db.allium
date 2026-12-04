@@ -2479,7 +2479,7 @@ surface QueryAccess {
 -- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB writer runs the flush cut below instead.
 -- Log records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
 -- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
--- See: writer/src/multi/flush.rs, writer/src/flush_cut.rs, index/src/pages/pages.rs, index/src/pages/publish.rs
+-- See: writer/src/multi/flush.rs, writer/src/flush_cut.rs, fold/src/pages/pages.rs, fold/src/pages/publish.rs
 
 value Bytes {
     -- Opaque serialized bytes.
@@ -2529,7 +2529,7 @@ value TallyEffect {
     -- A grouped constraint is checked against the count rows of the groups the transaction moved, each a point read.
     -- `StoreKey` nominates a store key that became live in the key index: a put into `store.keys`, addressed by the IID of the key's store row under the lineage's key, so that the IID reveals neither the key nor its place in key order.
     -- Key order lives only inside the index's sealed meta files: each page's statistics carry the least and greatest 64-byte prefix of the keys it holds, and a range read decodes only the pages whose bounds meet the range.
-    -- See: index/src/store/sizes.rs, fold/src/meta/fold_meta/group_counts.rs, index/src/store/mod.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/db_writer.rs, session/src/store_read.rs
+    -- See: fold/src/store/sizes.rs, fold/src/meta/fold_meta/group_counts.rs, fold/src/store/mod.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/db_writer.rs, session/src/store_read.rs
     kind: StoreSize | CountGroup | StoreKey
 }
 
@@ -2682,7 +2682,7 @@ rule WriterPublishesDerived {
     -- An erase whose entry lands after that read holds every derived file its footprint reaches whose mark predates it, of any kind and whatever the file's content reads: its pass drops the file from every view of the subtree and punctures it (rtdb-multi.allium: EraseCoversTheIssuerAndItsDescendants).
     -- Retirement goes through the same publisher as a derived publication that adds nothing: a definition version that has left force, or the single files a rebuild or merge replaces, named in the record that adds their replacement.
     -- A retired file is unreachable from the catalog once the record is folded, and collection reclaims it once no retained root names it (gc.allium).
-    -- See: index/src/io/derived.rs (publish_derived_run, retire_derived), writer/src/multi/pipeline.rs (PublishDerived), writer/src/multi/flush.rs (FlushWriter::publish_derived)
+    -- See: fold/src/io/derived.rs (publish_derived_run, retire_derived), writer/src/multi/pipeline.rs (PublishDerived), writer/src/multi/flush.rs (FlushWriter::publish_derived)
     when: PublishDerived(record, planned)
 
     let stamped = record.planned_under(planned)
@@ -2789,7 +2789,7 @@ value RootObject {
     -- A flush root's `through` is its cut's tip, and the cut's FlushCut, publications and RootPublish follow it: replay opened from the object skips that FlushCut, each publication and each removal the root already folds, and that RootPublish, until the next FlushCut or RootPublish.
     -- A root carries no Logkeeper chain digest; its object stores the root bytes with the `RootBasis` that makes them checkable, the same basis the `Cold` head names.
     -- A writer opens from a root only when its digest and `through` are the ones its head or genesis names and that `RootBasis` admits the `through` and chain named beside it, under the cell CA's keeper identities; otherwise it refuses `rtdb/root-mismatch` or `rtdb/fence-certificate`.
-    -- See: index/src/placed_roots.rs
+    -- See: fold/src/placed_roots.rs
     publish: RootPublish
     through: trie_cat/Position
     last_masking: trie_cat/Position
@@ -2919,17 +2919,17 @@ rule WriterCoversRolledSegments {
 
 deferred restored -- see: ../../rust/crates/fold/src/meta/fold_meta/restore.rs
   -- A fold restored in place to its batch at a position and time (RestoreInPlace).
-  -- See: fold/src/meta/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), writer/src/multi/restore.rs (Forks::restore_to)
+  -- See: fold/src/meta/fold_meta/restore.rs (FoldMeta::restored), fold/src/head.rs (HeadState::restored), writer/src/multi/restore.rs (Forks::restore_to)
 
-deferred write_root -- see: ../../rust/crates/index/src/catalog/roots.rs
+deferred write_root -- see: ../../rust/crates/fold/src/catalog/roots.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an RootPublish names.
-  -- See: index/src/catalog/roots.rs (write_root), index/src/pages/pages/root.rs (BoundedCatalog::write_delta)
+  -- See: fold/src/catalog/roots.rs (write_root), fold/src/pages/pages/root.rs (BoundedCatalog::write_delta)
 deferred fork_child -- see: ../../rust/crates/fold/src/meta/fold_meta/fork_child.rs
   -- A fork child's fold metadata at the fork cut, from its parent's at the pinned root (ForkReincarnatesCatalog).
-  -- See: fold/src/meta/fold_meta/fork_child.rs (FoldMeta::fork_child), index/src/catalog/roots.rs (open_fork)
+  -- See: fold/src/meta/fold_meta/fork_child.rs (FoldMeta::fork_child), fold/src/catalog/roots.rs (open_fork)
 deferred sigma_cat -- see: ../../rust/crates/fold/src/digest.rs
   -- The Fold digest: the image's top-page digest bound with its intake watermarks, history floor and armed keys.
-  -- See: fold/src/digest.rs (sigma_cat), index/src/pages/pages/root.rs (BoundedCatalog::fold_digest)
+  -- See: fold/src/digest.rs (sigma_cat), fold/src/pages/pages/root.rs (BoundedCatalog::fold_digest)
 
 ---- Deferred Specifications
 

@@ -10,7 +10,7 @@ use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_fold::snapshot::Snapshot;
-use rtdb_index::read::Read;
+use rtdb_fold::read::Read;
 use rtdb_fold::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_keys::storage::cache::{BufferPool, CatalogAdmission};
@@ -1285,7 +1285,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
 mod accelerator_tests {
     use rtdb_types::object_keys::TrieKey;
     use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
-    use rtdb_index::PartitionState;
+    use rtdb_fold::PartitionState;
     use rtdb_types::{Iid, kernel::Pos};
 
     use super::*;

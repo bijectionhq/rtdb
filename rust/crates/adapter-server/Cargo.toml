@@ -38,7 +38,6 @@ protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
-rtdb-index.workspace = true
 
 [lints]
 workspace = true

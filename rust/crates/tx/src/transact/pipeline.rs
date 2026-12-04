@@ -245,7 +245,7 @@ impl TransactPipeline {
     /// The durable head through the read law: what a validation and a maintenance decision read.
     fn durable_read(&self) -> Result<HeadState> {
         let root = self.root();
-        Ok(rtdb_index::read::read(&root, None, root.cut())?.into_head())
+        Ok(rtdb_fold::read::read(&root, None, root.cut())?.into_head())
     }
 
     /// The durable root and the staged suffix above it through the read law: what a decision reads.
@@ -253,8 +253,8 @@ impl TransactPipeline {
         if self.staged.is_empty() { return self.durable_read(); }
         let root = self.root();
         let staged = self.staged.iter().map(|(_, write)| Arc::clone(write)).collect::<Vec<_>>();
-        let suffix = rtdb_index::read::Suffix { writes: &staged, meta: &self.meta };
-        Ok(rtdb_index::read::read(&root, Some(suffix), root.cut())?.into_head())
+        let suffix = rtdb_fold::read::Suffix { writes: &staged, meta: &self.meta };
+        Ok(rtdb_fold::read::read(&root, Some(suffix), root.cut())?.into_head())
     }
 
     pub fn next_closure_scan_route(&self, reads: &ReadSet, after: Option<ClosureRoute>) -> Result<Lookup<Option<ClosureRoute>>> {
@@ -437,8 +437,8 @@ impl TransactPipeline {
             return Err(timed_store_shape());
         }
         let root = self.root();
-        let suffix = rtdb_index::read::Suffix { writes: std::slice::from_ref(&write), meta: &prepared.meta };
-        let after = rtdb_index::read::read(&root, Some(suffix), root.cut())?.into_head();
+        let suffix = rtdb_fold::read::Suffix { writes: std::slice::from_ref(&write), meta: &prepared.meta };
+        let after = rtdb_fold::read::read(&root, Some(suffix), root.cut())?.into_head();
         let effect_position = position.checked_add(1).ok_or_else(exhausted)?;
         let effect_decision = match resolve(effect, &after, effect_position, Some(cutoff.into()))? {
             Ok((decision, _, _)) => decision,
@@ -712,7 +712,7 @@ fn exhausted() -> Anomaly { order_error("The log position space is exhausted") }
 #[cfg(test)]
 mod reclaim_tests {
     use rtdb_store::ObjectStore as _;
-    use rtdb_index::pages::PageCache;
+    use rtdb_fold::pages::PageCache;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{ObjectStore};
     use rtdb_types::{MemoryBudget, kernel::DatabaseId};

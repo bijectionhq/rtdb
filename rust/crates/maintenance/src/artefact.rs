@@ -8,10 +8,10 @@ use std::sync::Arc;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, TrieKey};
-use rtdb_index::PartitionValue;
+use rtdb_fold::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
-use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
+use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, StorageVersion, TableRef};
@@ -27,7 +27,7 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_types::c
     let retirements = records.iter().map(|(_, record)| rtdb_format::Retirement::of(record).ok_or_else(|| Anomaly::fault(
         "rtdb.maintenance/derived-version-invalid", format!("A derived file of {table} names a negative definition version"))))
         .collect::<Result<BTreeSet<_>>>()?;
-    match rtdb_index::io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await? {
+    match rtdb_fold::io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await? {
         Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired => Ok(()),
         refused => Err(Anomaly::fault("rtdb.maintenance/derived-refused", format!("The catalog refused a derived retirement: {refused:?}"))),
     }
@@ -37,7 +37,7 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_types::c
 /// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
 /// Nor is one over data an erase has since tainted: the next look plans it on the erasure rewrite's output.
 async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder<PartitionValue>, store: &dyn ObjectStore,
-    snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn rtdb_index::artefact_contracts::DerivedPublisher, cancellation: &CancellationToken,
+    snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn rtdb_fold::artefact_contracts::DerivedPublisher, cancellation: &CancellationToken,
 ) -> Result<()> {
     let snapshot = snapshots.snapshot();
     let base = snapshot.head()?.catalog.at();

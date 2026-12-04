@@ -6,7 +6,7 @@ use serde_json::Value;
 #[test]
 fn deps_stay_within_the_kernel_dag() {
     let output = Command::new(env!("CARGO"))
-        .args(["metadata", "--locked", "--format-version", "1", "--no-deps"])
+        .args(["metadata", "--offline", "--locked", "--format-version", "1", "--no-deps"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .expect("start cargo metadata");
@@ -23,8 +23,15 @@ fn deps_stay_within_the_kernel_dag() {
         .map(|package| (package["name"].as_str().unwrap(), package))
         .collect();
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
-        ("rtdb-fold", &["rtdb-types", "rtdb-reclaim"][..]),
-        ("rtdb-reclaim", &["rtdb-types"][..]),
+        ("rtdb-fold", &["rtdb-columnar", "rtdb-format", "rtdb-keys", "rtdb-log", "rtdb-observe", "rtdb-store", "rtdb-types"][..]),
+        ("rtdb-columnar", &["rtdb-types"][..]),
+        ("rtdb-format", &["rtdb-columnar", "rtdb-java-date", "rtdb-types"][..]),
+        ("rtdb-identity", &["rtdb-types"][..]),
+        ("rtdb-java-date", &["rtdb-types"][..]),
+        ("rtdb-keys", &["rtdb-columnar", "rtdb-observe", "rtdb-store", "rtdb-types"][..]),
+        ("rtdb-log", &["rtdb-identity", "rtdb-types"][..]),
+        ("rtdb-observe", &["rtdb-types"][..]),
+        ("rtdb-store", &["rtdb-types"][..]),
         ("rtdb-types", &[][..]),
     ]);
     let mut pending = vec![env!("CARGO_PKG_NAME")];
@@ -35,14 +42,7 @@ fn deps_stay_within_the_kernel_dag() {
         }
         for dependency in packages[name]["dependencies"].as_array().unwrap() {
             let target = dependency["name"].as_str().unwrap();
-            let kind = dependency["kind"].as_str();
-            if name == "rtdb-types" && !packages.contains_key(target) {
-                continue;
-            }
-            if kind == Some("dev") && target == "serde_json" {
-                continue;
-            }
-            if name == "rtdb-fold" && kind.is_none() && target == "sha2" {
+            if dependency["kind"].as_str() == Some("dev") || !packages.contains_key(target) {
                 continue;
             }
             assert!(

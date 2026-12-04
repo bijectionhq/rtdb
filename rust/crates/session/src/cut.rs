@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold::snapshot::Snapshot;
-use rtdb_index::{head::HeadState, read::Read};
+use rtdb_fold::{head::HeadState, read::Read};
 use rtdb_fold::meta::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_keys::storage::cache::BufferPool;
@@ -97,7 +97,7 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
 /// `Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<Cut> {
     let cut = select(head, storage, at).await?;
-    rtdb_index::read::within_floor(cut, head.catalog.fold().read_floor())?;
+    rtdb_fold::read::within_floor(cut, head.catalog.fold().read_floor())?;
     Ok(cut)
 }
 
@@ -128,7 +128,7 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
 
 /// The read of `head` at `cut` with the files of the tables `reads` scans resident: the read law's one entry.
 pub async fn read(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Read> {
-    rtdb_index::read::read(&head.make_resident(&reads.tables(head)?).await?, None, cut)
+    rtdb_fold::read::read(&head.make_resident(&reads.tables(head)?).await?, None, cut)
 }
 
 /// `read`'s partition with `tables` resident.
@@ -211,8 +211,8 @@ fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_index::pages::PageCache;
-    use rtdb_index::head::HeadState;
+    use rtdb_fold::pages::PageCache;
+    use rtdb_fold::head::HeadState;
     use rtdb_fold::meta::FoldMeta;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{ObjectStore};

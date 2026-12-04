@@ -56,7 +56,7 @@ The [Lean comparison](../rtdb/RTDB/Reclaim/ReaderRetention.lean) explains why an
   Storage switched to rooted I/O in `e73875ac94` and removed the per-object provider census in `8a13ae7715`.
   Owner cancellation stops new requests while an admitted provider task holds its exact permit through completion.
   The [handoff gate](../rtdb/evidence/W3-recovery-handoff-integrated-landed.md) separately checks a live provider losing its claim too early and a cancellation with a provider read still active.
-- The unbounded in-process registry in `index/src/partition.rs` (`Retention::readers`), or reduce it to a cache of ledger holds.
+- The unbounded in-process registry in `fold/src/partition.rs` (`Retention::readers`), or reduce it to a cache of ledger holds.
 - Multi's reaper grace and wall-clock release stamps (`multi/src/store.rs` releases, `multi/src/main.rs` `--grace` check), once each release has deletion authority independent of its timestamp.
 
 ## State on main (2026-11-21)

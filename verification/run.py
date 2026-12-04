@@ -733,7 +733,7 @@ def verify_trie_naming_epoch(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
     }
     test = "a_delayed_notice_removes_or_adopts_only_its_named_incarnation"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-index", "--test", "catalogs", test, "--", "--exact"]
+    command = ["cargo", "test", "--locked", "-p", "rtdb-fold", "--test", "catalogs", test, "--", "--exact"]
     baseline = run_case(command, source / "rust", args.evidence, "rust-naming-epoch-baseline", env)
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("the trie catalog did not preserve its naming epoch under delayed notices")
@@ -748,7 +748,7 @@ def verify_trie_naming_epoch(args, source):
                         "a delayed retirement must preserve the replacement"),
     }
     for name, (file, before, after, failure) in controls.items():
-        path = source / "rust/crates/index/src" / file
+        path = source / "rust/crates/fold/src" / file
         original = path.read_bytes()
         try:
             replace_once(path, before, after)
@@ -947,7 +947,7 @@ def verify_catalog_replay(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
         "CARGO_INCREMENTAL": "0",
     }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-index", "--test", "catalogs"]
+    command = ["cargo", "test", "--locked", "-p", "rtdb-fold", "--test", "catalogs"]
     historical = "a_checkpoint_preserves_pending_historical_promotion_for_each_block"
     complete = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946"
     overlap = "checkpoint_replay_preserves_overlapping_group_publication"
@@ -975,7 +975,7 @@ def verify_catalog_replay(args, source):
         ),
     )
     for name, file, find, test, expected in controls:
-        path = source / "rust/crates/index/src" / file
+        path = source / "rust/crates/fold/src" / file
         original = path.read_bytes()
         try:
             replace_once(path, find, "")
@@ -1320,11 +1320,11 @@ def main():
         "rust/crates/query/src/accelerate.rs",
         "rust/crates/types/src/object_keys.rs",
         "rust/crates/fold/src/inventory/trie_catalog.rs",
-        "rust/crates/index/tests/catalogs.rs",
+        "rust/crates/fold/tests/catalogs.rs",
         "rust/crates/maintenance/src/gc.rs",
         "rust/crates/format/src/reset_retirement_step.rs",
         "rust/crates/format/src/trie_retirement_step.rs",
-        "rust/crates/index/src/partition.rs",
+        "rust/crates/fold/src/partition.rs",
         "rust/crates/fold/src/snapshot/snapshot.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/query/src/fragment.rs",

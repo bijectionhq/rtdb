@@ -53,7 +53,7 @@ pub(super) fn assert_control_bytes(
     memory: &Arc<MemoryBudget>, table: &rtdb_types::TableRef, expected: rtdb_types::StructFields<Value>,
     positioned: ArrayRef, sibling: Option<rtdb_types::StructFields<Value>>,
 ) -> Result<()> {
-    use rtdb_index::PartitionState;
+    use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{EntityId, EventHeader, EventOp, Interval, StructFields, Timestamp, TransactionKey, TxId};
 
