@@ -6385,6 +6385,7 @@ dependencies = [
  "rtdb-query-columnar",
  "rtdb-query-cursor",
  "rtdb-types",
+ "stacker",
 ]
 
 [[package]]
