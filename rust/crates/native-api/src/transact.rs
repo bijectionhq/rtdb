@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
 use rtdb_tx::transact::{self as tx, Cell, Declaration, Guard, Op, Row, Transact, Version, CustodyPlacement, ValidTime, ValidTimeBound, When, Window};
-use rtdb_index_meta::{CountRange, GroupedCount, IndexDefinition, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
+use rtdb_index_meta::{CountRange, GroupedCount, IndexDefinition, CustodyGroupId, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
     rtdb_v1::{Basis, Claim},
@@ -177,7 +177,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
 
 fn decode_custody_reservation(
     reserve: proto::ReserveCustodyPlacement, memory: &Arc<MemoryBudget>,
-) -> Result<(tx::CustodyGroupId, ReservationRequest), Status> {
+) -> Result<(CustodyGroupId, ReservationRequest), Status> {
     let target = reserve.target.ok_or_else(|| error::incorrect("Missing custody placement target"))?;
     Ok((custody_identity(&reserve.group)?, CustodyReservation {
         original: commitment(&reserve.original_occurrence_sha256)?,

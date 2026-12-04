@@ -6176,6 +6176,8 @@ dependencies = [
  "rtdb-index-store",
  "rtdb-tx",
  "rtdb-types",
+ "serde",
+ "serde_json",
  "tonic",
  "uuid",
 ]
