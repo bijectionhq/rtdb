@@ -1297,7 +1297,6 @@
    "query.track",
    "query.warning",
    "rtdb.gc.error",
-   "rtdb.kafka.warning",
    "rtdb.query.cache.plan.charged.bytes",
    "rtdb.query.cache.plan.misses",
    "rtdb.query.cache.read.preparations",

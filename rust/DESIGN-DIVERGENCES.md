@@ -765,7 +765,7 @@ The image starts `rtdb-multi` with its arguments and uses the supplied node conf
 RTDB's `tracing` subscriber honours `XTDB_LOG_FORMAT`, `XTDB_LOGGING_LEVEL[_NS]`, and `XTDB_LOG_JSON_TEMPLATE`.
 It compiles bundled `classpath:` and supported `file:` Log4j2 templates at startup.
 Native aliases accept upstream log-level selectors for components such as pgwire, indexing, Kafka Connect and cloud storage.
-Metrics use 16 per-thread sample shards, publish native allocator gauges, omit JVM-only binders (`jvm.*`), and add RTDB-only metrics (`rtdb.cache.{limit,retained}.bytes`, `rtdb.gc.error`, `rtdb.kafka.warning`, `rtdb.replica.commit.*`, `query.linearizable`, `query.page`, `query.track`).
+Metrics use 16 per-thread sample shards, publish native allocator gauges, omit JVM-only binders (`jvm.*`), and add RTDB-only metrics (`rtdb.cache.{limit,retained}.bytes`, `rtdb.gc.error`, `rtdb.replica.commit.*`, `query.linearizable`, `query.page`, `query.track`).
 OTLP traces use HTTP protobuf.
 CloudWatch and Azure metric exporters build native JSON payloads.
 Crash logs under `crashes/<node-id>/<instant>/` include `crash.edn`, available transaction operations and live-table data, and transaction-local files when the resolver reports a failed table operation with a captured open table.

@@ -51,7 +51,6 @@ A disk-cache registration, which `rtdb_storage::cache_metrics` makes along with 
 Its gauges are `disk-cache.usedBytes`, the bytes its regions hold, `disk-cache.freeBytes` and `disk-cache.maxSizeBytes`.
 These counters step by the growth of totals their caches keep, so they follow the step rules below.
 
-The Kafka meters are providers their own crates publish against this registry: `rtdb_kafka::KafkaWarningMetrics` counts and logs configuration warnings at WARN.
 `rtdb_pg_source` implements its `SourceMetricsFactory` for this registry; each registered source is a provider that retains counters and the commit-lag summary for the database source's lifetime.
 Assignment guards reset connection and last-event gauges on demotion while preserving those accumulators.
 Live samples query upstream WAL lag only while assigned, returning NaN for unavailable slots or failed queries.

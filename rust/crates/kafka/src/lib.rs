@@ -10,11 +10,9 @@ mod tail;
 pub mod tls;
 mod topic_config;
 mod trim;
-mod warning_metrics;
 
 pub use config::{KafkaClusterConfig, KafkaLogConfig, KafkaLogOptions, native_properties, parse_properties, producer_properties};
 pub use driver::KafkaLogDriver;
-pub use warning_metrics::KafkaWarningMetrics;
 pub use sealed::KafkaGenerationAuthority;
 pub use rtdb_storage::log::PrefixTrimResult;
 
