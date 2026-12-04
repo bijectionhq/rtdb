@@ -22,6 +22,13 @@ impl BatchOutput {
     fn semantic_pages(self) -> bool { self == Self::ArrowPages }
 }
 
+fn probe_input(runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
+    output: BatchOutput,
+) -> rtdb_query_operators::batch_join::ProbeInput {
+    rtdb_query_operators::batch_join::ProbeInput::new(Arc::clone(&runtime), pushdowns,
+        move |pushdowns| build_batch_input(runtime, execution, pushdowns, output))
+}
+
 pub(crate) fn build_batch_input(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, output: BatchOutput,
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
@@ -343,8 +350,8 @@ async fn build_batches_at(
             if batch_shape(&build)?.is_none() { return Ok(None); }
             let keys = condition.is_none().then(|| crate::mark::batch_membership_keys(probe.schema(), build.schema(), comparison)).flatten();
             let schema = probe.schema().concat(build.schema())?;
-            let build = crate::batch_join::ProbeInput { runtime: build, execution: execution.child(1), pushdowns: None, output };
-            let probe = crate::batch_join::ProbeInput { runtime: probe, execution: execution.child(0), pushdowns: None, output };
+            let build = probe_input(build, execution.child(1), None, output);
+            let probe = probe_input(probe, execution.child(0), None, output);
             let mark: BoxBatchCursor = if let Some(keys) = keys {
                 let bounded = crate::mark::bounded_membership_input(dependent)
                     && crate::join::rows_at_most(dependent, &execution)? <= execution.context.options.join_build_rows;
@@ -460,24 +467,24 @@ async fn build_batches_at(
                 _ => !crate::join::build_left(left, right, *kind, &execution)?,
             };
             let (build_side,probe_side,build_relation,probe_relation) = if swapped { (1,0,right,left) } else { (0,1,left,right) };
-            let mut layout = crate::join_key::JoinLayout::new(build_relation,probe_relation,condition.as_ref(),&execution.context.memory)?;
-            layout.resolve_types(runtime.child(build_side)?.schema(),runtime.child(probe_side)?.schema(),&execution)?;
-            let Some(order) = crate::batch_join::key_order(&layout) else { return Ok(None) };
+            let mut layout = rtdb_query_operators::join_key::JoinLayout::new(build_relation,probe_relation,condition.as_ref(),&execution.context.memory)?;
+            layout.resolve_types(runtime.child(build_side)?.schema(),runtime.child(probe_side)?.schema(),&execution.expressions())?;
+            let Some(order) = rtdb_query_operators::batch_join::key_order(&layout) else { return Ok(None) };
             let (theta, residual) = match rtdb_query_aggregate::keys::theta::ThetaTests::bind(
                 &layout.left.schema, &layout.right.schema, &layout.comparisons[layout.left.key_count()..], &execution.context.memory,
             ) {
                 Some(theta) => (theta, None),
-                None => (Default::default(), Some(crate::batch_join::Residual::new(&layout, &execution)?)),
+                None => (Default::default(), Some(rtdb_query_operators::batch_join::Residual::new(&layout, &execution.context.memory)?)),
             };
             let Some((build,projected)) = build_batch_input(runtime.child(build_side)?,execution.child(build_side),pushdowns.clone(),output).await? else { return Ok(None) };
-            let probe = crate::batch_join::ProbeInput { runtime: runtime.child(probe_side)?,execution: execution.child(probe_side),pushdowns, output };
+            let probe = probe_input(runtime.child(probe_side)?, execution.child(probe_side), pushdowns, output);
             let original_layout_charge = if swapped {
-                let mut layout = crate::join_key::JoinLayout::new(left,right,condition.as_ref(),&execution.context.memory)?;
-                layout.resolve_types(runtime.child(0)?.schema(),runtime.child(1)?.schema(),&execution)?;
+                let mut layout = rtdb_query_operators::join_key::JoinLayout::new(left,right,condition.as_ref(),&execution.context.memory)?;
+                layout.resolve_types(runtime.child(0)?.schema(),runtime.child(1)?.schema(),&execution.expressions())?;
                 Some(layout.into_reservation())
             } else { None };
             let probe_projected = if swapped { build_projected } else { probe_projected };
-            let join = crate::batch_join::BatchJoin::new(build, probe, layout, order, [projected, probe_projected], execution)
+            let join = rtdb_query_operators::batch_join::BatchJoin::new(build, probe, layout, order, [projected, probe_projected], execution.expressions(), execution.context)
                 .swapped(original_layout_charge).with_kind(*kind)
                 .with_theta(theta).with_residual(residual);
             let join = if count_join_rows { join.counting_rows() } else { join };
@@ -1603,7 +1610,7 @@ impl BatchApplyPlan {
                 while let Some(page) = poll_nested_batch(input.as_mut()).await? {
                     if page.len == 0 { continue; }
                     page.validate_readable(context)?;
-                    if !many && (pages.len() != before || page.len > 1) { return Err(crate::cardinality_violation()); }
+                    if !many && (pages.len() != before || page.len > 1) { return Err(rtdb_query_operators::cardinality_violation()); }
                     pages.end_after(page.len)?;
                     let doc = page.apply_document(&positions, &schema, memory, rtdb_query_columnar::result::column_batch)?;
                     pages.push(row, Some(doc))?;
@@ -1653,7 +1660,7 @@ impl BatchApplyPlan {
             while let Some(output) = poll_nested_batch(cursor.as_mut()).await? {
                 if output.len == 0 { continue; }
                 output.validate_readable(context)?;
-                if single && (output.len > 1 || pages.len() != before) { return Err(crate::cardinality_violation()); }
+                if single && (output.len > 1 || pages.len() != before) { return Err(rtdb_query_operators::cardinality_violation()); }
                 pages.push(source_row, Some(output))?;
             }
             if pages.len() == before && (self.kind == ApplyKind::Left || single) { pages.push(source_row, None)?; }

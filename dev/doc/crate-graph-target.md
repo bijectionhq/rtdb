@@ -188,6 +188,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
 - `rtdb-query-operators` owns compiled schemas, operator templates, funded plan descriptions and spill files.
   Spill readers and writers advance on the caller's task and retain their file's charge.
   Column expression cursors evaluate against passive session and correlated-row inputs supplied by the executor.
+  The passive batch join owns its funded build table and replay state, and the executor opens its probe input.
   Build-side join filters use admitted probe-table statistics and publish funded Bloom and IID candidates.
   Its passive compilation cache retains reservations across executions.
   System-table definitions and catalog bindings are passive values, and their Arrow page builders are caller-owned transients.

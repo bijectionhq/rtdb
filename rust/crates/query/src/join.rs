@@ -4,15 +4,6 @@ use crate::{context::Execution, invalid};
 
 fn size_error() -> rtdb_types::Anomaly { invalid("join-size","Join output or comparator metadata exceeds supported allocation bounds") }
 
-pub(crate) fn tracks_build(kind: JoinKind, build_left: bool) -> bool {
-    kind == JoinKind::Full || kind == JoinKind::Left && build_left || kind == JoinKind::Right && !build_left
-}
-
-pub(crate) fn preserves_probe(kind: JoinKind, build_left: bool) -> bool {
-    matches!(kind, JoinKind::Full | JoinKind::Single)
-        || kind == JoinKind::Left && !build_left || kind == JoinKind::Right && build_left
-}
-
 pub(crate) fn build_left(left: &Relation,right: &Relation,kind: JoinKind,execution: &Execution) -> Result<bool> {
     Ok(match kind {
         JoinKind::Left => row_count(left,execution)? < row_count(right,execution)?,

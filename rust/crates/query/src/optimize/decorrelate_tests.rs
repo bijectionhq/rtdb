@@ -636,7 +636,7 @@ async fn document_reuse_still_reaches_the_first_multirow_single_document_key() {
         apply(&probes, dependent, by_customer(), ApplyKind::Pull, Some(typed(85, "document", document.maybe())))
     });
     let prepared = PreparedQuery::new(relation).unwrap();
-    assert_eq!(run_in_order(&prepared).await, Err(crate::cardinality_violation().code.to_string()));
+    assert_eq!(run_in_order(&prepared).await, Err(rtdb_query_operators::cardinality_violation().code.to_string()));
 }
 
 #[tokio::test]
@@ -763,7 +763,7 @@ async fn correlated_queries_return_the_same_rows_and_errors_decorrelated() {
 async fn a_scalar_subquery_of_several_rows_still_fails_its_cardinality_check() {
     let relation = scalar(keep(customer_orders(), &[order_amount()]), by_customer());
     let (correlated, rewritten) = both_ways(&relation);
-    let violation = crate::cardinality_violation().code.to_string();
+    let violation = rtdb_query_operators::cardinality_violation().code.to_string();
     assert_eq!(run(&correlated).await, Err(violation.clone()));
     assert_eq!(run(&rewritten).await, Err(violation));
 }

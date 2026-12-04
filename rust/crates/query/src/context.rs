@@ -1384,3 +1384,9 @@ impl rtdb_query_columnar::BatchWork for Execution {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.context.memory }
     fn check_cancelled(&self) -> Result<()> { self.context.check_cancelled() }
 }
+
+impl rtdb_query_operators::batch_join::JoinWork for QueryContext {
+    fn join_build_rows(&self) -> i64 { self.options.join_build_rows }
+    fn create_spill(&self) -> Result<rtdb_query_operators::spill::SpillWriter> { self.spill.create() }
+    fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> { self.spill_reader(file) }
+}

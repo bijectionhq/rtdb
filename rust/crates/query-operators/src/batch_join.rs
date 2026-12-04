@@ -1,28 +1,28 @@
 //! Equi-joins of batch inputs on column equalities.
 //! Build rows are indexed in input order and the probe gathers its matches from the saved column positions.
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
-use std::sync::Arc;
+use std::{future::Future, pin::Pin, sync::Arc};
 
 use rtdb_query_columnar::{JoinPositions, ProbeRuns};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, JoinKind};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
-use {rtdb_query_operators::expressions::ArrowPredicate, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch}};
-use crate::context::Execution;
+use {crate::expressions::ArrowPredicate, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch}};
+use crate::expression_execution::ExpressionExecution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use rtdb_query_aggregate::keys::{HashIndex, combine_cell_hash};
-use crate::operators::{BatchOutput, build_batch_input};
-use rtdb_query_operators::pushdown::{PushdownBuilder, Pushdowns};
-use rtdb_query_operators::EmittedRelation;
+use crate::pushdown::{JoinProbe, PushdownBuilder, Pushdowns};
+use crate::spill::{SpillFile, SpillReader, SpillWriter};
+use crate::EmittedRelation;
 use rtdb_query_columnar::{ScalarColumn, ScalarKey};
 use rtdb_query_aggregate::keys::theta::{ThetaTests, zoned_microsecond_arrow};
-use rtdb_query_aggregate::keys::{JoinHash, Key, KeyColumns, TypedKeys, borrowed_key_value, direct_key_equal};
+use rtdb_query_aggregate::keys::{JoinHash, Key, KeyColumns, KeyWork, TypedKeys, borrowed_key_value, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
-pub(crate) fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
+pub fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
     layout.comparisons.iter().take(layout.left.key_count()).map(|comparison| match comparison {
         Expr::Binary { op: BinaryOp::Eq, left, right } => match (left.as_ref(), right.as_ref()) {
             (Expr::Column { id: first, .. }, Expr::Column { .. }) => Some(layout.left.schema.get(*first).is_some()),
@@ -45,7 +45,7 @@ fn date_free(ty: &LogicalType) -> bool {
     }
 }
 
-pub(crate) struct Residual {
+pub struct Residual {
     schema: rtdb_plan::Schema,
     expression: Expr,
     sides: Vec<(bool, usize)>,
@@ -66,12 +66,12 @@ struct PeriodProbe {
 }
 
 impl PeriodProbe {
-    fn new(table: &Table, residual: &PreparedResidual<'_>, context: &crate::QueryContext) -> Result<Option<Self>> {
+    fn new(table: &Table, residual: &PreparedResidual<'_>, context: &dyn KeyWork) -> Result<Option<Self>> {
         let Some((period, point)) = residual.period_point else { return Ok(None); };
         let (Some(&(true, period)), Some(&(false, point))) = (residual.sides.get(period), residual.sides.get(point))
             else { return Ok(None); };
         let bytes = table.rows.checked_mul(size_of::<Option<(i64, i64)>>()).ok_or_else(size_error)?;
-        let Ok(reservation) = context.memory.reserve(bytes) else { return Ok(None); };
+        let Ok(reservation) = context.memory().reserve(bytes) else { return Ok(None); };
         let mut ranges = Vec::with_capacity(table.rows);
         for batch in &table.batches {
             let ranges_column = &batch.columns[period];
@@ -84,7 +84,7 @@ impl PeriodProbe {
         Ok(Some(Self { point, ranges, _reservation: reservation }))
     }
 
-    fn matching_rows(&self, probe: &ColumnBatch, row: usize, table: &Table, context: &crate::QueryContext,
+    fn matching_rows(&self, probe: &ColumnBatch, row: usize, table: &Table, context: &dyn KeyWork,
         mut accept: impl FnMut(usize, (usize, usize)) -> Result<ControlFlow<()>>,
     ) -> Result<Option<bool>> {
         let Some(point) = periods::timestamp_ticks(&probe.columns[self.point], row) else { return Ok(None); };
@@ -149,13 +149,13 @@ impl rtdb_expr::RowInput for JoinRow<'_> {
 }
 
 impl Residual {
-    pub fn new(layout: &JoinLayout, execution: &Execution) -> Result<Self> {
+    pub fn new(layout: &JoinLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let [expression] = &layout.comparisons[layout.left.key_count()..] else {
             return Err(invalid("join-key", "A residual join requires one predicate"));
         };
         let bytes = rtdb_plan::schema_allocation_bound(&layout.theta_schema)?
             .checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error)?;
-        let reservation = execution.context.memory.reserve(bytes.checked_mul(4).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?)?;
+        let reservation = memory.reserve(bytes.checked_mul(4).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?)?;
         let columns = expression.referenced_columns();
         let mut sides = Vec::with_capacity(columns.len());
         let mut fields = Vec::with_capacity(columns.len());
@@ -173,7 +173,7 @@ impl Residual {
         Ok(Self { schema: rtdb_plan::Schema::new(fields)?, expression: expression.clone(), sides, _reservation: reservation })
     }
 
-    fn prepare(&self, execution: &Execution) -> Result<PreparedResidual<'_>> {
+    fn prepare(&self, execution: &ExpressionExecution) -> Result<PreparedResidual<'_>> {
         let metadata = execution.scope()?;
         let comparison = execution.prepare_expression(&self.expression, &self.schema, &metadata)?;
         Ok(PreparedResidual { comparison, sides: &self.sides, period_point: self.period_point(), _metadata: metadata })
@@ -190,8 +190,33 @@ impl Residual {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct ProbeInput { pub runtime: Arc<EmittedRelation>, pub execution: Execution, pub pushdowns: Option<Arc<Pushdowns>>, pub output: BatchOutput }
+pub trait JoinWork: KeyWork + JoinProbe + Send {
+    fn join_build_rows(&self) -> i64;
+    fn create_spill(&self) -> Result<SpillWriter>;
+    fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader>;
+}
+
+pub type OpenProbe = Pin<Box<dyn Future<Output = Result<Option<(BoxBatchCursor, bool)>>> + Send>>;
+
+pub struct ProbeInput {
+    runtime: Arc<EmittedRelation>,
+    pushdowns: Option<Arc<Pushdowns>>,
+    open: Box<dyn FnOnce(Option<Arc<Pushdowns>>) -> OpenProbe + Send>,
+}
+
+impl ProbeInput {
+    pub fn new(runtime: Arc<EmittedRelation>, pushdowns: Option<Arc<Pushdowns>>,
+        open: impl FnOnce(Option<Arc<Pushdowns>>) -> OpenProbe + Send + 'static,
+    ) -> Self {
+        Self { runtime, pushdowns, open: Box::new(open) }
+    }
+
+    pub fn schema(&self) -> &rtdb_plan::Schema { self.runtime.schema() }
+
+    pub async fn open(self) -> Result<Option<(BoxBatchCursor, bool)>> {
+        (self.open)(self.pushdowns).await
+    }
+}
 
 enum State {
     Build { build: BoxBatchCursor, probe: ProbeInput, layout: JoinLayout },
@@ -273,8 +298,8 @@ struct DiskJoin {
 
 impl DiskJoin {
     async fn next(&mut self, spec: &mut Spec) -> Result<Option<ColumnBatch>> {
-        let context = &spec.execution.context;
-        let memory = &context.memory;
+        let context = spec.work.as_ref();
+        let memory = context.memory();
         loop {
             context.check_cancelled()?;
             if let Some(batch) = self.ready.as_mut().and_then(|(batches, _)| batches.pop_front()) {
@@ -340,7 +365,7 @@ impl DiskJoin {
     }
 }
 
-pub(crate) struct BatchJoin { state: State, spec: Spec }
+pub struct BatchJoin { state: State, spec: Spec }
 
 #[derive(Default)]
 struct JoinSpillStats {
@@ -350,19 +375,20 @@ struct JoinSpillStats {
 
 struct Spec {
     order: Vec<bool>, build_keys: Vec<usize>, probe_keys: Vec<usize>, widths: [usize; 2], kind: JoinKind, count_only: bool,
-    projected: [bool; 2], swapped: bool, _original_layout_charge: Option<Arc<MemoryReservation>>, theta: ThetaTests, residual: Option<Residual>, execution: Execution,
+    projected: [bool; 2], swapped: bool, _original_layout_charge: Option<Arc<MemoryReservation>>, theta: ThetaTests, residual: Option<Residual>, execution: ExpressionExecution,
+    work: Arc<dyn JoinWork>,
     hash: JoinHash,
     spill_stats: Option<JoinSpillStats>,
 }
 
 impl BatchJoin {
-    pub fn new(build: BoxBatchCursor, probe: ProbeInput, layout: JoinLayout, order: Vec<bool>, projected: [bool; 2], execution: Execution) -> Self {
+    pub fn new(build: BoxBatchCursor, probe: ProbeInput, layout: JoinLayout, order: Vec<bool>, projected: [bool; 2], execution: ExpressionExecution, work: Arc<dyn JoinWork>) -> Self {
         let build_keys = layout.left.key_positions().to_vec();
         let probe_keys = layout.right.key_positions().to_vec();
         let widths = [layout.left.original.len(), layout.right.original.len()];
-        let spill_stats = crate::trace::operator_evidence_enabled(&execution.context).then(JoinSpillStats::default);
+        let spill_stats = execution.context.observes_operators().then(JoinSpillStats::default);
         Self { state: State::Build { build, probe, layout }, spec: Spec { order, build_keys, probe_keys, widths, kind: JoinKind::Inner, count_only: false,
-            projected, swapped: false, _original_layout_charge: None, theta: ThetaTests::default(), residual: None, execution, hash: JoinHash::Vector,
+            projected, swapped: false, _original_layout_charge: None, theta: ThetaTests::default(), residual: None, execution, work, hash: JoinHash::Vector,
             spill_stats } }
     }
 }
@@ -385,10 +411,10 @@ impl BatchJoin {
 
 impl Spec {
     fn preserves_probe(&self) -> bool {
-        crate::join::preserves_probe(self.kind, !self.swapped)
+        preserves_probe(self.kind, !self.swapped)
     }
     fn tracks_build(&self) -> bool {
-        crate::join::tracks_build(self.kind, !self.swapped)
+        tracks_build(self.kind, !self.swapped)
     }
     fn cell(&self, column: &Column, row: usize, side: usize) -> Result<Value> {
         let mut value = column.value(row)?;
@@ -399,14 +425,14 @@ impl Spec {
     async fn build(&mut self, build: BoxBatchCursor, probe: ProbeInput, layout: JoinLayout) -> Result<State> {
         self.hash = self.hash_policy(&layout);
         let mut build = layout.left.project_batches(build, &self.execution);
-        let memory = Arc::clone(&self.execution.context.memory);
-        let threshold = self.execution.context.options.join_build_rows;
+        let memory = Arc::clone(self.work.memory());
+        let threshold = self.work.join_build_rows();
         let mut batches = Vec::new();
         let mut rows = 0usize;
         let mut inventory = memory.reserve(256)?;
         while let Some(batch) = poll_nested_batch(build.as_mut()).await? {
-            self.execution.context.check_cancelled()?;
-            batch.validate_readable(&self.execution.context)?;
+            self.work.check_cancelled()?;
+            batch.validate_readable(self.work.as_ref())?;
             rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
             let bytes = batches.len().checked_add(1).and_then(|count| count.checked_mul(4 * std::mem::size_of::<ColumnBatch>()))
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
@@ -420,18 +446,18 @@ impl Spec {
         let mut table = self.table(batches, rows, inventory)?;
         let blooms = matches!(self.kind, JoinKind::Inner | JoinKind::Semi) || self.tracks_build() && self.kind != JoinKind::Full;
         let mut filters = PushdownBuilder::new(layout.condition.as_ref(), &layout.left.schema, &layout.right.original,
-            probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, blooms, self.execution.context.as_ref())?;
+            probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, blooms, self.work.as_ref())?;
         if blooms {
             for batch in &table.batches {
                 for row in 0..batch.len {
-                    self.execution.context.check_cancelled_at(row)?;
+                    self.work.check_cancelled_at(row)?;
                     filters.insert_arrow(&layout.left.schema, batch, row, &memory)?;
                 }
             }
         }
         let filters = filters.finish(&memory)?;
         let pushdowns = Pushdowns::merge(probe.pushdowns.as_ref(), filters, &memory)?;
-        let probe_batches = match build_batch_input(Arc::clone(&probe.runtime), probe.execution.clone(), pushdowns.clone(), probe.output).await? {
+        let probe_batches = match (probe.open)(pushdowns).await? {
             Some((batches, projected)) if projected == self.projected[1] => batches,
             _ => return Err(rtdb_types::Anomaly::fault("rtdb.query/batch-join", "A batch join's probe input did not open as batches")),
         };
@@ -443,10 +469,10 @@ impl Spec {
     }
 
     fn table(&self, batches: Vec<ColumnBatch>, rows: usize, inventory: Arc<MemoryReservation>) -> Result<Table> {
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         let starts_bytes = batches.len().checked_mul(std::mem::size_of::<usize>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-        let _hashes = context.memory.reserve(rows.checked_mul(std::mem::size_of::<u32>()).ok_or_else(size_error)?)?;
-        let reservation = context.memory.reserve(starts_bytes)?;
+        let _hashes = context.memory().reserve(rows.checked_mul(std::mem::size_of::<u32>()).ok_or_else(size_error)?)?;
+        let reservation = context.memory().reserve(starts_bytes)?;
         let mut hashes = Vec::with_capacity(rows);
         let mut starts = Vec::with_capacity(batches.len());
         for batch in &batches {
@@ -464,7 +490,7 @@ impl Spec {
                 }
             }
         }
-        let index = HashIndex::new(&hashes, &context.memory)?;
+        let index = HashIndex::new(&hashes, context.memory())?;
         let anti_key_layout = self.anti_build_layout(&batches);
         Ok(Table { batches, starts, index, anti_key_layout, rows, unmatched: None, _starts: reservation, _inventory: inventory })
     }
@@ -538,7 +564,7 @@ impl Spec {
     async fn spill_arrow(
         &mut self, held: Vec<ColumnBatch>, mut rest: BoxBatchCursor, probe: ProbeInput, layout: &JoinLayout,
     ) -> Result<DiskJoin> {
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         let mut build = BlockWriter::new(&layout.left.schema, context)?;
         for batch in held { build.append(batch, context)?; }
         while let Some(batch) = poll_nested_batch(rest.as_mut()).await? {
@@ -549,7 +575,7 @@ impl Spec {
         let mut bytes_written = self.spill_stats.as_mut().map(|stats| &mut stats.bytes_written);
         let build = build.finish_counted(context, bytes_written.as_deref_mut())?;
         let build = build.shuffle_keys(1, context, &self.build_keys, self.projected[0], self.hash, bytes_written.as_deref_mut())?;
-        let Some((input, projected)) = build_batch_input(probe.runtime, probe.execution, probe.pushdowns, probe.output).await? else {
+        let Some((input, projected)) = probe.open().await? else {
             return Err(crate::join_spill::layout_error());
         };
         if projected != self.projected[1] { return Err(crate::join_spill::layout_error()); }
@@ -570,14 +596,14 @@ impl Spec {
 
     fn key<'a>(&'a self, batch: &'a ColumnBatch, row: usize, side: usize) -> Result<Key<'a>> {
         let positions = if side == 0 { &self.build_keys } else { &self.probe_keys };
-        Key::for_columns(batch, row, self.projected[side], positions, &self.execution.context)
+        Key::for_columns(batch, row, self.projected[side], positions, self.work.as_ref())
     }
 
     fn hash_probe<'a>(&'a self, probe: &'a ColumnBatch) -> Result<Option<HashedProbe<'a>>> {
         if self.kind == JoinKind::Anti || probe.len == 0 || self.probe_keys.is_empty() { return Ok(None); }
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         let Some(keys) = KeyColumns::projection(probe, &self.probe_keys).bind_typed(context)? else { return Ok(None); };
-        let reservation = context.memory.reserve(probe.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
+        let reservation = context.memory().reserve(probe.len.checked_mul(size_of::<u32>()).ok_or_else(size_error)?)?;
         let mut hashes = vec![0; probe.len];
         keys.hash_join_into(&mut hashes, context, self.hash)?;
         Ok(Some(HashedProbe { keys, hashes, _reservation: reservation }))
@@ -593,7 +619,7 @@ impl Spec {
     }
 
     async fn probe_batch(&self, table: &mut Table, probe: ColumnBatch) -> Result<Option<ColumnBatch>> {
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         probe.validate_readable(context)?;
         let residual = self.residual.as_ref().map(|predicate| predicate.prepare(&self.execution)).transpose()?;
         match self.kind {
@@ -607,7 +633,7 @@ impl Spec {
             self.probe_arrow_keys(table, &probe, hashed.as_ref(), &mut matches)?;
         } else if let Some(predicates) = self.residual.as_ref().filter(|predicates| residual.is_some()
             && (self.projected == [false, false] || predicates.schema.fields().iter().all(|field| date_free(&field.data_type))))
-            && let Some(kernel) = ArrowPredicate::bind(&predicates.expression, &predicates.schema, &context.memory)
+            && let Some(kernel) = ArrowPredicate::bind(&predicates.expression, &predicates.schema, context.memory())
             && matches!(self.probe_residual_columns(table, &probe, hashed.as_ref(), predicates, &kernel, &mut matches), Ok(true))
         {
         } else {
@@ -617,19 +643,19 @@ impl Spec {
             for row in 0..probe.len {
                 context.check_cancelled_at(row)?;
                 self.matching_build_rows(table, &probe, ProbeCandidates::HashBuckets(hashed.as_ref()), row, &equality, residual.as_ref(), |_, position| {
-                    matches.push(position, &context.memory)?;
+                    matches.push(position, context.memory())?;
                     Ok(ControlFlow::Continue(()))
                 }).await?;
-                matches.end_row(row, &context.memory)?;
+                matches.end_row(row, context.memory())?;
             }
         }
         drop(hashed);
         match matches {
             InnerMatches::Count(0) => Ok(None),
-            InnerMatches::Count(rows) => ColumnBatch::settled(Vec::new(), rows, context.memory.reserve(256)?).map(Some),
+            InnerMatches::Count(rows) => ColumnBatch::settled(Vec::new(), rows, context.memory().reserve(256)?).map(Some),
             InnerMatches::Positions { build, probe: runs } => {
                 self.gather_matches(build.rows.len(), Some((&probe, runs)), |position| {
-                    gather_column_rows(|batch| &table.batches[batch], &build.rows, position, &context.memory)
+                    gather_column_rows(|batch| &table.batches[batch], &build.rows, position, context.memory())
                 })
             }
         }
@@ -643,8 +669,8 @@ impl Spec {
         kernel: &ArrowPredicate<'_>, matches: &mut InnerMatches,
     ) -> Result<bool> {
         const PAIRS_PER_PASS: usize = 1 << 16;
-        let context = &self.execution.context;
-        let memory = &context.memory;
+        let context = self.work.as_ref();
+        let memory = context.memory();
         let equality = self.execution.scope()?;
         let mut candidates = JoinPositions::new();
         let mut first_row = 0;
@@ -678,7 +704,7 @@ impl Spec {
     #[allow(clippy::too_many_arguments)]
     fn residual_pass(&self, table: &Table, probe: &ColumnBatch, residual: &Residual, kernel: &ArrowPredicate<'_>,
         candidates: &[ResidualCandidate], rows: Range<usize>, matches: &mut InnerMatches) -> Result<bool> {
-        let memory = &self.execution.context.memory;
+        let memory = self.work.memory();
         let (truths, _truths) = if candidates.is_empty() {
             (Vec::new(), None)
         } else {
@@ -698,7 +724,7 @@ impl Spec {
                 columns.push(column);
             }
             let pairs_batch = ColumnBatch::settled(columns, candidates.len(), reservation)?;
-            let Some((truths, charge)) = kernel.truth(&pairs_batch, &self.execution.expressions())? else { return Ok(false); };
+            let Some((truths, charge)) = kernel.truth(&pairs_batch, &self.execution)? else { return Ok(false); };
             (truths, Some(charge))
         };
         let mut kept = candidates.iter().zip(truths).filter_map(|(candidate, truth)| {
@@ -714,8 +740,8 @@ impl Spec {
     }
 
     async fn probe_membership(&self, table: &Table, probe: ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {
-        let context = &self.execution.context;
-        let memory = &context.memory;
+        let context = self.work.as_ref();
+        let memory = context.memory();
         let mut span = 0..0;
         let mut selected = JoinPositions::new();
         let equality = self.execution.scope()?;
@@ -769,7 +795,7 @@ impl Spec {
         residual: Option<&PreparedResidual<'_>>,
         mut accept: impl FnMut(usize, (usize, usize)) -> Result<ControlFlow<()>>,
     ) -> Result<bool> {
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         let checked_before_probe = usize::from(matches!(candidates, ProbeCandidates::AntiHashBuckets));
         let mut key = None;
         let mut hashed = match candidates {
@@ -796,12 +822,12 @@ impl Spec {
                 self.matches_residual(residual, build, offset, probe, row, key.as_ref(), equality).await?
             } else if self.theta.requires_residual_keys() {
                 let Some(keys) = self.residual_keys(build, offset, probe, row, key.as_ref(), equality)? else { continue; };
-                self.theta.matches((build, offset), (probe, row), self.projected, &context.memory)? && keys
+                self.theta.matches((build, offset), (probe, row), self.projected, context.memory())? && keys
             } else {
                 if key.is_none() { key = Some(self.key(probe, row, 1)?); }
                 let probe_key = key.as_ref().expect("The probe key has been read");
                 let build_key = self.key(build, offset, 0)?;
-                self.equal_keys(&build_key, probe_key, Some(equality))? && self.theta.matches((build, offset), (probe, row), self.projected, &context.memory)?
+                self.equal_keys(&build_key, probe_key, Some(equality))? && self.theta.matches((build, offset), (probe, row), self.projected, context.memory())?
             };
             if accepted {
                 matched = true;
@@ -832,7 +858,7 @@ impl Spec {
     fn residual_keys(&self, build: &ColumnBatch, build_row: usize, probe: &ColumnBatch, probe_row: usize,
         probe_key: Option<&Key<'_>>, equality: &rtdb_expr::EvaluationScope)
         -> Result<Option<bool>> {
-        let memory = &self.execution.context.memory;
+        let memory = self.work.memory();
         let mut unknown = false;
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
             let (left, right) = (&build.columns[left], &probe.columns[right]);
@@ -859,7 +885,7 @@ impl Spec {
                 if self.preserves_probe() && (left_null || right_null) {
                     Some(left_null && right_null)
                 } else {
-                    let equal = rtdb_expr::sql_eq_in_timezone(left, right, &self.execution.context.timezone, equality)?;
+                    let equal = rtdb_expr::sql_eq_in_timezone(left, right, self.work.timezone(), equality)?;
                     equality.reset()?;
                     equal
                 }
@@ -870,7 +896,7 @@ impl Spec {
     }
 
     async fn probe_outer(&self, table: &mut Table, probe: &ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         let periods = if let Some(residual) = residual.filter(|_| {
             self.kind == JoinKind::Left && self.build_keys.is_empty() && probe.len > 1
         }) {
@@ -888,7 +914,7 @@ impl Spec {
                 if matched_once && self.kind == JoinKind::Single { return Err(crate::cardinality_violation()); }
                 matched_once = true;
                 if let Some((unmatched, _)) = &mut unmatched { unmatched[ordinal] = 0; }
-                build.push_outer(Some(position), &context.memory)?;
+                build.push_outer(Some(position), context.memory())?;
                 Ok(ControlFlow::Continue(()))
             };
             let matched = if let Some(periods) = &periods
@@ -898,27 +924,27 @@ impl Spec {
             } else {
                 self.matching_build_rows(table, probe, ProbeCandidates::HashBuckets(hashed.as_ref()), row, &equality, residual, accept).await?
             };
-            if !matched && self.preserves_probe() { build.push_outer(None, &context.memory)?; }
-            runs.end_row(row, build.rows.len(), &context.memory)?;
+            if !matched && self.preserves_probe() { build.push_outer(None, context.memory())?; }
+            runs.end_row(row, build.rows.len(), context.memory())?;
         }
         drop(hashed);
         drop(periods);
         table.unmatched = unmatched;
         self.gather_matches(build.rows.len(), Some((probe, runs)), |position| {
-            gather_nullable_column(|batch| &table.batches[batch], &build.rows, position, &context.memory)
+            gather_nullable_column(|batch| &table.batches[batch], &build.rows, position, context.memory())
         })
     }
 
     fn unmatched_build(&self, table: &Table) -> Result<Option<ColumnBatch>> {
         let Some((unmatched, _)) = &table.unmatched else { return Ok(None); };
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         let mut build = JoinPositions::new();
         for (ordinal, flag) in unmatched.iter().enumerate() {
             context.check_cancelled_at(ordinal)?;
-            if *flag != 0 { build.push_outer(Some(table.position(ordinal)), &context.memory)?; }
+            if *flag != 0 { build.push_outer(Some(table.position(ordinal)), context.memory())?; }
         }
         self.gather_matches(build.rows.len(), None, |position| {
-            gather_nullable_column(|batch| &table.batches[batch], &build.rows, position, &context.memory)
+            gather_nullable_column(|batch| &table.batches[batch], &build.rows, position, context.memory())
         })
     }
 
@@ -927,9 +953,9 @@ impl Spec {
         mut gather_build: impl FnMut(usize) -> Result<(Column, Arc<MemoryReservation>)>,
     ) -> Result<Option<ColumnBatch>> {
         if count == 0 { return Ok(None); }
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         context.check_cancelled()?;
-        let memory = &context.memory;
+        let memory = context.memory();
         let width = self.widths[0].checked_add(self.widths[1]).ok_or_else(size_error)?;
         let bound = width.checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(bound)?;
@@ -953,7 +979,7 @@ impl Spec {
     }
 
     fn probe_arrow_keys(&self, table: &Table, probe: &ColumnBatch, hashed: Option<&HashedProbe<'_>>, matches: &mut InnerMatches) -> Result<()> {
-        let context = &self.execution.context;
+        let context = self.work.as_ref();
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             let (hash, probe_key) = self.hashed_probe_key(probe, row, hashed)?;
@@ -962,10 +988,10 @@ impl Spec {
                 let (batch_index, build_row) = table.position(ordinal);
                 let build_key = self.key(&table.batches[batch_index], build_row, 0)?;
                 if self.equal_keys(&build_key, &probe_key, None)? {
-                    matches.push((batch_index, build_row), &context.memory)?;
+                    matches.push((batch_index, build_row), context.memory())?;
                 }
             }
-            matches.end_row(row, &context.memory)?;
+            matches.end_row(row, context.memory())?;
         }
         Ok(())
     }
@@ -974,7 +1000,7 @@ impl Spec {
         let mut unknown = false;
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };
-            match left.equal_at(right, index, self.preserves_probe(), &self.execution.context, equality)? {
+            match left.equal_at(right, index, self.preserves_probe(), self.work.as_ref(), equality)? {
                 None => unknown = true,
                 Some(false) => return Ok(false),
                 Some(true) => {}
@@ -1016,7 +1042,7 @@ impl InnerMatches {
 impl BatchCursor for BatchJoin {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         loop {
-            self.spec.execution.context.check_cancelled()?;
+            self.spec.work.check_cancelled()?;
             match std::mem::replace(&mut self.state, State::Done) {
                 State::Build { build, probe, layout } => { self.state = self.spec.build(build, probe, layout).await?; }
                 State::Probe { mut table, mut probe } => {
@@ -1127,3 +1153,12 @@ fn slicing_a_skewed_probe_run_retains_its_selected_source_and_null_positions() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
+
+fn tracks_build(kind: JoinKind, build_left: bool) -> bool {
+    kind == JoinKind::Full || kind == JoinKind::Left && build_left || kind == JoinKind::Right && !build_left
+}
+
+fn preserves_probe(kind: JoinKind, build_left: bool) -> bool {
+    matches!(kind, JoinKind::Full | JoinKind::Single)
+        || kind == JoinKind::Left && !build_left || kind == JoinKind::Right && build_left
+}

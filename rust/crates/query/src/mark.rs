@@ -6,8 +6,8 @@ use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use crate::{context::Execution, invalid};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_columnar::poll_nested_batch};
 use rtdb_query_aggregate::keys::BatchKeyIndex;
-use crate::batch_join::ProbeInput;
-use crate::join_spill::ReplayStats;
+use rtdb_query_operators::batch_join::ProbeInput;
+use rtdb_query_operators::join_spill::ReplayStats;
 
 fn membership_key(input: &Schema,dependent: &Schema,comparison: &Expr) -> Option<(usize, usize)> {
     let Expr::Binary { op: BinaryOp::Eq,left,right } = comparison else { return None; };
@@ -60,8 +60,8 @@ enum MembershipState {
 }
 
 struct MembershipSpill {
-    build: crate::join_spill::Partitions,
-    probe: crate::join_spill::Partitions,
+    build: rtdb_query_operators::join_spill::Partitions,
+    probe: rtdb_query_operators::join_spill::Partitions,
     index: Option<BatchKeyIndex>,
     build_partition: usize,
     probe_partition: usize,
@@ -77,7 +77,7 @@ impl BatchMembership {
     }
 
     async fn open(input: ProbeInput) -> Result<(BoxBatchCursor, bool)> {
-        crate::operators::build_batch_input(input.runtime, input.execution, input.pushdowns, input.output).await?
+        input.open().await?
             .ok_or_else(|| invalid("mark-input", "Membership input cannot open as Arrow"))
     }
 
@@ -88,11 +88,11 @@ impl BatchMembership {
     }
 
     async fn build(&mut self, build: ProbeInput, probe: ProbeInput) -> Result<MembershipState> {
-        use crate::join_spill::BlockWriter;
-        let context = &self.execution.context;
+        use rtdb_query_operators::join_spill::BlockWriter;
+        let context = self.execution.context.as_ref();
         let memory = &context.memory;
         let (probe_key, build_key) = self.keys;
-        let schema = Schema::new(vec![build.runtime.schema().fields()[build_key].clone()])?;
+        let schema = Schema::new(vec![build.schema().fields()[build_key].clone()])?;
         let (mut build, projected) = Self::open(build).await?;
         let mut index = BatchKeyIndex::vector_hashing(context)?;
         let mut held = Vec::new();
@@ -136,7 +136,7 @@ impl BatchMembership {
             return Ok(MembershipState::Memory { probe, projected, index });
         };
         let build = build.finish(context)?.shuffle(1, context, |batch, row| membership_hash(batch, row, 0, context))?;
-        let schema = probe.runtime.schema().clone();
+        let schema = probe.schema().clone();
         let (mut probe, _) = Self::open(probe).await?;
         let mut writer = BlockWriter::new(&schema, context)?;
         while let Some(batch) = poll_nested_batch(probe.as_mut()).await? {
@@ -149,7 +149,7 @@ impl BatchMembership {
     }
 
     fn mark_batch(&self, mut batch: ColumnBatch, index: &mut BatchKeyIndex, projected: bool) -> Result<ColumnBatch> {
-        let context = &self.execution.context;
+        let context = self.execution.context.as_ref();
         let memory = &context.memory;
         let probe_key = self.keys.0;
         let bytes = batch.len.checked_add(256).ok_or_else(mark_size)?;
@@ -381,7 +381,7 @@ impl SharedBatchMark {
 
     async fn candidates(&mut self, build: ProbeInput) -> Result<CandidatePages> {
         let context = &self.execution.context;
-        let schema = build.runtime.schema().clone();
+        let schema = build.schema().clone();
         let (mut input, _) = BatchMembership::open(build).await?;
         let mut batches = Vec::new();
         let mut rows = 0i64;

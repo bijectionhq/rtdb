@@ -17,3 +17,11 @@ pub mod expressions;
 mod cosine;
 pub mod trace;
 pub mod pushdown;
+
+pub mod batch_join;
+pub mod join_key;
+pub mod join_spill;
+
+pub fn cardinality_violation() -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect("xtdb.single-join/cardinality-violation", "cardinality violation")
+}

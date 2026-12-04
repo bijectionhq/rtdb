@@ -21,7 +21,6 @@ mod column_table_tests;
 #[cfg(test)]
 mod list_tests;
 mod join;
-mod join_key;
 mod sort;
 mod scan;
 #[doc(hidden)]
@@ -37,12 +36,10 @@ pub use shared_plans::{SharedPlan, SharedPlanCacheStats, SharedPlanKey, SharedPl
 pub use settings::{SnapshotAdmission, SnapshotTokenIssuer, SqlSnapshotView};
 mod pages;
 mod analysis;
-mod batch_join;
 mod optimize;
 mod join_statistics;
 mod materialized;
 mod query_cpu;
-mod join_spill;
 mod mark;
 
 pub use accelerate::{CandidateVerifier, ResolvedSearchRow, ScanAccelerator, ScanRequest, ScanSelection, SearchRowLocation};
@@ -59,10 +56,6 @@ pub use settings::{head_covers, unindexed_tx};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
-}
-
-fn cardinality_violation() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect("xtdb.single-join/cardinality-violation", "cardinality violation")
 }
 
 mod funded_control;

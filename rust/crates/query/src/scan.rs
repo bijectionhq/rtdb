@@ -3872,7 +3872,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         ).unwrap());
         let runtime = rtdb_query_operators::EmittedRelation::derive(plan, &[], &memory).unwrap();
         let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected columnar join");
-        assert_eq!(cursor.next_batch().await.err().unwrap().code, crate::cardinality_violation().code);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code, rtdb_query_operators::cardinality_violation().code);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
 

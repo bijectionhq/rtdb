@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(types): own Store key scopes` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types --lib store::scope, cargo test --locked -p rtdb-session --lib workload_grant, cargo test --locked -p rtdb-flight-sql --test flight v1_contract.
 - `refactor(session): own placed SQL write submission` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native transaction`, `cargo test --locked -p rtdb-node --test native retry` and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --tests`.
+- `refactor(query-operators): own batch joins and spill replay` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-operators --lib join_key`, `cargo test --locked -p rtdb-query --lib join_page_tests` and `cargo test --locked -p rtdb-query --test join_keys`.
 
 - `refactor(query-aggregate): own window batch execution` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-aggregate --lib window` and `cargo test --locked -p rtdb-sql --test window_order_projection`.
 - `refactor(host): own launcher runtime defaults` (codex-consolidate): built: no. Deferred: cargo check --locked -p rtdb-multi -p rtdb-ffi --all-features; cargo test --locked -p rtdb-host --test runtime.

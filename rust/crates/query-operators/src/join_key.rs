@@ -2,22 +2,24 @@ use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_types::Result;
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::ColumnBatch, crate::context::Execution, rtdb_query_aggregate::keys::{JoinHash, Key}};
+use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};
+use rtdb_query_columnar::ColumnBatch;
+use rtdb_query_aggregate::keys::{JoinHash, Key, KeyWork};
 
 pub(crate) fn hash_join_row(
-    batch: &ColumnBatch, row: usize, positions: &[usize], projected: bool, hashing: JoinHash, context: &QueryContext,
+    batch: &ColumnBatch, row: usize, positions: &[usize], projected: bool, hashing: JoinHash, context: &dyn KeyWork,
 ) -> Result<u32> {
     Key::for_columns(batch, row, projected, positions, context)?.join_hash(hashing)
 }
 
-pub(crate) struct JoinInput {
+pub struct JoinInput {
     pub original: Schema,
     pub schema: Schema,
     expressions: Vec<Expr>,
     key_positions: Vec<usize>,
 }
 
-pub(crate) struct JoinLayout {
+pub struct JoinLayout {
     pub left: JoinInput,
     pub right: JoinInput,
     pub schema: Schema,
@@ -67,14 +69,14 @@ impl JoinLayout {
         let theta_schema = schema.clone();
         Ok(Self { left, right, schema, theta_schema, condition, comparisons, _reservation: reservation })
     }
-    pub fn resolve_types(&mut self,left: &Schema,right: &Schema,execution: &Execution) -> Result<()> {
+    pub fn resolve_types(&mut self,left: &Schema,right: &Schema,execution: &ExpressionExecution) -> Result<()> {
         let scope = execution.scope()?;
         let bound = rtdb_plan::schema_allocation_bound(left)?.checked_add(rtdb_plan::schema_allocation_bound(right)?).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
         scope.reserve(bound)?;
         self.left.resolve_types(left,execution,&scope)?;
         self.right.resolve_types(right,execution,&scope)?;
         let bound = rtdb_plan::schema_allocation_bound(&self.left.original)?.checked_add(rtdb_plan::schema_allocation_bound(&self.right.original)?).and_then(|bytes|bytes.checked_add(rtdb_plan::schema_allocation_bound(&self.left.schema).ok()?)).and_then(|bytes|bytes.checked_add(rtdb_plan::schema_allocation_bound(&self.right.schema).ok()?)).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
-        let reservation = execution.context.memory.reserve(bound)?;
+        let reservation = execution.context.memory().reserve(bound)?;
         self.schema = self.left.schema.concat(&self.right.schema)?;
         self.theta_schema = self.schema.clone();
         self._reservation = reservation;
@@ -84,7 +86,7 @@ impl JoinLayout {
 }
 
 impl JoinInput {
-    fn resolve_types(&mut self,input: &Schema,execution: &Execution,scope: &rtdb_expr::EvaluationScope) -> Result<()> {
+    fn resolve_types(&mut self,input: &Schema,execution: &ExpressionExecution,scope: &rtdb_expr::EvaluationScope) -> Result<()> {
         if self.original.fields().iter().map(|field|field.id).ne(input.fields().iter().map(|field|field.id)) { return Err(invalid("join-schema","Runtime join columns disagree with the planned layout")); }
         let mut fields = input.fields().to_vec();
         for (field,expression) in self.schema.fields()[self.original.len()..].iter().zip(&self.expressions) {
@@ -95,10 +97,10 @@ impl JoinInput {
         self.schema = Schema::new(fields)?;
         Ok(())
     }
-    pub fn project_batches(&self, input: rtdb_query_columnar::BoxBatchCursor, execution: &Execution) -> rtdb_query_columnar::BoxBatchCursor {
+    pub fn project_batches(&self, input: rtdb_query_columnar::BoxBatchCursor, execution: &ExpressionExecution) -> rtdb_query_columnar::BoxBatchCursor {
         if self.expressions.is_empty() { return input; }
         let projections = self.original.fields().iter().map(Field::expression).chain(self.expressions.iter().cloned()).collect();
-        Box::new(rtdb_query_operators::expressions::BatchExpressions::new(input, self.original.clone(), projections, execution.expressions()).validating_input(true))
+        Box::new(BatchExpressions::new(input, self.original.clone(), projections, execution.clone()).validating_input(true))
     }
 
     pub fn key_count(&self) -> usize { self.key_positions.len() }
@@ -190,3 +192,6 @@ mod tests {
         drop(layout); assert_eq!(memory.used_bytes(), 0);
     }
 }
+
+#[cfg(test)]
+mod hash_tests;
