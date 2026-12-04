@@ -159,6 +159,7 @@ enum OutcomeQuery {
     Placed,
     Await,
     Bounded,
+    BySource,
 }
 
 impl OutcomeQuery {
@@ -168,6 +169,7 @@ impl OutcomeQuery {
             Self::Placed => "SELECT tx_id, tx_system_time, committed FROM xt.placed_attempt_outcomes FOR ALL VALID_TIME WHERE _id = ?",
             Self::Await => "SELECT system_time, committed, error, user_metadata FROM xt.txs FOR ALL VALID_TIME WHERE _id = ?",
             Self::Bounded => "SELECT system_time, committed, error FROM xt.txs FOR ALL VALID_TIME WHERE _id = ?",
+            Self::BySource => "SELECT _id FROM xt.txs FOR ALL VALID_TIME WHERE source_position = ? LIMIT 2",
         }
     }
 }
@@ -215,7 +217,7 @@ pub struct Node {
     pub(crate) runtime: Arc<crate::runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
     placement_slots: Option<Arc<Semaphore>>,
-    outcome_queries: Arc<[std::sync::Mutex<Option<PreparedSql>>; 4]>,
+    outcome_queries: Arc<[std::sync::Mutex<Option<PreparedSql>>; 5]>,
     shared_plans: Arc<rtdb_query::SharedPlans>,
 }
 
@@ -964,6 +966,39 @@ impl Node {
         Ok((result, token))
     }
 
+    async fn await_source_submission(
+        &self, database: &str, source: SourcePosition, identity: &dyn SessionIdentity,
+        placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
+    ) -> Result<TransactionResult> {
+        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+        self.ensure_indexing()?;
+        let db = self.attached_database(database, placement)?;
+        if !matches!(db.await_authority, AwaitAuthority::SourcePosition) { return Err(invalid_token()); }
+        db.replication.progress().await_source(source, cancellation).await?;
+
+        let basis = QueryBasis {
+            snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false,
+            snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone(),
+        };
+        let cut = if placement.is_some() && !self.catalog.is_placed() { CatalogReadCut::Single } else { CatalogReadCut::Current };
+        let context = self.query_context_in_placement(database, &basis, identity, placement, cut, cancellation).await?;
+        let arguments = vec![Value::I64(source.0)];
+        let mut cursor = self.outcome_query(OutcomeQuery::BySource, &context, &arguments)?
+            .execute(context, arguments).await?;
+        let missing = || Anomaly::fault("xtdb/tx-await-source-missing", "The applied source has no exact transaction receipt");
+        let mut outcome = None;
+        while let Some(batch) = cursor.next_batch().await? {
+            let batch = batch.batch();
+            for row in 0..batch.num_rows() {
+                if row != 0 { return Err(missing()); }
+                let id = outcome_id(outcome_cell(batch, 0))?.ok_or_else(missing)?;
+                if outcome.replace(TxId(id)).is_some() { return Err(missing()); }
+            }
+        }
+        let tx_id = outcome.ok_or_else(missing)?;
+        self.await_transaction_result(database, tx_id, None, identity, placement, cancellation).await
+    }
+
     pub async fn await_transaction(&self, database: &str, tx_id: TxId, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<TransactionResult> {
         self.await_transaction_result(database, tx_id, None, identity, None, cancellation).await
     }
@@ -1088,7 +1123,7 @@ impl Node {
         primary.require_writable()?;
         let message = SourceMessage::Protobuf(SourceBody::AttachDatabase(AttachDatabase { db_name: Some(name), config: Some(configuration) }));
         let position = cancellation.run_until_cancelled(primary.replication.submit_source(&message, self.now())).await.ok_or_else(cancelled)??;
-        self.await_transaction("xtdb", TxId(position.0), identity, cancellation).await
+        self.await_source_submission("xtdb", position, identity, None, cancellation).await
     }
     pub async fn detach_database(&self, name: String, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<TransactionResult> {
         self.admit("xtdb", DatabaseAccess::Write, identity, cancellation).await?;
@@ -1096,7 +1131,7 @@ impl Node {
         primary.require_writable()?;
         let message = SourceMessage::Protobuf(SourceBody::DetachDatabase(DetachDatabase { db_name: Some(name) }));
         let position = cancellation.run_until_cancelled(primary.replication.submit_source(&message, self.now())).await.ok_or_else(cancelled)??;
-        self.await_transaction("xtdb", TxId(position.0), identity, cancellation).await
+        self.await_source_submission("xtdb", position, identity, None, cancellation).await
     }
     pub async fn database_or_attach(&self, name: String, configuration: DatabaseConfig) -> Result<Option<Arc<Database>>> {
         self.attach_local_driver(name, configuration, None, None).await
@@ -4722,8 +4757,8 @@ impl SessionService for NativeSessionService {
         let submitted = SubmittedTx { tx_id: TxId(position.0), placed_receipt: None };
         let placement = Arc::downgrade(&attachment);
         let _await = rtdb_plan::ExecutionSample::new(observer, rtdb_plan::ExecutionTimer::TxAwait);
-        let result = self.node.await_transaction_result(
-            database, submitted.tx_id, None, self.identity.as_ref(), Some(&placement), cancellation,
+        let result = self.node.await_source_submission(
+            database, position, self.identity.as_ref(), Some(&placement), cancellation,
         ).await?;
         Ok((submitted, result))
     }
@@ -4737,7 +4772,10 @@ impl SessionService for NativeSessionService {
     async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult> { self.node.await_transaction_result(database, tx_id, None, self.identity.as_ref(), self.placement.as_ref(), cancellation).await }
     async fn await_submission(&self, database: &str, submitted: &SubmittedTx, cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
         let Some(receipt) = &submitted.placed_receipt else {
-            return Ok((self.await_transaction(database, submitted.tx_id, cancellation).await?, None));
+            let result = self.node.await_source_submission(
+                database, SourcePosition(submitted.tx_id.0), self.identity.as_ref(), self.placement.as_ref(), cancellation,
+            ).await?;
+            return Ok((result, None));
         };
         let db = self.node.attached_database(database, self.placement.as_ref())?;
         let authority = db.await_authority.codec().ok_or_else(invalid_token)?;

@@ -844,7 +844,6 @@ impl Session {
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.timezone.to_string(); }
         let ordinary = matches!(&submission, Submission::Ordinary);
-        let reserve_present = matches!(&submission, Submission::PresentReservation);
         if ordinary && let Some((key, sequence)) = &mut self.gateway_key {
             options.user_metadata = Some(crate::node::with_idempotency_key(options.user_metadata.take(), &format!("{}/{sequence}", &**key), self.service.memory())?);
             *sequence += 1;
@@ -862,10 +861,10 @@ impl Session {
         }.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_plan::ExecutionError::Transaction); }
         })?;
-        self.finish_submission(database, submitted, mode, reserve_present, observer, None).await
+        self.finish_submission(database, submitted, mode, observer, None).await
     }
     async fn finish_submission(
-        &mut self, database: String, submitted: SubmittedTx, mode: CommitMode, reserve_present: bool,
+        &mut self, database: String, submitted: SubmittedTx, mode: CommitMode,
         observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>, confirmed: Option<TransactionResult>,
     ) -> Result<CommitResult> {
         let token = if let Some(receipt) = &submitted.placed_receipt {
@@ -889,9 +888,6 @@ impl Session {
                         self.service.await_submission(&database, &submitted, &self.cancellation).await?
                     }
                 };
-                if reserve_present && result.tx_key().tx_id != submitted.tx_id {
-                    return Err(Anomaly::fault("rtdb.node/present-reservation", "The ordered present resolved at a different source position"));
-                }
                 if matches!(result, TransactionResult::Aborted { .. }) { if let Some(observer) = &observer { observer.record_error(rtdb_plan::ExecutionError::Transaction); } }
                 self.set_await_token(Some(applied.unwrap_or(token)))?;
                 self.last_submitted = Some(LastSubmittedTx::Executed(result.clone()));
@@ -971,7 +967,7 @@ impl Session {
             let observer = self.service.execution_observer();
             let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_plan::ExecutionTimer::TxExecute);
             let (submitted, result) = self.service.commit_interactive(&database, transaction, &self.cancellation).await?;
-            return self.finish_submission(database, submitted, CommitMode::Sync, false, observer, Some(result)).await;
+            return self.finish_submission(database, submitted, CommitMode::Sync, observer, Some(result)).await;
         }
         let Phase::Writing { buffer, options } = tx.phase else {
             return if replay.is_some() { Err(replay_operation_count()) } else { Ok(CommitResult::NoTransaction) };

@@ -381,6 +381,12 @@ async fn standalone_interactive_sql_opens_portals_at_execute_and_checks_the_comm
             .batch_execute("INSERT INTO orders (_id, total) VALUES (1, 10), (2, 20)")
             .await
             .unwrap();
+        let receipt = observer.query_one(
+            "SELECT CAST(_id AS BIGINT), CAST(source_position AS BIGINT), committed FROM xt.txs",
+            &[],
+        ).await.unwrap();
+        assert_ne!(receipt.get::<_, i64>(0), receipt.get::<_, i64>(1));
+        assert!(receipt.get::<_, bool>(2));
 
         let tx = client
             .build_transaction()

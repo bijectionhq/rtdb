@@ -570,7 +570,9 @@ entity TableCatalog {
 entity Watchers {
     -- The DURABLE watermarks for one database, plus the external-source resume token where it has one.
     -- Whichever role is live advances them only once a message has been applied.
-    -- Clients await a tx_id to learn a transaction's result; a promotion reads a source position from here to resume from.
+    -- An intake acknowledgement names the source position. The caller waits for that source position, then
+    -- opens its transaction receipt by the source position recorded in the same commit. The receipt names the
+    -- transaction id of the replica's ordering position. A promotion uses the source watermark to resume intake.
     --
     -- A block's covered source position is reported on the ADOPT, by whichever role adopts the block: a node that has not recorded the block claims none of the position it covers, so a caller that flushes a block and then awaits this watermark is told of it once the flush is done.
     --
