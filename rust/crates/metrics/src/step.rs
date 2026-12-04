@@ -1,7 +1,7 @@
 pub(crate) const MILLIS: i64 = 60_000;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Counter { total: f64, current: f64, previous: f64, position: i64 }
+pub struct Counter { total: f64, current: f64, previous: f64, position: i64 }
 impl Counter {
     pub fn new(now: i64) -> Self { Self { total: 0.0, current: 0.0, previous: 0.0, position: now / MILLIS } }
     pub fn add(&mut self, amount: u64) { self.total += amount as f64; self.current += amount as f64; }
@@ -19,7 +19,7 @@ impl Counter {
 
 /// A step counter over a total its owner accumulates elsewhere: each observation adds what the total grew by since the last.
 #[derive(Clone, Copy)]
-pub(crate) struct ObservedCounter { observed: u64, counter: Counter }
+pub struct ObservedCounter { observed: u64, counter: Counter }
 impl ObservedCounter {
     pub fn new(now: i64) -> Self { Self { observed: 0, counter: Counter::new(now) } }
     pub fn observe(&mut self, total: u64) {

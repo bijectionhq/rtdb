@@ -58,6 +58,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(storage): drop seven ObjectStore methods nothing calls` (w5-iface): run `cargo clippy --locked -p rtdb-storage --tests -- -D warnings`; nothing was compiled.
 - `fix(cell): a pool move owes the database's pending sweeps in the successor pool` (w5-custody, D2): not built; run `cargo check --locked -p rtdb-cell --tests` and `cargo test --locked -p rtdb-cell a_pool_move_owes_the_databases_pending_sweeps`.
 - `refactor(db): collection, disposal and erase passes are a Collector over the domain` (w2-db): not built; run `cargo check --locked -p rtdb-db -p rtdb-multi -p rtdb-e2e -p rtdb-flight-sql --tests`, `cargo check --locked -p rtdb-node --features multi --tests`, then `cargo test --locked -p rtdb-db collect`, `cargo test --locked -p rtdb-db dispose` and `cargo test --locked -p rtdb-db erasure`.
+- `refactor(metrics): the registry exposes its meters, its budget and its clock` (cgmove): not built; run `cargo check --locked -p rtdb-metrics --all-features --tests`.
 
 ## Regressions
 

@@ -145,8 +145,8 @@ impl Maximum {
     fn snapshot(&mut self, now_ms: i64) -> i64 { self.rotate(now_ms); self.values[self.current] }
 }
 
-pub(crate) struct Timer { count: i64, total: i64, percentiles: Percentiles<1025, 0>, maximum: Maximum, step: crate::step::Pair<i64> }
-pub(crate) struct Snapshot { pub count: i64, pub total: f64, pub mean: i64, pub maximum: i64, pub percentiles: [f64; 6] }
+pub struct Timer { count: i64, total: i64, percentiles: Percentiles<1025, 0>, maximum: Maximum, step: crate::step::Pair<i64> }
+pub struct Snapshot { pub count: i64, pub total: f64, pub mean: i64, pub maximum: i64, pub percentiles: [f64; 6] }
 impl Timer {
     pub const RETAINED_BYTES: usize = std::mem::size_of::<Self>() + Percentiles::<1025, 0>::BIN_BYTES;
 
@@ -169,8 +169,8 @@ impl Timer {
     }
 }
 
-pub(crate) struct CommitLag { count: i64, total: f64, percentiles: Percentiles<1345, -20>, maximum: Maximum, step: crate::step::Pair<f64> }
-pub(crate) struct SummarySnapshot { pub count: i64, pub total: f64, pub maximum: f64, pub percentiles: [f64; 3] }
+pub struct CommitLag { count: i64, total: f64, percentiles: Percentiles<1345, -20>, maximum: Maximum, step: crate::step::Pair<f64> }
+pub struct SummarySnapshot { pub count: i64, pub total: f64, pub maximum: f64, pub percentiles: [f64; 3] }
 impl CommitLag {
     pub const RETAINED_BYTES: usize = std::mem::size_of::<Self>() + Percentiles::<1345, -20>::BIN_BYTES;
 

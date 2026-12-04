@@ -1,7 +1,7 @@
-mod histogram;
+pub mod histogram;
 mod disk;
 mod trace;
-mod step;
+pub mod step;
 mod processor;
 mod observed;
 pub use observed::{ObservedSeries, ObservedTotals};
@@ -101,6 +101,9 @@ impl Registry {
             sources: Arc::new(Mutex::new(kafka::Sources::default())),
         }))
     }
+    /// The budget every provider registered here charges its rows and registrations to.
+    pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+    pub fn node_id(&self) -> &str { &self.node_id }
     fn tags(&self) -> BTreeMap<String, String> { BTreeMap::from([("node-id".into(), self.node_id.clone())]) }
     /// Runs `record` on `database`'s follower meters, registering them first; a database whose meters cannot be charged goes unmeasured.
     fn replica_meters(&self, database: &str, record: impl FnOnce(&mut ReplicaMeters, i64)) {
@@ -305,8 +308,8 @@ impl CatalogMetrics for Registry {
 fn metric_bytes(metric: &CatalogMetric) -> Result<usize> {
     metric.tags().iter().try_fold(metric.name().len().checked_add(512).ok_or_else(overflow)?, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|bytes| bytes.checked_add(value.len())).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow))
 }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/allocation-overflow", "Metric allocation exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
-fn wall_time_millis() -> i64 { match SystemTime::now().duration_since(UNIX_EPOCH) { Ok(elapsed) => elapsed.as_millis().min(i64::MAX as u128) as i64, Err(error) => -(error.duration().as_millis().min(i64::MAX as u128) as i64) } }
+pub fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/allocation-overflow", "Metric allocation exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+pub fn wall_time_millis() -> i64 { match SystemTime::now().duration_since(UNIX_EPOCH) { Ok(elapsed) => elapsed.as_millis().min(i64::MAX as u128) as i64, Err(error) => -(error.duration().as_millis().min(i64::MAX as u128) as i64) } }
 
 #[cfg(test)]
 mod tests {
