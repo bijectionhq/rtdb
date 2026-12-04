@@ -12,6 +12,7 @@ test-util = ["dep:logkeeper-testkit", "rtdb-types/test-key"]
 
 [dependencies]
 rtdb-metrics.workspace = true
+arrow-array.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true
@@ -41,6 +42,7 @@ rtdb-log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tokio-rustls = "=0.26.6"
 tokio-util.workspace = true
@@ -57,7 +59,6 @@ rtdb-db = { path = ".", features = ["test-util"] }
 keyhome = { workspace = true, features = ["logkeeper"] }
 rtdb-directory.workspace = true
 logkeeper-testkit.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

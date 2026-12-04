@@ -5170,6 +5170,7 @@ dependencies = [
 name = "rtdb-db"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "async-trait",
  "bytes",
  "ciborium",
