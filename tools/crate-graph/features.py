@@ -16,14 +16,12 @@ CONFIGS = [
     ('rtdb-server --features multi', ['-p', 'rtdb-server', '--features', 'multi']),
     ('rtdb-multi (the multi binary)', ['-p', 'rtdb-multi']),
     ('rtdb-node default', ['-p', 'rtdb-node']),
-    ('rtdb-multi --features dst', ['-p', 'rtdb-multi', '--features', 'dst']),
     ('rtdb-flight-sql default', ['-p', 'rtdb-flight-sql']),
 ]
 # (label, base config, config with the feature): what the feature adds.
 DELTAS = [
     ('features over the default workspace build', 'workspace default', 'workspace all features'),
     ('rtdb-server multi', 'rtdb-server default', 'rtdb-server --features multi'),
-    ('rtdb-multi dst', 'rtdb-multi (the multi binary)', 'rtdb-multi --features dst'),
 ]
 
 

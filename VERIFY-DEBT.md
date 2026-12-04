@@ -50,6 +50,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(storage): own retirement record I/O` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-writer --lib tests::reclamation and cargo check --locked -p rtdb-erasure --tests.
 
 - `refactor(storage): own the unrooted publication register` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-storage --lib unrooted and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
+- `fix(crate-graph): distinguish optional gated dependencies in the hygiene report` (codex-edges-zero): the Python usage fixture passed. No Cargo build applies.
 
 - `test(writer): move the in-memory Logkeeper cell to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-testkit -p rtdb-flight-sql -p rtdb-node --tests; cargo test --locked -p rtdb-erasure --test differential; cargo test --locked -p rtdb-writer --lib multi::tests::seated
 - `refactor(log): separate entry framing from transaction masking` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-tx --lib log_entry::tests` and `cargo check --locked -p rtdb-writer --tests`.

@@ -2,7 +2,8 @@
 
 For each declared edge (normal, dev, build) it counts references to the dependency's crate name, `use dep::{..}`
 trees included, split by region: prod, feature-gated (with the features), test, build. Writes OUT/edges.json and
-prints the declared-but-unused, test-only, feature-only and thin normal edges.
+prints the declared-but-unused, test-only, non-optional feature-only and thin normal edges.
+Optional edges used only behind features are listed separately.
 """
 import collections, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,20 +31,25 @@ json.dump(edges, open(os.path.join(out, 'edges.json'), 'w'), indent=1, sort_keys
 normal = {k: e for k, e in edges.items() if e['kind'] == 'normal'}
 def cls(e):
     if e['prod'] + e['build']: return 'used'
-    if e['feature']: return 'feature-only'
+    if e['feature']: return 'optional-feature' if e['optional'] else 'feature-only'
     if e['test']: return 'test-only'
     return 'unused'
 by = collections.defaultdict(list)
 for k, e in normal.items(): by[cls(e)].append(e)
 print(f"internal normal edges: {len(normal)}; used in production {len(by['used'])}, "
-      f"feature-only {len(by['feature-only'])}, test-only {len(by['test-only'])}, unused {len(by['unused'])}")
+      f"feature-only {len(by['feature-only'])}, test-only {len(by['test-only'])}, unused {len(by['unused'])}; "
+      f"optional feature-gated {len(by['optional-feature'])}")
 print("\nUNUSED normal edges (no reference anywhere in the dependent's source):")
 for e in sorted(by['unused'], key=lambda e: (e['src'], e['dst'])): print(f"  {e['src']} -> {e['dst']}{'  (optional)' if e['optional'] else ''}")
 print("\nTEST-ONLY normal edges (belong in [dev-dependencies]):")
 for e in sorted(by['test-only'], key=lambda e: (e['src'], e['dst'])): print(f"  {e['src']} -> {e['dst']}  test_refs={e['test']}  {e['sites'].get('test', [])[:1]}")
-print("\nFEATURE-ONLY normal edges (referenced only under #[cfg(feature)]):")
-for e in sorted(by['feature-only'], key=lambda e: (e['src'], e['dst'])):
-    print(f"  {e['src']} -> {e['dst']}  refs={e['feature']} features={sorted(e['features'])} optional={e['optional']}")
+for kind, title in (
+    ('feature-only', 'FEATURE-ONLY normal edges (make optional and enable through their feature)'),
+    ('optional-feature', 'OPTIONAL feature-gated edges'),
+):
+    print(f"\n{title}:")
+    for e in sorted(by[kind], key=lambda e: (e['src'], e['dst'])):
+        print(f"  {e['src']} -> {e['dst']}  refs={e['feature']} features={sorted(e['features'])}")
 print("\nTHIN production edges (1-3 production references):")
 for e in sorted((e for e in by['used'] if e['prod'] + e['build'] <= 3), key=lambda e: (e['src'], e['dst'])):
     print(f"  {e['src']} -> {e['dst']}  prod={e['prod']} items={[i for i, _ in e['items']][:5]}  {e['sites'].get('prod', [])[:2]}")

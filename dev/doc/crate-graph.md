@@ -482,6 +482,7 @@ Open questions this mapping leaves for Phase 3:
 ## 8. Method and limits
 
 - Edges come from `cargo metadata --no-deps --offline`; a renamed dependency is matched by its alias.
+- The `usage.txt` feature-only count covers non-optional declarations, with optional feature-gated edges listed separately.
 - A reference is any `alias::` path, `use alias;`, `use alias as`, or `extern crate alias` in code with comments and string contents blanked.
   Macro-generated paths and `#[path]` modules inside inline modules are not seen; neither occurred on an edge reported unused.
 - Regions come from `#[cfg]` on `mod` declarations, items and `#![cfg]`; anything under `not(..)` counts as production, `all(test, ..)` as test, and `any(test, feature = "x")` as feature.

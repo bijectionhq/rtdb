@@ -18,6 +18,7 @@ mkdir -p "$out"
 py() { PYTHONDONTWRITEBYTECODE=1 python3 -I "$@"; }
 
 if ((self_test)); then
+  py "$here/tools/test_usage.py"
   py "$here/tools/test_deadmods.py"
   py "$here/tools/test_deaditems.py"
   py "$here/tools/test_persisted.py"
