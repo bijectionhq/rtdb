@@ -11,6 +11,7 @@
 | P6 adapter erase receipts | `db/src/multi/adapter_erase.rs` `erase_rows`, `never_committed`, `committed_since`, and `db/src/domain/erase_progress.rs` `record_attempt` | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
 | P10 same-head read admission | `node/src/multi_serving.rs` `MultiServing::admit_read` | `shells/view-cache.json` `read admission selects the cut and checks erasure on the same head` |
 | P12 serving role dispatch | `node/src/{multi_serving.rs,serving.rs,serving/default.rs,database.rs}` and Flight's `v1` request paths | `shells/view-cache.json`, `shells/change-feed.json`, and the existing no-trim rule in `shells/default-writer.json` |
+| P14 bounded replay and confined residence | `db/src/{replay.rs,domain.rs,multi.rs}` and `node/src/multi_serving.rs` `mirrored_head` | `shells/multi-replay.json`, `shells/view-cache.json`, and the P10 same-head rule |
 
 P1's trigger uses `CustodyIndex::may_hold` for both an index listing the group and `Any`, with P2 covering index membership.
 Its witness uses explicit output listings, with `Any` left to the plan-position check as `DecideRevokedInput` specifies.
@@ -45,3 +46,6 @@ The structural controls substitute another head and remove the check.
 
 P12 binds the role accessors, their refusal paths, and the head passed from the Multi and native feed implementations.
 The structural controls substitute another feed head, remove a writable attachment's writer role, and allow protected delivery without authority.
+
+P14 binds the retained-frame upper bound and position check before decoding, both mirror fallback conditions, and the path from the discovered family to the confined store and its buffer pool.
+It reuses the P10 controls for the same-head masking check.

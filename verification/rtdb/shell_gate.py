@@ -107,6 +107,35 @@ class ShellTests(unittest.TestCase):
             refusal, ("Ok(())",),
         )
 
+    def test_retained_replay_rejects_decoding_past_the_selected_end(self):
+        bounded = "            for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {"
+        self.check_rejected_replacements(
+            "multi-replay", "open bounds each retained frame by the selected end before decoding it",
+            bounded, (bounded.replace(".take_while(|(lsn, _)| *lsn <= end)", ""),),
+        )
+
+    def test_mirror_rejects_ignoring_either_source_of_drift(self):
+        journal = "!live.agrees_through(mirrored.committed_head)?"
+        ledger = "!mirrored.ledgers_unchanged().await?"
+        self.check_rejected_replacements(
+            "view-cache", "a mirrored head takes the confirmed path if the journal cannot agree through it",
+            f"if {journal} || {ledger} {{", (f"if {journal} {{", f"if {ledger} {{"),
+        )
+
+    def test_residence_rejects_sealing_outside_the_discovered_lineage(self):
+        confinement = "units: self.units.clone().confined_to(rtdb_types::kernel::LineageId(founder.into_bytes())),"
+        self.check_rejected_replacements(
+            "view-cache", "the domain opens a residence under its discovered fork family",
+            confinement, (confinement.replace("founder", "db_id"),),
+        )
+
+    def test_residence_rejects_a_buffer_pool_over_another_store(self):
+        pool = "let buffers = Arc::new(rtdb_storage::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));"
+        self.check_rejected_replacements(
+            "view-cache", "the residence makes its buffer pool from its confined unit store",
+            pool, (pool.replace("Arc::clone(&store)", "Arc::clone(&options.domain_storage.store)"),),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
