@@ -473,7 +473,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Catalog retirement fixtures after the table-drop cutover
 
-- status: written
+- status: written 3ce724d22e
 - claimed: codex-rtdb 2026-12-04T17:38:58+01:00
 - proof: The catalog replay types have no retirement event, and losing a live name in the replay suffix now requires an applied publication.
   The fixture installs retirement metadata at its original positions, and its receipt assertion restores a checkpoint carrying that metadata after the physical publication.
