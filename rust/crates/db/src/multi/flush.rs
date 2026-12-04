@@ -651,13 +651,12 @@ impl FlushWriter<'_> {
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
     pub(super) async fn drop_covered_segments(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        if self.database.keeps_segments() { return Ok(()); }
         let Some(coverage) = super::roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
             return Ok(());
         };
         self.database.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        self.database.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_log::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.database.writes().mutation_failed(error) })?;
+        self.database.db_log.drop_covered(&coverage, self.database.drop_limit()).await.map_err(|error| if matches!(error, rtdb_log::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.database.writes().mutation_failed(error) })?;
         self.database.refresh().await
     }
 

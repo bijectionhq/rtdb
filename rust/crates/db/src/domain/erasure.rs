@@ -366,6 +366,9 @@ pub enum ErasureIncident {
     /// The disposal of the dropped `database` is still unfinished within [`DEADLINE_MARGIN`] of `unreadable_by`, its
     /// drop's legal deadline, or with that deadline unread (`None`).
     DropUnreadableLate { database: Uuid, unreadable_by: Option<Timestamp> },
+    /// A suspended `database` has still not read its segment ending at `end`, so has not dropped it, within
+    /// [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
+    SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -438,6 +441,11 @@ impl ErasureIncident {
                 tracing::error!(metric = erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, %database, unreadable_by = ?unreadable_by.map(|at| at.0),
                     "A dropped database's disposal is unfinished within the margin of the drop's legal deadline");
             }
+            Self::SuspendedSegmentUnread { database, end, erase_by } => {
+                erasure_incidents::record_suspended_segment_unread();
+                tracing::error!(metric = erasure_incidents::SUSPENDED_SEGMENT_UNREAD_TOTAL, %database, end, erase_by = erase_by.0,
+                    "A suspended database's segment is still unread, so undropped, within the margin of an open erase's deadline");
+            }
         }
     }
 
@@ -469,6 +477,15 @@ pub(super) async fn within_margin(storage: &super::DomainStorage, erase_by: Time
         Some(witnesses) => witnesses.bounded_time().await.map_or(true, |now| now.upper >= paging_from),
         None => true,
     }
+}
+
+/// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
+/// unread and so undropped, waits within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds
+/// open: its drop, which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
+pub async fn raise_if_suspended_segment_late(storage: &super::DomainStorage, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
+    if !within_margin(storage, erase_by).await { return false; }
+    ErasureIncident::SuspendedSegmentUnread { database, end, erase_by }.raise();
+    true
 }
 
 impl Collector {

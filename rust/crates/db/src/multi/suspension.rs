@@ -59,24 +59,118 @@ fn suspended(admission: &WriterAdmission) -> Anomaly {
     }
 }
 
+/// The segment a suspended writer rolled past and has not read yet: the head its reading starts after, and the
+/// segment's end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnreadSegment {
+    pub from: u64,
+    pub end: u64,
+}
+
+/// What a suspended writer's reading of its records found ([`WriteView::read_suspended`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegmentReading {
+    /// Every record in `(from, end]` is erasure; its segments drop once a root covers them.
+    Erasure { from: u64, end: u64 },
+    /// The record at `position` is not erasure, an incident raised; its segments still drop once a root covers them.
+    NonErase { from: u64, end: u64, position: u64 },
+    /// The reading failed: the segment stays until a later one succeeds. `erase_by` is the earliest deadline of the
+    /// erases the database holds open, which its drop serves ([`crate::raise_if_suspended_segment_late`]).
+    Unread { from: u64, end: u64, erase_by: Option<rtdb_types::Timestamp> },
+}
+
+impl SegmentReading {
+    pub fn end(&self) -> u64 {
+        match self {
+            Self::Erasure { end, .. } | Self::NonErase { end, .. } | Self::Unread { end, .. } => *end,
+        }
+    }
+}
+
 impl MultiDatabase {
-    /// Whether this writer keeps every segment it wrote rather than drop those a root covers: while suspended, until its
-    /// park reads their records ([`WriteView::erasures_only_since`]).
-    pub(super) fn keeps_segments(&self) -> bool {
-        matches!(self.seat_state.admission, WriterAdmission::Suspended { .. }) && !self.seat_state.seating.parking()
+    /// The end of the newest segment this writer may drop once a root covers it: under a decided suspension, the head
+    /// through which its segments were read ([`WriteView::release_segments`]), and at least the end below its log's floor,
+    /// which a park or an earlier reading already read before it dropped it; any end otherwise.
+    pub(super) fn drop_limit(&self) -> Lsn {
+        match self.seat_state.admission {
+            WriterAdmission::Suspended { fence: Some(_), .. } => {
+                Lsn(self.seat_state.segments_read.max(self.state().log_floor.0.saturating_sub(1)))
+            }
+            WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => Lsn(u64::MAX),
+        }
+    }
+}
+
+impl SeatLifecycle<'_> {
+    /// Lets the segments ending at or below `through` drop once a root covers them: their records were read.
+    pub fn release_segments(&mut self, through: u64) {
+        self.database.seat_state.segments_read = self.database.seat_state.segments_read.max(through);
     }
 }
 
 impl WriteView<'_> {
-    /// The head through which every record this writer's log holds in `(after, head]` commits nothing but erasure; `None`
-    /// where the log no longer holds one of them. Refuses [`SUSPENSION_NON_ERASE_RECORD`] at the first record that
-    /// commits more, and raises its incident.
+    /// Under a decided suspension, reads the records past the head through which this writer read its segments: through
+    /// the end of the newest segment it rolled past (`None` with none unread), or through its head. A reading releases
+    /// nothing: the caller records it, then releases the segments it read ([`SeatLifecycle::release_segments`]).
+    /// `None` under no decided suspension.
+    pub async fn read_suspended(&self, to: ReadTo) -> Result<Option<SegmentReading>> {
+        let from = match self.database.seat_state.admission {
+            WriterAdmission::Suspended { fence: Some(_), .. } => self.database.drop_limit().0,
+            WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => return Ok(None),
+        };
+        let end = match to {
+            ReadTo::Rolled => match self.unread_segment() {
+                Some(unread) => unread.end,
+                None => return Ok(None),
+            },
+            ReadTo::Head => self.database.state().coordinates.position(self.database.state().head)?.max(from),
+        };
+        Ok(Some(match self.erasures_only_between(from, end).await {
+            Ok(Some(through)) if through >= end => SegmentReading::Erasure { from, end },
+            Err(error) if error.code == SUSPENSION_NON_ERASE_RECORD => {
+                let position = error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(end);
+                SegmentReading::NonErase { from, end, position }
+            }
+            Ok(_) | Err(_) => SegmentReading::Unread { from, end, erase_by: self.database.head().meta.erasure().earliest_erase_by(u64::MAX) },
+        }))
+    }
+}
+
+/// How far [`WriteView::read_suspended`] reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadTo {
+    /// Through the end of the newest segment the writer rolled past: at each segment end, and each writer tick after.
+    Rolled,
+    /// Through the head: a park's reading of its tail.
+    Head,
+}
+
+impl WriteView<'_> {
+    /// Under a decided suspension, the newest segment this writer rolled past whose records it has not read; `None` with
+    /// none, or under no such suspension.
+    pub fn unread_segment(&self) -> Option<UnreadSegment> {
+        let from = self.database.drop_limit().0;
+        let seat = self.database.db_log.seat()?;
+        if seat.stand().tail.is_empty() { return None; }
+        let end = seat.segment().genesis.base.0.saturating_sub(1);
+        (from < end).then_some(UnreadSegment { from, end })
+    }
+
+    /// [`Self::erasures_only_between`] through the head.
     pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
+        let head = self.database.state().coordinates.position(self.database.state().head)?;
+        self.erasures_only_between(after, head).await
+    }
+
+    /// The head, at most `through`, through which every record this writer's log holds in `(after, through]` commits
+    /// nothing but erasure; `None` where the log no longer holds one of them. Refuses [`SUSPENSION_NON_ERASE_RECORD`] at
+    /// the first record that commits more, and raises its incident.
+    pub async fn erasures_only_between(&self, after: u64, through: u64) -> Result<Option<u64>> {
         let state = self.database.state();
-        let (head, floor) = (state.head, state.log_floor);
-        let through = state.coordinates.position(head)?;
+        let (head, floor) = (state.head.min(state.coordinates.lsn(through)?), state.log_floor);
+        let read = state.coordinates.position(head)?;
         let mut at = Lsn(after.saturating_add(1));
-        if at > head { return Ok(Some(through.max(after))); }
+        if at > head { return Ok(Some(read.max(after))); }
         if at < floor { return Ok(None); }
         while at <= head {
             let page = self.database.db_log.read(at).await.map_err(rtdb_log::db_log::db_log_error)?;
@@ -97,7 +191,7 @@ impl WriteView<'_> {
             }
             if at == before { return Ok(None); }
         }
-        Ok(Some(through))
+        Ok(Some(read))
     }
 }
 

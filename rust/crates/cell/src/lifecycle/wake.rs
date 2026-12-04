@@ -97,6 +97,7 @@ impl CellLifecycle {
 
     async fn resealing<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
         let Some(writer) = self.writer(db) else { return Ok(false) };
+        self.read_rolled_or_warn(db, &*writer).await;
         match decide::reseal(writer.needs_reseal(), writer.withdrawn()) {
             Reseal::Keep => return Ok(false),
             Reseal::Drop => {
@@ -109,7 +110,10 @@ impl CellLifecycle {
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
         match writer.roll().await? {
-            Roll::InPlace(_) => return Ok(true),
+            Roll::InPlace(_) => {
+                self.read_rolled_or_warn(db, &*writer).await;
+                return Ok(true);
+            }
             Roll::NotDue => return Ok(false),
             Roll::Lost => {
                 self.drop_writer(db).await;
@@ -127,5 +131,12 @@ impl CellLifecycle {
         let (version, writer) = self.storage.reseal_writer(db, withdrawn, admission).await?;
         self.adopt_writer(db, version, writer).await?;
         Ok(true)
+    }
+
+    /// [`Self::read_rolled`]; a failure leaves the segment unread until the next tick reads it.
+    async fn read_rolled_or_warn(&self, db: Db, writer: &dyn crate::seam::Writer) {
+        if let Err(error) = self.read_rolled(db, writer).await {
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended writer's rolled segment was not read");
+        }
     }
 }

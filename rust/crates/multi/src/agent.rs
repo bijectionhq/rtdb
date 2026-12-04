@@ -1246,8 +1246,22 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn erasures_only_since(&self, after: u64) -> Fut<'_, Option<u64>> {
-        Box::pin(async move { self.serving.database().lock().await.write_view().erasures_only_since(after).await })
+    fn read_suspended(&self, to: rtdb_db::ReadTo) -> Fut<'_, Option<rtdb_db::SegmentReading>> {
+        Box::pin(async move {
+            let reading = self.serving.database().lock().await.write_view().read_suspended(to).await?;
+            if let Some(rtdb_db::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
+                let agent = self.agent()?;
+                rtdb_db::raise_if_suspended_segment_late(agent.databases.storage(), self.db_id.0, end, erase_by).await;
+            }
+            Ok(reading)
+        })
+    }
+
+    fn release_segments(&self, through: u64) -> Fut<'_, ()> {
+        Box::pin(async move {
+            self.serving.database().lock().await.seat_lifecycle().release_segments(through);
+            Ok(())
+        })
     }
 
     fn settled_head(&self) -> Fut<'_, Option<SettledHead>> {

@@ -18,6 +18,12 @@ fn unsealed() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/suspension-unsealed", "The park kept no exact seal of its head; retry")
 }
 
+/// The resume's refusal of a suspension whose record at `position` a reading found not to be erasure.
+fn non_erase(name: &str, position: u64) -> Anomaly {
+    Anomaly::fault(rtdb_db::SUSPENSION_NON_ERASE_RECORD, format!("{name}: the record at {position} past the suspension's fence is not erasure"))
+        .with_context("position", position.into())
+}
+
 fn refused(refusal: SuspensionRefusal) -> Result<(Outcome, Option<SuspensionAnswer>)> {
     Ok((Outcome::Done, Some(SuspensionAnswer::Refused { refusal })))
 }
@@ -96,13 +102,13 @@ impl CellLifecycle {
     /// `rtdb.adapter.v1.resume` on this node: clears the suspension of the database `name` binds under `writer_epoch`
     /// and admits a writer epoch above every one it ran under.
     ///
-    /// It parks the database, waking it under the suspension first if it is parked, so the resumed head is exact, and the
-    /// park itself reads every record from the register's verified head to that one. It moves the register to `Resuming`
-    /// only once every record from the fence to the parked head was read and is erasure, applying its own park's reading
-    /// where that park could not record it, and retires every epoch through the parked head's version. A record that is
-    /// not erasure refuses [`rtdb_db::SUSPENSION_NON_ERASE_RECORD`] with its position, and a reading that failed refuses
-    /// the retryable [`super::SUSPENSION_UNREAD`]: either way the suspension stands. It then wakes the database here, and
-    /// records `Resumed` with the epoch that wake installed.
+    /// It parks the database, waking it under the suspension first if it is parked, so the resumed head is exact; the
+    /// park reads the tail its writer has not read, as every suspended park does. It reads nothing more itself: it moves
+    /// the register to `Resuming` only once the verified head is the parked one, applying its own park's reading where
+    /// that park could not record it, and retires every epoch through the parked head's version. A record any reading
+    /// found not to be erasure refuses [`rtdb_db::SUSPENSION_NON_ERASE_RECORD`] with its position, and a tail the park
+    /// could not read refuses the retryable [`super::SUSPENSION_UNREAD`]: either way the suspension stands. It then wakes
+    /// the database here, and records `Resumed` with the epoch that wake installed.
     pub async fn resume(&self, name: &str, writer_epoch: u64, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
@@ -120,6 +126,7 @@ impl CellLifecycle {
             ResumeStep::Retired => return refused(SuspensionRefusal::Retired),
             ResumeStep::Nothing => return refused(SuspensionRefusal::Nothing),
             ResumeStep::Busy => return Err(busy()),
+            ResumeStep::NonErase { position } => return Err(non_erase(name, position)),
             ResumeStep::Install(_) => current.ok_or_else(busy)?,
             ResumeStep::Clear { suspension, .. } => {
                 let parked = match self.park_here(db).await? {
@@ -131,6 +138,7 @@ impl CellLifecycle {
                 let observed = self.registers.suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
                 let has_sealed = sealed.is_some();
                 let read = match (&observed.value, parked.verified_from) {
+                    (SuspensionRecord::Suspended { non_erase_at: Some(position), .. }, _) => return Err(non_erase(name, *position)),
                     (SuspensionRecord::Suspended { verified_through, .. }, _) if *verified_through == resumed.position => observed.value.clone(),
                     (_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, super::SUSPENSION_UNREAD, format!(

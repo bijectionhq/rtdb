@@ -56,7 +56,14 @@ pub struct Resume {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SuspensionRecord {
     Suspending { scope: ServingScope, retry_key: Vec<u8>, retired_through: u64 },
-    Suspended { suspension: Suspension, verified_through: u64, retired_through: u64 },
+    /// `non_erase_at` is the first record past the fence a reading found not to be erasure, which no resume clears.
+    Suspended {
+        suspension: Suspension,
+        verified_through: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        non_erase_at: Option<u64>,
+        retired_through: u64,
+    },
     Resuming { resume: Resume, retired_through: u64 },
     Resumed { resume: Resume, successor_epoch: u64, retired_through: u64 },
 }
@@ -100,6 +107,8 @@ pub enum SuspendStep {
 pub enum ResumeStep {
     /// Park the database, check every record since `verified_through` was read, and clear the suspension.
     Clear { suspension: Suspension, verified_through: u64 },
+    /// A reading found the record at `position` past the fence not to be erasure: the suspension stands.
+    NonErase { position: u64 },
     /// This resume cleared the suspension: install the successor epoch and record it.
     Install(Resume),
     /// This resume is decided: answer it.
@@ -152,7 +161,10 @@ impl SuspensionRecord {
     pub fn resume_step(current: Option<&SuspensionRecord>, scope: ServingScope, retry_key: &[u8]) -> ResumeStep {
         let retired_through = current.map_or(0, SuspensionRecord::retired_through);
         match current {
-            Some(Self::Suspended { suspension, verified_through, .. }) if suspension.scope == scope => {
+            Some(Self::Suspended { suspension, non_erase_at: Some(position), .. }) if suspension.scope == scope => {
+                ResumeStep::NonErase { position: *position }
+            }
+            Some(Self::Suspended { suspension, verified_through, non_erase_at: None, .. }) if suspension.scope == scope => {
                 ResumeStep::Clear { suspension: suspension.clone(), verified_through: *verified_through }
             }
             Some(Self::Suspended { suspension, .. }) => ResumeStep::Suspended { scope: suspension.scope, fence: Some(suspension.fence) },
@@ -175,18 +187,33 @@ impl SuspensionRecord {
         match self {
             Self::Suspending { scope, retry_key, retired_through } if *scope == suspension.scope && *retry_key == suspension.retry_key => {
                 let verified_through = suspension.fence.position;
-                Some(Self::Suspended { suspension, verified_through, retired_through: *retired_through })
+                Some(Self::Suspended { suspension, verified_through, non_erase_at: None, retired_through: *retired_through })
             }
             _ => None,
         }
     }
 
-    /// `Suspended → Suspended` with every record through `through` read and found to commit nothing but erases, by a park
-    /// that opened at `from`, the head the last one verified; `None` from any other state, or a park that opened elsewhere.
+    /// `Suspended → Suspended` with every record through `through` read and found to commit nothing but erases, by a
+    /// reading from `from`, the head the last one verified; `None` from any other state, a reading from elsewhere, or past
+    /// a record found not to be erasure.
     pub fn verified(&self, from: u64, through: u64) -> Option<SuspensionRecord> {
         match self {
-            Self::Suspended { suspension, verified_through, retired_through } if *verified_through == from && through >= from => {
-                Some(Self::Suspended { suspension: suspension.clone(), verified_through: through, retired_through: *retired_through })
+            Self::Suspended { suspension, verified_through, non_erase_at: None, retired_through } if *verified_through == from && through >= from => {
+                Some(Self::Suspended { suspension: suspension.clone(), verified_through: through, non_erase_at: None, retired_through: *retired_through })
+            }
+            _ => None,
+        }
+    }
+
+    /// `Suspended → Suspended` recording the record at `position`, past the fence, which a reading found not to be
+    /// erasure: the earliest such stands, and `verified_through` never moves past it.
+    pub fn non_erase(&self, position: u64) -> Option<SuspensionRecord> {
+        match self {
+            Self::Suspended { suspension, verified_through, non_erase_at, retired_through } if position > suspension.fence.position => {
+                Some(Self::Suspended {
+                    suspension: suspension.clone(), verified_through: *verified_through,
+                    non_erase_at: Some(non_erase_at.map_or(position, |at| at.min(position))), retired_through: *retired_through,
+                })
             }
             _ => None,
         }
@@ -197,7 +224,7 @@ impl SuspensionRecord {
     /// suspended one.
     pub fn resuming(&self, resume: Resume, retired_through: u64) -> Option<SuspensionRecord> {
         match self {
-            Self::Suspended { suspension, verified_through, retired_through: before }
+            Self::Suspended { suspension, verified_through, non_erase_at: None, retired_through: before }
                 if *suspension == resume.suspension && *verified_through == resume.resumed.position
                     && retired_through >= suspension.scope.writer_epoch && retired_through >= *before =>
             {
@@ -280,6 +307,19 @@ mod tests {
     }
 
     #[test]
+    fn a_record_past_the_fence_found_not_to_be_erasure_holds_the_verified_head_and_refuses_every_resume() {
+        let suspending = SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 0 };
+        let suspended = suspending.suspended(suspension(4, 9, 7)).unwrap().verified(7, 12).unwrap();
+        assert_eq!(suspended.non_erase(7), None, "the fence itself precedes the suspension");
+        let found = suspended.non_erase(15).unwrap();
+        let found = found.non_erase(20).unwrap();
+        assert!(matches!(found, SuspensionRecord::Suspended { verified_through: 12, non_erase_at: Some(15), .. }), "the earliest stands");
+        assert_eq!(found.verified(12, 30), None, "no reading moves the verified head past it");
+        assert_eq!(SuspensionRecord::resume_step(Some(&found), scope(4), &[8; 16]), ResumeStep::NonErase { position: 15 });
+        assert_eq!(found.resuming(resume(suspension(4, 9, 7), 12), 6), None);
+    }
+
+    #[test]
     fn a_retried_suspend_or_resume_answers_its_own_decision_and_any_other_is_refused() {
         let suspending = SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 0 };
         assert_eq!(SuspensionRecord::suspend_step(None, scope(4), &[9; 16]), SuspendStep::Decide { retired_through: 0 });
@@ -307,7 +347,7 @@ mod tests {
 
     #[test]
     fn a_suspension_record_round_trips_and_another_register_format_is_refused() {
-        let suspended = SuspensionRecord::Suspended { suspension: suspension(4, 9, 7), verified_through: 7, retired_through: 2 };
+        let suspended = SuspensionRecord::Suspended { suspension: suspension(4, 9, 7), verified_through: 7, non_erase_at: Some(9), retired_through: 2 };
         for record in [
             SuspensionRecord::Suspending { scope: scope(4), retry_key: vec![9; 16], retired_through: 2 },
             suspended.clone(),

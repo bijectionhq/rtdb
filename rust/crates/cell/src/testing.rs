@@ -78,10 +78,29 @@ struct FakeWriter {
     writer: KeyDigest,
     /// Set while every park fails, as one whose node stops between its source bind and its park.
     refuse_park: Arc<AtomicBool>,
-    /// Set while a park's read of the writer's records finds one that commits more than an erase.
-    breach: Arc<AtomicBool>,
-    /// Set while a park's read of the writer's records fails.
-    scan_unavailable: Arc<AtomicBool>,
+    /// What the writer admits, as the wake read the suspension register.
+    admission: WriterAdmission,
+    /// The ends of the segments this writer rolled past in place, oldest first.
+    rolled: Mutex<Vec<u64>>,
+    /// The suspension double the storage double shares: the planted record, the failing reading, and what was read.
+    suspended: Arc<SuspendedReads>,
+}
+
+/// What a suspended writer's readings find, shared by the storage double with its writers.
+#[derive(Default)]
+pub struct SuspendedReads {
+    /// The position of a record that is not erasure, planted for a reading to find.
+    pub non_erase_at: Mutex<Option<u64>>,
+    /// Set while every reading fails.
+    pub unavailable: AtomicBool,
+    /// Set while a failed reading's segment waits within the margin of an open erase's deadline.
+    pub within_margin: AtomicBool,
+    /// The incidents raised for a failed reading within the margin.
+    pub late_incidents: std::sync::atomic::AtomicU64,
+    /// Each database's head through which its segments were read: what may drop.
+    pub read_through: Mutex<HashMap<Db, u64>>,
+    /// The ends of every reading, in order, by database.
+    pub readings: Mutex<HashMap<Db, Vec<rtdb_db::SegmentReading>>>,
 }
 
 /// A source the writer double bound: what the database's fold would hold.
@@ -260,6 +279,7 @@ impl Writer for FakeWriter {
                     *held = Some(fresh);
                     let head = self.log.head().await.map_err(log_error)?;
                     let end = Lsn(fresh_segment.genesis.base.0.saturating_sub(1));
+                    self.rolled.lock().push(end.0);
                     *self.seated.lock() = (fresh_segment, head.version);
                     Ok(Roll::InPlace(end))
                 }
@@ -358,20 +378,40 @@ impl Writer for FakeWriter {
     fn witness_beacon_due(&self, _beta: Duration) -> bool { false }
     fn witness_beacon(&self) -> Fut<'_, ()> { ok(()) }
     fn close(&self) -> Fut<'_, ()> { ok(()) }
-    /// The writer's committed end, read from its keepers: every record the double appends is erasure, but where `breach`
-    /// plants one that is not, or `scan_unavailable` makes the read fail.
-    fn erasures_only_since(&self, after: u64) -> Fut<'_, Option<u64>> {
+    /// As storage reads: every record the double appends is erasure, but the one `non_erase_at` plants, and a reading
+    /// fails while `unavailable` is set.
+    fn read_suspended(&self, to: rtdb_db::ReadTo) -> Fut<'_, Option<rtdb_db::SegmentReading>> {
+        use rtdb_db::SegmentReading;
         Box::pin(async move {
-            if self.scan_unavailable.load(Ordering::SeqCst) {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/log-unavailable", "The keepers did not answer the scan"));
-            }
-            if self.breach.load(Ordering::SeqCst) {
-                return Err(Anomaly::fault("rtdb.multi/suspension-non-erase-record", format!("The record at {} commits more than erasure", after + 1))
-                    .with_context("position", (after + 1).into()));
-            }
-            let committed = self.log.reads.query(&self.segment()).await.map_err(log_error)?.commit.0;
-            Ok(Some(committed.max(after)))
+            if !matches!(self.admission, WriterAdmission::Suspended { fence: Some(_), .. }) { return Ok(None) }
+            let from = self.suspended.read_through.lock().get(&self.db).copied().unwrap_or(0);
+            let end = match to {
+                rtdb_db::ReadTo::Rolled => match self.rolled.lock().last().copied().filter(|end| *end > from) {
+                    Some(end) => end,
+                    None => return Ok(None),
+                },
+                rtdb_db::ReadTo::Head => self.log.reads.query(&self.segment()).await.map_err(log_error)?.commit.0.max(from),
+            };
+            let planted = self.suspended.non_erase_at.lock().filter(|at| (from + 1..=end).contains(at));
+            let reading = match planted {
+                _ if self.suspended.unavailable.load(Ordering::SeqCst) => {
+                    if self.suspended.within_margin.load(Ordering::SeqCst) {
+                        self.suspended.late_incidents.fetch_add(1, Ordering::SeqCst);
+                    }
+                    SegmentReading::Unread { from, end, erase_by: Some(rtdb_types::Timestamp(0)) }
+                }
+                Some(position) => SegmentReading::NonErase { from, end, position },
+                None => SegmentReading::Erasure { from, end },
+            };
+            self.suspended.readings.lock().entry(self.db).or_default().push(reading);
+            Ok(Some(reading))
         })
+    }
+    fn release_segments(&self, through: u64) -> Fut<'_, ()> {
+        let mut read = self.suspended.read_through.lock();
+        let entry = read.entry(self.db).or_default();
+        *entry = (*entry).max(through);
+        ok(())
     }
     /// The seal of the batch holding the end its park recovered, from the capability while it holds it, else from the
     /// keepers.
@@ -424,10 +464,8 @@ pub struct FakeStorage {
     pub source_fold: Arc<Mutex<SourceFold>>,
     /// Set while every writer's park fails.
     pub refuse_park: Arc<AtomicBool>,
-    /// Set while every suspended park finds a record that commits more than an erase.
-    pub breach: Arc<AtomicBool>,
-    /// Set while every suspended park's read of its writer's records fails.
-    pub scan_unavailable: Arc<AtomicBool>,
+    /// What every suspended writer's readings find.
+    pub suspended: Arc<SuspendedReads>,
     /// What the writer each database last opened admits, as the wake read its suspension register.
     pub admissions: Mutex<HashMap<Db, WriterAdmission>>,
 }
@@ -442,8 +480,9 @@ impl FakeStorage {
             window: Arc::clone(&self.window), born: Arc::clone(&self.born),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots),
-            source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park), breach: Arc::clone(&self.breach),
-            scan_unavailable: Arc::clone(&self.scan_unavailable),
+            source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park),
+            admission: self.admissions.lock().get(&db).copied().unwrap_or(WriterAdmission::Serving { retired_through: 0 }),
+            rolled: Mutex::default(), suspended: Arc::clone(&self.suspended),
             writer: match &won.value { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })
     }

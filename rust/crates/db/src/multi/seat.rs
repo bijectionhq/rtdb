@@ -239,6 +239,9 @@ pub(super) struct SeatState {
     pub(super) assigned_follower: std::sync::Weak<()>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: rtdb_directory::registers::suspension::WriterAdmission,
+    /// Under a decided suspension, the head through which this writer read its rolled segments: none ending above it
+    /// drops ([`MultiDatabase::drop_limit`](super::MultiDatabase)).
+    pub(super) segments_read: u64,
 }
 
 impl SeatState {
@@ -246,6 +249,7 @@ impl SeatState {
         Self {
             epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
             admission: rtdb_directory::registers::suspension::WriterAdmission::Serving { retired_through: 0 },
+            segments_read: 0,
         }
     }
 }

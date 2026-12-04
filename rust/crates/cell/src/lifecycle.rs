@@ -23,9 +23,9 @@ use rtdb_directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
 use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::route::Tier;
-use rtdb_directory::registers::suspension::{SuspensionRecord, WriterAdmission};
+use rtdb_directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
-use rtdb_db::WriterSeal;
+use rtdb_db::{ReadTo, SegmentReading, WriterSeal};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -60,7 +60,7 @@ struct ParkedAt {
     verified_from: Option<u64>,
 }
 
-/// A suspended writer's park, or a resume, could not read every record past the suspension's verified head: retryable.
+/// A suspended writer's park could not read every record past the head through which it read its segments: retryable.
 pub const SUSPENSION_UNREAD: &str = "rtdb.multi/suspension-unread";
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
@@ -320,31 +320,29 @@ impl CellLifecycle {
 
     /// [`Self::park_locked`], answering what the suspension register needs of the park as well: the exact seal of the
     /// parked head's cut and its frame digest, read before the segment is dropped. A park of a writer opened under a
-    /// decided suspension reads every record the writer's log holds since the head the last park verified: once before
-    /// the park drops the segments it rolled, and once more for what the park itself appended. It moves the register's
-    /// verified head to the parked one only when each is erasure, and is refused otherwise, before its seal, so no record
-    /// past the fence is ever dropped unread ([`Self::read_suspended`]).
+    /// decided suspension reads its tail, every record past the head through which the writer read its segments: once
+    /// before the park drops the segments it rolled, and once more for what the park itself appended, recording each
+    /// reading on the register ([`Self::record_reading`]). A failed reading stops the park before it drops anything.
     async fn park_settled(&self, db: Db) -> Result<ParkedAt> {
         let Some(writer) = self.writer(db) else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
         };
         // The segment this park leaves behind: the one the `Hot{me}` head names as the park begins.
         let segment = self.db_log(db).head().await.ok().and_then(|read| decide::parked_segment(&read.value, self.options.me));
-        let suspension = self.registers.suspensions().suspension(&self.options.cell, db).await?;
-        let verify_from = match suspension.as_ref().map(|record| &record.value) {
-            Some(SuspensionRecord::Suspended { verified_through, .. }) => Some(*verified_through),
-            _ => None,
-        };
-        let read_before = match verify_from {
-            Some(from) => Some(self.read_suspended(db, &*writer, from).await?),
-            None => None,
-        };
+        let before = self.read_tail(db, &*writer).await?;
+        if let Some(reading) = &before {
+            if !self.record_reading(db, reading).await {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, SUSPENSION_UNREAD,
+                    format!("{db}: its suspension register moved under a park's reading; retry")));
+            }
+            writer.release_segments(reading.end()).await?;
+        }
         let parked = async {
             let due = writer.park_cold().await?;
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
             arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
-            let verified = match read_before {
-                Some(read) => Some(self.read_suspended(db, &*writer, read).await?),
+            let after = match before {
+                Some(_) => self.read_tail(db, &*writer).await?,
                 None => None,
             };
             // What a receipt reads of the park is never the park's to fail on.
@@ -352,14 +350,27 @@ impl CellLifecycle {
                 tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "A park settled with no frame or seal read");
                 None
             });
-            Ok((writer.seal_parked().await?, verified, settled))
+            Ok((writer.seal_parked().await?, after, settled))
         }.await;
         self.drop_writer(db).await;
-        let (head, verified, settled) = parked?;
+        let (head, after, settled) = parked?;
         let through = head.value.recorded().0;
         let settled = settled.filter(|settled| settled.position == through);
         let at_park = segment.as_ref().and_then(|segment| sealed_at_park(segment, &head.value));
         let sealed = settled.as_ref().and_then(|settled| settled.sealed.clone()).or_else(|| at_park.clone());
+        // Recorded before the drop, so the register never trails a dropped range; a reading whose record lost the CAS is
+        // still the park's, and a resume applies it.
+        let verified_from = match after {
+            Some(reading @ SegmentReading::Erasure { from, end }) if end == through => {
+                self.record_reading(db, &reading).await;
+                Some(from)
+            }
+            Some(reading) => {
+                self.record_reading(db, &reading).await;
+                None
+            }
+            None => None,
+        };
         if let Some(segment) = &segment {
             if let Some(seal) = &at_park {
                 self.keep_parked_seal(db, seal).await?;
@@ -374,29 +385,57 @@ impl CellLifecycle {
                 None
             }),
         };
-        let verified_from = verify_from.filter(|_| verified == Some(through));
-        // A write that lost the CAS leaves the verified head where it was: a resume applies the reading it carries.
-        if let (Some(from), Some(record)) = (verified_from, &suspension)
-            && let Some(next) = record.value.verified(from, through)
-            && let Err(error) = self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&record.tag), &next).await
-        {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended park's reading was not recorded");
-        }
         Ok(ParkedAt { head, sealed, frame: settled.map(|settled| settled.frame), verified_from })
     }
 
-    /// The head through which every record `writer` holds after `from` is erasure. Refuses
-    /// [`rtdb_db::SUSPENSION_NON_ERASE_RECORD`], naming the record's position, where one is not, which the read raised as
-    /// an incident; and the retryable [`SUSPENSION_UNREAD`] where the read failed or the log no longer holds a record.
-    async fn read_suspended(&self, db: Db, writer: &dyn Writer, from: u64) -> Result<u64> {
-        let unread = |cause: &str| Anomaly::new(AnomalyCategory::Unavailable, SUSPENSION_UNREAD,
-            format!("{db}: the records past its suspension's verified head at {from} were not read; retry"))
-            .with_context("cause", cause.to_owned().into());
-        match writer.erasures_only_since(from).await {
-            Ok(Some(through)) => Ok(through),
-            Ok(None) => Err(unread("unheld")),
-            Err(error) if error.code == rtdb_db::SUSPENSION_NON_ERASE_RECORD => Err(error),
-            Err(error) => Err(unread(&error.code)),
+    /// A suspended writer's reading of its tail, through its head; refuses the retryable [`SUSPENSION_UNREAD`] where it
+    /// failed. `None` under no decided suspension.
+    async fn read_tail(&self, db: Db, writer: &dyn Writer) -> Result<Option<SegmentReading>> {
+        match writer.read_suspended(ReadTo::Head).await? {
+            Some(SegmentReading::Unread { from, end, .. }) => Err(Anomaly::new(AnomalyCategory::Unavailable, SUSPENSION_UNREAD,
+                format!("{db}: the records in ({from}, {end}] past its suspension's fence were not read; retry"))),
+            reading => Ok(reading),
+        }
+    }
+
+    /// At each segment end of a suspended writer, and each writer tick after: reads the newest segment it rolled past
+    /// and has not read, records the reading, and releases the segment to its covered drop. A record that is not erasure
+    /// releases it too, since the incident and the register hold its evidence; a failed reading keeps it, and the
+    /// writer raised the incident of one that waits within the margin of an open erase's deadline.
+    pub(super) async fn read_rolled(&self, db: Db, writer: &dyn Writer) -> Result<()> {
+        let Some(reading) = writer.read_suspended(ReadTo::Rolled).await? else { return Ok(()) };
+        if matches!(reading, SegmentReading::Unread { .. }) { return Ok(()); }
+        if self.record_reading(db, &reading).await {
+            writer.release_segments(reading.end()).await?;
+        }
+        Ok(())
+    }
+
+    /// Records `reading` on `db`'s suspension register: the verified head moved over records that are all erasure, or
+    /// the earliest record that is not. Whether the register holds it now, or never takes it: a reading from below the
+    /// verified head, or past a record that is not erasure.
+    async fn record_reading(&self, db: Db, reading: &SegmentReading) -> bool {
+        let current = match self.registers.suspensions().suspension(&self.options.cell, db).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return true,
+            Err(error) => {
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended writer's reading was not recorded");
+                return false;
+            }
+        };
+        let next = match reading {
+            SegmentReading::Erasure { from, end } => current.value.verified(*from, *end),
+            SegmentReading::NonErase { position, .. } => current.value.non_erase(*position),
+            SegmentReading::Unread { .. } => return false,
+        };
+        let Some(next) = next else { return true };
+        match self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&current.tag), &next).await {
+            Ok(Put::Applied(_)) => true,
+            Ok(Put::Conflict) => false,
+            Err(error) => {
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended writer's reading was not recorded");
+                false
+            }
         }
     }
 

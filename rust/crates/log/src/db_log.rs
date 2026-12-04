@@ -346,13 +346,14 @@ impl DbLog {
 
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    pub async fn drop_covered(&self, coverage: &logkeeper_contract::Checkpoint) -> DbLogResult<()> {
+    /// Drops no segment that ends above `through` either: a suspended writer's segment whose records it has not read.
+    pub async fn drop_covered(&self, coverage: &logkeeper_contract::Checkpoint, through: Lsn) -> DbLogResult<()> {
         let seat = self.seated_on()?;
         let stand = seat.stand();
         let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
         let mut dropped = Vec::new();
         for (segment, next) in stand.tail.iter().zip(bases) {
-            if next.0.saturating_sub(1) > coverage.through.0 {
+            if next.0.saturating_sub(1) > coverage.through.0.min(through.0) {
                 break;
             }
             match seat.log.maintenance.drop_segment(segment, coverage).await {

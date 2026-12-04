@@ -232,10 +232,14 @@ pub trait Writer: Send + Sync {
     fn witness_beacon(&self) -> Fut<'_, ()>;
     /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
     fn close(&self) -> Fut<'_, ()>;
-    /// The head through which every record the writer's log holds in `(after, head]` commits nothing but erasure
-    /// (storage's `WriteView::erasures_only_since`); `None` where the log no longer holds one. Refuses
-    /// `rtdb.multi/suspension-non-erase-record` at a record that commits more, and raises its incident.
-    fn erasures_only_since(&self, after: u64) -> Fut<'_, Option<u64>>;
+    /// Under a decided suspension, reads the records past the head through which the writer read its segments, through
+    /// the end of the newest segment it rolled past or through its head (storage's `WriteView::read_suspended`), raising
+    /// the incident of a record that is not erasure, or of a failed reading within the margin of an open erase's
+    /// deadline. `None` under no decided suspension, or with no rolled segment unread.
+    fn read_suspended(&self, to: rtdb_db::ReadTo) -> Fut<'_, Option<rtdb_db::SegmentReading>>;
+    /// Lets the segments ending at or below `through` drop once a root covers them (storage's
+    /// `SeatLifecycle::release_segments`).
+    fn release_segments(&self, through: u64) -> Fut<'_, ()>;
     /// Between [`Writer::park_cold`] and [`Writer::seal_parked`]: what the park settled at (storage's
     /// `WriteView::{settled_frame, exact_seal}`); `None` at position zero.
     fn settled_head(&self) -> Fut<'_, Option<SettledHead>>;
