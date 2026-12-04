@@ -359,7 +359,6 @@ It also exercises the Azure adapter against a loopback provider and separately m
   It checks delayed collection, cancellation before the provider drains and a separate durable destination handoff under declared fairness.
   Rooted reads keep their exact I/O permit after a caller stops waiting and block disposal until the worker drains.
   The rooted I/O law and the cancellable replay profile carry the former provider-census controls for releasing with a live read or releasing while its completion is unknown. link:rtdb/RTDB/Reclaim/Process.lean[Rooted I/O law], link:rtdb/evidence/W3-recovery-handoff-integrated-landed.md[Early release and cancellation controls].
-  The hosted replay custody verifier keeps the exact retained-cut and live journal-hold checks. link:verus/hosted_replay_custody/area.json[Retained replay verifier].
   `rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean` proves preservation for arbitrary exact physical dependency sets and finite schedules.
   `rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean` checks archival metadata handoff for arbitrary finite histories, and `verus/checkpoint_metadata` checks the production admission guard.
 * `tla/HostedPackRetirement.tla` checks same-version member coverage, the successor and hold guards, exact removal and later settlement of residual markers.

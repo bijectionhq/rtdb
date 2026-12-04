@@ -5,7 +5,6 @@ use rtdb_replication::flush::object_key;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::Result;
 
-pub(super) mod decision;
 
 /// Protects the objects a record makes reachable before it is appended: a transaction's files and a publication's outputs.
 /// An `RootPublish` needs nothing here, since every page it names was written by the cut that also wrote its publications.

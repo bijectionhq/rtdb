@@ -52,7 +52,7 @@ rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_record_opening	verus	
 rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_pages	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_prefix	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	eg-multi-holder	fold	design	retired
-rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	eg-multi-holder	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	eg-multi-holder	deleted in Phase 3 with RetainedCut and admits_publication; IDEAL §0.2 checkpoints replace retained-cut replay admission	design	retired
 rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-holder	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/db/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	eg-multi-holder	Bijection Store adapter	design	active
 rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	retire	eg-multi-holder	whole-database change history retired at 5b64e62db1	design	retired
@@ -1375,10 +1375,10 @@ verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_replay_
 verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_ordinary_replay_prefix/proof.rs	-	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 verification/verus/hosted_ordinary_replay_prefix/proof.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
-verification/verus/hosted_replay_custody/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/hosted_replay_custody/area.json	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/hosted_replay_custody/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/hosted_replay_custody/proof.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/hosted_replay_custody/area.json	-	verus	retire	r-w9-retire-docs	deleted in Phase 3 with RetainedCut and admits_publication; IDEAL §0.2 checkpoints replace retained-cut replay admission	design	retired
+verification/verus/hosted_replay_custody/area.json	hosted_replay_custody	verus	retire	r-w9-retire-docs	deleted in Phase 3 with RetainedCut and admits_publication; IDEAL §0.2 checkpoints replace retained-cut replay admission	design	retired
+verification/verus/hosted_replay_custody/proof.rs	-	verus	retire	r-w9-retire-docs	deleted in Phase 3 with RetainedCut and admits_publication; IDEAL §0.2 checkpoints replace retained-cut replay admission	design	retired
+verification/verus/hosted_replay_custody/proof.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	deleted in Phase 3 with RetainedCut and admits_publication; IDEAL §0.2 checkpoints replace retained-cut replay admission	design	retired
 verification/verus/hosted_replay_driver/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_replay_driver/area.json	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_replay_driver/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
