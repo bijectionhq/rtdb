@@ -3521,6 +3521,7 @@ rule WriterOpensOnWonHead {
 
 rule ParkSealsColdRoot {
     -- Park stops admission, flushes, fences the writer's own segment and recovers its end E and the log's chain digest there from the fence certificate.
+    -- If no record followed the root the writer opened from, it orders a witness beacon before cutting a new root, leaving the old root and the data cut intact.
     -- A certificate short of a quorum of replies signed by keeper identities the cell CA issued is refused `rtdb/fence-certificate` before anything is sealed.
     -- It folds the log up to E, writes any rows recovery adopted past the flush as files folded into the catalog, and cuts a root exact at E with nothing appended.
     -- It seals the head to `Cold{root, through: E, chain}` with no leaves, and Logkeeper records the basis `Segment` with the seal's quorum certificate; when the seal's own fence recovers a larger end, the log refuses `TailBeyondRoot{end}`, and park fences again for that end's certificate, folds up to it, cuts again and seals again, a bounded number of times.

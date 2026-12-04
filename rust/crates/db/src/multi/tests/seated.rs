@@ -99,6 +99,31 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
 }
 
 #[tokio::test]
+async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let applied = writer.transact(&put(1, 1, "preserved")).await.unwrap();
+
+    let first = writer.park_cold().await.unwrap();
+    let through = first.root.through;
+    let cold = writer.seal_parked(first).await.unwrap();
+    let original = crate::multi::roots::object_at(cell.store.as_ref(), DATABASE, through).await.unwrap();
+
+    let mut writer = wake(&cell, &handle, cold).await;
+    assert_eq!(writer.head().cut().basis, applied.basis, "the first wake preserves the data cut");
+    let next = writer.park_cold().await.unwrap();
+    assert!(next.root.through > through);
+    let cold = writer.seal_parked(next).await.unwrap();
+    let same_root = crate::multi::roots::object_at(cell.store.as_ref(), DATABASE, through).await.unwrap();
+    assert_eq!(same_root, original);
+
+    let reopened = wake(&cell, &handle, cold).await;
+    assert_eq!(reopened.head().cut().basis, applied.basis, "reparking preserves the same data cut");
+}
+
+#[tokio::test]
 async fn a_record_a_keeper_accepted_past_the_parked_root_refuses_the_park_as_tail_moving() {
     let cell = Cell::new();
     let log = MemoryLog::default();

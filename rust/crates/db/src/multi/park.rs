@@ -52,6 +52,11 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-unsettled",
                     "A write is still applying or a timed write is undecided; park again once it settles"));
             }
+            // An idle writer opened from the root at this position. Order a beacon so the
+            // next park keeps the original root object and its checkpoint immutable.
+            if self.state().head == opened {
+                self.witness_beacon().await?;
+            }
             let end = self.state().head;
             let through = Pos(self.state().coordinates.position(end)?);
             let chain = self.chain_at(through).await?;
