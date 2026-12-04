@@ -1382,7 +1382,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scratch_residence_stays_idle_through_its_derived_pass_and_refuses_writes() {
+    async fn a_scratch_database_stays_idle_through_its_derived_pass_and_refuses_writes() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1406,7 +1406,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scratch_residence_refuses_to_run_jobs() {
+    async fn a_scratch_database_refuses_to_run_jobs() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;

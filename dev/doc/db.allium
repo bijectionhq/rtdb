@@ -185,8 +185,8 @@
 -- The shared projector keeps a protected assertion or revocation in the canonical fold.
 -- A protected assertion withdraws only previously clear ranges for its installed Classic IID.
 -- Default custody admission requires the installed release and delivery fence.
--- A pristine sealed Local residence enrolls its original object and log identities and private checkpoint authority before serving data.
--- An enrolled Kafka residence binds two dedicated sealed topic identities and their roles to one original Local object residence and its private checkpoint authority.
+-- A pristine sealed Local store enrolls its original object and log identities and private checkpoint authority before serving data.
+-- An enrolled Kafka log binds two dedicated sealed topic identities and their roles to one original Local object storage and its private checkpoint authority.
 -- Its broker policy preserves the uncompacted suffix required by Local recovery.
 -- Before a new erasure decision, the Kafka writer verifies the exact sealed publication census and replica reference evidence through the applied cut.
 -- The enrolled Local writer closes predecessor generation and Classic catalog admission before recording the reader deadline.
@@ -3313,7 +3313,7 @@ value RootPublish {
     -- The floor is a function of `RootPublish`, `HistoryWindow` and pin records alone, never of a clock or a replica's retained log, so the writer, every follower and every root agree on it.
     -- It is held in one place, the image, and an old-cut read's gate, definition eviction and compaction's drop test all read it.
     -- The compaction horizon is the floor lowered to the floor recorded with each folded scoped hold and each folded Store hold, the floor when that hold was decided or applied, and to the oldest pin still holding.
-    -- Both kinds of hold are folded into the fold metadata, which every root carries, so a residence opened from a root computes the horizon its writer had; a Store hold record at or below the root's `through` is not folded again.
+    -- Both kinds of hold are folded into the fold metadata, which every root carries, so a database opened from a root computes the horizon its writer had; a Store hold record at or below the root's `through` is not folded again.
     -- A fork child starts with neither kind of hold.
     -- A held basis was readable when its hold was taken, so its system time is at or above that recorded floor.
     -- The horizon never falls: the floor only rises, a new hold records a floor no lower than the current one, and a released or expired hold only raises the minimum.

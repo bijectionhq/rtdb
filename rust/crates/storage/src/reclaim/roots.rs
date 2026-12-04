@@ -122,7 +122,7 @@ impl SessionRoots {
     }
 
     /// Shares the registered producer and sequence across this session's allocation writers.
-    /// The caller supplies the object store for the same database residence and keeps session coverage through publication or abandonment.
+    /// The caller supplies the object store for the same database storage and keeps session coverage through publication or abandonment.
     /// The session owner drains admitted writes before ending its producer.
     pub fn allocations(&self, objects: Arc<dyn ObjectStore>) -> AllocationWriter {
         AllocationWriter::for_registered_names(

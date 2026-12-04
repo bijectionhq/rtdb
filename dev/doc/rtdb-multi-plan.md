@@ -49,7 +49,7 @@ Update this section as work lands.
 | 10 | read replicas fed by the log for read-only sessions within a deployment's read width; opt-in linearizable reads confirmed with the logkeepers before each query ; a snapshot session (`rtdb.read=snapshot`) reads the deployment as of its checkpoint on any node, the writer last, opened from object storage with frozen logs and no logkeeper, and closed before the reaper's grace runs out, serving any basis at or below the checkpoint ; a deployment whose persisted tries outgrow a node's disk cache (by default; `AgentOptions::fragments` sets the threshold and depth, and no command-line flag does yet) splits each whole-table scan into 16 trie-prefix fragments, each read at the coordinator's basis by the node that ranks first for `{storage identity}/{table}/{prefix}` among the nodes that may take placements, which opens a log-fed replica for it if it has none, and answered over the control protocol as Arrow IPC; a fragment whose reader fails or is not at the basis is read by the coordinator itself. Pgwire read-only sessions spread across the available replicas within the configured width. | scan fragments are split by the scan on the coordinating node, not by a cell-wide planner, and the size test is the deployment's persisted trie bytes against the node's disk-cache size rather than `PerMemberCacheShare`; a fragment carries the projection, the evaluated temporal bounds and the predicates any node evaluates alike, but not those on parameters, outer rows, the clock or chance, which the coordinator alone applies, and comes back whole in one response rather than streamed, a slice too large for one response being read by the coordinator instead; a reader at or past the coordinator's basis serves a fragment as of the basis, except that what was erased since is gone; `_id` lookups and multi-partition databases are never split |
 | 11 | the controller reaps expired members, confirms silent nodes dead by probing, and rebalances; planned moves; quarantine to the isolation pool; `status` as the autoscaling signal. Member probes have bounded concurrency, drains move one holding at a time, and `status --placements-only` reads indexed demand by pool. | Autoscaling acts on the reported signal outside RTDB. The controller can rebalance using write rate, query CPU, live batch and cache byte watermarks. The controller can also adjust Pgwire read width from live session demand. |
 | 12 | per-deployment AES-256-GCM keys for objects (above the disk cache) and log payloads; forks by reference into the parent's lineage on fresh logs: a fork's `~base` manifest names where each object it shares physically lives, and whatever erases a shared object (the reaper, the parent's deletion) copies it into the forks still referencing it first; a cell move materializes every reference; deletion durably drops the stream from addressed replicas, empties the inventory including S3 versions, destroys the local key and stores a signed receipt bound to the deployment’s namespaces; a fork can also be taken at a past block younger than the reaper's grace, referencing only what existed when that block was written. Local fork, reaper, move and disposal operations serialize their inventory mutations. Hosted disposal waits for storage admissions and retires every recorded replica log. Cross-organisation forks copy the checkpoint and selected log tail with their own key. | a fork is of the current state, of a past block, or of a time at or after the checkpoint, whose tail up to it is copied into the fork's stream, rather than of any basis with its tail in a pack; a time before the checkpoint must be forked as a past block, and a tail holding an oversized transaction is refused; a forked tail's transactions take new ids in the fork's log epoch; a referenced object is copied out before its owner erases it rather than kept in place, and the reaper and forks use a grace interval, and enforcing concurrent reference publication requires the spec's lineage fence |
-| 13 | persistent cell placement with DynamoDB and a local in-memory cell map, gateway forwarding, bounded occupancy-based creation, restartable cell moves that carry the unflushed tail across; the old cell's reaper erases what a move left there once the grace has passed since the move. The destination has a durable object copy and sealed replica tail before cutover. Each residence retains independent storage and key custody. | Local moves into a new residence pre-stage owned checkpoint packs while the source serves. Provider-backed movement and cleanup still require staging qualification. The source reaper needs its key authority. |
+| 13 | persistent cell placement with DynamoDB and a local in-memory cell map, gateway forwarding, bounded occupancy-based creation, restartable cell moves that carry the unflushed tail across; the old cell's reaper erases what a move left there once the grace has passed since the move. The destination has a durable object copy and sealed replica tail before cutover. Each database retains independent storage and key custody. | Local moves into a new database pre-stage owned checkpoint packs while the source serves. Provider-backed movement and cleanup still require staging qualification. The source reaper needs its key authority. |
 | 14 | the chaos test and the history audit; `crates/simulation` runs one deployment's single-writer protocol from a seed (members claiming through the directory, three logkeeper state machines, a modelled writer, crashes, partitions, broken connections) and checks the epoch and log invariants after every step; it also runs a cell's storage lifecycle from a seed (deployments writing through their real store stacks, releasing, forking now and at a past block, reaper passes, deletions and cell moves, over in-memory buckets on a simulated clock, with injected pack read failures and move cleanup), checking that each deployment reads exactly what it wrote or inherited and has not released and nothing its parent wrote after the fork point, and gateway sessions (the real session over loopback TCP to stub backends that die during startup, before or after executing, between replies, or after preparing a named statement), checking that every command runs at most once, exactly once if the client was told it succeeded, and that the client sees only its own command's replies | three simulations of parts of a cell rather than one of a whole cell: the storage run has no nodes, directory or logkeepers and its admin sequences are modelled around the real calls, the session backends are stubs, with simple commands and extended-protocol prepared reads; combined directory, provider and runtime failures remain to be simulated |
 
 A gateway uses the `server.ssl` key store in its signed application configuration and requires PostgreSQL TLS from clients.
@@ -104,14 +104,14 @@ A funded lossless move to another custody cell can finish its final copy while o
 The source log certifies an exact final cut, rejects new appends under every writer epoch and retains the readable prefix for recovery.
 The destination can serve only after grants have drained, the final installation has verified key and object custody, and activation has published the successor.
 The destination reaper queues a drain for the signed serving cell alongside final staging, including when a different cell holds custody.
-The serving cell's reaper verifies the exact operation, fences enrollment in the source directory, and records the remaining residences in signed activation.
+The serving cell's reaper verifies the exact operation, fences enrollment in the source directory, and records the remaining databases in signed activation.
 Each pass takes a bounded batch, and a restarted reaper resumes from the durable queue and directory fence.
 A coordinator can also ask the serving cell's private installer to `drain_recovery_source` with the exact recovery order after freezing.
 Publication observes a signed empty census or the end of the conservative grant window, whichever arrives first.
 If the source cannot certify the drain, publication relies on grant expiry.
 A coordinator can verify expiry after losing its local observation when signed activation retains an exact deadline derived from the activation quorum's clock after closure.
 Without that deadline or a signed drain, a replacement coordinator observes closure and waits the full window.
-After publication, a predecessor with fenced enrollment, an empty residence census, and no writer releases its serving capacity while its separate custody work remains queued.
+After publication, a predecessor with fenced enrollment, an empty enrollment census, and no writer releases its serving capacity while its separate custody work remains queued.
 The source directory retains that work through signed receipt publication, including after the provider deletion has committed.
 
 `rtdb-multi schedule-disposal --id UUID` fences an installation once in the
@@ -188,10 +188,10 @@ as data and its keys are never part of the capture.
 The cell's S3 root is `cell` under the configured prefix. The archive
 namespace, S3 access and disposal inventory all derive from that root.
 A remote capture registers the ECS task that owns its provider I/O.
-Before a new hosted capture, the recovery owner asks the same residence's
+Before a new hosted capture, the recovery owner asks the same database's
 writer to flush through its observed source position. It admits capture
 after the directory publishes that block or a later cut in the same
-residence. An interrupted capture retains its original directory cut.
+database. An interrupted capture retains its original directory cut.
 `verify_checkpoint_capture` opens a fresh archive admission, reads the
 witness and exact manifest, and verifies every object under the capture's
 media key. The receipt binds the supplied observation ID to the original
@@ -273,7 +273,7 @@ stage media key, and retains the
 ordered destination manifest and its digest. The staged record has no
 placement, logkeeper ensemble or published checkpoint. The application
 restore owner must admit its historical state before the target can serve.
-Backing out uses ordinary exact-residence disposal.
+Backing out uses ordinary exact-database disposal.
 
 `rtdb-multi read-checkpoint-stage` holds the exact staged inventory open on a
 private loopback TLS reader. It authenticates the stage during PgWire startup,
@@ -1087,7 +1087,7 @@ Both resource vectors contain `memory_bytes`, `cpu_millis_per_second` and `repla
 The worker validates each primary and its cross-zone backup for matching engine and pool, and checks each survivor's normal demand plus its incoming backups from each possible lost zone.
 The primary can take a normal activation, and its designated backup can take over when no live primary can hold it.
 A planned move into a backup with a live primary is refused before the source parks.
-In-flight activations and moves charge their full declared demand atomically, and open residences retain the memory and CPU charge until they close.
+In-flight activations and moves charge their full declared demand atomically, and open databases retain the memory and CPU charge until they close.
 Replay bytes describe declared work during opening, and the worker separately enforces its concurrent replay-slot limit.
 Declared allocations govern placement admission, and actual execution memory and provider I/O continue to use their existing runtime limits.
 The guard assumes every worker in the pool uses the same plan and its control endpoint identity corresponds to one process.
@@ -1108,21 +1108,21 @@ A zone loss uses the funded routes while the controller waits for compatible wor
 
 Set `--warm-replica-bytes BYTES` on a worker to fund warm replay for its protected backups and staged move targets.
 The warm allocation and the worker's active-placement memory allocation must fit together inside its execution budget.
-The worker pages its own assignments from the directory and refreshes one warm residence at a time.
-Each warm residence enrolls before opening the selected application stream and follows the verified log alongside the serving writer.
-At takeover, a worker can reuse that residence after the directory claim if its registration, allocation and signed application selection still match.
+The worker pages its own assignments from the directory and refreshes one warm replica at a time.
+Each warm replica enrolls before opening the selected application stream and follows the verified log alongside the serving writer.
+At takeover, a worker can reuse that database after the directory claim if its registration, allocation and signed application selection still match.
 It takes the normal log seal and lease and applies through that seal before attaching client traffic.
-With a missing or expired warm residence, the worker takes the same writer path from its retained checkpoint and log.
+With a missing or expired warm replica, the worker takes the same writer path from its retained checkpoint and log.
 Under memory pressure, the worker can discard warm replicas before parking a writer.
-A regional source release drains the exact warm residence and its provider I/O before releasing its grant.
+A regional source release drains the exact warm replica and its provider I/O before releasing its grant.
 
 A Flight SQL handshake carrying `x-rtdb-exact-read: 1` routes exact-basis and causal (`AtLeast`) queries independently of the writer when an enrolled, non-draining warm replica is ready on a protected backup or staged move target.
 The gateway acknowledges the route with `x-rtdb-exact-read: 1` and `x-rtdb-exact-read-source: replica` (or `writer` when no warm replica is ready and it falls back to the current writer).
-The forwarded peer proof binds the deployment UUID and exact enrolled warm residence instance so the worker resolves the warm replica directly outside its writer catalog.
-An exact-read session admits only `Capabilities` and `Selection::Exactly` or `Selection::AtLeast` v1 queries on merged `main` (including paginated continuations via `query.page`), catches up from the signed log on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm residence remains enrolled.
-Promoting, evicting, or releasing the warm residence returns `Unavailable` on subsequent calls so clients reconnect and can resume sealed pagination tokens against another warm replica or the writer at the pinned snapshot basis.
+The forwarded peer proof binds the deployment UUID and exact enrolled warm replica instance so the worker resolves the warm replica directly outside its writer catalog.
+An exact-read session admits only `Capabilities` and `Selection::Exactly` or `Selection::AtLeast` v1 queries on merged `main` (including paginated continuations via `query.page`), catches up from the signed log on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm replica remains enrolled.
+Promoting, evicting, or releasing the warm replica returns `Unavailable` on subsequent calls so clients reconnect and can resume sealed pagination tokens against another warm replica or the writer at the pinned snapshot basis.
 
-Memory admission uses a per-residence limit nested under the worker's execution budget.
+Memory admission uses a per-database limit nested under the worker's execution budget.
 Query CPU is measured at execution-poll boundaries and excess work is refused until the next one-second window.
 The writer checks the signed retained-log charge against the replay allocation before opening and uses that allocation in its subsequent log admission.
 The controller reads measured usage for a candidate at its holding epoch and preserves its configured allocation floor.
@@ -1302,7 +1302,7 @@ The bucket must have never enabled versioning, and vault objects use S3 server-s
 Creation uses conditional writes and verifies the installed value before returning.
 Withdrawal conditionally replaces the current key with a permanent tombstone and rechecks bucket versioning before acknowledging the withdrawal.
 The cell namespace and deletion signer are stored separately from per-deployment, stage and checkpoint keys.
-The directory records the selected storage and key namespaces before a residence opens.
+The directory records the selected storage and key namespaces before a database opens.
 
 **Tests.**
 A same-organisation fork copies no payload.
@@ -1326,7 +1326,7 @@ Unbounded means adding cells (spec contract `CellMap`).
    `cell-map --dynamodb-prefix PREFIX` serves the same data over the existing TCP interface.
    `RTDB_DYNAMODB_ENDPOINT` selects DynamoDB Local and creates the tables for local testing.
    Fleet creation probes at most eight cells in deployment affinity order and prefers the lowest occupancy within that sample.
-   Each directory updates its occupancy with the same write that inserts or removes an occupied residence.
+   Each directory updates its occupancy with the same write that inserts or removes an occupied database.
    A DynamoDB cell can use 64 admission shards under one fixed cell limit.
    Each installation charges one shard and can claim from another shard when its preferred shard is full.
    The directory reports the cell full only after a transactionally consistent read of all shards.
@@ -1334,7 +1334,7 @@ Unbounded means adding cells (spec contract `CellMap`).
    Run `rtdb-multi enable-admission-slots --directory dynamodb:TABLE_PREFIX --capacity N` with the cell's configured installer limit, and reconnect its directory clients to read the installed format.
    The switch preserves all occupied legacy slots and distributes the remaining capacity across the shards.
    Each legacy vacancy returns its slot to the sharded pool atomically.
-   Deleting and incoming residences occupy a slot until they become tombstones.
+   Deleting and incoming databases occupy a slot until they become tombstones.
    A name reservation binds one installation identity, organisation and replica count and numbers each cell selection.
    The selected directory records a capacity refusal against the same name that its admission transaction publishes.
    A delayed admission at or below that refusal cannot create an installation in the cell, even after capacity returns.
@@ -1346,7 +1346,7 @@ Unbounded means adding cells (spec contract `CellMap`).
 2. Cell move: fork into the target cell, fence, copy the remaining tail, flip the map, leave a forwarding tombstone (`BeginCellMove`, `MoveCutover`).
    The source and target must have distinct physical object namespaces and key namespaces.
    A move verifies both before fencing the source.
-   For a local-to-local move into a cell with no prior residence for this installation, the mover records an incoming generation and copies owned checkpoint packs before fencing the source.
+   For a local-to-local move into a cell with no prior database for this installation, the mover records an incoming generation and copies owned checkpoint packs before fencing the source.
    The destination reseals and authenticates the copied packs under its own publication keys.
    The final pass checks both files' identities and copies the remaining exact inventory and certified log tail after seal and storage drain.
    If the source advances its checkpoint while pre-staging, retry the move against the new cut while the source continues to serve.
@@ -1359,7 +1359,7 @@ Unbounded means adding cells (spec contract `CellMap`).
    Retry interrupted cancellation with the same generation.
    A fresh move into this destination admits a new generation under the normal capacity limit.
    After the source fences its writer for cutover, finish the transfer with `move-cell`.
-   Hosted storage, return moves to a previously serving residence, and archive-backed source copies use fenced materialization.
+   Hosted storage, return moves to a previously serving database, and archive-backed source copies use fenced materialization.
    Online pre-staging for those cases remains a separate stage.
    It checks the source checkpoint's visible trie frames before fencing and verifies the root owner, exact catalog, required trie metadata and frame headers in the destination.
    The destination records preparation after its storage regions drain.
@@ -1370,7 +1370,7 @@ Unbounded means adding cells (spec contract `CellMap`).
    After fencing and before preparation completes, a retry keeps the original writer fence and reuses the registered destination prefix.
    When staging meets conflicting immutable bytes in that prefix, the move closes the attempt, waits for its admitted storage regions, and copies again into a fresh generation the source selects.
    The prepared receipt names its attempt, so a receipt from a closed attempt cannot activate the destination.
-   A closed generation stays recorded on the destination until its prefix is observed empty; `admin::dispose_abandoned` retries that disposal, and disposal of the residence runs it first.
+   A closed generation stays recorded on the destination until its prefix is observed empty; `admin::dispose_abandoned` retries that disposal, and disposal of the database runs it first.
    A prepared attempt is never replaced; a destination that fails verification after preparation keeps the source fenced for an operator.
    The destination prefix must be disjoint from all deployment prefixes recorded in the destination directory.
    Once prepared, the source records the chosen prefix, the destination staged record waits for the placement switch, and retry finishes the same switch or source tombstone.

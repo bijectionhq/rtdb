@@ -211,7 +211,7 @@ async fn a_fragment_whose_node_fails_is_read_by_the_coordinator() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_fragment_is_served_only_from_its_residence_and_answers_as_of_its_basis_after_later_writes() {
+async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_after_later_writes() {
     let (node, driver, fragmenter) = start().await;
     let mut session = node.session(DATABASE, Arc::new(Authority)).unwrap();
     populate(&node, &mut session).await;
@@ -219,9 +219,9 @@ async fn a_fragment_is_served_only_from_its_residence_and_answers_as_of_its_basi
     let _ = answers(&mut session).await;
     let fragment = fragmenter.last.lock().clone().unwrap();
     let mut other_store = fragment.clone();
-    other_store.residence.as_mut().unwrap().storage = Arc::from("other-store");
+    other_store.origin.as_mut().unwrap().storage = Arc::from("other-store");
     let error = node.scan_fragment(&other_store, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.node/fragment-residence");
+    assert_eq!(error.code, "rtdb.node/fragment-origin");
 
     let mut ahead = fragment.clone();
     ahead.basis.tx_id = rtdb_types::TxId(fragment.basis.tx_id.0 + 1);

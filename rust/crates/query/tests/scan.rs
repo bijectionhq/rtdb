@@ -215,7 +215,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
         scan,
         prefix: TriePrefix::new(Vec::new()).unwrap(),
         basis,
-        residence: None,
+        origin: None,
         bounds: rtdb_types::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
         timezone: "UTC".into(),
     };
@@ -280,7 +280,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
         source.predicates = vec![predicate];
         for (system, id, payload) in [(100, 1, "original"), (200, 2, "replacement")] {
             let fragment = ScanFragment {
-                scan: source.clone(), prefix: TriePrefix::new(Vec::new()).unwrap(), basis, residence: None,
+                scan: source.clone(), prefix: TriePrefix::new(Vec::new()).unwrap(), basis, origin: None,
                 bounds: rtdb_types::TemporalBounds {
                     valid_time: Interval::from_micros(50, 51).unwrap(), system_time: Interval::from_micros(system, system + 1).unwrap(),
                 },
@@ -321,7 +321,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     let check = Expr::binary(BinaryOp::Gt, quotient, zero.clone());
     let predicate = |op| Expr::binary(BinaryOp::And, Expr::binary(op, value.clone(), zero.clone()), check.clone());
     let mut fragment = ScanFragment {
-        scan: source.clone(), prefix: TriePrefix::new(Vec::new()).unwrap(), basis, residence: None,
+        scan: source.clone(), prefix: TriePrefix::new(Vec::new()).unwrap(), basis, origin: None,
         bounds: rtdb_types::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
         timezone: "UTC".into(),
     };
@@ -460,7 +460,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         scan,
         prefix: TriePrefix::new(Vec::new()).unwrap(),
         basis,
-        residence: None,
+        origin: None,
         bounds: rtdb_types::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
         timezone: "UTC".into(),
     };

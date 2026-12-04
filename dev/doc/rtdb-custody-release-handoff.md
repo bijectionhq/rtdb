@@ -46,7 +46,7 @@ returns `retirement: null`.
 
 `transact.custody-reviewed-placement` is available to the configured Original owner on routes that already admit native row custody.
 The native transaction and release folds are shared by Default and Multi.
-Installed writable Multi residences enable native row custody with the durable key vault and use the same feature set for single and batched decisions.
+Installed writable Multi databases enable native row custody with the durable key vault and use the same feature set for single and batched decisions.
 Default uses the native checkpoint and durable token custody attachment.
 Both modes advertise reviewed placement to the authenticated Original owner after its provider mount confirms the current writer point and retained receipt.
 An assigned follower and a restored attachment dependent on another custody authority have no ordinary row-custody capability.

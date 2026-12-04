@@ -105,7 +105,7 @@ impl ExactAllocationDeletion for AllocationVersionDeletion {
         let key = deletion.key().clone();
         if path != &self.0.object_path(&key)? {
             return Err(Error::Closed(
-                "The exact-version inventory belongs to another residence".into(),
+                "The exact-version inventory belongs to another storage".into(),
             ));
         }
         self.0

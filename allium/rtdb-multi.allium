@@ -310,11 +310,11 @@ contract HostedMulti {
     @invariant RegionalPlacementAuthority
         -- A regional park closes serving grants for the exact current binding, cell and serving epoch.
         -- Activation records the application seal epoch before advancing the log fence after grant drain.
-        -- Hosted residences enroll unique process instances in the exact directory slot before acquiring a cached grant.
+        -- Hosted databases enroll unique process instances in the exact directory slot before acquiring a cached grant.
         -- A planned park fences the directory slot and records the complete outstanding cohort in the signed activation log.
-        -- A residence remains outstanding through directory takeover until its work drains and durable enrollment is released.
+        -- A database remains outstanding through directory takeover until its work drains and durable enrollment is released.
         -- An unplaced Multi process cannot acquire a serving grant for a hosted reservation.
-        -- The source authenticates each residence release against the exact park order, and a lost reply preserves the durable release.
+        -- The source authenticates each database release against the exact park order, and a lost reply preserves the durable release.
         -- A completed source cohort authorizes an early fence.
         -- An outstanding or unknown cohort requires verified grant expiry.
         -- A quorum clock bound recorded after closing grants gives the exact park order a restart-stable expiry deadline.
@@ -374,7 +374,7 @@ contract HostedMulti {
 
     @invariant DynamoAdmissionSlotsAreConserved
         -- The installed cell limit equals the sum of occupied legacy slots and the capacity assigned to all admission shards.
-        -- A deployment charged to a shard consumes a slot in exactly one shard while its residence occupies capacity.
+        -- A deployment charged to a shard consumes a slot in exactly one shard while its database occupies capacity.
         -- A new charge or release changes the deployment, its slot assignment and the shard count in one transaction.
         -- Releasing a legacy charge moves one unit of capacity to a shard in the same transaction.
         -- If the preferred shard is full, admission can use free capacity in another shard.
@@ -417,32 +417,32 @@ contract HostedMulti {
         -- A backup can open when its primary is unavailable.
         -- A worker atomically charges declared memory, CPU and replay demand before taking a placement.
         -- Replay capacity becomes available after the open completes.
-        -- A failed open or a closed residence releases its charge.
+        -- A failed open or a closed database releases its charge.
         -- A move holds a destination replay slot and any configured resource charge against its exact directory intent and database id before the source releases.
         -- Expiry or cancellation releases an unconsumed reservation.
         -- A directory-managed route also fences writer placement at its capacity revision.
         -- A planned change funds the next pair across the normal and failure scenarios while the previous pair remains funded.
         -- The directory releases the previous route after confirmation of the destination's exact placement epoch.
-        -- An intentional drain takes effect after the directory no longer assigns any primary, backup or held residence to the worker.
-        -- A limited residence charges memory to a child of the worker budget.
+        -- An intentional drain takes effect after the directory no longer assigns any primary, backup or held database to the worker.
+        -- A limited database charges memory to a child of the worker budget.
         -- Measured query CPU can refuse further execution in the current window.
         -- A limited writer checks its signed retained log charge against its replay allocation before opening and admits later appends within that limit.
 
     @invariant WarmPlacementReplay
-        -- A directory-managed backup or staged move target can enroll a read-only residence while the incumbent serves.
+        -- A directory-managed backup or staged move target can enroll a read-only database while the incumbent serves.
         -- The directory pages the eligible assignments of the requesting worker through a worker-to-installation index.
-        -- A warm residence enrolls in the serving census before opening the selected application stream.
-        -- Each worker funds warmed residences from a separate execution-memory allocation and refreshes one warm residence at a time.
+        -- A warm replica enrolls in the serving census before opening the selected application stream.
+        -- Each worker funds warmed databases from a separate execution-memory allocation and refreshes one warm replica at a time.
         -- Warm replay verifies the selected application checkpoint and log suffix.
-        -- A worker adopts a warm residence only after taking the placement and verifying its demand, serving census entry and signed application selection.
-        -- The promoted residence seals the head onto a segment of its own and applies through the recovered end before admitting client work.
-        -- Memory relief evicts warm residences before parking serving writers.
-        -- An expired or evicted warm residence drains provider I/O and releases its census entry.
-        -- A regional source release closes the exact registered warm residence before issuing its proof.
+        -- A worker adopts a warm replica only after taking the placement and verifying its demand, serving census entry and signed application selection.
+        -- The promoted database seals the head onto a segment of its own and applies through the recovered end before admitting client work.
+        -- Memory relief evicts warm replicas before parking serving writers.
+        -- An expired or evicted warm replica drains provider I/O and releases its census entry.
+        -- A regional source release closes the exact registered warm replica before issuing its proof.
 
     @invariant ExactReplicaReads
         -- A Flight SQL handshake carrying the exact-read route header routes to an enrolled, non-draining warm replica when one is available, and otherwise falls back to the current writer.
-        -- The gateway signs the forwarded peer proof to the exact deployment and enrolled warm residence instance.
+        -- The gateway signs the forwarded peer proof to the exact deployment and enrolled warm replica instance.
         -- Subsequent exact-read calls validate the replica worker's liveness and census enrollment without requiring the deployment's writer writer or epoch to remain unchanged.
         -- An exact-read session serves only Capabilities and Selection::Exactly or Selection::AtLeast v1 queries on merged main (including paginated continuations), refusing writes and other read modes.
         -- Each exact-read query verifies the signed log prefix through its requested basis, charges the warm replica's memory and query-CPU budgets, and rechecks replica enrollment before delivering each page.
@@ -504,7 +504,7 @@ contract HostedMulti {
 
     @invariant OccupiedOwnedWriterHandoff
         -- The source seals the head to its successor, fencing its own segment, and retains the record identifying the original installation, source and target members, placement epoch, and operation.
-        -- The source drains its residence before releasing the directory assignment.
+        -- The source drains its database before releasing the directory assignment.
         -- The exact successor confirms the authenticated source cut under its new live writer epoch and the next directory placement.
         -- The target pins the exact placement before confirming the handoff and remains pinned until signed retirement settlement.
         -- A genuine member failure can leave the pin as historical evidence without certifying a replacement as the original target.
@@ -522,7 +522,7 @@ contract HostedMulti {
         -- It retains one complete census of its Directory holdings before any certified handoff uses that census.
         -- Matching retries return the same census, even after moving a holding.
         -- The closing writer may reopen its exact already charged placement only as an unattached source of its scoped release.
-        -- The private residence drains provider work before the release advances that same source placement's epoch.
+        -- The private database drains provider work before the release advances that same source placement's epoch.
         -- The source remains charged until the exact signed release has been verified, including on retries after an uncertain reply.
         -- Authenticating the original operation's releases remains possible throughout closure.
 
@@ -549,14 +549,14 @@ contract HostedMulti {
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.
-        -- A residence withdraws its local writer authority when replay cannot preserve a validated prefix.
+        -- A database withdraws its local writer authority when replay cannot preserve a validated prefix.
         -- The writer certifies Store reply delivery between append groups after applying every acknowledged position.
         -- Every staged entry belongs to the active writer epoch and the next contiguous append group.
         -- Ordinary log success covers the exact submitted entries at every assigned position, including any retained retry prefix.
         -- The acknowledgement carries the original staged entries, their retained charges and tail digest for the same stream and writer epoch.
         -- A timed append carries its staged entry together with the sealed bytes that receive the exact timing proof.
         -- Previously committed positions remain immutable through keeper repair.
-        -- Ordered writer release lets a residence discard its local proposer after the exact epoch and tail have settled.
+        -- Ordered writer release lets a database discard its local proposer after the exact epoch and tail have settled.
         -- The durable keeper promise and signed release remain available to the successor.
 
     @invariant PlacedTimedStoreClockBinding
@@ -571,7 +571,7 @@ contract HostedMulti {
         -- Cold replay observes the committed head, physical floor, and both replay bookmarks in one quorum view.
         -- A writer can index a newer committed checkpoint while a hold retains an earlier prefix.
         -- A verified checkpoint carries unsettled log and Store retention promises at its captured cut.
-        -- A cold residence can start at the indexed checkpoint and replay its suffix.
+        -- A cold database can start at the indexed checkpoint and replay its suffix.
         -- Writer acquisition from that checkpoint requires a byte charge co-observed at the same physical floor and head.
         -- Historical delivery, archival custody and reclamation recover the retained prefix when they use it.
         -- Replay verifies the selected manifest and applies the retained suffix in order.
@@ -592,12 +592,12 @@ contract HostedMulti {
         -- Every route to idle hands such an owed page over as a due item due at once, which wakes the database to finish it.
         -- A route leaves the rotation when its final native page is acknowledged and no newer close is queued for it.
         -- A later close enrolls the route again in its own append.
-        -- The route selection hint belongs to the residence and the acknowledged cursor belongs to the Original Store fold.
+        -- The route selection hint belongs to the database and the acknowledged cursor belongs to the Original Store fold.
         -- Log acknowledgement publishes scan progress and any exact marker tombstones together.
         -- Survivor settlement uses the observation cut for its receipt absence guard and requires its active Store generation at both observation and settlement.
 
     @invariant HostedObjectIoPreservesReservedCapacity
-        -- Hosted database residences on one node share provider admission.
+        -- Hosted databases on one node share provider admission.
         -- Foreground operations, replay and checkpoint builds each have reserved request and byte credits.
         -- A class can use shared credits and its own remaining reserve.
         -- In shared capacity eligible queued requests are selected by weighted service of their charged work.
@@ -650,11 +650,11 @@ contract HostedMulti {
         -- An entry evicted for space may spill to a local directory sealed under a key held only in the process's memory, so a restart leaves the spill unreadable.
         -- It is never shared with zone peers.
 
-    @invariant ResidenceReadsOnlyItsForkFamily
-        -- A residence reads every unit through a store confined to its fork family, named by the founder its birth records lead to: root installs, catalog pages, data files and derived artefacts alike.
+    @invariant DatabaseReadsOnlyItsForkFamily
+        -- A database reads every unit through a store confined to its fork family, named by the founder its birth records lead to: root installs, catalog pages, data files and derived artefacts alike.
         -- A unit whose header names a keyring of any other family is refused with `rtdb/foreign-keyring` before its keyring is leased, whichever tier serves it, the plaintext cache included.
         -- Every fork, restore and loss successor of a family seals under the founder's lineage, so a child reads the units it inherits from its ancestors and from a lost predecessor.
-        -- Each residence has its own buffer pool over its confined store, on the budget every residence of the node shares.
+        -- Each database has its own buffer pool over its confined store, on the budget every database of the node shares.
         -- Only collection, GC and the domain's maintenance jobs read through the domain-wide store, which opens every family's units.
 
     @invariant NativeSqlCheckpointReads
@@ -700,7 +700,7 @@ contract HostedMulti {
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.
         -- Protected reads use their existing custody authority.
         -- Delivery checks the captured generation and the attachment that opened the view.
-        -- A bounded delivery holds its admitted residence through transport flush.
+        -- A bounded delivery holds its admitted database through transport flush.
         -- Pgwire closes the connection if cancellation interrupts a result write.
 
     @invariant RecoveryPublishesApplicationHistory
@@ -716,7 +716,7 @@ contract HostedMulti {
         -- Its custodian retires the exact departed stream only after its committed handoff, writer drain and certified terminal history.
         -- A commissioned disposal plan requires a terminal readback with no live log or Store reader hold.
         -- Physical settlement observes the identical signed terminal cut or the already deleted log.
-        -- A predecessor with fenced enrollment, an empty residence census, and no writer releases its serving slot when activation accepts retirement for the exact handoff.
+        -- A predecessor with fenced enrollment, an empty enrollment census, and no writer releases its serving slot when activation accepts retirement for the exact handoff.
         -- A predecessor without that local drain evidence retains its serving charge through provider disposal.
         -- Provider disposal and publication of its signed receipt remain queued independently of the serving charge.
         -- A terminal directory record carries pending receipt publication across reaper restart.
@@ -752,8 +752,8 @@ contract HostedMulti {
         -- The destination reaper resolves the predecessor stream from the current signed binding against the route's source log.
         -- The current serving cell fences enrollment in the exact source slot while retaining its capacity charge for settlement.
         -- Its first complete observation of the fenced census records the outstanding process instances for the exact recovery operation.
-        -- A residence releases its enrollment only after closing admission and draining local work and provider I/O.
-        -- A residence that cannot append a writer release can discharge its enrollment once signed activation has closed grants for its exact binding and serving epoch for permanent lossless recovery.
+        -- A database releases its enrollment only after closing admission and draining local work and provider I/O.
+        -- A database that cannot append a writer release can discharge its enrollment once signed activation has closed grants for its exact binding and serving epoch for permanent lossless recovery.
         -- Later observations can only remove members of the original census, and a lost reply or reaper restart preserves those removals.
         -- The source reaper removes a request when signed activation shows its grants have drained or the operation or serving assignment has ended.
         -- Source exclusion records a signed empty census for the exact operation or the conservative grant window after committed grant closure.
@@ -793,12 +793,12 @@ contract HostedMulti {
         -- A tail that exceeds the budget at the observed live cut leaves source grants open.
         -- Before pausing admission, the requester durably queues work for the exact recovery and verified watermark.
         -- The recovery worker can resume that work across coordinator replacement, including an already committed pause.
-        -- Reservation pauses issuance of source serving grants for its exact attempt before observing source residence enrollment.
-        -- A residence discharges its registration after its local admission closes and admitted work and provider I/O drain.
-        -- The drained writer releases its exact directory holding so cancellation can admit a fresh residence.
+        -- Reservation pauses issuance of source serving grants for its exact attempt before observing source database enrollment.
+        -- A database discharges its registration after its local admission closes and admitted work and provider I/O drain.
+        -- The drained writer releases its exact directory holding so cancellation can admit a fresh database.
         -- The source reaper certifies a complete empty census for the paused attempt while its signed serving assignment still matches.
         -- A verified drain for the current attempt authorizes an early source epoch fence.
-        -- An incomplete census, missing residence, or unavailable source reaper requires grant expiry before the fence.
+        -- An incomplete census, missing database, or unavailable source reaper requires grant expiry before the fence.
         -- A quorum clock bound taken after the pause fixes a durable expiry for that admission attempt.
         -- A replacement can confirm the recorded expiry through a fresh quorum clock proof.
         -- Without that proof the worker waits a full conservative window from its own observation of the pause.
@@ -925,7 +925,7 @@ rule MoveWriter {
 rule Park {
     when: IdleOrUnderPressure(installation)
 
-    requires: AssignedWriterOwnsCurrentResidence(installation)
+    requires: AssignedWriterOwnsCurrentDatabase(installation)
 
     ensures:
         ReleaseCurrentWriter(installation)
@@ -1047,7 +1047,7 @@ rule UnsetCellLimitsFailClosed {
 
 rule FreshReadAnswersByOneRule {
     -- A fresh read answers only from a fresh round sent after the read was invoked, from a quorum that is all unfenced and shows commit at or above target.
-    -- The residence applies through the position confirmed for the read and answers at that position.
+    -- The database applies through the position confirmed for the read and answers at that position.
     -- A writer answers by the same rule: a round on its own segment that its applied state covers, and any other round withdraws it.
     -- A writer's self-seal is hygiene and never a second reader rule.
     -- Concurrent fresh reads of one database on one node share rounds: a read joins the round not yet sent, or sends one when none is in flight, and never joins a round already in flight.

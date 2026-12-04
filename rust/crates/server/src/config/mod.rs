@@ -87,7 +87,7 @@ pub struct KeyVaultSettings {
     /// `RTDB_CLASSIC_KEY_VAULT`: seals classic logs and objects.
     pub classic: Option<PathBuf>,
     /// `RTDB_V1_CHECKPOINT_KEY_VAULT`: gives the default database checkpoint generations in the domain key service, and is
-    /// the directory a sealed erasure residence enrolls.
+    /// the directory a sealed erasure enrollment enrolls.
     pub v1_checkpoint: Option<PathBuf>,
 }
 impl KeyVaultSettings {
@@ -333,7 +333,7 @@ pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_
 pub fn install_process_settings(environment: &impl Fn(&str) -> Option<String>) -> Result<()> {
     rtdb_types::install_runtime_version(environment("XTDB_VERSION").as_deref(), environment("GIT_SHA").as_deref())?;
     rtdb_types::install_tzdb_file(environment("RTDB_TZDB_FILE").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))?;
-    rtdb_types::residence_trace::install(environment("RTDB_RESIDENCE_TRACE_PATH").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))
+    rtdb_types::authority_trace::install(environment("RTDB_AUTHORITY_TRACE_PATH").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))
 }
 
 /// The process setting that caps one query's spill files when the YAML sets no `query.spillLimitBytes`.

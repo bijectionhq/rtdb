@@ -290,7 +290,7 @@ pub async fn park_cold(&mut self) -> Result<ColdParked>;
 pub struct ColdParked { pub cold: ColdImage, pub due: Vec<Due> }
 /// seal(Cold { root, through }); on TailBeyondRoot { end } it folds to `end` and seals again, at most three times.
 pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned>;
-/// A parked database's restore: one CAS to a catalog-only root, on a residence with no writer.
+/// A parked database's restore: one CAS to a catalog-only root, on a database with no writer.
 pub async fn restore_cold(&mut self, log: &dyn Log, db: DbId, time: Timestamp) -> Result<(Versioned, Restored)>;
 /// A fork child's Cold head: from a hot parent's fork point, or from a parked parent's root with its edge opened first.
 /// `ForkPoint.depth` and `ColdImage::depth()` are the child's fork depth; both refuse `rtdb/fork-depth` past eight.
@@ -463,7 +463,7 @@ The one deletion of something a current root names is an erase's condemned copy,
 
 A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
 `rtdb_directory::format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
-`rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `multi::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node residence.
+`rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `multi::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the tenure `rtdb.fold/format-gate-closed` (Busy).
 Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
 The register of formats:
@@ -579,7 +579,7 @@ So an untagged object under `~objects/` or `catalog/` comes from outside the dom
 A Flight v1 query opens and pulls its first batch in a loop that starts again on the database's newest root when a file it reads has gone, up to `READ_RESTARTS` (3) times, then refuses `rtdb/read-restarts-exhausted`.
 A read that has delivered part of its answer fails on a lost file rather than finishing from another root.
 With that in place, `collection_grace` and registry tombstones are gone: a deregistered root is walked no longer, and a disposed database id's registry goes once no fork child needs a pin.
-Root leases are gone: no read, job or scratch residence leases its root, and a job whose root is collected under it fails on the missing file and is offered again.
+Root leases are gone: no read, job or scratch database leases its root, and a job whose root is collected under it fails on the missing file and is offered again.
 `retired_generation_grace` has to cover a read's lifetime, since a lost key does not restart a read; keyring puncture (part 4) replaces the key ledger's sessions.
 Disposal pacing is `DomainOptions::disposal_pace`, which the server sets to `collectionInterval`, and the laggard wake cadence is `notice_cadence`.
 The `collectionGrace` configuration key is refused.
@@ -592,7 +592,7 @@ A fork, and a declared loss's successor, arms `fork_edge/<child>` beside `fork/<
 The fork clears it once it closes the edge itself; otherwise it fires at the bind bound and closes the edge, releasing its hold.
 By then the child is absent or ended, so nothing reads through the edge, or it is bound and the parent's `Fork` pin keeps its basis, as on the fork's own close.
 A parent whose edge holds a root needs its writer to release the hold: the act wakes it when no writer is here, and fires again if the writer is elsewhere.
-Closing an edge with no hold needs no writer, so an edge from a cold parent closes from a scratch residence.
+Closing an edge with no hold needs no writer, so an edge from a cold parent closes from a scratch database.
 A declared loss's successor edge, which nothing closed before, now closes this way too.
 
 ### 11.12 An expired empty segment reads as fenced (Logkeeper `37d6fa6c`)

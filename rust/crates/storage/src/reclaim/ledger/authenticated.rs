@@ -2578,7 +2578,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ledger_reopens_the_same_residence_through_an_object_store() {
+    async fn ledger_reopens_the_same_storage_through_an_object_store() {
         let database = DatabaseId([4; 32]);
         let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
         let directory = tempfile::tempdir().unwrap();

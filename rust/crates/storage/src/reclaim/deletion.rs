@@ -12,13 +12,13 @@ use super::{
     trace::observe_delete,
 };
 
-/// Performs physical reclamation in one database residence.
+/// Performs physical reclamation in one database storage.
 pub struct ReclamationDeleter {
     database: DatabaseId,
     objects: Arc<dyn ObjectStore>,
 }
 
-/// A checked grant for one provider call in its database residence.
+/// A checked grant for one provider call in its database storage.
 pub struct GrantedDeletion {
     key: ObjectKey,
     grant: Grant,
@@ -56,7 +56,7 @@ impl GrantedDeletion {
     }
 }
 
-/// Destroys a committed key grant using the configured service for this ledger's residence.
+/// Destroys a committed key grant using the configured service for this ledger's storage.
 /// The writer supplies this grant after applying its history mirror.
 pub async fn destroy_key_grant(
     ledger: &ReclamationLedger,
@@ -82,7 +82,7 @@ pub async fn destroy_key_grant(
 }
 
 impl ReclamationDeleter {
-    /// The caller pairs the ledger and object store of the same residence.
+    /// The caller pairs the ledger and object store of the same storage.
     pub fn new(ledger: &ReclamationLedger, objects: Arc<dyn ObjectStore>) -> Self {
         Self {
             database: ledger.database(),

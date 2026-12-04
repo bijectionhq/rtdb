@@ -39,7 +39,7 @@ The sealed successor authenticates the survivor files, the original receipt inst
 The inventory carries names and identities of old objects rather than their contents.
 The writer publishes it before publishing the successor root or closing either log prefix. [Survivor publication](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/replication/src/default_erasure.rs) · [Inventory capture](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/replication/src/default_erasure/inventory.rs)
 
-- Old checkpoint roots are read from the storage residence and checked against the original source and replica epochs and cut.
+- Old checkpoint roots are read from the storage and checked against the original source and replica epochs and cut.
   Their exact table dependencies include primary tries, replay artefacts and serving images.
   A root holding an inline image is itself its retirement object.
   A sealed serving image adds its own object key.
@@ -67,7 +67,7 @@ Existing Classic histories and legacy sealed enrollments retain their current tr
 The enrollment only covers the installation's own storage and delivery paths. [Original Local enrollment](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/storage/src/sealing/classic/local_erasure.rs)
 
 The enrolled profile serves Classic SQL and unscoped v1 Erase.
-It stops background compaction, derived artefact publication and automatic collection on that residence so the inventory has one publication owner.
+It stops background compaction, derived artefact publication and automatic collection on that database so the inventory has one publication owner.
 Raw inspection, maintenance reset, and retained or offline export have no admission on this profile.
 A query reading this profile still spills, but each spill file is encrypted under a key made for that file and held only in the query's memory, so no readable copy of an erased row outlives the query or the process. [Sealed spill](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/query/src/spill.rs)
 Ordinary block writes stage Arrow data through unnamed file descriptors under the original Local I/O owner.
@@ -92,10 +92,10 @@ A later erasure skips a retired Local replica prefix only when its log proof mat
 ### Sealed Kafka
 
 That implementation enrolled a fresh Default primary with Kafka logs and a Local object store using `defaultKafkaErasure: true` or `RTDB_DEFAULT_KAFKA_ERASURE=1` when the key was absent, with `defaultV1Serving`, `RTDB_CLASSIC_KEY_VAULT` and `RTDB_V1_CHECKPOINT_KEY_VAULT`.
-The original writable node opens dedicated single-partition source and replica topics and enrolls each broker topic ID in its own role under the Local residence's Classic vault.
+The original writable node opens dedicated single-partition source and replica topics and enrolls each broker topic ID in its own role under the Local enrollment's Classic vault.
 The Local storage path and private checkpoint vault bind to the same enrollment.
 The first open creates the empty topics through the native Kafka provider with `autoCreateTopic` enabled.
-Reopen requires the original topic IDs, object residence and key vaults.
+Reopen requires the original topic IDs, object storage and key vaults.
 Legacy Kafka uses a separate frame key namespace and its existing broker-floor settlement.
 
 The enrolled Kafka topics keep an uncompacted suffix with automatic broker retention disabled.

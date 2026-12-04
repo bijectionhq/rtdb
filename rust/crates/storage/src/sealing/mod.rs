@@ -11,7 +11,7 @@ mod publication;
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
 pub use delivery::{DeliveryDeadline, DeliveryIo, InheritedRootRankCut, InheritedRootRankProof, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, RootRankAuthority, RootRankSelection, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
 pub(crate) use classic::LOG_SEAL_OVERHEAD;
-pub use classic::{ClassicKeyVault, ClassicObjectKeys, LocalErasureCustody, LocalErasureResidence, open_local_residence, KAFKA_LOG_SEAL_OVERHEAD, KafkaFrameKeys, KafkaPrefixRetirement};
+pub use classic::{ClassicKeyVault, ClassicObjectKeys, LocalErasureCustody, LocalErasureEnrollment, open_local_enrollment, KAFKA_LOG_SEAL_OVERHEAD, KafkaFrameKeys, KafkaPrefixRetirement};
 
 /// A tempdir that ClassicKeyVault::open accepts: tempfile creates directories with the default 0755.
 #[cfg(test)]
@@ -576,7 +576,7 @@ impl ObjectStore for EncryptingStore {
 
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> crate::Result<()> {
         if self.local_erasure_custody.is_some() {
-            return Err(Error::Closed("An enrolled Local erasure residence cannot copy payloads to a separate custody".into()));
+            return Err(Error::Closed("An enrolled Local erasure enrollment cannot copy payloads to a separate custody".into()));
         }
         self.put(destination, self.get(source).await?).await
     }
@@ -994,7 +994,7 @@ impl ObjectStore for EncryptingStore {
     ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         if !object::framed(key) { return Err(Error::InvalidKey(key.to_string())); }
         let local = self.inner.local_maintenance_store().ok_or_else(|| Error::Closed(
-            "Private file publication requires the original Local residence".into()))?;
+            "Private file publication requires the original Local enrollment".into()))?;
         let file = local.io_region().run_blocking(move || object::prepare_file_handle("<private-file>".into(), source)).await?;
         self.put_prepared_file(key, file, with_publication).await
     }
@@ -1236,7 +1236,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let memory = rtdb_types::MemoryBudget::new(8 << 20);
         let cache = crate::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory))?;
-        let cached = cache.scope(ObjectKey::new("residence")?, raw.clone())?;
+        let cached = cache.scope(ObjectKey::new("scope")?, raw.clone())?;
         let store = EncryptingStore::new(cached, &[7; 32])?;
         let key = ObjectKey::new("tables/orders/meta/l00-rc-b00.arrow")?;
         let body = Bytes::from(vec![37; 3 * object::FRAME_BYTES]);
@@ -1261,7 +1261,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let memory = rtdb_types::MemoryBudget::new(8 << 20);
         let cache = crate::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory))?;
-        let cached = cache.scope(ObjectKey::new("residence")?, raw.clone())?;
+        let cached = cache.scope(ObjectKey::new("scope")?, raw.clone())?;
         let store = EncryptingStore::new(cached, &[7; 32])?;
         let key = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow")?;
         let frame_bytes = object::FRAME_BYTES;

@@ -128,7 +128,7 @@ pub trait PublicationUploads: Send + Sync {
     }
 }
 
-/// Confirms physical settlement of a permanently closed allocation in this provider residence.
+/// Confirms physical settlement of a permanently closed allocation in this provider storage.
 #[async_trait]
 pub trait ExactAllocationDeletion: Send + Sync {
     /// The path is encoded for the provider and scoped to the store's configured prefix.

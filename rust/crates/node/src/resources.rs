@@ -38,7 +38,7 @@ pub struct ProtectedReadIndex {
     pub offset: rtdb_storage::log::LogOffset,
     pub wait: std::time::Duration,
     pub retention: Option<Arc<dyn Send + Sync>>,
-    pub certified_read: Option<Arc<rtdb_types::residence_trace::CertifiedRead>>,
+    pub certified_read: Option<Arc<rtdb_types::authority_trace::CertifiedRead>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,7 +332,7 @@ impl NativeResources {
         self.kafka_checkpoint_vault = None;
         self
     }
-    /// `vault` is the directory a sealed residence enrolls beside its payload and log; the keys live in `keys`.
+    /// `vault` is the directory a sealed enrollment sits beside its payload and log; the keys live in `keys`.
     pub fn with_default_erasure_checkpoint_keys(
         mut self, keys: Arc<dyn rtdb_crypt::KeyService>, vault: PathBuf, local: bool, kafka: bool,
     ) -> Self {
@@ -511,7 +511,7 @@ impl ResourceFactory for NativeResources {
         let kafka_erasure_vault = self.kafka_checkpoint_vault.as_deref().filter(|_| {
             name == "xtdb" && kafka.is_some() && self.classic_vault.is_some() && configuration.external_source.is_none()
         });
-        let residence = match (&configuration.storage, &configuration.log) {
+        let enrollment = match (&configuration.storage, &configuration.log) {
             (Some(database_config::Storage::LocalStorage(storage)), log)
                 if configuration.mode.unwrap_or(0) != 1 || kafka.is_some()
                     || matches!(log, Some(database_config::Log::LocalLog(_))) && local_erasure_vault.is_some() =>
@@ -522,12 +522,12 @@ impl ResourceFactory for NativeResources {
                 let apple_sync = self.apple_sync;
                 Some(Arc::new(self.io.run_blocking(move || {
                     std::fs::create_dir_all(&path).map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
-                    rtdb_storage::sealing::open_local_residence(&path, exclusive, apple_sync)
+                    rtdb_storage::sealing::open_local_enrollment(&path, exclusive, apple_sync)
                 }).await?) as Arc<dyn Send + Sync>)
             }
             _ => None,
         };
-        let io = self.io.child_holding(residence);
+        let io = self.io.child_holding(enrollment);
         let opened = async {
             let epoch = match &configuration.storage {
                 Some(database_config::Storage::InMemoryStorage(storage)) => storage.epoch,
@@ -554,23 +554,23 @@ impl ResourceFactory for NativeResources {
                     } else { store };
                     if let Some(vault) = &self.classic_vault {
                         vault.require_separate_path(&payload)?;
-                        let residence = match (local_erasure_vault, kafka_erasure_vault, &configuration.log) {
+                        let enrollment = match (local_erasure_vault, kafka_erasure_vault, &configuration.log) {
                             (Some(checkpoint), _, Some(database_config::Log::LocalLog(log))) if epoch == 0 => {
                                 let db_log = PathBuf::from(log.path.as_deref().ok_or_else(|| invalid("Local log has no path"))?);
                                 std::fs::create_dir_all(&db_log).map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
                                 vault.require_separate_path(&db_log)?;
-                                Some(rtdb_storage::sealing::LocalErasureResidence::open(
+                                Some(rtdb_storage::sealing::LocalErasureEnrollment::open(
                                     store.root(), &db_log, checkpoint, log.epoch.unwrap_or_default(),
                                 )?)
                             }
                             (_, Some(checkpoint), _) if epoch == 0 => {
-                                Some(rtdb_storage::sealing::LocalErasureResidence::open_kafka(
+                                Some(rtdb_storage::sealing::LocalErasureEnrollment::open_kafka(
                                     store.root(), checkpoint, kafka_erasure_epoch.ok_or_else(|| invalid("Kafka erasure has no topic epoch"))?,
                                 )?)
                             }
                             _ => None,
                         };
-                        let keys = vault.local_units(&store, Arc::clone(&io), allow_enrollment, residence).await?;
+                        let keys = vault.local_units(&store, Arc::clone(&io), allow_enrollment, enrollment).await?;
                         let store = match kafka_erasure_epoch {
                             Some(epoch) if keys.has_erasure_custody() => store.with_catalog_ledger(StorageEpoch(epoch)),
                             _ => store,

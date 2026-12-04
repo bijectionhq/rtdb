@@ -267,7 +267,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
 }
 
 #[tokio::test]
-async fn a_flush_cut_publishes_the_live_rows_and_a_fresh_residence_opens_from_its_root() {
+async fn a_flush_cut_publishes_the_live_rows_and_a_fresh_database_opens_from_its_root() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -288,7 +288,7 @@ async fn a_flush_cut_publishes_the_live_rows_and_a_fresh_residence_opens_from_it
 }
 
 #[tokio::test]
-async fn jobs_and_leases_name_the_newest_published_root_not_the_one_the_residence_opened_from() {
+async fn jobs_and_leases_name_the_newest_published_root_not_the_one_the_database_opened_from() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;

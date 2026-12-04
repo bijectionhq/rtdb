@@ -304,7 +304,7 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Signed exclusion lets the cell return an exact vacancy receipt and reject a delayed reservation for the superseded wake.
 - `settle_predecessor` uses the source gateway's disposal token, the source `cell`, and a `handoff` containing `operation_id`, the `predecessor` and `successor` bindings, and `destination_cell`.
   The signed control record excludes the departed cell from future placement for this installation before the source directory queues disposal.
-  An exact predecessor with fenced enrollment, an empty residence census, and no writer releases its serving slot at that point.
+  An exact predecessor with fenced enrollment, an empty enrollment census, and no writer releases its serving slot at that point.
   The directory keeps custody work indexed through physical disposal and signed receipt publication.
   The original custodian waits for writer drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.
   Offline source quorum leaves the request pending until the custodian can verify the terminal cut.
@@ -353,8 +353,8 @@ Supply `--delta-records`, `--delta-bytes`, and an absolute Unix deadline in mill
 The destination route's recovery configuration sets `planned_move_capacity` to the destination installer's `--install-capacity`.
 The existing reaper captures a signed live export, pre-stages the candidate, reserves standby capacity and refreshes the exact prepared watermark if the tail has grown.
 It resumes an interrupted source pause from the signed reservation check and freezes only the reserved cut.
-The serving source cell's reaper picks up the exact pause attempt and asks every registered residence to stop admission and drain its work.
-The drained writer releases its directory holding at the exact epoch before detaching, so a client can open a fresh residence if the plan expires.
+The serving source cell's reaper picks up the exact pause attempt and asks every registered database to stop admission and drain its work.
+The drained writer releases its directory holding at the exact epoch before detaching, so a client can open a fresh database if the plan expires.
 After the certified pause, the source reaper uses a complete empty directory census to sign the drain for that attempt.
 The destination can then fence the old writer immediately.
 A missing process, incomplete census or unavailable source reaper leaves the conservative grant window in force.
@@ -723,7 +723,7 @@ A point lookup uses its directly selected index and page ranges.
 A later erasure or catalog change selects the branch-history path until a compatible checkpoint installs.
 Protected views use the custody-aware branch-history reader.
 Delivery checks the selected key generation and current attachment.
-Each bounded result release holds the residence gate through its transport flush.
+Each bounded result release holds the writer gate through its transport flush.
 Pgwire closes the connection if cancellation interrupts a result write because part of the frame may already be buffered or sent.
 
 **Records:** `Checkpoint` (section 4.1). No log anchors, receipts or operation IDs.
@@ -1296,7 +1296,7 @@ Logkeeper repairs log placement separately from directory-managed compute placem
 The directory's writer epoch fences routes and attachments within the cell.
 
 Writer moves reserve the intended member in the directory.
-The incumbent releases the signed writer and parks that residence.
+The incumbent releases the signed writer and parks that database.
 The target reopens the selected stream, claims the next log epoch, and returns the exact writer epoch for directory readback.
 The default RTDB engine continues to serve standalone default deployments.
 
@@ -1317,7 +1317,7 @@ The commissioned authority must also verify successor coverage and retain its de
 `rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE` moves one observed placement between exact commissioned writer members.
 The request binds the operation, original writer observation, and target.
 The source's shutdown turn drains its pipeline and commits one signed holding release that closes its writer lease and retains the exact move.
-The source closes its application residence before releasing the directory assignment.
+The source closes its application database before releasing the directory assignment.
 The exact target reopens the signed application stream and acquires its next writer epoch.
 It authenticates the retained release record under the signed application cut, then confirms the cut while it still holds the exact new placement.
 A retry independently verifies the same retained cut on the same live target.
@@ -1336,9 +1336,9 @@ The recipient closes one gate shared by client and ordinary placement work, wait
 The same operation receives the original census on retries, even after an individual holding moves.
 The authority retains the census before it orders scoped handoffs.
 Internal lease turns and certified releases for that operation can finish while fresh client work and autonomous departures remain closed.
-The closing recipient may reopen its exact already charged holding as an unattached control residence if it is idle or a previous release attempt detached it.
+The closing recipient may reopen its exact already charged holding as an unattached control database if it is idle or a previous release attempt detached it.
 It checks the same writer epoch and reserved successor before acquiring the signed lease, and admits only the certified release.
-The private residence drains its provider I/O before parking the already charged placement.
+The private database drains its provider I/O before parking the already charged placement.
 A retry reads the same signed release before it parks, and the original charge stays in place if the proof remains uncertain.
 A lost original recipient or a holding without a certifiable continuation keeps retirement unresolved.
 

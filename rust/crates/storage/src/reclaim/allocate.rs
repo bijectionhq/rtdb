@@ -71,7 +71,7 @@ impl StoredAllocation {
 }
 
 impl AllocationWriter {
-    /// The ledger and object store must belong to the same database residence.
+    /// The ledger and object store must belong to the same database storage.
     pub fn new(ledger: Arc<ReclamationLedger>, objects: Arc<dyn ObjectStore>) -> Self {
         Self::for_registered_names(ledger, objects, Arc::new(ObjectAllocator::fresh()))
     }

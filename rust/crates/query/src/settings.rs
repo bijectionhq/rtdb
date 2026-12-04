@@ -176,7 +176,7 @@ impl QueryContext {
         let mut catalog = self.catalog.clone();
         catalog.runtime = None;
         catalog.fragmenter = None;
-        catalog.fragment_residence = None;
+        catalog.fragment_origin = None;
         let token_basis = self.read_basis.as_ref().and_then(|basis| basis.token_basis.clone());
         issuer(SqlSnapshotView { catalog, current_time: self.current_time, timezone: self.timezone.clone(), token_basis }).map(Some)
     }

@@ -104,7 +104,7 @@ pub struct Snapshot {
     catalog_publication: Option<CatalogPublication>,
     catalog_read: Option<CatalogRead>,
     read_custody: Option<(CatalogRead, std::time::Instant)>,
-    certified_read: Option<Arc<rtdb_types::residence_trace::CertifiedRead>>,
+    certified_read: Option<Arc<rtdb_types::authority_trace::CertifiedRead>>,
 }
 
 /// Routing coordinates carried by the captured catalog and its applied event
@@ -217,7 +217,7 @@ impl Snapshot {
         self
     }
     /// Returns the conservative installed prefix captured with this physical catalog.
-    /// Callers must also bind the opened database and residence before comparing cuts across nodes.
+    /// Callers must also bind the opened database and storage before comparing cuts across nodes.
     pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_publication.map(|publication| publication.cut) }
 
     /// The published checkpoint captured with the installed replica prefix.
@@ -244,11 +244,11 @@ impl Snapshot {
     pub fn catalog_read_permit<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
         Arc::clone(&self.catalog_read.as_ref()?.permit).downcast().ok()
     }
-    pub fn with_certified_read(mut self, read: Arc<rtdb_types::residence_trace::CertifiedRead>) -> Self {
+    pub fn with_certified_read(mut self, read: Arc<rtdb_types::authority_trace::CertifiedRead>) -> Self {
         self.certified_read = Some(read);
         self
     }
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_types::residence_trace::CertifiedRead>> {
+    pub fn certified_read(&self) -> Option<&Arc<rtdb_types::authority_trace::CertifiedRead>> {
         self.certified_read.as_ref()
     }
     /// Retains catalog, read-custody and certified-read permits without pinning in-memory live batches.

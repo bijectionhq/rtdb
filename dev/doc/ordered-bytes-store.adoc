@@ -265,14 +265,14 @@ The nested `close` object names the 16-byte `original`, `source` with 16-byte `p
 JSON encodes bytes as arrays and counters as integers, including the full unsigned ordinal.
 The receiver opens the exact local Original cut, selects the earliest marker, and authenticates the matching source queue and policy rows at that publication.
 The first audit must be present and the hold admission window must fit before the requested retirement instant.
-The installed Original custody authority authenticates the independently calculated retirement instant, the complete sealed residence inventory and the durable exclusion and destruction receipts for each enrolled key.
+The installed Original custody authority authenticates the independently calculated retirement instant, the complete sealed enrollment inventory and the durable exclusion and destruction receipts for each enrolled key.
 The reply contains `retirement: null` when evidence is absent or mismatched, or a terminal `retirement` object that echoes `close`, binds `policy_sha256` and `inventory_sha256`, and lists the exact key dispositions.
 Each item in `keys` binds the generation's publication and ReaderKey commitments, the exclusion and destruction timestamps in nanoseconds, and the two receipt commitments.
 Its `mode.state` is `rebuilt` with a `survivor_sha256` commitment, or `retired_pending`.
 A terminal for a generation still pending at R requires exclusion by R and a custody destruction receipt at or after R.
 Custody determines destruction eligibility under covering holds.
 The terminal readback leaves the serving fence in place while survivors are pending.
-The stock provider has clear derivative addresses in retained log and checkpoint bytes and supplies no authenticated sealed residence census.
+The stock provider has clear derivative addresses in retained log and checkpoint bytes and supplies no authenticated sealed enrollment census.
 Installing a provider requires a separately sealed ordered generation and its recovery copies, autonomous arming at the Original queue, and hold-aware settlement at the fixed cutoff.
 
 === Multi history reclamation

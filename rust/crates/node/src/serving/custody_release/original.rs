@@ -136,7 +136,7 @@ pub trait OriginalCarrierObservations: Send + Sync {
         Ok(None)
     }
 
-    /// Reads the complete sealed residence record and the separately ordered key terminals.
+    /// Reads the complete sealed enrollment record and the separately ordered key terminals.
     /// The Original adapter authenticates the fixed roster and its calculated R, every
     /// publication's wrapping key, the serving exclusion, survivor coverage for
     /// a rebuilt generation, and custody's hold-aware destruction certificate.
@@ -150,7 +150,7 @@ pub trait OriginalCarrierObservations: Send + Sync {
     }
 
     /// Reads a bounded page from one route's independently authenticated
-    /// pre-close residence inventory and its ordered key terminals.
+    /// pre-close enrollment inventory and its ordered key terminals.
     async fn epoch_close_derivative_retirement_page(
         &self,
         _request: &EpochDerivativePageRequest,

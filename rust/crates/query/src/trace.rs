@@ -94,7 +94,7 @@ pub(crate) async fn observe_point_scheduling<T>(point: impl std::future::Future<
         result
     }).await;
     let end_ns = observed_wall_nanos();
-    rtdb_types::residence_trace::record("point-execution", || serde_json::json!({
+    rtdb_types::authority_trace::record("point-execution", || serde_json::json!({
         "start_ns": started_ns, "end_ns": end_ns, "execution_wait_ns": execution_wait_ns,
     }));
     output

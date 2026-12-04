@@ -149,7 +149,7 @@ surface StatelessDatabase {
     @guarantee AssignedFollowerQuery
         -- The cell binds a private TLS listener to one exact local plain Multi replica under its deployment id, placement epoch and assignment identity.
         -- A verified client presents the exact database and database id selector to use Capabilities and native Query on the assigned listener.
-        -- The assigned residence follows the authenticated log for the life of the listener.
+        -- The assigned database follows the authenticated log for the life of the listener.
         -- An installed follower node attaches the one prepared replica whose ready catalog registration matches the assignment.
         -- Its local copy follows the authenticated log without entering writer election or recovery for the life of the process.
         -- Latest and AtLeast select the replica's locally applied head on merged main.
@@ -297,7 +297,7 @@ surface StatelessDatabase {
     @guarantee OriginalFactDerivativeRetirementReadback
         -- The Original custody owner can request the disposition at an exact retained Store cut.
         -- The receiver authenticates the earliest fact marker, its exact source queue entry and the policy with an audit companion.
-        -- The mounted Original authority supplies the complete sealed residence inventory and matching hold-aware custody terminals for its independently enrolled keys.
+        -- The mounted Original authority supplies the complete sealed enrollment inventory and matching hold-aware custody terminals for its independently enrolled keys.
         -- A pending generation requires an exclusion by the fixed retirement instant and authenticated key destruction at or after that instant.
         -- The receiver checks the last page against the sealed census before delivering it.
         -- Each yielded fact retirement page retains its resident bytes against the request memory allowance until the frame is released.
@@ -308,7 +308,7 @@ surface StatelessDatabase {
     @guarantee OriginalEpochDerivativeRetirementReadback
         -- The Original custody owner can request the disposition of an address epoch at an exact retained Store cut.
         -- The receiver authenticates the immutable epoch mask, the exact source queue entry and the co-written hold window at the same Original position.
-        -- The mounted authority supplies the complete authenticated residence set and matching key terminals for that exact close and fixed deadline.
+        -- The mounted authority supplies the complete authenticated database set and matching key terminals for that exact close and fixed deadline.
         -- The receiver compares the inventory and dispositions under the live Original writer and rechecks the ordered controls before delivery.
         -- A rejected page leaves the route cursor and both running commitments at their last accepted prefix.
         -- Each yielded epoch retirement page retains its resident bytes against the request memory allowance until the frame is released.
@@ -460,7 +460,7 @@ surface StatelessDatabase {
         -- A route that supports physical erasure advertises erasure.
         -- An applied erase removes row values from the clean checkpoint and orders retirement of the preceding log and checkpoint generation.
         -- Default requires evidence for the source prefix, replica prefix and every prior recovery dependency.
-        -- An enrolled Kafka route requires the original writable Local residence, both original sealed topics and a recoverable suffix.
+        -- An enrolled Kafka route requires the original writable Local enrollment, both original sealed topics and a recoverable suffix.
         -- The writer verifies the retained offset and replica reference evidence before a new Kafka erase decision.
         -- The clean native recovery cut binds the applied source position, its replica boundary and the exact uploaded block digest.
         -- The selected native checkpoint authenticates under the successor generation and retains the pending receipt at the erased basis.

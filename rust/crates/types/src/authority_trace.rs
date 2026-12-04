@@ -1,7 +1,7 @@
 //! Opt-in observations of runtime authority decisions.
 //!
 //! Callers install the output path explicitly via [`install`] (the server and Multi binaries do so
-//! from `RTDB_RESIDENCE_TRACE_PATH` at startup); this library reads no environment.
+//! from `RTDB_AUTHORITY_TRACE_PATH` at startup); this library reads no environment.
 
 use std::{fs::{File, OpenOptions}, io::Write, path::PathBuf, sync::{Mutex, OnceLock}};
 
@@ -22,7 +22,7 @@ struct Observation {
     fields: Value,
 }
 
-/// Installs the process's residence trace file.
+/// Installs the process's authority trace file.
 ///
 /// Passing `None` leaves tracing disabled (and fails if a trace path was already installed).
 /// Passing `Some(path)` creates a new JSONL file (`0o600` on Unix) and enables recording into it;
@@ -31,8 +31,8 @@ pub fn install(path: Option<PathBuf>) -> crate::Result<()> {
     let Some(path) = path else {
         if TRACE.get().is_some() {
             return Err(crate::Anomaly::fault(
-                "rtdb.residence-trace/already-installed",
-                "A residence trace path was already installed",
+                "rtdb.authority-trace/already-installed",
+                "A authority trace path was already installed",
             ));
         }
         return Ok(());
@@ -42,8 +42,8 @@ pub fn install(path: Option<PathBuf>) -> crate::Result<()> {
             Ok(())
         } else {
             Err(crate::Anomaly::fault(
-                "rtdb.residence-trace/already-installed",
-                "A different residence trace path was already installed",
+                "rtdb.authority-trace/already-installed",
+                "A different authority trace path was already installed",
             ))
         };
     }
@@ -56,8 +56,8 @@ pub fn install(path: Option<PathBuf>) -> crate::Result<()> {
     }
     let file = options.open(&path).map_err(|error| {
         crate::Anomaly::fault(
-            "rtdb.residence-trace/open-failed",
-            format!("Could not start the residence trace at {}: {error}", path.display()),
+            "rtdb.authority-trace/open-failed",
+            format!("Could not start the authority trace at {}: {error}", path.display()),
         )
     })?;
     match TRACE.set(TraceSink { path: path.clone(), file: Mutex::new(Some(file)) }) {
@@ -67,8 +67,8 @@ pub fn install(path: Option<PathBuf>) -> crate::Result<()> {
                 Ok(())
             } else {
                 Err(crate::Anomaly::fault(
-                    "rtdb.residence-trace/already-installed",
-                    "A different residence trace path was already installed",
+                    "rtdb.authority-trace/already-installed",
+                    "A different authority trace path was already installed",
                 ))
             }
         }
@@ -83,11 +83,11 @@ pub fn record(event: &'static str, fields: impl FnOnce() -> Value) {
     let Some(trace) = sink() else { return; };
     let Ok(mut trace) = trace.lock() else { return; };
     let Some(file) = trace.as_mut() else { return; };
-    let mut bytes = serde_json::to_vec(&Observation { event, fields: fields() }).expect("residence trace fields are JSON");
+    let mut bytes = serde_json::to_vec(&Observation { event, fields: fields() }).expect("authority trace fields are JSON");
     bytes.push(b'\n');
     if let Err(error) = file.write_all(&bytes) {
         *trace = None;
-        tracing::warn!("Residence trace stopped after a write error: {error}");
+        tracing::warn!("Authority trace stopped after a write error: {error}");
     }
 }
 
@@ -152,40 +152,15 @@ pub fn logkeeper_decision<'a>(decision: impl FnOnce() -> CertifiedDecision<'a>) 
 }
 
 
-#[derive(Serialize)]
-pub struct RepairInventory<'a> {
-    pub residence: &'a str,
-    pub anchor_block: i64,
-    pub anchor_boundary: i64,
-    pub anchor_root: [u8; 32],
-    pub inventory: [u8; 32],
-    pub observed_inventory: [u8; 32],
-    pub target: Option<RepairInventoryTarget>,
-}
-
-#[derive(Serialize)]
-pub struct RepairInventoryTarget {
-    pub invocation: uuid::Uuid,
-    pub block: i64,
-    pub boundary: i64,
-    pub root: [u8; 32],
-}
-
-impl RepairInventory<'_> {
-    pub fn observe(&self, event: &'static str) {
-        record(event, || serde_json::to_value(self).expect("repair inventory encodes"));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn residence_trace_is_disabled_until_installed_explicitly() {
+    fn authority_trace_is_disabled_until_installed_explicitly() {
         assert!(!enabled());
         install(None).unwrap();
-        let path = std::env::temp_dir().join(format!("rtdb-residence-trace-{}.jsonl", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("rtdb-authority-trace-{}.jsonl", uuid::Uuid::new_v4()));
         install(Some(path.clone())).unwrap();
         assert!(enabled());
         // Re-installing the same path is idempotent; a different path or disabling fails.

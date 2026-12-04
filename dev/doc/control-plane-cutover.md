@@ -72,10 +72,10 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   Its hold lasts 15 minutes. An intent that records a basis therefore arms its lifecycle item within `BASIS_HOLD`, which is 12 minutes (15 minutes less a 3-minute margin).
 - **Who writes `Forked`.** Storage does.
   The parent's `fork(child, at)` registers the pin in the parent's own root registry (no `forks/` marker).
-  The child's first `DomainStorage::residence` appends `Forked{parent, at, root}` from that marker as the child log's first record, when the log is empty.
-  The control plane orders the steps: intent, then `fork`, then genesis, then the first residence after `Live`.
+  The child's first `DomainStorage::writer_database` appends `Forked{parent, at, root}` from that marker as the child log's first record, when the log is empty.
+  The control plane orders the steps: intent, then `fork`, then genesis, then the first database after `Live`.
   Since the Logkeeper adoption pass below, it also puts the recorded basis in the child's genesis as its `ForkBasis`.
-- **Fork children are writable.** They open through `residence` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
+- **Fork children are writable.** They open through `writer_database` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
   A node collects one database at a time, `DomainStorage::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a tenure ending and a disposal (`bounded-writer-cutover.md` §11.13).
   `Agent::run` drives only `DomainStorage::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`multi/src/agent/collect.rs`); the audit counts pending records, tags and disposals, names strays as incidents, and deletes nothing.
@@ -156,7 +156,7 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
   A fork child's genesis carries `ForkBasis{parent: StreamId(parent db_id), at: basis.at, image: basis.root}`, built from the recorded `Basis` (`lifecycle::fork_basis`). A create carries `None`.
 - **The database id id covers the basis.** `database id(&genesis)` is the stream id, so two children with the same nonce and different bases are different logs. Every genesis of a child is built from the basis its intent records:
   - A fork's request builds the basis first, then the genesis from a fresh nonce and that basis, and records both in `Creating`. Only that request holds the nonce, so only it creates the log; a deadline driver that finds the intent without it takes the orphan abort, as before.
-- **The genesis is the child's only record of its basis.** The `forks/<child>` marker is deleted (storage seams lane). The first residence builds `Forked{parent, at, root}` from `HeadLin.fork` alone, with parent = `Uuid::from_u128(fork.parent.0)`. The parent's pins live in its root registry and are released by `ForkReleased{child}` once the child has its own registered root or is disposed.
+- **The genesis is the child's only record of its basis.** The `forks/<child>` marker is deleted (storage seams lane). The first database builds `Forked{parent, at, root}` from `HeadLin.fork` alone, with parent = `Uuid::from_u128(fork.parent.0)`. The parent's pins live in its root registry and are released by `ForkReleased{child}` once the child has its own registered root or is disposed.
 - **Renewal in place (SPEC P6).** `rtdb_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
   `rtdb_identity::Renewal::on_renew(InstallHook)` registers a consumer of the chain; `InstallHook = Arc<dyn Fn(&NodeIdentity) -> Result<()> + Send + Sync>`.
   A renewal counts only once every hook has installed it, and the standing follows the validity the consumers present. If a hook fails, the renewal loop retries the hooks (not the CA) every `Policy.retry`, and the standing stays on the old chain.
@@ -250,7 +250,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
   The worker now takes `--cache PATH` (1 GiB when the configuration names no `diskCache`). It opens the cache itself and closes it after its listeners stop.
 - **Terraform.** `multi_network.tf` adds `aws_vpc_security_group_ingress_rule.multi_peer_cache` on port 3003, one rule for each (listener, source) pair of `node` and `worker`, so traffic is allowed in both directions and from no other group. `multi.tf` maps the port on both task definitions, passes `--peer-cache-port`, and gives workers `--cache`. `terraform fmt` and `validate` pass on a scratch copy (validated through a wrapper root module, because the module declares `aws.replica`).
 - **Domain reads go through the disk cache.** `domain_storage` and `observed_domain_storage` take `cache: Option<&Arc<DiskCache>>` and pass it as `DomainOptions::read_cache`.
-  The node passes `server.disk_cache()`, and the worker passes the cache its `--cache` opens before it builds its job service. The reconcile drill's scratch residences pass `None`.
+  The node passes `server.disk_cache()`, and the worker passes the cache its `--cache` opens before it builds its job service. The reconcile drill's scratch databases pass `None`.
   The domain's units (data files, artefacts, catalog pages and roots, erasure notices) are read from that cache, then from the zone peer it consults, then from S3. Every other key family is read from S3 alone (`KeyFamily`, `rtdb_storage::read_tiers`).
 
 ### Placement gaps
@@ -273,7 +273,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 
    A restart that keeps its NVMe cache therefore keeps its place in writer placement, collection, and the peer cache.
    On the current Fargate services, task storage does not survive a task replacement, so every lifetime is new there. The persisted id pays off on hosts that keep the cache directory.
-   Not done: `RosterWorkers` (job dispatch, `application/residence.rs`) still ranks workers by node id. It should rank by `rank_id` too, but that file was being edited in parallel.
+   Not done: `RosterWorkers` (job dispatch, `multi/src/databases.rs`) still ranks workers by node id. It should rank by `rank_id` too, but that file was being edited in parallel.
 3. **`read_fanout` and demand-driven `k_d`.** SPEC P1 puts `read_fanout` in genesis `config`, changed by a writer-committed `Config` record. Boundary 4 §2.7 wants `k_d` to grow with measured read demand.
    **Proposed owner: the writer.** It is the only process that may commit `Config`, and it is always in the reader set (gap 1).
    Ingress spreads reads over the `k` readers least-loaded first, so the writer sees about `1/k` of the demand. Its own read rate times the current `read_fanout` estimates the total without any reader reporting to it.
@@ -316,10 +316,10 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
     - An obligation due within `COVER` (5 minutes) is armed `COVER` ahead. The serving writer does that work itself, so the item only covers its crash.
     - A crash leaves the items armed. They fire `Activate`, the activation fails the tenure over, and the new writer settles them.
     - A crash delays an obligation by at most `COVER` plus `q_W`. δ_e is measured in days.
-  - *Commit-time arm* (`agent::OwedSink`, storage's `ObligationSink` from `e74949f6cb`): a writer's `DomainStorage` carries the sink (`with_obligation_sink`, next to `with_waker` in `application::residences`). Scratch residences and worker jobs get none.
+  - *Commit-time arm* (`agent::OwedSink`, storage's `ObligationSink` from `e74949f6cb`): a writer's `DomainStorage` carries the sink (`with_obligation_sink`, next to `with_waker` in `databases::writer_databases`). Scratch databases and worker jobs get none.
     - Storage calls it with the database's full obligations once a commit that changes them is durable and before its reply: an erase, a rotation's start, a `KeyRetirement`, the end of `reclaim_keys`, and a custody revocation.
     - `Agent::arm_at_commit` arms them as `tend` does (`awake`, the holding's pool). A database this agent does not hold is left alone: the tenure's writer owns its items.
-    - The residences are built before the agent, so `start_node` binds the sink to the agent once it exists. Until then every arm fails.
+    - The databases are built before the agent, so `start_node` binds the sink to the agent once it exists. Until then every arm fails.
     - It cannot serialize with `tend` under the holding's turn: it runs inside the commit, and the turn's writers wait on commits (`park`, `owes_notices`, `tend`'s reclaim pass). It needs no serialization: every arm (commit-time, `tend`, park, tenure end, pool move) writes each reason from its full set under the set's `through`, so whatever order racing writes land in, the table holds the newest fold. There is no cache of what was armed, no ticket and no retry.
     - Exact beats cover at an equal position. Two sets at one `through` differ only in `WakeLaggards` times and in exact versus covering times. A `tend` re-arming a cover at the same position moves the cover on, as intended (equal rank). A commit-time cover or awake clear landing after a park's exact times at the same position cannot displace them (lower rank), so a parked database's deadline never fires late. Exact times are never later than covers, so the ordering can only make an item fire sooner: a park whose arm failed partway keeps serving with some exact items, which may fire at the writer (an `Accept`) until its next commit raises `through`.
     - A clear deletes the item, so a stale arm landing after a newer clear can re-create it. That item is only spurious: it wakes a database that owes nothing for it, and the writer clears it (EA15). A stale write never moves or removes a newer fold's item, so no obligation is lost.
@@ -335,11 +335,11 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
 - **Waker** (`multi/src/waker.rs`). `PoolWaker` implements `rtdb_db::DescendantWaker` as `Activate` without a splice: `Ingress::wake` over the node's own `Dialer`, since the `Node` role may send `Activate`.
   It resolves the descendant's pool from its log's placement, `head_lin().writer_scope.pool`, the same source `activate_verdict` uses for `Gone{rescope}`. If the node may not read that log, it falls back to its own pool.
   `wake` is synchronous, so it spawns the request and logs a failure. The parent's reclaim pass asks again once per collection grace, and the parent's `WakeLaggards` item keeps it waking.
-  `application::residences` passes the waker through `DomainStorage::with_waker`, which copies it into every residence's `MultiOptions.waker`. No `MultiOptions` literal lives in `multi/`.
-- **Erasure observer.** `process::start_node` now builds the writers' residences after `ServerDriver::open_placed_application`, with `rtdb_server::multi::observed_domain_storage(..., server.node().erasure_observer())`.
+  `databases::writer_databases` passes the waker through `DomainStorage::with_waker`, which copies it into every database's `MultiOptions.waker`. No `MultiOptions` literal lives in `multi/`.
+- **Erasure observer.** `process::start_node` now builds the writers' databases after `ServerDriver::open_placed_application`, with `rtdb_server::multi::observed_domain_storage(..., server.node().erasure_observer())`.
   So forced erasures reach the counter that `Node::metrics_provider` publishes.
-  `NodeSettings.residences` is gone. `start_node` opens the domain from the configuration as given, cloned before the node's own adjustments, and shuts the server down if that fails.
-  Scratch residences (the drill) and worker jobs keep `domain_storage`, with no observer and no waker.
+  `NodeSettings.databases` is gone. `start_node` opens the domain from the configuration as given, cloned before the node's own adjustments, and shuts the server down if that fails.
+  Scratch databases (the drill) and worker jobs keep `domain_storage`, with no observer and no waker.
 
 ### Draft 4, phase 3: the control plane on the head register
 
@@ -401,7 +401,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 - A failover opens through `Won::failover`, which walks the genesis predecessors to the newest root object.
 - Self-seal (SPEC r4 §3.3, keeper loss): when `MultiDatabase::needs_reseal()` is true (a member fenced the writer's
   segment, so an append saw `Fenced`, or a member was lost), `CellLifecycle::reseal` arms the `awake` timer, withdraws
-  the residence, calls `Won::reseal(log, store, db)` (`Storage::reseal_writer`) and opens a fresh residence with
+  the database, calls `Won::reseal(log, store, db)` (`Storage::reseal_writer`) and opens a fresh database with
   `open_writer`; the node keeps serving at the new head version. It is checked on every writer tick
   (`AgentOptions::reseal_every`, 1 s, most unflushed bytes first) and when a splice or call on the database ends with
   the writer needing it (an append error).
@@ -499,7 +499,7 @@ process writes.
   `HeadLin::{view, classify}` and the `Classification`/`HeadView` re-exports; the system trace's steward client and
   its custody scenario.
 - In the test-cell pass: `LogHandle` with its claim and release, `Keepers::{create, log}`, and storage's claim-based
-  hooks (`DomainStorage::{claimed_residence, scratch_on, obligations}`, `MultiDatabase::open_from_root`,
+  hooks (`DomainStorage::{claimed_writer_database, scratch_on, obligations}`, `MultiDatabase::open_from_root`,
   `begin_fork`, `Stream`'s keepers log). Every test cell runs on `MemoryLog` through `rtdb_db::LogCell` (feature
   `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
 - In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers log connection and renewal hook
@@ -518,7 +518,7 @@ and the Flight DST effect queue is RTDB's (`rtdb_logkeeper::testing::dst`).
 **Closed by storage's writer-seam rounds 3 and 4** (`f4e7999506`, `edc5bb4db9`, `b74e972cc4`, `d154db8655`,
 `d290ce43b8`, `c7bf0db7d6`): the mirror carries `Next::End{lost, evidence}` and the control plane passes the
 operator's `LossEvidence`; the memory mirror lets anyone fence a fenced segment, so a takeover passes; segment timers
-fence again (their markers carry the members); `DomainStorage::{residence(db_id, signer), newest_root, lost_successor}`,
+fence again (their markers carry the members); `DomainStorage::{writer_database(db_id, signer), newest_root, lost_successor}`,
 `MultiDatabase::{lost_parent, unflushed_bytes, needs_reseal, fence_for_move}` and `Won::{reseal, failover}` are
 wired; `domain_storage` takes no `WitnessSource`.
 
@@ -661,7 +661,7 @@ pub enum RetainedKind { Head, Recovery, Held }                                //
 // rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
 pub fn domain(&self) -> DomainId;                                                                 // = rtdb_crypt::StorageDomain
-pub async fn residence(&self, db_id: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
+pub async fn writer_database(&self, db_id: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
 pub async fn scratch(&self, db_id: Uuid) -> Result<MultiDatabase>;                                   // never claims or appends
 pub async fn dispose(&self, db_id: Uuid) -> Result<()>;                                              // tombstones the roots, idempotent
 pub async fn newest_root(&self, db: Uuid) -> Result<Option<ColdImage>>;                            // a cut root or the birth ForkRoot
@@ -734,7 +734,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
    `RootCertStore` must be the same `rustls` 0.23 that RTDB patches in from `vendor/rustls`.
 3. **Storage names.** `Agent::install` calls `MultiServing::new(database, memory)`; `main` takes a third `buffers: Arc<BufferPool>`, and neither `DomainStorage` nor `Node` exposes the pool.
-   Storage is also expected to change `DomainStorage::residence(db_id, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
+   Storage is also expected to change `DomainStorage::writer_database(db_id, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
 4. **Storage crates.** The storage crates listed above do not compile until rtdb-3c finishes. This includes `server/src/multi.rs`, which `rtdb-multi` links through `rtdb-server`.
 5. **Cargo.lock.** It must be regenerated: it lacks `rtdb-identity-issuer`, `rtdb-identity`, `aws-sdk-kms` and `aws-sdk-acmpca`, and still lists `rtdb-keystore-file` and the removed dependencies. `aws-sdk-acmpca` is not in the local cache, so the `aws` feature needs network access on its first build.
 6. **Verus.** Areas in `verification/verus` name deleted tenure functions: `takeover_policy` (`choose`), `activation` (`fresh`, `drained`, `at_inspected_head`) and `writer_session` (`accepts_committed`). This change does not touch `verification/`.

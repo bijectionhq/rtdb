@@ -236,10 +236,10 @@ fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryRe
 fn view_overhead(key: &ObjectKey) -> usize { key.as_str().len().saturating_mul(2).saturating_add(2 * std::mem::size_of::<Node>() + 256) }
 
 /// Custody a storage owner granted for one read of a captured catalog, carried by the snapshot that read it.
-/// Only a hosted log's protected snapshot grants any. Local and object-store residences grant none and keep no reader
+/// Only a hosted log's protected snapshot grants any. Local and object-store storage grant none and keep no reader
 /// state: a superseded file stays readable for the garbage-collection window, as in XTDB.
 pub struct CatalogAdmission {
-    residence: Arc<()>,
+    identity: Arc<()>,
     cut: Option<rtdb_types::CatalogCut>,
     _custody: Arc<dyn Send + Sync>,
 }
@@ -249,7 +249,7 @@ impl CatalogAdmission {
 }
 
 pub struct BufferPool {
-    residence: Arc<()>,
+    identity: Arc<()>,
     store: Arc<dyn ObjectStore>,
     budget: Arc<CacheBudget>,
     memory: Arc<MemoryBudget>,
@@ -299,7 +299,7 @@ impl BufferPool {
     fn open(store: Arc<dyn ObjectStore>, budget: Arc<CacheBudget>, metadata: Option<Arc<MemoryBudget>>) -> Self {
         let id = budget.pools.fetch_add(1, Ordering::Relaxed);
         let memory = budget.memory.scope();
-        Self { residence: Arc::new(()), store, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
+        Self { identity: Arc::new(()), store, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
     }
 
     /// Charges the bookkeeping of retained objects to `metadata`, and their bytes and every view to `budget`.
@@ -331,20 +331,20 @@ impl BufferPool {
     pub async fn admit_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
         -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
         Ok(self.store.admit_catalog(cut, checkpoint).await?.map(|custody| {
-            Arc::new(CatalogAdmission { residence: Arc::clone(&self.residence), cut, _custody: custody })
+            Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
         }))
     }
 
     pub async fn admit_writer_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
         -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
         Ok(self.store.admit_writer_catalog(cut, checkpoint).await?.map(|custody| {
-            Arc::new(CatalogAdmission { residence: Arc::clone(&self.residence), cut, _custody: custody })
+            Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
         }))
     }
 
     /// Whether `admission` was granted through this pool for exactly `cut`.
     pub fn admitted(&self, admission: &CatalogAdmission, cut: Option<rtdb_types::CatalogCut>) -> bool {
-        Arc::ptr_eq(&self.residence, &admission.residence) && admission.cut == cut
+        Arc::ptr_eq(&self.identity, &admission.identity) && admission.cut == cut
     }
 
     fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {

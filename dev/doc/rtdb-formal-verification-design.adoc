@@ -703,7 +703,7 @@ At that boundary the child must have a complete, readable checkpoint and the com
 A refused preparation may clean up its private state once it knows that publication did not take effect.
 An ambiguous publication must preserve that state until its outcome is known.
 
-The copy policy publishes an independent checkpoint only after all required children of its root are durable in the destination's physical residence.
+The copy policy publishes an independent checkpoint only after all required children of its root are durable in the destination's physical storage.
 The directory still checks that the source may authorize the fork.
 Source data read before publication can become unavailable, in which case an incomplete copy yields a refusal.
 Once a complete copy is published, its liveness depends on its own data and provider authority.
@@ -748,7 +748,7 @@ The additional value needed by a reader-aware reaper is a certified retirement c
 
 A catalog cut is distinct from the user's bitemporal query basis.
 Two equivalent physical catalogs can expose the same rows while carrying different object dependencies.
-Treat a cut as a residence-scoped catalog revision with a monotone order.
+Treat a cut as a storage-scoped catalog revision with a monotone order.
 Before choosing an encoding, demonstrate that every publication affecting a dependency changes the revision, including an accepted compaction result or artefact update that preserves the query basis.
 Checkpoint block numbers and wall-clock time alone do not provide that refinement.
 
@@ -788,7 +788,7 @@ The captured head must cover the certificate before that sweep can authorize del
 TLC checks both policies with the same histories, two readers, three catalog cuts and four objects.
 Lean proves that either policy excludes every possible dependency at the time of the delete under the retained-catalog premise and the retirement certificate.
 It proves that exact tracking admits every deletion permitted by the generation cutoff, and gives an example where it permits more.
-These results concern candidate protocols in one residence.
+These results concern candidate protocols in one database.
 For production, identify the authoritative cut and receipt producers, connect storage admission and I/O draining for all query paths, and verify the garbage adapter and physical delete's identity.
 Exact historical admission, recovery dependencies, mixed-version deployments, and forks that share physical files require composition with their respective authorities. link:../../verification/tla/RTDBReclaim-reader-sweep-exact.cfg[Exact dependency sweep configuration] · link:../../verification/rtdb/RTDB/Reclaim/ReaderRetention.lean[General safety and comparison laws]
 
@@ -815,7 +815,7 @@ After a record or a completed resolution, the driver advances the cut only when 
 An unrecognized replica body freezes the last cut.
 Exact and restored startup, or an ordinary checkpoint without a matching log boundary, leave the cut unavailable.
 A direct compactor reset suspends cuts for the open partition.
-The hosted Rust store registers a held capture against the open storage owner, physical residence and log epoch in one versioned directory update.
+The hosted Rust store registers a held capture against the open storage owner, physical storage and log epoch in one versioned directory update.
 A capture without a cut registers an opaque dependency.
 The capture and its admitted provider operations share the lifetime of the registration.
 Owner teardown can discard the registration once storage has drained or process death is established.
@@ -832,7 +832,7 @@ A Multi read using a root lease acquires it for the captured head and refuses if
 
 A request to retire an object and an installed catalog that excludes it are distinct states.
 The certificate must follow installation of the final exclusion.
-Publishing the certificate advances the admission floor for that residence and log in the same directory change.
+Publishing the certificate advances the admission floor for that database and log in the same directory change.
 Readers already registered below that floor keep their holds until they drain.
 An opaque reader registered before the floor advances blocks generation-based authorization until it drains.
 After the floor advances, serving an opaque capture requires a separate retention authority.
@@ -869,7 +869,7 @@ Hosted roots wait for a tracked catalog cut before selecting a retirement.
 Classic roots retain the file-first collection path.
 The intent digest binds the selection, trie keys, and recorded file plan.
 A shared artefact is recorded with the last batch retiring members of its group.
-For loose S3 objects owned by the serving residence, the collector observes the current provider version by issuing a HEAD through the store chain before recording the intent.
+For loose S3 objects owned by the serving database, the collector observes the current provider version by issuing a HEAD through the store chain before recording the intent.
 Each observation carries the namespace, encoded physical key and exact version identifier.
 A missing object or header, an empty or `null` version, and an inherited, packed or archive-backed entry yield no version evidence.
 Historical intents remain readable with an empty file plan.
@@ -906,7 +906,7 @@ The floor persists through leader replacement and DynamoDB parking.
 A new capture that precedes the floor, or lacks a cut after a floor exists, fails with a retryable `rtdb.node/catalog-not-current`.
 A new read at the floor is admissible.
 These rules constrain reader admission while serving object erasure continues to use timed releases.
-Publishing the deletion certificate and its admission floor belongs in one directory CAS for that residence.
+Publishing the deletion certificate and its admission floor belongs in one directory CAS for that database.
 The effect can be retried against the same certified identity after loss of a provider reply.
 A checkpoint can retain the intent or its completion through a log trim only when the new recovery anchor supplies the same evidence.
 
@@ -914,24 +914,24 @@ Recovery, inspection and fork readers also supply retention obligations.
 A currently installed serving catalog can exclude an object that a still-admissible checkpoint needs before replay.
 Retiring a packed entry must account for the other entries and for manifests that name the pack.
 An exact recovery or a shared-reference fork must establish its objects under its own authority before the source may remove them.
-The composed residence model checks one checkpoint, one recovery cursor, one fork, one serving reader, and one provider request that can outlive its reader.
+The composed database model checks one checkpoint, one recovery cursor, one fork, one serving reader, and one provider request that can outlive its reader.
 Its three generations retain a shared file through an intermediate catalog and distinguish two physical database ids of one logical key.
 It checks that an accepted intent survives until certification even when the writer crashes after installation.
 A reachable execution collects the older objects while the replacement stays readable.
 Crash releases the local holds only in the model transition that establishes their work has stopped.
-Pack views, independent residences, and runtime traces at the directory and provider boundaries remain open. link:../../verification/tla/RTDBReclaim-residence-retirement.cfg[Composed residence retirement configuration] · link:structural-redesign.adoc#mechanisms[Residence ledger contract]
+Pack views, independent databases, and runtime traces at the directory and provider boundaries remain open. link:../../verification/tla/RTDBReclaim-database-retirement.cfg[Composed database retirement configuration] · link:structural-redesign.adoc#mechanisms[Storage ledger contract]
 
 A migration activates certified collection only where every serving owner enforces the same admission floor.
 The collector retains uncertified releases in that namespace until they can be matched to authoritative retirement evidence.
 A mixed-version owner that cannot register its captured cut needs a separate hold before any deletion can proceed.
-The runtime replay must cover restart before and after publication, a reader that keeps provider work after cancellation, a fork using physical objects from the old residence, and a new database id after a delayed delete.
+The runtime replay must cover restart before and after publication, a reader that keeps provider work after cancellation, a fork using physical objects from the old database, and a new database id after a delayed delete.
 
 
 === Hosted key custody
 
 The vault installs one current key per deployment, checkpoint or stage identity.
-A serving residence opens with its existing key.
-A missing key can be enrolled only by the current writer of an original residence with no durable evidence of earlier storage or log use.
+A serving database opens with its existing key.
+A missing key can be enrolled only by the current writer of an original database with no durable evidence of earlier storage or log use.
 The writer checks the directory again after observing the missing key.
 Log reservation precedes durable log writes, so a writer arriving after that reservation cannot create a replacement key.
 A conditional creation may succeed only while the object is absent.
@@ -954,7 +954,7 @@ The worker must answer from a capture of the same transaction head, including th
 It checks the snapshot it actually captured after any catch-up wait.
 The coordinator evaluates the fragment against its own held snapshot if the worker cannot supply that capture.
 The request carries the storage namespace and deployment prefix from the coordinator's opened store, plus the epoch of its opened replica log.
-The router consults the directory to place this capture and falls back if the directory now names a different residence or epoch.
+The router consults the directory to place this capture and falls back if the directory now names a different database or epoch.
 A worker validates the same receipt against the opened database handle it will query, independently of the routing observation.
 The scoped wire operation has its own tag so a worker without the scope check refuses the request and the coordinator can fall back.
 The namespace and log epochs identify their storage histories under the directory and storage-provider identity contracts.
@@ -967,23 +967,23 @@ The fragment protocol distinguishes a refusal from a successful empty result so 
 The delegated evaluator owns its query context across the whole fragment.
 The provider admission inherits this context, including its captured snapshot, until the read completes and any undelivered result is dropped.
 Local collection therefore accounts for a delegated snapshot even when the executor's caller has cancelled.
-Physical collection by other nodes still needs the shared residence authority described above.
+Physical collection by other nodes still needs the shared database authority described above.
 
 Lean proves that delegation plus local fallback preserves the reference point observation for a common committed history. link:../../verification/rtdb/RTDB/Query/DelegatedScan.lean[Observation laws]
 Native replays check exact capture and local fallback, preserve definite refusals, and exercise a cancelled read at the delegated storage boundary. link:../../rust/crates/query/tests/scan.rs[Native scan regressions] · link:../../verification/rtdb/evidence/W9-delegated-scan-published-schema-landed.md[Landed native gate]
 The reclamation profiles cover admission, close, writer installation, drain and subsequent collection. link:../../verification/rtdb/evidence/W3-reader-authority-landed.md[Reader retention checks]
-The fragment residence profile checks scope identity while placement and worker opening change independently. link:../../verification/tla/RTDBReclaim-fragment-residence.cfg[Fragment residence configuration]
+The fragment database profile checks scope identity while placement and worker opening change independently. link:../../verification/tla/RTDBReclaim-fragment-database.cfg[Fragment database configuration]
 
 === Multi replica recovery holds
 
-An ordinary recovery selects a checkpoint in one physical residence and opens a cursor on that residence's replica stream.
+An ordinary recovery selects a checkpoint in one physical storage and opens a cursor on that database's replica stream.
 The directory's certified replica prefix advances before a physical trim request can remove records.
 Recovery can refresh to a strictly newer checkpoint if the authorized prefix already covers its first required record.
 A nonempty catch-up window requires a recovery hold before the provider cursor opens.
 
 The serving log registers each hold by a fresh identity on the same versioned deployment record that owns the certified prefix.
 The CAS serializes registering the first required offset and authorizing a conflicting trim.
-The hold is admitted only for the record's residence and log epoch, so a writer handoff leaves protection in place and a transferred record clears source custody.
+The hold is admitted only for the record's database and log epoch, so a writer handoff leaves protection in place and a transferred record clears source custody.
 The writer caps its certified trim at both the published checkpoint and the earliest required replica record.
 The storage-region inventory makes retirement wait for outstanding holds.
 
@@ -1011,7 +1011,7 @@ The local cell regression pauses a real subscriber after registration, publishes
 The serving store serializes catalog reader mutations for its own storage region and batches operations that are already queued.
 It commits releases separately from admissions, so an admission that would grow the record cannot block a batch of releases.
 Every admitted reader still has a distinct directory identity and registered cut.
-Each batch checks the current residence, storage owner, and catalog admission floor before its directory CAS.
+Each batch checks the current database, storage owner, and catalog admission floor before its directory CAS.
 A conflict retries against the returned current record.
 An ambiguous release still issues a CAS when the reader is absent, fencing a delayed admission against the older version.
 The reader remains held until its retained I/O drains.
@@ -1027,7 +1027,7 @@ If that checkpoint changes before admission, the node can retry the request at a
 Ordinary startup can discover a later root and may refresh its listing, keeping the stored lower bound.
 
 A reaper plan may authorize released metadata only below the published block and every open metadata hold.
-A new hold begins at the observed published block or higher, so it cannot overlap metadata an earlier plan authorized when publication only moves forward within the residence.
+A new hold begins at the observed published block or higher, so it cannot overlap metadata an earlier plan authorized when publication only moves forward within the database.
 This applies to the checkpoint metadata objects in loose storage, named block packs, and spill packs.
 In the packed case, the pack remains if any of its entries has an outstanding metadata obligation.
 Completion still requires the usual release records, grace and reference handling for ordinary collection.
@@ -1038,13 +1038,13 @@ Its I/O region propagates the hold into admitted provider and cache operations w
 Dropping the final reference clears the metadata field independently of the broader serving region.
 A crashed reader's metadata hold belongs to the serving region that the reaper reconciles after definitive evidence of owner loss.
 The protocol assumes every active reader and reaper uses the same metadata-hold rules.
-It also assumes monotone publication within an immutable physical residence and no resurrection of a released metadata identity.
+It also assumes monotone publication within an immutable physical storage and no resurrection of a released metadata identity.
 
 Lean proves that an authorized metadata deletion remains safe through subsequent admissions, forward publication, and hold releases, including when the actual provider deletion starts later.
 TLC checks independent authorization and deletion with overlapping readers.
 Verus checks the native comparison against both bounds.
 The native adapter replay exercises packed and loose metadata while a provider read outlives its cancelled caller.
-The protection is for startup metadata in one Multi residence.
+The protection is for startup metadata in one Multi database.
 Serving trie pages, artefacts, shared lineage inventories, and the complete snapshot lifetime need their own refinement against the reaper and compaction transitions. link:../../verification/tla/RTDBReclaim-checkpoint-metadata.cfg[Metadata retention configuration] · link:../../verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean[Interleaving proof]
 
 == Production boundary and responsibilities
@@ -1439,7 +1439,7 @@ Verus checks the exact cutoff decision.
 |The collector queues the staged files only after the installed receipt and admission floor cover the same catalog cut.
 TLC and earlier symbolic runs checked the handoff with an older reader and an interrupted release.
 Lean proves release authority, retention of unfinished plans and complete file accounting for arbitrary plans and finite model histories.
-|Carry one exact grant from the residence ledger to the physical reaper and cover recovery roots and fork references.
+|Carry one exact grant from the storage ledger to the physical reaper and cover recovery roots and fork references.
 
 |Physical retirement identity
 |The trie retirement intent and installed receipt preserve the observed logical file plan and exact version metadata where the serving store can supply it.
@@ -1503,7 +1503,7 @@ Archive registration admits its source metadata hold with the selected checkpoin
 A retry can inherit continuous protection for an older checkpoint or verify an already completed archive in its own storage.
 Verus checks admission at the current checkpoint and overlap with a predecessor's metadata floor.
 Lean proves safety for arbitrary finite histories of metadata authorization, handoff and collection, under monotone publication.
-The source-handoff model compares whole-residence and exact physical holds, including an inherited pack, cancellation with a read pending, and a durable destination.
+The source-handoff model compares whole-storage and exact physical holds, including an inherited pack, cancellation with a read pending, and a durable destination.
 Both designs preserve the bounded safety invariant. The exact design admits collection of unrelated data while a copy is active.
 Lean proves source retention during an admitted read for arbitrary finite schedules over exact dependency sets.
 That result assumes the published dependency mapping is complete and collection authorization has a single order with admission.

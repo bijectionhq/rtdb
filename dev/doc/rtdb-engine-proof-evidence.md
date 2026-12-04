@@ -605,7 +605,7 @@ They supply a fixture task identity for hosted storage ownership and exercise th
 ### Batched catalog reader admissions
 
 A three-zone workload against the persistent TCP directory reproduced contention failures when concurrent sessions each tried to register catalog holds independently.
-The serving store batches pending admissions and releases on the same residence record while retaining one identity per live catalog reader.
+The serving store batches pending admissions and releases on the same database record while retaining one identity per live catalog reader.
 A batch resolves each admission against the authoritative floor and uses a CAS to order its mutations with external floor advances.
 An uncertain release fences a stale admission even when its reader is absent.
 The TCP directory regression confirms that 64 concurrent readers all receive distinct holds and require fewer directory updates than one CAS per reader.

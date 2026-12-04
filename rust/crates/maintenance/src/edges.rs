@@ -28,7 +28,7 @@ pub struct TriePublicationEdges {
 }
 
 /// Decodes a trie descriptor against the hash retained by its applied catalog.
-/// The caller supplies the hash from the captured catalog of the same residence.
+/// The caller supplies the hash from the captured catalog of the same storage.
 pub fn trie_publication_edges(
     file: &publication::File,
     recorded: Digest,

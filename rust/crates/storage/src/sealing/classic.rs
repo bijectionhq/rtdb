@@ -21,7 +21,7 @@ use crate::{AppleSync, Error, IoRegion, ObjectKey, ObjectStore, sync_directory};
 mod kafka_references;
 mod kafka_retirement;
 mod local_erasure;
-pub use local_erasure::{LocalErasureCustody, LocalErasureResidence, open_local_residence};
+pub use local_erasure::{LocalErasureCustody, LocalErasureEnrollment, open_local_enrollment};
 pub use kafka_retirement::KafkaPrefixRetirement;
 
 const OWNER: &str = "~rtdb-classic-key-lineage";
@@ -94,7 +94,7 @@ impl ClassicKeyVault {
         store: &crate::LocalStore,
         region: Arc<IoRegion>,
         allow_enrollment: bool,
-        erasure: Option<LocalErasureResidence>,
+        erasure: Option<LocalErasureEnrollment>,
     ) -> Result<Arc<ClassicObjectKeys>> {
         self.object_units(store, region, allow_enrollment, erasure).await
     }
@@ -104,7 +104,7 @@ impl ClassicKeyVault {
         store: &dyn ObjectStore,
         region: Arc<IoRegion>,
         allow_enrollment: bool,
-        erasure: Option<LocalErasureResidence>,
+        erasure: Option<LocalErasureEnrollment>,
     ) -> Result<Arc<ClassicObjectKeys>> {
         let marker = ObjectKey::new(OWNER)?;
         let read = || async {
@@ -130,7 +130,7 @@ impl ClassicKeyVault {
                     let scope = vault.path.join(id.simple().to_string());
                     fs::create_dir(&scope).map_err(io(&scope))?;
                     let version = match proposed {
-                        Some(residence) if residence.enroll_if_pristine(&scope, vault.apple_sync)? => Some(residence.version()),
+                        Some(enrollment) if enrollment.enroll_if_pristine(&scope, vault.apple_sync)? => Some(enrollment.version()),
                         _ => None,
                     };
                     sync_directory(&vault.path, vault.apple_sync).map_err(io(&vault.path))?;
@@ -159,10 +159,10 @@ impl ClassicKeyVault {
         let erasure = match anchor.get(16) {
             None => None,
             Some(&version) if matches!(version, local_erasure::LINEAGE_VERSION | local_erasure::KAFKA_LINEAGE_VERSION) => {
-                let residence = erasure.ok_or_else(|| invalid("The enrolled Local root requires its original erasure custody"))?;
-                if residence.version() != version { return Err(invalid("The Local root has another erasure log provider")); }
+                let enrollment = erasure.ok_or_else(|| invalid("The enrolled Local root requires its original erasure custody"))?;
+                if enrollment.version() != version { return Err(invalid("The Local root has another erasure log provider")); }
                 let path = path.clone();
-                Some(Arc::new(region.run_blocking(move || residence.reopen(path, id, apple_sync)).await?))
+                Some(Arc::new(region.run_blocking(move || enrollment.reopen(path, id, apple_sync)).await?))
             }
             _ => return Err(invalid("The Classic key lineage version is unsupported")),
         };
@@ -331,7 +331,7 @@ fn require_kafka_erasure_owner(vault: &Path, topic: Uuid, owner: Option<(Uuid, b
 }
 
 fn kafka_owner_mismatch() -> Error {
-    Error::Closed("The Kafka topic requires its original Default erasure residence".into())
+    Error::Closed("The Kafka topic requires its original Default erasure enrollment".into())
 }
 
 pub struct ClassicObjectKeys {
@@ -350,7 +350,7 @@ impl ClassicObjectKeys {
         self.path.join(URL_SAFE_NO_PAD.encode(digest.as_ref()))
     }
 
-    /// Settles the slot at the original vault after the residence has excluded all uses.
+    /// Settles the slot at the original vault after the enrollment has excluded all uses.
     pub async fn withdraw(&self, key: &ObjectKey) -> crate::Result<()> {
         self.withdraw_units(std::slice::from_ref(key)).await
     }

@@ -186,9 +186,9 @@ mod tests {
     }
 
     #[test]
-    fn terminal_allocation_cannot_be_nested_in_a_legacy_residence() {
+    fn terminal_allocation_cannot_be_nested_in_a_legacy_prefix() {
         let (mut config, _) = terminal_config();
-        config.prefix = Some("cell/legacy-residence".into());
+        config.prefix = Some("cell/legacy-prefix".into());
         assert!(config.cell_root().is_err());
     }
 

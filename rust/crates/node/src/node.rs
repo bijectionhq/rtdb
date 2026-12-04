@@ -607,7 +607,7 @@ impl Node {
         }
 
         let query_cpu = held.as_ref().and_then(|database| database.query_cpu_tracker());
-        let fragment_residence = held.as_ref().and_then(|database| database.fragment_residence().cloned());
+        let fragment_origin = held.as_ref().and_then(|database| database.fragment_origin().cloned());
         let mut snapshots = BTreeMap::new();
         let mut lease: Option<Arc<rtdb_storage::ReadLease>> = None;
         let mut applied = None;
@@ -680,7 +680,7 @@ impl Node {
         if !matches!(cut, CatalogReadCut::Single) {
             catalog = catalog.with_runtime(Arc::new(crate::runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
         }
-        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), fragment_residence);
+        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), fragment_origin);
         if let Some(lease) = lease { catalog = catalog.with_read_lease(lease); }
         let memory = match cut {
             CatalogReadCut::HostedApplied { memory, .. } => Arc::clone(memory),
@@ -708,8 +708,8 @@ impl Node {
         cancellation: &CancellationToken) -> Result<rtdb_query::FragmentBytes> {
         self.ensure_open()?;
         let database = self.catalog.database(fragment.database())?;
-        if !fragment.residence.as_ref().is_some_and(|expected| database.fragment_residence() == Some(expected)) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-residence", "The node's captured database is in another storage residence or replica epoch"));
+        if !fragment.origin.as_ref().is_some_and(|expected| database.fragment_origin() == Some(expected)) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's captured database is in another storage or replica epoch"));
         }
         let basis = fragment.basis.tx_id;
         let reached = || database.partition.value().live().latest_completed_tx().is_some_and(|head| head.tx_id >= basis);
@@ -1142,7 +1142,7 @@ impl Node {
     pub fn try_reserve_placed_open(&self) -> Result<Option<PlacedOpenPermit>> {
         self.ensure_open()?;
         let slots = self.placement_slots.as_ref().ok_or_else(|| {
-            Anomaly::incorrect("rtdb/multi-attachment", "A cell residence requires placed catalog membership")
+            Anomaly::incorrect("rtdb/multi-attachment", "A cell attachment requires placed catalog membership")
         })?;
         match Arc::clone(slots).try_acquire_owned() {
             Ok(slot) => Ok(Some(PlacedOpenPermit(slot))),
@@ -1151,7 +1151,7 @@ impl Node {
         }
     }
 
-    /// Attaches the exact serving residence selected by a placed node's host.
+    /// Attaches the exact serving database selected by a placed node's host.
     #[cfg(feature = "multi")]
     pub async fn attach_multi(
         &self, name: String, driver: Arc<crate::MultiServing>, placement: crate::ApplicationPlacement,
@@ -1287,7 +1287,7 @@ fn same_serving_attachment(
         database.application_placement() != Some(requested.placement)
             || database.serving_driver().is_none_or(|current| !std::ptr::addr_eq(current, requested.driver.as_ref()))
     }) {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, "Another residence is attached at this database name"));
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, "Another database is attached at this name"));
     }
     Ok(Some(database))
 }

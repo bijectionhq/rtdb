@@ -212,7 +212,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
 }
 
 #[tokio::test]
-async fn a_writer_woken_again_on_a_handed_off_residence_is_no_longer_handed_off() {
+async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;

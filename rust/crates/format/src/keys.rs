@@ -8,7 +8,7 @@ use uuid::{Uuid, Variant};
 
 pub const CURRENT_STORAGE_VERSION: StorageVersion = StorageVersion(6);
 
-/// Retirement intents and installed receipts belong to the residence that writes them.
+/// Retirement intents and installed receipts belong to the storage that writes them.
 pub const TRIE_RETIREMENT_DIRECTORY: &str = "~trie-retirements";
 
 pub fn is_trie_retirement_object(key: &str) -> bool {

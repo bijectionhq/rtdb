@@ -275,7 +275,7 @@ The current recovery design installs the resolved effects covered by the selecte
 The model treats each of these as an atomic observation.
 It assumes an available source until authorized disposal and a destination with an independent physical identity.
 Its progress check assumes weak fairness for the steps that prepare and activate the destination.
-It covers one move. Repeated moves and exact earlier-residence receipts are exercised by the native move-and-return regression.
+It covers one move. Repeated moves and exact earlier-database receipts are exercised by the native move-and-return regression.
 
 TLC 2026.11.19.180144 explored all 10 states of the baseline and checked the safety invariants and conditional progress.
 Run the baseline from `dev/tla` with the pinned classes:
@@ -298,7 +298,7 @@ Run a copy of the configuration for each independent control, using the same com
 
 On the integrated source, 79 multi library tests and 53 loopback cell tests passed.
 The separate Logkeeper run passed 27 unit tests and 11 contract tests.
-The transfer test moves a restored checkpoint and ordered tail, returns to an earlier cell after the old serving residence is disposed, and checks the retained custody and query result.
+The transfer test moves a restored checkpoint and ordered tail, returns to an earlier cell after the old serving database is disposed, and checks the retained custody and query result.
 These runs used local stores and logs. S3 permissions and remote task-stop evidence still require provider qualification.
 
 ## S3 erasure ordering

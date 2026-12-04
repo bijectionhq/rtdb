@@ -28,7 +28,7 @@ impl HeldView {
         }
     }
 
-    /// Carries a recovery registration issued by the owner of the opened storage residence.
+    /// Carries a recovery registration issued by the owner of the opened storage.
     pub fn recovery(registration: Arc<dyn Send + Sync>) -> Arc<Self> {
         Arc::new(Self {
             _owners: Arc::from([registration]),
@@ -297,7 +297,7 @@ impl IoRegion {
     pub async fn run_blocking<T: Send + 'static>(&self, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
         self.run(work).await
     }
-    /// The provider admits one raw read under the opened residence and its exact target.
+    /// The provider admits one raw read under the opened storage and its exact target.
     /// The caller can supply a catalog or recovery view for dependencies between requests.
     pub(crate) async fn read<T, O, A>(
         &self, owner: Arc<O>, target: A, work: impl FnOnce(&O, &A) -> Result<T> + Send + 'static,
@@ -470,16 +470,16 @@ mod tests {
 
         let lane = IoLane::cell();
         let owner = IoRegion::new();
-        let residence = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
+        let first = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
         let standby = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
         let peer = owner.child_in_deployment_lane(lane, Arc::from("second"));
         let mut active = Vec::new();
-        for region in [&residence, &standby] {
+        for region in [&first, &standby] {
             for _ in 0..4 {
                 active.push(region.admit_scheduled(1).await.unwrap());
             }
         }
-        let child = residence.child();
+        let child = first.child();
         let mut waiting = Box::pin(child.admit_scheduled(1));
         assert!(futures::poll!(&mut waiting).is_pending());
         let directory = tempfile::tempdir().unwrap();

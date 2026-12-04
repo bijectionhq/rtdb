@@ -222,7 +222,7 @@ A sharing fork uses its family's lineage key so exact entity lookups keep addres
 Multi activation admission uses the same lineage resolver as storage to follow immutable birth records to the family founder.
 It keys its local unwrap admission by that founder, or by the database id while the founder is unresolved. link:https://github.com/bijectionhq/rtdb/commit/bc190b2c3ec2465fb220c8cfbff5ecfa4a1eb344[Shared fork-family resolver and budget regression]
 Independent lineages derive their own table-bound IIDs, and a restore preserves the database's lineage key.
-Multi opens each residence's root, data and derived units through its family's confined store.
+Multi opens each database's root, data and derived units through its family's confined store.
 The plaintext cache returns entries to a confined reader only for that family.
 The native gate needs an ancestor unit to remain readable and an unrelated family's unit to refuse after that unit was cached. link:https://github.com/bijectionhq/rtdb/commit/f9b9073a82643bfaa3592f39d29269d8eebd622c[Confined store and hot-cache controls]
 Default ERASE covers its issuer and descendants.

@@ -44,7 +44,7 @@ impl ObservedTerminalObject {
     pub fn size(&self) -> u64 { self.size }
 }
 
-/// The caller must hold the residence's retirement authority and enforce its
+/// The caller must hold the storage's retirement authority and enforce its
 /// bucket policy for the full lifetime of every admitted publication.
 pub struct NeverVersionedRetirement<'a> {
     inventory: &'a VersionedInventory,

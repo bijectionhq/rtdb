@@ -50,14 +50,14 @@ never a sealed writer epoch, and Multi always seals epoch one or later.
 
 Set `multiLog: {immutableStreams: true}` for a Multi cell using a Logkeeper consensus cluster with cluster version 4 finalized.
 This setting applies to newly created stream IDs.
-A residence verifies the durable stream mode before opening the history and presents a fresh session identity when seeking the writer epoch.
+A database verifies the durable stream mode before opening the history and presents a fresh session identity when seeking the writer epoch.
 Seal binds that session to the exact committed head, and subsequent appends and trims carry its fence.
 Followers request pages that cover their observed head and resume at the next LSN.
 On a cluster with atomic checkpoint installation finalized, Multi installs an authenticated checkpoint and advances the logical floor through its cut in one keeper decision.
 The decision retains the checkpoint position for replay and preserves every record after its cut, including writes made while a deferred checkpoint was built.
 A key rotation can stage a clean checkpoint and select it once the provider has armed retirement. Multi verifies the exact committed publication and the keeper checks its position, cut and digest under the current writer fence.
 Older clusters use the same verified selection after appending the publication. A cold reader uses the keeper's selected checkpoint when available, including when an earlier retained publication covers the same cut.
-A history change under the same ID faults the residence.
+A history change under the same ID faults the database.
 The keeper manages replica replacement for immutable streams.
 To adopt this mode for existing databases, restore a verified application cut into a fresh database id and stream before changing the database route.
 
@@ -121,7 +121,7 @@ The key custodian uses its separate `release-recovery-key` action.
 A Multi runtime can bind a stable name and its exact database id to a separately commissioned immutable activation log.
 A serving grant requires a fresh quorum-confirmed head of the name's control stream and the validated binding at that position.
 Renewal uses a reader identity and leaves the activation log unchanged.
-A residence can reuse its validated state when a metadata-only page covers the same control head and reports the position as retained at its source.
+A database can reuse its validated state when a metadata-only page covers the same control head and reports the position as retained at its source.
 The writer measures its grant from before reading the head, so a delayed reply cannot prolong its authority.
 A successor publication compares the original activation revision and requires closed grant issuance and a completed grant drain for the exact recovery operation.
 The activation authority waits a full conservative grant window after reading the committed freeze, then records completion in signed control history.

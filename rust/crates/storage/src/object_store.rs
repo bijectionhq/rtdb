@@ -398,7 +398,7 @@ pub trait ObjectStore: Send + Sync {
     ) -> rtdb_types::Result<ReclamationLedger> {
         Err(rtdb_types::Anomaly::unsupported(
             "rtdb.storage/reclaim-ledger",
-            "The storage residence does not provide a reclamation ledger",
+            "The storage does not provide a reclamation ledger",
         ))
     }
     /// Exposes checkpoint staging when writes can use the local store's own admission.
@@ -452,7 +452,7 @@ pub trait ObjectStore: Send + Sync {
     async fn advance_catalog_floor(&self, _installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         Ok(true)
     }
-    /// Returns the writer registration that owns a staged search run in this residence.
+    /// Returns the writer registration that owns a staged search run in this storage.
     /// `Ok(None)` is reserved for volatile storage whose runs disappear with the store.
     /// Stores without a staging owner or volatile lifetime return `Unsupported`.
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
@@ -729,7 +729,7 @@ pub trait ObjectStore: Send + Sync {
     }
     /// Whether block collection may submit offloaded payloads for deferred reclamation.
     fn queues_offloaded_payload_reclamation(&self) -> bool { false }
-    /// Reclaims an unreachable immutable object in a residence with local settlement.
+    /// Reclaims an unreachable immutable object in storage with local settlement.
     /// A false result leaves the collector's obligation pending.
     async fn reclaim_unreachable_object(&self, _key: &ObjectKey) -> Result<bool> {
         Ok(false)

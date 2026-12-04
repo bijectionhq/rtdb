@@ -122,7 +122,7 @@ pub struct CatalogSnapshot {
     pub(crate) runtime: Option<Arc<dyn CatalogRuntime>>,
     pub(crate) ordered_indexes: Option<Arc<dyn OrderedIndexInventory>>,
     pub(crate) fragmenter: Option<Arc<dyn crate::fragment::ScanFragmenter>>,
-    pub(crate) fragment_residence: Option<crate::FragmentResidence>,
+    pub(crate) fragment_origin: Option<crate::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_storage::ReadLease>>,
     read_view: Arc<tokio::sync::OnceCell<Arc<rtdb_storage::HeldView>>>,
     delivery_owner: Option<(Arc<dyn Send + Sync>, std::time::Instant)>,
@@ -160,7 +160,7 @@ impl CatalogSnapshot {
         if transaction_scoped && databases.get(&default_database).is_none_or(|database| database.snapshot().partitions.len() != 1) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, owned_relation: None, owned_position_mask: None, owned_transaction_cut: None, owned_read_guard: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_residence: None, read_lease: None, read_view: Arc::default(), delivery_owner: None, statement_residency: None })
+        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, owned_relation: None, owned_position_mask: None, owned_transaction_cut: None, owned_read_guard: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), delivery_owner: None, statement_residency: None })
     }
     /// Enable explicit positional control history on a dedicated archive reader.
     pub fn with_archive_history(mut self) -> Self {
@@ -186,9 +186,9 @@ impl CatalogSnapshot {
         self
     }
     /// Splits this catalog's scans into fragments wherever `fragmenter` asks.
-    pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn crate::fragment::ScanFragmenter>>, residence: Option<crate::FragmentResidence>) -> Self {
+    pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn crate::fragment::ScanFragmenter>>, origin: Option<crate::FragmentOrigin>) -> Self {
         self.fragmenter = fragmenter;
-        self.fragment_residence = residence;
+        self.fragment_origin = origin;
         self
     }
     /// Each statement swaps in its own scanned tables' resident partitions from `residency` before it executes.
@@ -246,7 +246,7 @@ impl CatalogSnapshot {
     pub(crate) fn reset_sql_snapshot_view(&mut self) {
         self.read_view = Arc::default();
         self.fragmenter = None;
-        self.fragment_residence = None;
+        self.fragment_origin = None;
     }
     /// Checks the placement that authorized the captured or reconstructed catalog.
     pub fn belongs_to_storage(&self, database: &str, current: &Arc<BufferPool>) -> Result<bool> {

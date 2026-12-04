@@ -1,4 +1,4 @@
-//! Original-vault enrollment and generation admission for a sealed Local residence.
+//! Original-vault enrollment and generation admission for a sealed Local store.
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -39,23 +39,23 @@ impl Directory {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct LocalErasureResidence {
+pub struct LocalErasureEnrollment {
     payload: Directory,
     db_log: Option<Directory>,
     checkpoint_vault: Directory,
     log_epoch: i32,
 }
 
-impl LocalErasureResidence {
+impl LocalErasureEnrollment {
     pub fn open(payload: &Path, db_log: &Path, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
-        Self::open_residence(payload, Some(db_log), checkpoint_vault, log_epoch)
+        Self::open_enrollment(payload, Some(db_log), checkpoint_vault, log_epoch)
     }
 
     pub fn open_kafka(payload: &Path, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
-        Self::open_residence(payload, None, checkpoint_vault, log_epoch)
+        Self::open_enrollment(payload, None, checkpoint_vault, log_epoch)
     }
 
-    fn open_residence(payload: &Path, db_log: Option<&Path>, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
+    fn open_enrollment(payload: &Path, db_log: Option<&Path>, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
         let payload = Directory::open(payload)?;
         let db_log = db_log.map(Directory::open).transpose()?;
         let checkpoint_vault = Directory::open(checkpoint_vault)?;
@@ -73,7 +73,7 @@ impl LocalErasureResidence {
     pub(super) fn enroll_if_pristine(&self, scope: &Path, apple_sync: AppleSync) -> Result<bool> {
         let Some(parent) = self.payload.path.parent() else { return Err(invalid()); };
         let payload_name = self.payload.path.file_name().ok_or_else(invalid)?;
-        let boot_name = std::ffi::OsStr::new(".rtdb-local-residence");
+        let boot_name = std::ffi::OsStr::new(".rtdb-local-enrollment");
         for entry in fs::read_dir(parent).map_err(io(parent))? {
             let file = entry.map_err(io(parent))?.file_name();
             if file != payload_name && file != boot_name { return Ok(false); }
@@ -81,12 +81,12 @@ impl LocalErasureResidence {
         if !empty(&self.payload.path)? || self.db_log.as_ref().map(|db_log| empty(&db_log.path)).transpose()? == Some(false) {
             return Ok(false);
         }
-        persist(scope, "local-erasure-residence", &serde_json::to_vec(self).map_err(|_| invalid())?, apple_sync)?;
+        persist(scope, "local-erasure-enrollment", &serde_json::to_vec(self).map_err(|_| invalid())?, apple_sync)?;
         Ok(true)
     }
 
     pub(super) fn reopen(self, scope: PathBuf, owner: Uuid, apple_sync: AppleSync) -> Result<LocalErasureCustody> {
-        let expected = read(&scope.join("local-erasure-residence"), 16 << 10)?.ok_or_else(invalid)?;
+        let expected = read(&scope.join("local-erasure-enrollment"), 16 << 10)?.ok_or_else(invalid)?;
         let enrolled: Self = serde_json::from_slice(&expected).map_err(|_| invalid())?;
         if enrolled != self { return Err(invalid()); }
         Ok(LocalErasureCustody { scope, db_log: self.db_log.map(|db_log| db_log.path), owner, apple_sync })
@@ -100,9 +100,9 @@ fn empty(path: &Path) -> Result<bool> {
     }
 }
 
-/// Keeps a sealed Local residence from being enrolled while another attachment owns it.
-pub fn open_local_residence(parent: &Path, exclusive: bool, apple_sync: AppleSync) -> Result<File> {
-    let path = parent.join(".rtdb-local-residence");
+/// Keeps a sealed Local store from being enrolled while another attachment owns it.
+pub fn open_local_enrollment(parent: &Path, exclusive: bool, apple_sync: AppleSync) -> Result<File> {
+    let path = parent.join(".rtdb-local-enrollment");
     let file = lock_file(&path)?;
     let lock = if exclusive { FileExt::try_lock_exclusive(&file) } else { FileExt::try_lock_shared(&file) };
     lock.map_err(io(&path))?;
@@ -278,15 +278,15 @@ mod tests {
         let db_log = base.path().join("log");
         fs::create_dir_all(&payload).unwrap();
         fs::create_dir(&db_log).unwrap();
-        let residence = LocalErasureResidence::open(&payload, &db_log, vault.path(), 0).unwrap();
+        let enrollment = LocalErasureEnrollment::open(&payload, &db_log, vault.path(), 0).unwrap();
         fs::write(db_log.join("LOG"), b"prior plaintext").unwrap();
-        assert!(!residence.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
+        assert!(!enrollment.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
         fs::remove_file(db_log.join("LOG")).unwrap();
         fs::create_dir(object_root.join("v05")).unwrap();
-        assert!(!residence.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
+        assert!(!enrollment.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
         fs::remove_dir(object_root.join("v05")).unwrap();
-        assert!(residence.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
-        assert!(residence.clone().reopen(vault.path().to_owned(), Uuid::new_v4(), AppleSync::Full).is_ok());
+        assert!(enrollment.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
+        assert!(enrollment.clone().reopen(vault.path().to_owned(), Uuid::new_v4(), AppleSync::Full).is_ok());
     }
 
     #[test]
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn kafka_residence_reopens_only_with_its_original_topic_pair_and_roles() -> rtdb_types::Result<()> {
+    fn kafka_enrollment_reopens_only_with_its_original_topic_pair_and_roles() -> rtdb_types::Result<()> {
         let base = tempfile::tempdir().unwrap();
         let vault_dir = crate::sealing::private_tempdir();
         let checkpoint = tempfile::tempdir().unwrap();
@@ -326,9 +326,9 @@ mod tests {
         let owner = Uuid::new_v4();
         let scope = vault_dir.path().join(owner.simple().to_string());
         fs::create_dir(&scope).unwrap();
-        let residence = LocalErasureResidence::open_kafka(&payload, checkpoint.path(), 0)?;
-        assert!(residence.enroll_if_pristine(&scope, AppleSync::Full)?);
-        let custody = residence.clone().reopen(scope.clone(), owner, AppleSync::Full)?;
+        let enrollment = LocalErasureEnrollment::open_kafka(&payload, checkpoint.path(), 0)?;
+        assert!(enrollment.enroll_if_pristine(&scope, AppleSync::Full)?);
+        let custody = enrollment.clone().reopen(scope.clone(), owner, AppleSync::Full)?;
         let vault = super::super::ClassicKeyVault::open(vault_dir.path())?;
         let io = crate::IoRegion::new();
         let [source, replica, other] = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
@@ -341,7 +341,7 @@ mod tests {
         assert!(vault.kafka_erasure_keys(replica.into_bytes(), false, io.clone(), owner.into_bytes(), false).is_err());
         assert!(custody.bind(database, replica, source).is_err());
         custody.bind(database, source, replica)?;
-        let reopened = residence.reopen(scope, owner, AppleSync::Full)?;
+        let reopened = enrollment.reopen(scope, owner, AppleSync::Full)?;
         assert_eq!(reopened.bound_kafka_topics()?, Some([source, replica]));
         let legacy = Uuid::new_v4().into_bytes();
         vault.kafka_log_keys(legacy, true, io.clone())?;
