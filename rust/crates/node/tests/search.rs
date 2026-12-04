@@ -1235,65 +1235,6 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     placed.stop().await;
 }
 
-#[tokio::test]
-#[ignore = "multi: a cell's writers build the artefact kinds its domain was opened with, so a restart cannot change the search format they publish"]
-async fn readers_open_arrow_search_formats_through_restart() {
-
-    let mut settings = options();
-    settings.file_size_target = 1;
-    settings.automatic_artefacts = false;
-    let table = TableRef::new("public", "docs");
-    let mut published = std::collections::BTreeSet::new();
-    let placed = placed(settings, services()).await;
-    for (phase, format) in [13, 14, 15, 13].into_iter().enumerate() {
-        let runtime = match format {
-            14 => rtdb_search::SearchRuntime::with_tree_files(16 << 20),
-            15 => rtdb_search::SearchRuntime::with_search_packs(16 << 20),
-            _ => rtdb_search::SearchRuntime::new(16 << 20),
-        };
-        if phase > 0 { placed.restart("xtdb").await; }
-        let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
-        if phase == 0 {
-            let result = placed.transact("xtdb", vec![
-                search_index("docs", "docs_body", &["body"], true),
-                put("docs", vec![doc(1, [("body", text("invoice"))]), doc(-2, [("body", text("overdue invoice"))])], None),
-            ]).await;
-            assert!(committed(&result), "{:?}", result.outcome);
-            placed.flush("xtdb").await;
-            placed.compact_all("xtdb").await;
-        }
-        placed.compact_all("xtdb").await;
-        published.insert(match format { 13 => "f13", 14 => "f14", _ => "f15" });
-        let catalog = placed.trie_catalog("xtdb").await;
-        let seen: std::collections::BTreeSet<_> = catalog.current_tries(&table).into_iter()
-            .flat_map(|trie| trie.artefacts.iter())
-            .filter(|record| record.kind() == "search")
-            .map(|record| &record.encoding()[record.encoding().len() - 3..]).collect();
-        assert_eq!(seen, published, "phase {phase}");
-        let removed = if format == 14 {
-            let trie = catalog.current_tries(&table).into_iter().find(|trie| {
-                trie.artefacts.iter().any(|record| record.encoding().ends_with("f13"))
-                    && trie.artefacts.iter().any(|record| record.encoding().ends_with("f14"))
-            }).unwrap();
-            let record = trie.artefacts.iter().find(|record| record.encoding().ends_with("f13")).unwrap();
-            let snapshot = placed.head("xtdb").await.snapshot;
-            let slug = &snapshot.table_entry(&table).unwrap().slug;
-            let key = rtdb_storage::ObjectKey::new(slug.recorded_artefact_key(&trie.key, record).unwrap()).unwrap();
-            let store = placed.cell.buffers.object_store();
-            let original = store.get(&key).await.unwrap();
-            store.delete(&key).await.unwrap();
-            Some((store, key, original))
-        } else { None };
-        let statement = "SELECT _id FROM docs WHERE MATCH(body, 'invoice') ORDER BY _id";
-        assert_eq!(ids(rows(session.query_sql(statement, vec![]).await.unwrap()).await), [-2, 1]);
-        assert!(runtime.repairs().suspects("xtdb").is_empty());
-        if let Some((store, key, original)) = removed { store.put(&key, original).await.unwrap(); }
-        let sql = "SELECT _id, SEARCH_SCORE(body, 'invoice') AS score FROM docs WHERE MATCH(body, 'invoice') ORDER BY score DESC, _id LIMIT 1";
-        assert_eq!(ids(rows(session.query_sql(sql, vec![]).await.unwrap()).await), [-2]);
-    }
-    placed.stop().await;
-}
-
 #[test]
 fn a_ranked_snapshot_combines_a_tree_and_an_older_search_format() {
     std::thread::Builder::new()

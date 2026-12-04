@@ -1426,30 +1426,6 @@ async fn native_logical_queries_preserve_explicit_page_boundaries() {
 }
 
 #[tokio::test]
-#[ignore = "multi: xt.source_log_msgs inspects a source log a placed Multi writer does not have"]
-async fn log_tables_test_source_log_msgs_basic_and_tx_ops_decoded() {
-    tokio::time::timeout(Duration::from_secs(20), async {
-        let placed = placed().await;
-        let node = &placed.node;
-        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
-        placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(2)), ("value".into(), Value::I64(20))])]).await;
-        let messages = rows(session.query_sql("SELECT msg_id, log_offset, msg, tx_ops FROM xt.source_log_msgs WHERE msg_id BETWEEN 0 AND 100 ORDER BY msg_id", vec![]).await.unwrap()).await;
-        assert_eq!(messages.len(), 2);
-        assert_eq!(messages[0][0], Value::I64(0)); assert_eq!(messages[0][1], Value::I64(0));
-        assert!(matches!(&messages[0][2], Value::Utf8(value) if value.contains(":type :tx")));
-        assert!(matches!(&messages[0][3], Value::Utf8(value) if value.contains("#xt/tagged [:put-docs") && value.contains(":xt/id 1")));
-        let offsets = rows(session.query_sql("SELECT log_offset FROM xt.source_log_msgs WHERE msg_id BETWEEN 0 AND 100 AND msg LIKE '%:type :tx%' ORDER BY log_offset", vec![]).await.unwrap()).await;
-        assert_eq!(offsets, [vec![Value::I64(0)], vec![Value::I64(1)]]);
-        assert!(rows(session.query_sql("SELECT * FROM xt.source_log_msgs WHERE msg_id BETWEEN 99999 AND 99999", vec![]).await.unwrap()).await.is_empty());
-        let error = match session.query_sql("SELECT msg_id FROM xt.source_log_msgs", vec![]).await { Ok(_) => panic!("unbounded inspection succeeded"), Err(error) => error };
-        assert_eq!(error.code, "xtdb/missing-log-bounds");
-        placed.stop().await;
-    }).await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "multi: CREATE TABLE becomes a strict rtdb.v1 schema declaration; that its untyped column and declared types read back as the classic column types is unverified"]
 async fn typed_table_declarations_survive_a_block_without_application_rows() {
     let placed = placed().await;
     let node = &placed.node;
@@ -1459,10 +1435,11 @@ async fn typed_table_declarations_survive_a_block_without_application_rows() {
         args: None,
     };
     let committed = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
-    assert!(committed.committed());
+    assert!(committed.committed(), "{:?}", committed.error());
 
     let table = TableRef::new("public", "invoices");
-    let original = placed.head("xtdb").await.snapshot.column_types(&table);
+    let declared = |head: rtdb_index::head::HeadState| head.meta.table(&table).expect("the table is declared").schema.columns();
+    let original = declared(placed.head("xtdb").await);
     use rtdb_types::{LogicalType, ScalarType, TimeUnit};
     let expected = [
         ("body", LogicalType::Scalar(ScalarType::Utf8)),
@@ -1470,13 +1447,14 @@ async fn typed_table_declarations_survive_a_block_without_application_rows() {
         ("amount", LogicalType::Scalar(ScalarType::I64)),
     ];
     for (name, ty) in expected {
-        assert!(original[name].legs().contains(&ty));
+        assert!(original[name].legs().contains(&ty), "{name}: {:?}", original[name]);
     }
-    assert_eq!(original["extra"], LogicalType::Nothing);
-    assert!(rows(session.query_sql("SELECT body, effective, amount FROM invoices", vec![]).await.unwrap()).await.is_empty());
+    assert!(original.contains_key("extra"), "an untyped column is declared too");
+    assert!(rows(session.query_sql("SELECT body, effective, amount, extra FROM invoices", vec![]).await.unwrap()).await.is_empty());
 
     placed.flush("xtdb").await;
-    assert_eq!(placed.head("xtdb").await.snapshot.column_types(&table), original);
+    assert_eq!(declared(placed.head("xtdb").await), original, "the declaration is the fold metadata's, which a flush keeps");
+    assert!(rows(session.query_sql("SELECT body, effective, amount, extra FROM invoices", vec![]).await.unwrap()).await.is_empty());
     placed.stop().await;
 }
 
@@ -2120,8 +2098,7 @@ async fn a_session_charges_the_shared_node_memory_until_it_is_dropped() {
 }
 
 #[tokio::test]
-#[ignore = "multi: xt.source_log_msgs inspects the classic source log, which a placed writer does not keep"]
-async fn source_log_uri_values_render_as_nfc_ascii_without_changing_stored_text() {
+async fn a_uri_reads_back_as_its_stored_text() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
         let node = &placed.node;
@@ -2131,8 +2108,6 @@ async fn source_log_uri_values_render_as_nfc_ascii_without_changing_stored_text(
             ("_id".into(),Value::I64(1)),("uri".into(),Value::Uri(original.into())),
         ])],node.memory()).unwrap(),valid_from: None,valid_to: None };
         session.state_mut().execute_operation(operation).await.unwrap();
-        let messages = rows(session.query_sql("SELECT tx_ops FROM xt.source_log_msgs WHERE msg_id BETWEEN 0 AND 100",vec![]).await.unwrap()).await;
-        assert!(messages.iter().any(|row| matches!(&row[0],Value::Utf8(text) if text.contains("#xt/uri \"HTTP://host/%C3%A9\""))));
         assert_eq!(rows(session.query_sql("SELECT CAST(uri AS VARCHAR) FROM docs",vec![]).await.unwrap()).await,[vec![Value::Utf8(original.into())]]);
         drop(session);
         placed.stop().await;
@@ -2227,8 +2202,7 @@ async fn system_time_as_of_after_the_basis_reads_as_of_the_basis() {
 }
 
 #[tokio::test]
-#[ignore = "multi: a placed reader attachment does not refuse writes as xtdb/read-only-database"]
-async fn a_write_to_a_read_only_database_is_rejected_by_its_log() {
+async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_writer() {
     let placed = placed().await;
     let node = &placed.node;
     let db_id = uuid::Uuid::new_v4();
@@ -2239,7 +2213,7 @@ async fn a_write_to_a_read_only_database_is_rejected_by_its_log() {
     node.attach_multi("ro_db".into(), reader, placement, permit).await.unwrap();
     let mut session = node.session("ro_db", Arc::new(Authority)).unwrap();
     let error = match session.state_mut().execute_tx(vec![put(node, 1, 1)], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/read-only-database", Some("Cannot append to read-only database log")));
+    assert!(error.is(rtdb_types::AnomalyKind::NoWriter), "a reader attachment with no route to a writer refuses the write: {error:?}");
     drop(session);
     placed.stop().await;
 }

@@ -13,7 +13,7 @@ use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{FragmentDepth, FragmentOrigin, QueryCursor, ScanFragment, ScanFragmenter};
-use rtdb_tx::{TransactionAuthorization, TxOp};
+use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::transact::Outcome;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
@@ -209,7 +209,6 @@ async fn a_fragment_whose_node_fails_is_read_by_the_coordinator() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "multi: ASSERT FALSE fails during resolution and the writer records no aborted transaction, so no basis names one"]
 async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_after_later_writes() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
@@ -256,19 +255,6 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
     assert!(replayed == at_basis, "the reader answers as of the fragment's basis after later writes");
 
-    let before = placed.head(DATABASE).await.snapshot.tx_basis().unwrap();
-    let aborted = session.state_mut().execute_operation(TxOp::Sql { sql: "ASSERT FALSE".into(), args: None }).await.unwrap_err();
-    assert_eq!(aborted.code, "xtdb/assert-failed");
-    let aborted = placed.head(DATABASE).await.snapshot.tx_basis().unwrap();
-    assert!(aborted.tx_id > before.tx_id, "the aborted transaction advances the basis");
-    let _ = answers(&mut session).await;
-    let fragment = fragmenter.last.lock().clone().unwrap();
-    assert_eq!(fragment.basis, aborted, "a capture's basis may be an aborted transaction");
-    let at_aborted = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
-    put(&placed, "users", vec![user(1001, "after")]).await;
-    let _ = answers(&mut session).await;
-    let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
-    assert!(replayed == at_aborted, "a basis naming an aborted transaction is read as of it");
     drop(session);
     placed.stop().await;
 }
