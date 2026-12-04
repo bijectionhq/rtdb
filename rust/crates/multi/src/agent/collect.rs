@@ -1,10 +1,10 @@
 //! The storage domain's audit. Collection itself runs one database at a time, on the events that retire its files
 //! (`DomainStorage::collect_db`, IDEAL §5): a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin
-//! released, a tenure ending and a disposal. Nodes collect, never workers: a worker's role may create and read, never
+//! released, a writer's term ending and a disposal. Nodes collect, never workers: a worker's role may create and read, never
 //! delete (OD-SP14).
 //!
 //! Every `collection_every`, jittered, a node runs `DomainStorage::audit` over the lineage tree of each database it
-//! writes, once per tree: per-member counts of pending retirement records and tenure tags, and of disposed members,
+//! writes, once per tree: per-member counts of pending retirement records and upload tags, and of disposed members,
 //! and the strays, the stored objects under the members' prefixes nothing accounts for, each logged as an incident.
 //! It reads each tree through its lineage manifests and never lists the domain (L9). The audit deletes nothing and
 //! starts no pass.
@@ -61,7 +61,7 @@ fn report(domain: &Domain, db: uuid::Uuid, audit: &Audit) {
     }
     for stray in &audit.strays {
         tracing::error!(domain = domain.as_str(), key = %stray,
-            "A stored object has no tenure tag, no record names it and no root reaches it");
+            "A stored object has no upload tag, no record names it and no root reaches it");
     }
 }
 
