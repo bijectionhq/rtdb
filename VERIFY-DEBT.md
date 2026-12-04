@@ -14,6 +14,9 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - TERM-v1 serving (after Logkeeper API-v1): the `terminal/<cell>/<original>` register is a CAS register whose only terminal state is `Sealed`. `Deciding` is written before the fence; a refusal moves `Deciding → Refused` (kept as an audit trail), and an ordered retry may CAS `Refused → Deciding`; `Sealed` is immutable. REPLAY_ONLY answers NoDecision unless the state is `Sealed` (proto comment, 862ecab9dd and its follow-up). Tests to write with the service: refuse → retry → seal → replay answers the seal; a refused key replays NoDecision.
 
+- API-v1 re-pin checklist (Logkeeper 4251b865): `LogEnded::checked` witnesses only a drop's end, which API-v1 encodes as `End(Ending::Terminal{expected_end, memo: empty})`; it MUST refuse `EndCause::Moved`, `EndCause::Lost` and a `Terminal` carrying a memo (a `seal_terminal` decision), so the re-pin never widens the disposal witness. A terminal database is disposed only after an explicit drop.
+- Declared loss and disposal: a lost database (today `End{lost: true, successor}`, under API-v1 `EndCause::Lost`) is never disposed through `dispose`. Read on main: `decide::unbound` and `backstop_disposal` arm no Dispose marker for it, and a stray Dispose marker settles without re-arming (`cell/src/timers.rs` ~319-337, ~428). Its objects go by reachability once the successor's roots stop referencing them. Unrun test owed by the re-pin lane: declare a loss, then no Dispose is armed for the lost database, a stray marker settles once, and after the successor rewrites past the lost roots its objects are collected.
+
 ## Per commit
 
 - P17 exclusion-aware custody indexing, summary round-trip, and mutation controls: run `cd verification/rtdb && lake build RTDB.Repr.Catalog.CustodyIndex`.
