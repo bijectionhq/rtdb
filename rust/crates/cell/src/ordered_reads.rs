@@ -1,8 +1,8 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
-use rtdb_fold::{HeadState, erase_mask::LineageErasures, persisted::{KeySeek, range_work}};
+use rtdb_fold::{HeadState, erase_mask::{EraseMark, LineageErasures}, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, applied_cut::Cut, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, TypedRange, applied_cut::Cut, rtdb_v1::Basis};
 
 use crate::read_files::{DatabaseFiles, ReadBudget};
 
@@ -53,6 +53,49 @@ impl<'a> OrderedRanges<'a> {
     }
 }
 
+/// Lineage erase observations for one table on the held head.
+pub struct RangeErasures<'a> {
+    head: &'a HeadState,
+    table: &'a TableRef,
+    masks: Arc<LineageErasures>,
+}
+
+impl<'a> RangeErasures<'a> {
+    pub fn new(head: &'a HeadState, table: &'a TableRef) -> Self {
+        Self { head, table, masks: rtdb_fold::read::masks(head) }
+    }
+
+    pub fn iid(&self, id: &EntityId) -> Iid {
+        self.head.snapshot.iids(self.table).of(id)
+    }
+
+    pub fn time(&self, iid: Iid) -> Option<Timestamp> {
+        self.masks.table(self.table).and_then(|erased| erased.t_e(iid))
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ {
+        self.masks.table(self.table).into_iter().flat_map(|erased| erased.iter())
+    }
+
+    pub fn hides(&self, event: &StoredEvent) -> bool {
+        rtdb_fold::snapshot::hides_stored_event(&self.masks, self.table, event)
+    }
+}
+
+/// The newest erase encountered in one key's history.
+#[derive(Default)]
+pub struct SeenRangeErase(Option<EraseMark>);
+
+impl SeenRangeErase {
+    pub fn observe(&mut self, event: &StoredEvent) {
+        self.0 = self.0.max(Some(EraseMark { time: event.system_from, ordinal: event.header().ordinal() }));
+    }
+
+    pub fn covers(&self, event: &StoredEvent) -> bool {
+        self.0.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
+    }
+}
+
 /// Resolves a read's position within the published history window.
 pub async fn adapter_read_cut(head: &HeadState, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
     let current = head.cut();
@@ -86,7 +129,7 @@ fn visible(events: &[StoredEvent], at: Timestamp, erased: impl Fn(&StoredEvent) 
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{Iid, Interval};
+    use rtdb_types::Interval;
 
     use super::*;
 

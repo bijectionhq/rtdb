@@ -16,7 +16,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
 use rtdb_cell::retained_batches::FeedHistory;
-use rtdb_fold::erase_mask::EraseMark;
+use rtdb_cell::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
@@ -131,9 +131,8 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
-    let erasures = rtdb_fold::read::masks(head);
+    let erasures = RangeErasures::new(head, table);
     let withheld = scope.is_some() && head.meta.custody().has_groups();
-    let iids = head.snapshot.iids(table);
     for (lo, hi) in ranges {
         let held = set.range(table, lo, hi.as_deref().unwrap_or_default())?;
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
@@ -142,7 +141,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
             let Some(newest) = events.first() else { continue };
             let erase_end = || Some([key.as_slice(), &[0u8][..]].concat());
             // The latest erase of the key at or below the head: its own erase events and the lineage's erase ledgers.
-            let ledger = erasures.table(table).and_then(|erased| erased.t_e(newest.iid));
+            let ledger = erasures.time(newest.iid);
             let own = events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)).map(|event| event.system_from).max();
             let latest = match ledger.max(own) {
                 Some(time) => Some(position_at(head, storage, &mut positions, time).await?),
@@ -152,16 +151,15 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
             latest_erasures.insert(key.as_slice(), latest_erasure);
             // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
             // the scope could read.
-            let mut erased_from = None::<EraseMark>;
+            let mut erased_from = SeenRangeErase::default();
             let mut changes = Vec::new();
             for event in events {
                 if let StoredOperation::Erase = event.operation {
-                    erased_from = erased_from.max(Some(EraseMark { time: event.system_from, ordinal: event.header().ordinal() }));
+                    erased_from.observe(event);
                 }
                 if event.system_from <= after_time || event.system_from > through_time { continue; }
                 let hidden = |event: &StoredEvent| {
-                    rtdb_fold::snapshot::hides_stored_event(&erasures, table, event)
-                        || erased_from.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
+                    erasures.hides(event) || erased_from.covers(event)
                 };
                 let (stamped, change) = match &event.operation {
                     StoredOperation::Put(_) if hidden(event) => continue,
@@ -204,9 +202,9 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
         // from no erased version: a range of one key delivers it as that key's erase, and a wider range as an erase of
         // the whole range, with every key the range still held at the erase put again in the same batch.
         let point = hi.as_ref().filter(|hi| **hi == [lo.as_slice(), &[0u8][..]].concat())
-            .map(|_| iids.of(&rtdb_types::EntityId::Binary(lo.clone())));
+            .map(|_| erasures.iid(&rtdb_types::EntityId::Binary(lo.clone())));
         let named = held.iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
-        let unnamed = erasures.table(table).into_iter().flat_map(|erased| erased.iter())
+        let unnamed = erasures.entries()
             .filter(|(iid, t_e)| *t_e > after_time && *t_e <= through_time && !named.contains(iid))
             .filter(|(iid, _)| point.is_none_or(|point| point == *iid))
             .map(|(_, t_e)| t_e).collect::<BTreeSet<_>>();

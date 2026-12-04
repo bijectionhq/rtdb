@@ -1596,3 +1596,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): bound routing and lineage caches` (routing-control): built: no. Run `cargo test --locked -p rtdb-types --lib least_recent_entries`, `cargo test --locked -p rtdb-writer --lib parent_roots` and `cargo test --locked -p rtdb-keys --lib lineage_secrets`.
 
 - `refactor(cell): inspect Store watch cursors against retained history` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head` and `cargo test --locked -p rtdb-session --lib store_watch_and_read_delivery_are_fenced_by_multi_purge`.
+
+- `refactor(cell): supply erasure evidence for adapter ranges` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key` and `cargo test --locked -p rtdb-session --lib adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore`.
