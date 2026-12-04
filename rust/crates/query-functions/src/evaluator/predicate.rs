@@ -7,7 +7,7 @@ use arrow_array::{
     types::{ArrowPrimitiveType, Int16Type, Int32Type, Int64Type},
 };
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit, UnionMode};
-use rtdb_query_functions::{Cell, scalar};
+use crate::comparison::{Cell, scalar};
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 use rtdb_java_date::java_date::MILLIS_PER_DAY;
 

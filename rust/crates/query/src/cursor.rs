@@ -558,7 +558,7 @@ fn parameter_projection_backing(array: &ArrayRef, direct: bool, arguments: &Owne
 fn parameter_projection_expression(expression: &Expr) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match expression {
         Expr::Parameter { .. } | Expr::Column { .. } => true,
-        _ => crate::columnar::functions::bound_lowerable(expression),
+        _ => rtdb_query_functions::bound_lowerable(expression),
     })
 }
 
@@ -592,7 +592,7 @@ fn project_bound_columns(
     // A shape the native evaluator doesn't take declines the projection; any error it raises is the query's.
     let bound_column = |expr: &Expr, schema: &Schema, input: &[Column]| -> Result<Option<Column>> {
         if let Some(column) = crate::columnar::projection::bound_column(expr, schema, input, &parameters.columns) { return Ok(Some(column)); }
-        crate::columnar::functions::bound_column(expr, schema, input, &parameters.columns, context)
+        rtdb_query_functions::bound_column(expr, schema, input, &parameters.columns, context.function_session(), &context.memory)
     };
     let mut layers = Vec::new();
     let mut relation = relation;

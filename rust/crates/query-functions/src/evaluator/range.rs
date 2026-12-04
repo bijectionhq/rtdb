@@ -7,10 +7,10 @@ use rtdb_expr::Parameters;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
 use rtdb_types::{LogicalType, Result, Value};
 
-use {rtdb_query_columnar::ColumnBatch, super::super::size_error};
+use {rtdb_query_columnar::ColumnBatch, super::size_error};
 use rtdb_query_columnar::PredicateSelection;
 use super::predicate::Cells;
-use rtdb_query_functions::{self as comparison, Cell, CellKind};
+use crate::comparison::{self, Cell, CellKind};
 
 #[derive(Clone, Debug)]
 pub(super) struct RangePredicate {
@@ -189,6 +189,3 @@ fn numeric_cell(cell: Option<Cell<'_>>) -> Option<Option<Cell<'static>>> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests;

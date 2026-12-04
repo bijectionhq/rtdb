@@ -666,7 +666,7 @@ fn computed_text(
         return Ok(written);
     }
     let memory = &execution.context.memory;
-    match super::functions::column(
+    match rtdb_query_functions::column(
         expr,
         schema,
         batch,

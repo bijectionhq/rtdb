@@ -6287,8 +6287,14 @@ dependencies = [
 name = "rtdb-query-functions"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "rtdb-columnar",
  "rtdb-expr",
  "rtdb-java-date",
+ "rtdb-plan",
+ "rtdb-query-columnar",
  "rtdb-types",
 ]
 

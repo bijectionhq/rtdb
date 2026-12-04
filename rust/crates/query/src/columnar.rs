@@ -6,7 +6,8 @@ mod binary;
 mod calendar;
 mod concat;
 pub(crate) mod lists;
-pub(crate) mod functions;
+#[cfg(test)]
+mod range_tests;
 mod patch;
 pub(crate) mod periods;
 pub(crate) mod search;
@@ -141,7 +142,7 @@ fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
         (column.clone(), [true, false, false, true]),
         (Expr::unary(rtdb_plan::UnaryOp::Not, column), [false, false, true, false]),
     ] {
-        let selection = functions::Predicate::bind(&predicate, &schema).unwrap()
+        let selection = rtdb_query_functions::Predicate::bind(&predicate, &schema).unwrap()
             .selection(&batch, rtdb_expr::Parameters::Values(&[]), &memory, || Ok(())).unwrap().unwrap();
         let actual: [bool; 4] = std::array::from_fn(|row| selection.contains(row));
         assert_eq!(actual, expected);
@@ -152,7 +153,7 @@ fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
 /// and row by row, exactly as the row filter does, otherwise.
 pub(crate) struct BatchFilter {
     input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, stages: Arc<[rtdb_plan::Expr]>,
-    compiled: Arc<[Option<functions::Predicate>]>,
+    compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
     admissions: Option<Arc<[crate::compiled::Admission]>>, execution: crate::context::Execution,
     stage_analysis: Vec<Option<Arc<crate::analysis::AnalysisNode>>>,
     scalar_fallbacks: Option<u64>,
@@ -160,7 +161,7 @@ pub(crate) struct BatchFilter {
 }
 impl BatchFilter {
     pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, predicate: rtdb_plan::Expr, execution: crate::context::Execution) -> Self {
-        let compiled: Arc<[Option<functions::Predicate>]> = Arc::from([functions::Predicate::bind(&predicate, &schema)]);
+        let compiled: Arc<[Option<rtdb_query_functions::Predicate>]> = Arc::from([rtdb_query_functions::Predicate::bind(&predicate, &schema)]);
         let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
         Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: Vec::new(), scalar_fallbacks, conjunction: false }
     }
@@ -235,14 +236,14 @@ impl BatchCursor for BatchFilter {
 pub(crate) fn typed_predicate_mask(
     batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, parameters: rtdb_expr::Parameters<'_>,
 ) -> Result<Option<Vec<bool>>> {
-    let Some(truth) = functions::truth(predicate, schema, batch, parameters)? else { return Ok(None) };
+    let Some(truth) = rtdb_query_functions::truth(predicate, schema, batch, parameters)? else { return Ok(None) };
     Ok(Some(truth.into_iter().map(|value| value == Some(true)).collect()))
 }
 
 pub(crate) async fn predicate_selection(
     batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
 ) -> Result<PredicateSelection> {
-    let compiled = functions::Predicate::bind(predicate, schema);
+    let compiled = rtdb_query_functions::Predicate::bind(predicate, schema);
     admitted_predicate_selection(batch, predicate, schema, execution, compiled.as_ref(), None).await
 }
 
@@ -250,14 +251,14 @@ pub(crate) async fn predicate_selection(
 /// predicate that `admission` already passed.
 pub(crate) async fn admitted_predicate_selection(
     batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
-    compiled: Option<&functions::Predicate>, admission: Option<&crate::compiled::Admission>,
+    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::compiled::Admission>,
 ) -> Result<PredicateSelection> {
     admitted_predicate_selection_counted(batch, predicate, schema, execution, compiled, admission, None).await
 }
 
 async fn admitted_predicate_selection_counted(
     batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
-    compiled: Option<&functions::Predicate>, admission: Option<&crate::compiled::Admission>, scalar_fallbacks: Option<&mut u64>,
+    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::compiled::Admission>, scalar_fallbacks: Option<&mut u64>,
 ) -> Result<PredicateSelection> {
     execution.context.check_cancelled()?;
     let params = execution.parameters.evaluator();
@@ -278,7 +279,7 @@ async fn admitted_predicate_selection_counted(
         }
         Ok(())
     };
-    if let Some(compiled) = compiled && let Some(selection) = compiled.selection_in(batch, params, functions::Session::of(&execution.context), memory, prepare_typed)? {
+    if let Some(compiled) = compiled && let Some(selection) = compiled.selection_in(batch, params, execution.context.function_session(), memory, prepare_typed)? {
         return Ok(selection);
     }
     let metadata = execution.scope()?;
@@ -306,7 +307,7 @@ async fn admitted_predicate_selection_counted(
 pub(crate) struct ArrowPredicate<'a> {
     expression: &'a rtdb_plan::Expr,
     schema: &'a rtdb_plan::Schema,
-    kernel: Option<functions::Predicate>,
+    kernel: Option<rtdb_query_functions::Predicate>,
     search: bool,
     _reservation: Arc<MemoryReservation>,
 }
@@ -316,8 +317,8 @@ impl<'a> ArrowPredicate<'a> {
         let bytes = rtdb_plan::expression_allocation_bound(expression).ok()?.checked_mul(4)?.checked_add(256)?;
         let mut reservation = memory.try_reserve(bytes)?;
         let search = search::shaped(expression);
-        let kernel = functions::Predicate::bind(expression, schema);
-        let retained = kernel.as_ref().map(functions::Predicate::retained_bytes).transpose().ok()?.unwrap_or(0)
+        let kernel = rtdb_query_functions::Predicate::bind(expression, schema);
+        let retained = kernel.as_ref().map(rtdb_query_functions::Predicate::retained_bytes).transpose().ok()?.unwrap_or(0)
             .checked_add(256)?;
         Arc::get_mut(&mut reservation)?.shrink_to(retained).ok()?;
         (search || kernel.is_some()).then_some(Self { expression, schema, kernel, search, _reservation: reservation })
@@ -338,7 +339,7 @@ impl<'a> ArrowPredicate<'a> {
             return Ok(Some((values.iter().collect(), reservation)));
         }
         let Some(kernel) = &self.kernel else { return Ok(None); };
-        Ok(kernel.truth_in(batch, params, functions::Session::of(&execution.context))?.map(|truths| (truths, reservation)))
+        Ok(kernel.truth_in(batch, params, execution.context.function_session())?.map(|truths| (truths, reservation)))
     }
 }
 
@@ -1086,8 +1087,8 @@ mod tests {
             Expr::SimpleCase { operand: Box::new(member), branches: vec![(Expr::Literal(Value::I64(1)), utf8("one"))], otherwise: Box::new(utf8("other")) },
         ];
         for expression in &bound {
-            assert!(functions::Projection::bind(expression, &schema).is_some(), "{expression:?} binds");
-            assert!(functions::lowerable(expression), "{expression:?}");
+            assert!(rtdb_query_functions::Projection::bind(expression, &schema).is_some(), "{expression:?} binds");
+            assert!(rtdb_query_functions::lowerable(expression), "{expression:?}");
             assert!(projection::shaped(expression), "{expression:?}");
         }
 
@@ -1103,8 +1104,8 @@ mod tests {
         }
 
         let concatenated = Expr::binary(BinaryOp::Concat, text.clone(), utf8("!"));
-        assert!(functions::Projection::bind(&concatenated, &schema).is_none());
-        assert!(!functions::lowerable(&concatenated) && !projection::shaped(&concatenated));
+        assert!(rtdb_query_functions::Projection::bind(&concatenated, &schema).is_none());
+        assert!(!rtdb_query_functions::lowerable(&concatenated) && !projection::shaped(&concatenated));
     }
 
     #[tokio::test]
@@ -3895,7 +3896,7 @@ mod tests {
             },
         ];
         for expression in expressions {
-            assert!(functions::Projection::bind(&expression, &schema).is_some(), "{expression:?}");
+            assert!(rtdb_query_functions::Projection::bind(&expression, &schema).is_some(), "{expression:?}");
             let mut cursor = record_projection_cursor(batch(), schema.clone(), vec![expression.clone()], &memory);
             assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/overflow-error", "{expression:?}");
         }
@@ -3913,7 +3914,7 @@ mod tests {
             (Expr::Call { name: name.into(), args: arguments.clone(), return_type }, (name != "coalesce").then_some(0))
         });
         for (expression, first) in calls.into_iter().chain([(Expr::Coalesce(arguments), None)]) {
-            assert!(functions::Projection::bind(&expression, &schema).is_some(), "{expression:?}");
+            assert!(rtdb_query_functions::Projection::bind(&expression, &schema).is_some(), "{expression:?}");
             let batch = computed_child_batch(&schema, vec![
                 Arc::new(Int64Array::from(vec![first, Some(1)])), Arc::new(Int64Array::from(vec![Some(0), Some(1)])),
             ], &memory);
@@ -4327,7 +4328,7 @@ mod tests {
         };
         let score = Expr::Field { expr: Box::new(input.expression()), name: "score".into(), data_type: integer.maybe() };
         let plus = Expr::binary(BinaryOp::Add, score, Expr::Literal(Value::I64(1)));
-        let kernel = functions::column(&plus, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory).unwrap().unwrap();
+        let kernel = rtdb_query_functions::column(&plus, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory).unwrap().unwrap();
         assert_eq!(kernel.value(0).unwrap(), Value::Null);
         assert_eq!(kernel.value(1).unwrap(), Value::I64(11));
         assert_eq!(kernel.value(3).unwrap(), Value::Null);
@@ -4627,7 +4628,7 @@ mod tests {
             let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
-            let column = match functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory) {
+            let column = match rtdb_query_functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory) {
                 Ok(Some(column)) => column,
                 Ok(None) => continue,
                 Err(error) => {
@@ -4661,7 +4662,7 @@ mod tests {
         let column = Expr::Column { id: rtdb_plan::ColumnId(1), data_type: LogicalType::Scalar(ScalarType::F64) };
         for (op, literal, expected) in [(Lt, Value::F64(0.0), [true, false]), (Lt, Value::I64(0), [true, false]), (GtEq, Value::F64(0.0), [false, true]), (Eq, Value::F64(0.0), [true, true])] {
             let predicate = Expr::binary(op, column.clone(), Expr::Literal(literal));
-            assert_eq!(functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap(), Some(expected.map(Some).to_vec()), "{predicate:?}");
+            assert_eq!(rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap(), Some(expected.map(Some).to_vec()), "{predicate:?}");
         }
     }
 
@@ -4693,7 +4694,7 @@ mod tests {
                 3 => Expr::binary(BinaryOp::And, Expr::binary(BinaryOp::GtEq, column(&mut random), constant(&mut random)), Expr::binary(BinaryOp::Lt, column(&mut random), constant(&mut random))),
                 _ => Expr::Call { name: "===".into(), args: vec![column(&mut random), constant(&mut random)], return_type: LogicalType::Scalar(ScalarType::Bool) },
             };
-            let truth = functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&parameters)).unwrap().unwrap_or_else(|| panic!("the kernel evaluates {predicate:?}"));
+            let truth = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&parameters)).unwrap().unwrap_or_else(|| panic!("the kernel evaluates {predicate:?}"));
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
             let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
@@ -4714,7 +4715,7 @@ mod tests {
         for _ in 0..400 {
             let batch = batch(&mut random, 64, &memory);
             let predicate = predicate(&mut random, &schema, 3);
-            let Some(truth) = functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
+            let Some(truth) = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
             evaluated += 1;
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
             let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_java_date::Instant::from(Timestamp(0)), timezone: "UTC",
@@ -4848,7 +4849,7 @@ mod tests {
                 let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
                 if round % 2 == 0 {
                     let predicate = predicate(&mut random, &schema);
-                    let Some(truth) = functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
+                    let Some(truth) = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
                     predicates += 1;
                     for (values, expected) in rows.iter().zip(truth) {
                         let actual = match rtdb_expr::evaluate(&predicate, &schema, values, &context) {
@@ -4863,7 +4864,7 @@ mod tests {
                     // As `BatchExpressions` tries them: the copying projections, then the native evaluator.
                     let column = match projection::bound(&expression, &schema, &batch).unwrap() {
                         Some(_) => projection::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap(),
-                        None => functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory).unwrap(),
+                        None => rtdb_query_functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory).unwrap(),
                     };
                     let Some(column) = column else { continue };
                     projections += 1;
@@ -4930,7 +4931,7 @@ impl BatchCursor for BatchProject {
 pub(crate) struct BatchExpressions {
     input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, expressions: Arc<[rtdb_plan::Expr]>, clocked: Option<Arc<[rtdb_plan::Expr]>>,
     cosine: Option<Vec<Option<crate::cosine::Projection>>>,
-    functions: Arc<[Option<functions::Projection>]>, functions_clocked: bool,
+    functions: Arc<[Option<rtdb_query_functions::Projection>]>, functions_clocked: bool,
     admissions: Arc<[crate::compiled::Admission]>, execution: crate::context::Execution, validate_input: bool,
     scalar_fallbacks: Option<u64>,
 }
@@ -4939,7 +4940,7 @@ impl BatchExpressions {
         let expressions: Arc<[rtdb_plan::Expr]> = expressions.into();
         let has_clock = expressions.iter().any(projection::has_clock);
         let functions = expressions.iter().map(|expr| {
-            (!projection::has_clock(expr)).then(|| functions::Projection::bind(expr, &schema)).flatten()
+            (!projection::has_clock(expr)).then(|| rtdb_query_functions::Projection::bind(expr, &schema)).flatten()
         }).collect();
         let admissions = expressions.iter().map(crate::compiled::Admission::of).collect();
         let clocked = (!has_clock).then(|| Arc::clone(&expressions));
@@ -4993,8 +4994,8 @@ impl BatchCursor for BatchExpressions {
             let clocked = self.clocked.as_deref().unwrap_or_default();
             self.functions = clocked.iter().enumerate().map(|(index, expr)| {
                 if projection::has_clock(&self.expressions[index]) {
-                    functions::Projection::bind(expr, &self.schema)
-                        .or_else(|| functions::Projection::bind(&self.expressions[index], &self.schema))
+                    rtdb_query_functions::Projection::bind(expr, &self.schema)
+                        .or_else(|| rtdb_query_functions::Projection::bind(&self.expressions[index], &self.schema))
                 } else {
                     self.functions[index].clone()
                 }
@@ -5146,7 +5147,7 @@ impl BatchCursor for BatchExpressions {
                     self.execution.prepare_expression(expression, &self.schema, &metadata)?;
                     admission.admit();
                 }
-                if let Some(column) = projection.column_in(&batch, parameters, functions::Session::of(&self.execution.context), memory)? {
+                if let Some(column) = projection.column_in(&batch, parameters, self.execution.context.function_session(), memory)? {
                     let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
                     lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
                     columns.push(column);
@@ -5666,7 +5667,7 @@ pub(crate) mod projection {
             Expr::Call { name, args, .. } if clock(name, args) => true,
             call if super::search::shaped(call) => true,
             Expr::Cast { expr: inner, target: CastTarget::Fixed(_) } if shaped(inner) => true,
-            expr => super::functions::lowerable(expr),
+            expr => rtdb_query_functions::lowerable(expr),
         }
     }
     fn literal(value: &Value) -> bool {
@@ -5782,7 +5783,7 @@ pub(crate) mod projection {
                 let funded = if let Expr::Call { name, args, .. } = expr
                     && matches!(name.as_str(), "upper" | "lower") && matches!(args.as_slice(), [Expr::Column { .. }])
                 {
-                    let input = super::functions::funded_record_case(expr, schema, batch, parameters, memory);
+                    let input = rtdb_query_functions::funded_record_case(expr, schema, batch, parameters, memory);
                     context.check_cancelled()?;
                     input.ok().flatten()
                 } else if let Expr::Call { name, args, .. } = expr
@@ -5872,9 +5873,9 @@ pub(crate) mod projection {
         expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, context: &crate::QueryContext,
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
         let memory = &context.memory;
-        let Some(kernel) = super::functions::Projection::bind(expr, schema) else { return Ok(None); };
+        let Some(kernel) = rtdb_query_functions::Projection::bind(expr, schema) else { return Ok(None); };
         // A failed speculative kernel leaves the row evaluator to raise the first reached error across fields.
-        let Some(column) = kernel.column_in(batch, parameters, super::functions::Session::of(context), memory).ok().flatten() else { return Ok(None); };
+        let Some(column) = kernel.column_in(batch, parameters, context.function_session(), memory).ok().flatten() else { return Ok(None); };
         let owner = memory.reserve(rtdb_query_columnar::owned_projection_bytes(&column)?)?;
         Ok(Some((column, owner)))
     }
@@ -6846,7 +6847,7 @@ pub(crate) async fn expand_filtered_list(batch: &ColumnBatch, position: usize, s
     let mut counts = FilteredUnnestCounts { candidates: candidate_count as u64, survivors: 0 };
     let mut survivors = UnnestRows::new(&context.memory)?;
     if candidate_count != 0 {
-        let compiled = functions::Predicate::bind(predicate, schema);
+        let compiled = rtdb_query_functions::Predicate::bind(predicate, schema);
         for start in (0..candidate_count).step_by(FILTERED_UNNEST_CANDIDATE_ROWS) {
             context.check_cancelled()?;
             let window = if candidate_count <= FILTERED_UNNEST_CANDIDATE_ROWS {

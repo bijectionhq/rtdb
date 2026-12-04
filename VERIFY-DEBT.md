@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `dev(lint): resolve ordered-effect source paths at their pinned revisions` (codex-testkit-db): built: no. dev/lint-vocabulary.sh
 
 - `test(identity): move the fake CA to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-identity -p rtdb-testkit -p rtdb-writer -p rtdb-cell -p rtdb-multi -p rtdb-e2e --tests
+- `refactor(query): move the vector expression evaluator into the functions crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-functions --tests`, `cargo test --locked -p rtdb-query-functions --lib evaluator::tests` and `cargo test --locked -p rtdb-query --lib columnar::range_tests`.
 
 - `refactor(query): move funded batches and selections into the columnar crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-columnar --tests`, `cargo test --locked -p rtdb-query-columnar --lib apply::tests` and `cargo test --locked -p rtdb-query --lib columnar::`.
 

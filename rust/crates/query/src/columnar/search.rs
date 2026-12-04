@@ -275,7 +275,7 @@ pub(super) fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, p
         } else {
             match super::projection::column(arg, schema, batch, params)? {
                 Some(value) => Some(value),
-                None => super::functions::column(arg, schema, batch, params, &context.memory)?,
+                None => rtdb_query_functions::column(arg, schema, batch, params, &context.memory)?,
             }
         };
         let Some(value) = value else { return Ok(None); };

@@ -22,13 +22,15 @@ use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic
 use rtdb_java_date::{Instant, ZoneId};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, plain_scalar}, super::calendar::{CalendarInput, CalendarType}};
+use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, plain_scalar};
+
+use crate::{CalendarInput, CalendarType};
 
 mod predicate;
 mod range;
 use predicate::{Cells, Operand};
 use rtdb_query_columnar::{PredicateSelection, nonnull};
-use rtdb_query_functions::{self as comparison, Cell};
+use crate::comparison::{self, Cell};
 
 /// A batch-length column of one plain scalar type, or of nulls only.
 #[derive(Clone)]
@@ -214,7 +216,7 @@ fn read_struct_field(column: &Column, name: &str, declared: &LogicalType, memory
                     if parent.null_count() == 0 {
                         return Ok(Vector::of(child.as_ref(), expected).map(Charged::shared));
                     }
-                    let bytes = child.len().div_ceil(8).checked_add(512).ok_or_else(super::size_error)?;
+                    let bytes = child.len().div_ceil(8).checked_add(512).ok_or_else(size_error)?;
                     let owner = memory.reserve(bytes)?;
                     let nulls = NullBuffer::union(parent.nulls(), child.nulls());
                     let Ok(data) = child.to_data().into_builder().nulls(nulls).build() else { return Ok(None); };
@@ -225,7 +227,7 @@ fn read_struct_field(column: &Column, name: &str, declared: &LogicalType, memory
         }
         Column::Selected(parent) => {
             let bytes = parent.sources.len().checked_mul(size_of::<Option<StoredVector>>() + size_of::<Option<&NullBuffer>>())
-                .and_then(|bytes| bytes.checked_add(512)).ok_or_else(super::size_error)?;
+                .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
             let _sources = memory.reserve(bytes)?;
             let mut sources = Vec::with_capacity(parent.sources.len());
             let mut parent_nulls = Vec::with_capacity(parent.sources.len());
@@ -252,7 +254,7 @@ fn read_struct_field(column: &Column, name: &str, declared: &LogicalType, memory
 
 /// The bytes of the row-to-source map an interleave reads.
 fn cell_bytes(len: usize) -> Result<usize> {
-    len.checked_mul(size_of::<(usize, usize)>()).ok_or_else(super::size_error)
+    len.checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)
 }
 
 fn read_values(values: &[Value], expected: &ScalarType, len: usize) -> Option<Vector> {
@@ -293,21 +295,21 @@ fn constant(value: &Value, len: usize) -> Option<Vector> {
 /// What the row evaluator reads beyond a batch's cells and parameters: the session zone and the query's clock.
 /// Bound kernels are shared across executions, so these are read at evaluation, never at bind time.
 #[derive(Clone, Copy)]
-pub(crate) struct Session<'a> { timezone: &'a str, current_time: Instant }
+pub struct Session<'a> { timezone: &'a str, current_time: Instant }
 
 impl<'a> Session<'a> {
-    pub(crate) fn of(context: &'a crate::QueryContext) -> Self {
-        Self { timezone: &context.timezone, current_time: context.current_time }
+    pub fn new(timezone: &'a str, current_time: Instant) -> Self {
+        Self { timezone, current_time }
     }
 }
 
 /// A projected expression, its calls and schema layout checks resolved once at plan/preparation time.
 #[derive(Clone, Debug)]
-pub(crate) struct Projection(Node);
+pub struct Projection(Node);
 
 /// A predicate expression, its calls and schema layout checks resolved once at plan/preparation time.
 #[derive(Clone, Debug)]
-pub(crate) struct Predicate(PredicatePlan);
+pub struct Predicate(PredicatePlan);
 
 #[derive(Clone, Debug)]
 enum PredicatePlan {
@@ -480,7 +482,7 @@ impl Kind {
 impl Projection {
     /// `None` for an expression whose shape or schema types cannot be computed here; a bare column, literal or
     /// parameter is copied elsewhere.
-    pub(crate) fn bind(expr: &Expr, schema: &Schema) -> Option<Self> {
+    pub fn bind(expr: &Expr, schema: &Schema) -> Option<Self> {
         if matches!(expr, Expr::Column { .. } | Expr::Literal(_) | Expr::Parameter { .. }) { return None; }
         Node::bind_root(expr, schema, None).map(|(node, _)| Self(node))
             .or_else(|| Self::bind_double_column_cast(expr, schema))
@@ -504,16 +506,16 @@ impl Projection {
         Node::bind_root(expr, schema, Some(parameters)).map(|(node, _)| Self(node))
     }
 
-    pub(crate) fn retained_bytes(&self) -> Result<usize> { self.0.retained_bytes() }
+    pub fn retained_bytes(&self) -> Result<usize> { self.0.retained_bytes() }
 
     /// The column over `batch`, typed as the evaluator's packed results are, or `Ok(None)` where the evaluator must
     /// compute it.
-    pub(crate) fn column(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
+    pub fn column(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
         self.evaluated(&Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, None))
     }
 
     /// As `column`, reading the session's zone and clock where the expression does.
-    pub(crate) fn column_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>, memory: &Arc<MemoryBudget>)
+    pub fn column_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>, memory: &Arc<MemoryBudget>)
         -> Result<Option<Column>> {
         self.evaluated(&Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, Some(session)))
     }
@@ -539,7 +541,7 @@ impl Projection {
 
 impl Predicate {
     /// `None` where the predicate's shape or schema types cannot be evaluated here.
-    pub(crate) fn bind(expr: &Expr, schema: &Schema) -> Option<Self> {
+    pub fn bind(expr: &Expr, schema: &Schema) -> Option<Self> {
         if let Some(range) = range::RangePredicate::bind(expr, schema) {
             return Some(Self(PredicatePlan::Range(range)));
         }
@@ -547,21 +549,20 @@ impl Predicate {
         matches!(ty, VectorType::Bool | VectorType::Null).then_some(Self(PredicatePlan::Vector(node)))
     }
 
-    pub(crate) fn retained_bytes(&self) -> Result<usize> {
+    pub fn retained_bytes(&self) -> Result<usize> {
         match &self.0 {
             PredicatePlan::Range(_) => Ok(size_of::<range::RangePredicate>()),
             PredicatePlan::Vector(node) => node.retained_bytes(),
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn selection(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
+    pub fn selection(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
         prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
         self.selection_with(batch, parameters, None, memory, prepare)
     }
 
     /// As `selection`, reading the session's zone and clock where the predicate does.
-    pub(crate) fn selection_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>,
+    pub fn selection_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>,
         memory: &Arc<MemoryBudget>, prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
         self.selection_with(batch, parameters, Some(session), memory, prepare)
     }
@@ -591,12 +592,12 @@ impl Predicate {
     }
 
     /// Each row's three-valued truth over `batch`, keeping unknown (null) apart from false.
-    pub(crate) fn truth(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>) -> Result<Option<Vec<Option<bool>>>> {
+    pub fn truth(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>) -> Result<Option<Vec<Option<bool>>>> {
         self.truth_with(batch, parameters, None)
     }
 
     /// As `truth`, reading the session's zone and clock where the predicate does.
-    pub(crate) fn truth_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>) -> Result<Option<Vec<Option<bool>>>> {
+    pub fn truth_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>) -> Result<Option<Vec<Option<bool>>>> {
         self.truth_with(batch, parameters, Some(session))
     }
 
@@ -616,14 +617,14 @@ impl Predicate {
 }
 
 /// The column of `expr` over `batch`, `Ok(None)` where the row evaluator computes it.
-pub(crate) fn column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
+pub fn column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
     match Projection::bind(expr, schema) {
         Some(projection) => projection.column(batch, parameters, memory),
         None => Ok(None),
     }
 }
 
-pub(super) fn funded_record_case(
+pub fn funded_record_case(
     expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Some(projection) = Projection::bind(expr, schema) else { return Ok(None); };
@@ -667,7 +668,7 @@ pub(super) fn funded_record_case(
 
 /// Each row's three-valued truth under `predicate` over `batch`, keeping unknown (null) apart from false, or
 /// `Ok(None)` where the row evaluator computes it. The vectors built along the way are charged to the batch's budget.
-pub(crate) fn truth(predicate: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>) -> Result<Option<Vec<Option<bool>>>> {
+pub fn truth(predicate: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>) -> Result<Option<Vec<Option<bool>>>> {
     match Predicate::bind(predicate, schema) {
         Some(predicate) => predicate.truth(batch, parameters),
         None => Ok(None),
@@ -685,12 +686,11 @@ fn column_logical(column: &Column) -> Option<LogicalType> {
 }
 
 /// The one-row column of `expr` over `columns` and the one-row `arguments`, with the query's session and memory budget.
-pub(crate) fn bound_column(expr: &Expr, schema: &Schema, columns: &[Column], arguments: &[Column], context: &crate::QueryContext) -> Result<Option<Column>> {
+pub fn bound_column(expr: &Expr, schema: &Schema, columns: &[Column], arguments: &[Column], session: Session<'_>, memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
     if !bound_lowerable(expr) { return Ok(None); }
-    let memory = &context.memory;
     let parameter_types: Vec<Option<LogicalType>> = arguments.iter().map(column_logical).collect();
     let Some(projection) = Projection::bind_with_parameters(expr, schema, &parameter_types) else { return Ok(None) };
-    let evaluation = Evaluation::new(columns, 1, Parameters::Columns(arguments), memory, Some(Session::of(context)));
+    let evaluation = Evaluation::new(columns, 1, Parameters::Columns(arguments), memory, Some(session));
     let Some(Column::Arrow { array, field, logical }) = projection.evaluated(&evaluation)? else { return Ok(None) };
     // A null result keeps the expression's declared type, as the query's result schema gives it.
     let (array, field, logical) = match (&logical, plain_scalar(&expr.data_type())) {
@@ -718,7 +718,7 @@ fn plain_leaf(logical: &LogicalType) -> bool {
 }
 
 /// Whether the kernels bind `expr` over columns of the types it declares for them; their layouts decide per batch.
-pub(crate) fn lowerable(expr: &Expr) -> bool {
+pub fn lowerable(expr: &Expr) -> bool {
     match expr {
         Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
         _ => declared_schema(expr).is_some_and(|schema| Projection::bind(expr, &schema).is_some()),
@@ -737,7 +737,7 @@ fn declared_schema(expr: &Expr) -> Option<Schema> {
 }
 
 /// As `lowerable`, for an expression over parameters bound one row at a time, whose types are not known until then.
-pub(crate) fn bound_lowerable(expr: &Expr) -> bool {
+pub fn bound_lowerable(expr: &Expr) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
         let lower = bound_lowerable;
         let compared = |ty: &LogicalType| matches!(plain_scalar(ty), Some(ScalarType::I32 | ScalarType::I64 | ScalarType::F64 | ScalarType::Utf8
@@ -1508,7 +1508,7 @@ impl Node {
 
     fn retained_bytes(&self) -> Result<usize> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            let add = |a: usize, b: usize| a.checked_add(b).ok_or_else(super::size_error);
+            let add = |a: usize, b: usize| a.checked_add(b).ok_or_else(size_error);
             let mut bytes = add(size_of::<Self>(), self.declared.retained_bytes()?)?;
             match &self.kind {
                 Kind::Column(_) | Kind::Parameter(_) | Kind::RoundFloatColumn { .. } | Kind::DurationShiftColumn { .. } => {}
@@ -1725,7 +1725,7 @@ impl Evaluation<'_> {
 
     /// The charge for one truth per row while a predicate's answers are gathered.
     fn truth_scratch(&self) -> Result<Arc<MemoryReservation>> {
-        self.memory.reserve(self.len.checked_mul(size_of::<Option<bool>>()).ok_or_else(super::size_error)?)
+        self.memory.reserve(self.len.checked_mul(size_of::<Option<bool>>()).ok_or_else(size_error)?)
     }
 
     fn vector_at(&self, node: &Node, selection: Selection<'_>) -> Result<Option<Charged>> {
@@ -2094,7 +2094,7 @@ impl Evaluation<'_> {
         let cell = cell?;
         let bytes = self.len.checked_mul(size_of::<T::Native>())
             .and_then(|bytes| bytes.checked_add(PredicateSelection::bitmap_bound(self.len)))
-            .ok_or_else(super::size_error)?;
+            .ok_or_else(size_error)?;
         let charge = self.memory.reserve(bytes)?;
         let mut output = PrimitiveBuilder::<T>::with_capacity(self.len);
         output.append_nulls(first);
@@ -2458,7 +2458,7 @@ impl Evaluation<'_> {
     /// evaluator reaches it; each row takes the first valid argument, or the last.
     fn coalesce(&self, arguments: &[Node], selection: Selection<'_>) -> Result<Option<Charged>> {
         let len = self.len;
-        let _cells = self.memory.reserve(cell_bytes(len)?.checked_add(len).ok_or_else(super::size_error)?)?;
+        let _cells = self.memory.reserve(cell_bytes(len)?.checked_add(len).ok_or_else(size_error)?)?;
         let mut open: Vec<bool> = (0..len).map(|row| reads(selection, row)).collect();
         let last = arguments.len() - 1;
         let mut chosen = vec![last; len];
@@ -2481,7 +2481,7 @@ impl Evaluation<'_> {
 
     fn case(&self, conditions: &CaseConditions, values: &[Node], selection: Selection<'_>) -> Result<Option<Charged>> {
         let len = self.len;
-        let _cells = self.memory.reserve(cell_bytes(len)?.checked_add(len).ok_or_else(super::size_error)?)?;
+        let _cells = self.memory.reserve(cell_bytes(len)?.checked_add(len).ok_or_else(size_error)?)?;
         let mut open: Vec<bool> = (0..len).map(|row| reads(selection, row)).collect();
         let mut chosen = vec![values.len() - 1; len];
         match conditions {
@@ -4682,4 +4682,9 @@ mod tests {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
         }
     }
+}
+
+
+fn size_error() -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{}", "column-size"), "Column page exceeds addressable memory")
 }

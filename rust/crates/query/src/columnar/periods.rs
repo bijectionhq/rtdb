@@ -8,7 +8,7 @@ use rtdb_expr::kernels::{RangeBins, validate_period_bounds};
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::calendar::{BinStride, CalendarCell, CalendarOperand, CalendarType}, super::size_error};
+use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::calendar::{BinStride, CalendarCell, CalendarOperand}, rtdb_query_functions::CalendarType, super::size_error};
 use crate::{QueryContext, parameters::BoundParameters};
 use rtdb_query_columnar::nonnull;
 

@@ -856,6 +856,10 @@ impl QueryContext {
         })
     }
 
+    pub(crate) fn function_session(&self) -> rtdb_query_functions::Session<'_> {
+        rtdb_query_functions::Session::new(&self.timezone, self.current_time)
+    }
+
     pub fn check_cancelled(&self) -> Result<()> {
         if self.cancellation.is_cancelled() || self.owner_cancellation.is_cancelled() { return Err(cancelled()); }
         Ok(())

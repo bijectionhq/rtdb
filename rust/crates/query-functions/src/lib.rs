@@ -1,3 +1,11 @@
 mod comparison;
 
 pub use comparison::{Cell, CellKind, all_identical, cell_kinds, identical, order, order_in, orderable, scalar, value_cell_kind};
+
+mod calendar_input;
+mod evaluator;
+
+pub use calendar_input::{CalendarInput, CalendarType};
+pub use evaluator::{
+    Predicate, Projection, Session, bound_column, bound_lowerable, column, funded_record_case, lowerable, truth,
+};

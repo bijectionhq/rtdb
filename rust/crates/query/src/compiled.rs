@@ -201,7 +201,7 @@ pub(crate) enum OperatorTemplate {
 pub(crate) struct Predicates {
     pub(crate) schema: Arc<Schema>,
     pub(crate) stages: Arc<[Expr]>,
-    pub(crate) compiled: Arc<[Option<crate::columnar::functions::Predicate>]>,
+    pub(crate) compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
     pub(crate) admissions: Arc<[Admission]>,
     /// Whether the stages are one conjunction's, which prepares every stage on each page it reaches, as the conjunction
     /// would be prepared whole, however early the page's rows are all dropped.
@@ -214,7 +214,7 @@ impl PartialEq for Predicates {
 
 impl Predicates {
     pub(crate) fn new(schema: Arc<Schema>, stages: Arc<[Expr]>) -> Self {
-        let compiled = stages.iter().map(|stage| crate::columnar::functions::Predicate::bind(stage, &schema)).collect();
+        let compiled = stages.iter().map(|stage| rtdb_query_functions::Predicate::bind(stage, &schema)).collect();
         let admissions = stages.iter().map(Admission::of).collect();
         Self { schema, stages, compiled, admissions, conjunction: false }
     }
@@ -242,7 +242,7 @@ impl Predicates {
         let conjuncts = flattened.as_slice();
         let Some((last, earlier)) = conjuncts.split_last() else { return Some(single) };
         if earlier.is_empty() { return Some(single); }
-        let bound = conjuncts.iter().map(|conjunct| crate::columnar::functions::Predicate::bind(conjunct, &schema).is_some()).collect::<Vec<_>>();
+        let bound = conjuncts.iter().map(|conjunct| rtdb_query_functions::Predicate::bind(conjunct, &schema).is_some()).collect::<Vec<_>>();
         if !bound.contains(&true) { return Some(single); }
         let not = |expr: Expr| Expr::unary(UnaryOp::Not, expr);
         let (bound_again, unbound_again): (Vec<_>, Vec<_>) = earlier.iter().zip(&bound).partition(|(_, bound)| **bound);
@@ -257,7 +257,7 @@ impl Predicates {
     fn retained_bytes(&self) -> Result<usize> {
         let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
         let bytes = self.stages.iter().try_fold(bytes, |bytes, stage| bytes.checked_add(rtdb_plan::expression_allocation_bound(stage)?).ok_or_else(size_error))?;
-        let slots = self.compiled.len().checked_mul(std::mem::size_of::<Option<crate::columnar::functions::Predicate>>()).ok_or_else(size_error)?;
+        let slots = self.compiled.len().checked_mul(std::mem::size_of::<Option<rtdb_query_functions::Predicate>>()).ok_or_else(size_error)?;
         let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
         let bytes = self.compiled.iter().flatten().try_fold(bytes, |bytes, predicate| bytes.checked_add(predicate.retained_bytes()?).ok_or_else(size_error))?;
         self.admissions.len().checked_mul(std::mem::size_of::<Admission>()).and_then(|admissions| bytes.checked_add(admissions)).ok_or_else(size_error)
@@ -276,7 +276,7 @@ pub(crate) struct Projections {
     pub(crate) expressions: Arc<[Expr]>,
     pub(crate) scalar_fallback: bool,
     pub(crate) has_clock: bool,
-    pub(crate) functions: Arc<[Option<crate::columnar::functions::Projection>]>,
+    pub(crate) functions: Arc<[Option<rtdb_query_functions::Projection>]>,
     pub(crate) admissions: Arc<[Admission]>,
 }
 
@@ -291,7 +291,7 @@ impl Projections {
         let has_clock = expressions.iter().any(crate::columnar::projection::has_clock);
         let functions = expressions.iter().map(|expression| {
             (!crate::columnar::projection::has_clock(expression))
-                .then(|| crate::columnar::functions::Projection::bind(expression, &schema))
+                .then(|| rtdb_query_functions::Projection::bind(expression, &schema))
                 .flatten()
         }).collect();
         let admissions = expressions.iter().map(Admission::of).collect();
@@ -300,7 +300,7 @@ impl Projections {
     fn retained_bytes(&self) -> Result<usize> {
         let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
         let bytes = self.expressions.iter().try_fold(bytes, |bytes, expression| bytes.checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error))?;
-        let slots = self.functions.len().checked_mul(std::mem::size_of::<Option<crate::columnar::functions::Projection>>()).ok_or_else(size_error)?;
+        let slots = self.functions.len().checked_mul(std::mem::size_of::<Option<rtdb_query_functions::Projection>>()).ok_or_else(size_error)?;
         let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
         let bytes = self.functions.iter().flatten().try_fold(bytes, |bytes, projection| bytes.checked_add(projection.retained_bytes()?).ok_or_else(size_error))?;
         self.admissions.len().checked_mul(std::mem::size_of::<Admission>()).and_then(|admissions| bytes.checked_add(admissions)).ok_or_else(size_error)

@@ -14,154 +14,7 @@ use rtdb_java_date::{ZoneId, java_date::MILLIS_PER_DAY};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, plain_scalar}, super::{observed_scalar_column, size_error}};
 use crate::{QueryContext, parameters::BoundParameters};
-
-enum CalendarSource<'a> {
-    Column(&'a Column),
-    Constant(Option<i64>),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum CalendarType<'a> {
-    DateDay,
-    DateMilli,
-    Timestamp(TimeUnit, Option<&'a str>),
-}
-
-impl<'a> CalendarType<'a> {
-    fn of(scalar: &'a ScalarType) -> Option<Self> {
-        Some(match scalar {
-            ScalarType::DateDay => Self::DateDay,
-            ScalarType::DateMilli => Self::DateMilli,
-            ScalarType::Timestamp { unit, timezone } => Self::Timestamp(*unit, timezone.as_deref()),
-            _ => return None,
-        })
-    }
-
-    fn bin_input(self) -> DateBinInput<'a> {
-        match self {
-            Self::DateDay | Self::DateMilli => DateBinInput::Date,
-            Self::Timestamp(unit, label) => DateBinInput::Timestamp(unit, label),
-        }
-    }
-
-    fn epoch_day_or_ticks(self, ticks: i64) -> i64 {
-        match self {
-            Self::DateMilli => ticks.div_euclid(MILLIS_PER_DAY),
-            _ => ticks,
-        }
-    }
-
-    fn age_operand<'zone>(self, ticks: i64, zone: Option<&'zone ZoneId>) -> AgeOperand<'zone> {
-        match self {
-            Self::DateDay => AgeOperand::Date(ticks),
-            Self::DateMilli => AgeOperand::Date(ticks.div_euclid(MILLIS_PER_DAY)),
-            Self::Timestamp(unit, label) => AgeOperand::Timestamp(ticks, unit, label.and(zone)),
-        }
-    }
-
-    pub(super) fn cast_timestamp(self, ticks: i64, unit: TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
-        match self {
-            Self::DateDay => cast_date_timestamp_ticks(ticks, unit, zoned, timezone),
-            Self::DateMilli => cast_date_timestamp_ticks(ticks.div_euclid(MILLIS_PER_DAY), unit, zoned, timezone),
-            Self::Timestamp(source, label) => cast_timestamp_ticks(ticks, source, label.is_some(), unit, zoned, timezone),
-        }
-    }
-}
-
-pub(super) struct CalendarInput<'a> {
-    source: CalendarSource<'a>,
-    pub(super) ty: CalendarType<'a>,
-}
-
-impl<'a> CalendarInput<'a> {
-    pub(super) fn bind(expr: &'a Expr, schema: &'a Schema, batch: &'a ColumnBatch, params: &'a BoundParameters) -> Option<Self> {
-        let (source, ty) = match expr {
-            Expr::Literal(value) => {
-                let (value, ty) = Self::value(value)?;
-                (CalendarSource::Constant(Some(value)), ty)
-            }
-            Expr::Column { id, .. } => {
-                let position = schema.position(*id)?;
-                let ty = CalendarType::of(plain_scalar(&schema.fields()[position].data_type)?)?;
-                return Self::column(batch.columns.get(position)?, ty);
-            }
-            Expr::Parameter { index, data_type } => {
-                let declared = plain_scalar(params.types().get(*index)?)?;
-                if plain_scalar(data_type) != Some(declared) { return None; }
-                let ty = CalendarType::of(declared)?;
-                let parameters = params.evaluator();
-                let ticks = match parameters.arrow_cell(*index) {
-                    Some(cell) => Self::read_arrow(ty, cell.array, cell.field, None, cell.row)?,
-                    None => match parameters.known(*index)? {
-                        Value::Null | Value::Undefined => None,
-                        value => {
-                            let (ticks, actual) = Self::value(value)?;
-                            if actual != ty { return None; }
-                            Some(ticks)
-                        }
-                    },
-                };
-                (CalendarSource::Constant(ticks), ty)
-            }
-            _ => return None,
-        };
-        Some(Self { source, ty })
-    }
-
-    pub(super) fn column(column: &'a Column, ty: CalendarType<'a>) -> Option<Self> {
-        (!matches!(column, Column::Values(_))).then_some(Self { source: CalendarSource::Column(column), ty })
-    }
-
-    fn value(value: &'a Value) -> Option<(i64, CalendarType<'a>)> {
-        match value {
-            Value::Timestamp { value, unit, timezone } => Some((*value, CalendarType::Timestamp(*unit, timezone.as_deref()))),
-            Value::DateDay(days) => Some((i64::from(*days), CalendarType::DateDay)),
-            Value::DateMilli(ms) => Some((*ms, CalendarType::DateMilli)),
-            _ => None,
-        }
-    }
-
-    pub(super) fn ticks(&self, row: usize) -> Option<Option<i64>> {
-        let column = match self.source {
-            CalendarSource::Constant(value) => return Some(value),
-            CalendarSource::Column(column) => column,
-        };
-        let Some((array, field, logical, row)) = column.arrow_cell(row)? else { return Some(None); };
-        Self::read_arrow(self.ty, array, field, logical, row)
-    }
-
-    fn read_arrow(ty: CalendarType<'_>, array: &dyn Array, field: &ArrowField, logical: Option<&LogicalType>, row: usize) -> Option<Option<i64>> {
-        if array.data_type() != field.data_type() || row >= array.len() || !field.metadata().is_empty() { return None; }
-        if array.data_type() == &DataType::Null && field.is_nullable() && logical.is_none_or(|ty| *ty == LogicalType::Null) {
-            return Some(None);
-        }
-        match (logical, ty, array.data_type()) {
-            (Some(logical), _, _) if plain_scalar(logical).and_then(CalendarType::of) == Some(ty) => {}
-            (None, CalendarType::DateDay, DataType::Date32) | (None, CalendarType::DateMilli, DataType::Date64) => {}
-            (None, CalendarType::Timestamp(_, label), DataType::Timestamp(_, physical_zone)) if physical_zone.as_deref() == label => {}
-            _ => return None,
-        }
-        let array = array.as_any();
-        macro_rules! read {
-            ($ty:ty) => {{
-                let array = array.downcast_ref::<$ty>()?;
-                Some(array.is_valid(row).then(|| i64::from(array.value(row))))
-            }};
-        }
-        match ty {
-            CalendarType::DateDay => read!(Date32Array),
-            CalendarType::DateMilli => read!(Date64Array),
-            CalendarType::Timestamp(TimeUnit::Second, _) => read!(TimestampSecondArray),
-            CalendarType::Timestamp(TimeUnit::Millisecond, _) => read!(TimestampMillisecondArray),
-            CalendarType::Timestamp(TimeUnit::Microsecond, _) => read!(TimestampMicrosecondArray),
-            CalendarType::Timestamp(TimeUnit::Nanosecond, _) => read!(TimestampNanosecondArray),
-        }
-    }
-
-    fn map_ticks<T>(&self, row: usize, f: impl FnOnce(i64) -> Result<T>) -> Result<Option<Option<T>>> {
-        self.ticks(row).map(|ticks| ticks.map(f).transpose()).transpose()
-    }
-}
+use rtdb_query_functions::{CalendarInput, CalendarType};
 
 enum IntervalSource<'a> {
     Column(&'a Column),
@@ -330,7 +183,7 @@ impl<'a> CalendarOperand<'a> {
             ty.get_or_insert(cast_type);
             leaf = expr;
         }
-        let input = CalendarInput::bind(leaf, schema, batch, params)?;
+        let input = CalendarInput::bind(leaf, schema, batch, params.evaluator(), params.types())?;
         let Some(ty) = ty else { return Some(Self::direct(input)); };
         let eager = match leaf {
             Expr::Column { id, .. } => schema.get(*id)?.data_type.nullable(),
@@ -440,7 +293,7 @@ pub(super) fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params:
     let Some(result) = plain_scalar(return_type) else { return Ok(None); };
     match (name.as_str(), args.as_slice()) {
         ("extract", [Expr::Literal(Value::Utf8(field)), operand]) if *result == ScalarType::I32 => {
-            let Some(source) = CalendarInput::bind(operand, schema, batch, params) else { return Ok(None); };
+            let Some(source) = CalendarInput::bind(operand, schema, batch, params.evaluator(), params.types()) else { return Ok(None); };
             let operand_type = operand.data_type();
             let Some(scalar) = plain_scalar(&operand_type) else { return Ok(None); };
             if CalendarType::of(scalar) != Some(source.ty) { return Ok(None); }
@@ -475,7 +328,7 @@ pub(super) fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params:
             }
         }
         ("date_trunc" | "date-trunc", [Expr::Literal(Value::Utf8(field)), source] | [Expr::Literal(Value::Utf8(field)), source, _]) => {
-            let Some(source) = CalendarInput::bind(source, schema, batch, params) else { return Ok(None); };
+            let Some(source) = CalendarInput::bind(source, schema, batch, params.evaluator(), params.types()) else { return Ok(None); };
             if CalendarType::of(result) != Some(source.ty) { return Ok(None); }
             let Ok(field) = TemporalField::parse(field) else { return Ok(None); };
             if !field.supports("date_trunc", result) { return Ok(None); }
@@ -608,13 +461,13 @@ fn arithmetic(op: BinaryOp, left: &Expr, right: &Expr, schema: &Schema, batch: &
 {
     if batch.len == 0 || !matches!(op, BinaryOp::Add | BinaryOp::Subtract) { return Ok(None); }
     let built = if let Some(interval) = IntervalInput::bind(right, schema, batch, params) {
-        let Some(source) = CalendarInput::bind(left, schema, batch, params) else { return Ok(None); };
+        let Some(source) = CalendarInput::bind(left, schema, batch, params.evaluator(), params.types()) else { return Ok(None); };
         shift(op, &source, &interval, false, batch, context)?
     } else if op == BinaryOp::Add && let Some(interval) = IntervalInput::bind(left, schema, batch, params) {
-        let Some(source) = CalendarInput::bind(right, schema, batch, params) else { return Ok(None); };
+        let Some(source) = CalendarInput::bind(right, schema, batch, params.evaluator(), params.types()) else { return Ok(None); };
         shift(op, &source, &interval, true, batch, context)?
     } else if op == BinaryOp::Subtract {
-        let (Some(left), Some(right)) = (CalendarInput::bind(left, schema, batch, params), CalendarInput::bind(right, schema, batch, params))
+        let (Some(left), Some(right)) = (CalendarInput::bind(left, schema, batch, params.evaluator(), params.types()), CalendarInput::bind(right, schema, batch, params.evaluator(), params.types()))
             else { return Ok(None); };
         let (CalendarType::Timestamp(left_unit, left_zone), CalendarType::Timestamp(right_unit, right_zone)) = (left.ty, right.ty)
             else { return Ok(None); };

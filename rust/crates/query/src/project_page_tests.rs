@@ -471,8 +471,8 @@ async fn a_conjunct_that_binds_is_evaluated_over_columns_beside_one_that_does_no
     let bound = Expr::binary(BinaryOp::Eq, x, int(1));
     let unbound = unbound_dividing(&y, &s);
     let schema = conjunct_rows(&[], &MemoryBudget::new(1 << 20)).0;
-    assert!(crate::columnar::functions::Predicate::bind(&bound, &schema).is_some());
-    assert!(crate::columnar::functions::Predicate::bind(&unbound, &schema).is_none());
+    assert!(rtdb_query_functions::Predicate::bind(&bound, &schema).is_some());
+    assert!(rtdb_query_functions::Predicate::bind(&unbound, &schema).is_none());
     let rows = [(Some(1), Some(2), Some("a")), (Some(2), Some(0), Some("a")), (Some(1), Some(20), Some("a")), (None, Some(5), None), (Some(1), Some(0), Some("zz"))];
     let (predicates, staged, row_path) = staged_and_whole(&[bound, unbound], &rows).await;
     assert!(predicates.stages.len() > 1, "the conjunction does not bind whole, so its conjuncts are staged");
@@ -515,8 +515,8 @@ async fn a_folded_same_column_and_keeps_its_bindable_side_bound() {
         Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(10), length), int(1)));
     let bound = Expr::binary(BinaryOp::NotEq, s.clone(), Expr::Literal(Value::Utf8("b".into())));
     let schema = conjunct_rows(&[], &MemoryBudget::new(1 << 20)).0;
-    assert!(crate::columnar::functions::Predicate::bind(&bound, &schema).is_some());
-    assert!(crate::columnar::functions::Predicate::bind(&unbound, &schema).is_none());
+    assert!(rtdb_query_functions::Predicate::bind(&bound, &schema).is_some());
+    assert!(rtdb_query_functions::Predicate::bind(&unbound, &schema).is_none());
     let folded = Expr::binary(BinaryOp::And, bound.clone(), unbound.clone());
 
     let rows = [(Some(1), None, Some("a")), (Some(2), None, Some("b")), (Some(3), None, None), (Some(4), None, Some("zz")), (None, None, Some("abcdefghijklmnop"))];
@@ -562,10 +562,10 @@ async fn sql_rows(execution: &Execution, query: &crate::PreparedQuery) -> Vec<Ve
 async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_answer_as_their_negations() {
     fn bindings(relation: &rtdb_plan::Relation, filters: &mut Vec<bool>, calls: &mut Vec<(String, bool)>) {
         match relation.node() {
-            RelationNode::Filter { input, predicate } => filters.push(crate::columnar::functions::Predicate::bind(predicate, input.schema()).is_some()),
+            RelationNode::Filter { input, predicate } => filters.push(rtdb_query_functions::Predicate::bind(predicate, input.schema()).is_some()),
             RelationNode::Project { input, expressions } | RelationNode::Extend { input, expressions } => for named in expressions {
                 if let Expr::Call { name, .. } = &named.expr {
-                    calls.push((name.to_ascii_lowercase(), crate::columnar::functions::Projection::bind(&named.expr, input.schema()).is_some()));
+                    calls.push((name.to_ascii_lowercase(), rtdb_query_functions::Projection::bind(&named.expr, input.schema()).is_some()));
                 }
             },
             _ => {}
@@ -639,7 +639,7 @@ async fn arrow_wave4_selected_checked_arithmetic_falls_back_at_the_first_failing
         ColumnBatch::settled(vec![column], len, context.memory.reserve(4096).unwrap()).unwrap()
     };
     let selected = batch(vec![(1, 0), (0, 0), (0, 1)]);
-    let result = crate::columnar::functions::column(&expression, &schema, &selected, execution.parameters.evaluator(), &context.memory).unwrap().unwrap();
+    let result = rtdb_query_functions::column(&expression, &schema, &selected, execution.parameters.evaluator(), &context.memory).unwrap().unwrap();
     let expected = [Value::Null, Value::I64(42), Value::Null];
     assert_eq!((0..selected.len).map(|row| result.value(row).unwrap()).collect::<Vec<_>>(), expected);
     let selected = batch(vec![(0, 1), (0, 2), (0, 0)]);
