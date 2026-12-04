@@ -143,9 +143,11 @@ A fresh read encountering the new segment waits for publication before checking 
 Park and handoff read the head version naming the seat's segment, and a head fork that rolls uses the new base minus one in the parent's application positions.
 The dependency source checks bind Logkeeper `0fa632e25c6907fef944d5dd0ee02156b9bbc79d` from `Writer::reseal` to the same-version CAS and the successful create-only key write before it.
 Point `LOGKEEPER_SOURCE` at that checkout for the deferred dependency checks and the control that moves the CAS before key preparation.
-Clause 8 remains open.
-The source checks bind the observed fence flag and the initial admission query.
-`a_late_unknown_is_outside_the_admission_sample` exhibits the difference between the sampled flag and a flag raised before the roll takes the capability.
+Clause 8's local gate reads the fence flag while holding the capability exclusively, after append and checkpoint calls have returned.
+A lost CAS marks the old stand and the lifecycle withdraws or drops the writer, with no second in-place attempt.
+The pinned Logkeeper path records the unused genesis as an orphan, and each quorum certificate authenticates its own recovered end.
+The quorum intersection model bounds every acknowledged position by the winner's recovered end, and the original resend law excludes a local retry of `Unknown`.
+The same-certificate wording remains open because different valid quorums can include different unacknowledged tails.
 
 P15's predicate theorem projects the physical scans to authenticated entity identities and keyed IIDs.
 The retained-root coverage law uses the inventory of readable fork roots and the capture ordering that puts writes after a complete resolution above the erase time.

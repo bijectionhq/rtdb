@@ -14,7 +14,8 @@
       ],
       "require": {
         "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected \\{.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint \\}\\) => \\{(?:(?!self\\.put_head).)*?self\\.prepare\\(db, Lsn\\(base\\), predecessor, masking\\)\\.await\\?;(?:(?!self\\.put_head).)*?self\\.put_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
-        "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors\\);"
+        "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors\\);",
+        "the losing CAS records the prepared orphan and returns head moved": "let\\s+after\\s+=\\s+law::after_cas\\(outcome\\);\\s+if\\s+let\\s+Some\\(\\(segment,\\s+_,\\s+_\\)\\)\\s+=\\s+\\&prepared\\s+\\{\\s+if\\s+after\\.record_orphan\\s+\\{\\s+self\\.record_orphan\\(db,\\s+segment\\.id,\\s+segment\\.genesis\\.base\\);\\s+\\}\\s+if\\s+after\\.fence_unused\\s+\\{\\s+self\\.fence_unused\\(segment\\)\\.await;\\s+\\}\\s+\\}(?s:.*?)if\\s+!won\\s+\\{\\s+let\\s+now\\s+=\\s+match\\s+self\\.read_head\\(db\\)\\.await\\s+\\{\\s+Ok\\(Some\\(\\(record,\\s+_\\)\\)\\)\\s+=>\\s+record,\\s+_\\s+=>\\s+current,\\s+\\};\\s+return\\s+Err\\(Refusal::HeadMoved\\s+\\{"
       }
     },
     {
@@ -31,7 +32,8 @@
       ],
       "require": {
         "genesis readiness requires the key creation to have succeeded": "if created == members \\|\\| \\(last_attempt && created >= quorum\\) \\{\\s*if key_created \\{\\s*GenesisStep::Ready\\s*\\} else \\{\\s*GenesisStep::KeyFailed",
-        "the CAS law installs only on a win": "CasOutcome::Won => AfterCas \\{\\s*install: true,[^}]*\\},\\s*CasOutcome::Lost => AfterCas \\{\\s*install: false,[^}]*\\},\\s*CasOutcome::Ambiguous => AfterCas \\{\\s*install: false,"
+        "the CAS law installs only on a win": "CasOutcome::Won => AfterCas \\{\\s*install: true,[^}]*\\},\\s*CasOutcome::Lost => AfterCas \\{\\s*install: false,[^}]*\\},\\s*CasOutcome::Ambiguous => AfterCas \\{\\s*install: false,",
+        "a losing hot genesis is a deferred orphan without an installed capability": "CasOutcome::Lost\\s+=>\\s+AfterCas\\s+\\{\\s+install:\\s+false,\\s+record_orphan:\\s+true,\\s+fence_unused:\\s+true,\\s+delete_orphans:\\s+false,\\s+\\},"
       }
     },
     {
@@ -40,6 +42,15 @@
       ],
       "require": {
         "the segment key write is create only": "self\\.home\\.write\\(&seg_path\\(segment\\), None, &wrapped\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "src/log/maintenance/fence.rs"
+      ],
+      "require": {
+        "each attempt derives the recovered end from its own fenced quorum": "if\\s+fenced\\.len\\(\\)\\s+<\\s+QUORUM\\s+\\{(?s:.*?)let\\s+end\\s+=\\s+fenced\\s+\\.iter\\(\\)\\s+\\.map\\(\\|\\(_,\\s+s\\)\\|\\s+s\\.accepted\\)\\s+\\.max\\(\\)\\s+\\.unwrap_or\\(segment\\.genesis\\.predecessor_end\\(\\)\\);",
+        "recovery verifies its certificate against the chosen segment chain and end": "certificate\\.admits\\(segment,\\s+end,\\s+\\&chain,\\s+false,\\s+self\\.verifier\\(\\)\\)\\?;"
       }
     }
   ]

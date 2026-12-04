@@ -154,9 +154,79 @@ theorem a_head_fork_after_roll_uses_the_recovered_end (fresh : Segment) :
 def unfencedSnapshot (observedFence : Bool) (keepersFence : Option Bool) : Bool :=
   !observedFence && keepersFence == some false
 
-theorem a_late_unknown_is_outside_the_admission_sample :
-    unfencedSnapshot false (some false) = true ∧
-      unfencedSnapshot true (some false) = false := by decide
+def admitsRollAfterDrain (inFlight : Nat) (fenceSeen : Bool) : Bool :=
+  beginRoll inFlight && !fenceSeen
+
+theorem a_fence_or_unknown_drained_after_a_clear_sample_still_blocks_roll
+    (inFlight : Nat) :
+    unfencedSnapshot false (some false) = true ∧ admitsRollAfterDrain inFlight true = false := by
+  simp [unfencedSnapshot, admitsRollAfterDrain]
+
+theorem an_unfenced_drained_seat_can_roll (inFlight : Nat) :
+    admitsRollAfterDrain inFlight false = true ↔ inFlight = 0 := by
+  simp [admitsRollAfterDrain, beginRoll]
+
+inductive RollDecision where
+  | inPlace | fenced | lost
+  deriving DecidableEq
+
+def raceReply (won : Bool) (capabilityReturned : Bool) : RollDecision :=
+  if won then .inPlace else if capabilityReturned then .fenced else .lost
+
+def keepsSeat : RollDecision → Bool
+  | .inPlace => true
+  | .fenced | .lost => false
+
+theorem a_lost_cas_never_keeps_the_seat (returned : Bool) :
+    keepsSeat (raceReply false returned) = false := by
+  cases returned <;> rfl
+
+theorem a_fencers_won_cas_leaves_the_roll_no_second_install
+    {before winner : Register} {expected : Nat} {fencing rolling : Segment}
+    (won : install before expected fencing true = some winner) :
+    install winner expected rolling true = none := by
+  obtain ⟨expectedVersion, _, newVersion, _⟩ :=
+    head_cas_requires_current_version_and_prepared_key before winner expected fencing true won
+  have stale : expected ≠ winner.version := by omega
+  simp [install, stale]
+
+def orphan (prepared won : Bool) : Bool := prepared && !won
+
+theorem a_prepared_genesis_that_lost_remains_an_orphan : orphan true false = true := rfl
+
+inductive Quorum where
+  | zeroOne | zeroTwo | oneTwo | all
+
+def Quorum.members : Quorum → List Nat
+  | .zeroOne => [0, 1]
+  | .zeroTwo => [0, 2]
+  | .oneTwo => [1, 2]
+  | .all => [0, 1, 2]
+
+theorem keepers_quorums_intersect (acked fenced : Quorum) :
+    ∃ keeper ∈ acked.members, keeper ∈ fenced.members := by
+  cases acked <;> cases fenced <;>
+    first | exact ⟨0, by decide, by decide⟩ | exact ⟨1, by decide, by decide⟩ | exact ⟨2, by decide, by decide⟩
+
+structure FenceCut where
+  quorum : Quorum
+  accepted : Nat → Nat
+  through : Nat
+  includes : ∀ keeper ∈ quorum.members, accepted keeper ≤ through
+
+theorem the_fencers_end_covers_every_acknowledged_append
+    (acked : Quorum) (certificate : FenceCut) (position : Nat)
+    (accepted : ∀ keeper ∈ acked.members, position ≤ certificate.accepted keeper) :
+    position ≤ certificate.through := by
+  obtain ⟨keeper, acknowledged, fenced⟩ := keepers_quorums_intersect acked certificate.quorum
+  exact Nat.le_trans (accepted keeper acknowledged) (certificate.includes keeper fenced)
+
+def fenceEnd (accepted : Nat → Nat) (quorum : Quorum) : Nat :=
+  (quorum.members.map accepted).foldl max 0
+
+theorem different_quorums_can_recover_different_unacknowledged_tails :
+    let accepted := fun keeper : Nat => if keeper = 0 then 11 else 10
+    fenceEnd accepted .zeroOne = 11 ∧ fenceEnd accepted .oneTwo = 10 := by decide
 
 #print axioms roll_keeps_capability_and_stand_coherent
 #print axioms won_roll_reaches_the_predecessor
@@ -171,6 +241,9 @@ theorem a_late_unknown_is_outside_the_admission_sample :
 #print axioms a_fresh_segment_found_during_roll_waits_for_publication
 #print axioms seal_uses_the_version_naming_the_seat
 #print axioms a_head_fork_after_roll_uses_the_recovered_end
-#print axioms a_late_unknown_is_outside_the_admission_sample
+#print axioms a_fence_or_unknown_drained_after_a_clear_sample_still_blocks_roll
+#print axioms a_fencers_won_cas_leaves_the_roll_no_second_install
+#print axioms the_fencers_end_covers_every_acknowledged_append
+#print axioms different_quorums_can_recover_different_unacknowledged_tails
 
 end RTDB.Writer.SeatRoll

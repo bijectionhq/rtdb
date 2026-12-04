@@ -6,13 +6,14 @@
       ],
       "require": {
         "only a definite expiry gets a single resend at the same position": "(?s)pub async fn append\\(&self, at: Lsn, records: Vec<Record>\\) -> WriteResult<Appended> \\{\\s*let expired = match self\\.held\\.read\\(\\)\\.await\\.as_ref\\(\\) \\{\\s*None => return Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\),\\s*Some\\(writer\\) => match self\\.observed\\(writer\\.append\\(at, records\\.clone\\(\\)\\)\\.await\\) \\{\\s*Err\\(WriteError::Definite\\(Refusal::Expired\\)\\) => writer\\.segment\\(\\)\\.id,\\s*outcome => return outcome,\\s*\\},\\s*\\};\\s*if self\\.roll\\(expired, None\\)\\.await\\.is_err\\(\\) \\{\\s*return Err\\(WriteError::Definite\\(Refusal::Expired\\)\\);\\s*\\}\\s*match self\\.held\\.read\\(\\)\\.await\\.as_ref\\(\\) \\{\\s*Some\\(writer\\) => self\\.observed\\(writer\\.append\\(at, records\\)\\.await\\),\\s*None => Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\),\\s*\\}\\s*\\}",
-        "roll takes the exclusive capability and reseals before using the fresh segment": "pub async fn roll\\(&self, from: SegmentId, checkpoint: Option<Checkpoint>\\) -> WriteResult<Lsn> \\{\\s*let mut held = self\\.held\\.write\\(\\)\\.await;\\s*let stand = self\\.stand\\(\\);\\s*if stand\\.segment\\.id != from \\{\\s*return Ok\\(stand\\.rolled_end\\(from\\)\\);\\s*\\}\\s*let writer = held\\.take\\(\\)\\.ok_or\\(WriteError::Definite\\(Refusal::Fenced\\)\\)\\?;\\s*match writer\\.reseal\\(checkpoint\\)\\.await \\{\\s*Ok\\(fresh\\) => \\{\\s*let segment = fresh\\.segment\\(\\)\\.clone\\(\\);",
-        "roll uses the latest published tail and installs only the capability reseal returns": "let end = Lsn\\(segment\\.genesis\\.base\\.0\\.saturating_sub\\(1\\)\\);\\s*let mut published = lock\\(&self\\.stand\\);\\s*let mut tail = published\\.tail\\.clone\\(\\);\\s*tail\\.push\\(published\\.segment\\.clone\\(\\)\\);\\s*\\*published = Arc::new\\(Stand::seated\\(segment, tail\\)\\);\\s*drop\\(published\\);\\s*\\*held = Some\\(fresh\\);\\s*Ok\\(end\\)\\s*\\}\\s*Err\\(failed\\) => \\{\\s*\\*held = failed\\.writer;\\s*Err\\(failed\\.error\\)",
+        "roll takes the exclusive capability and reseals before using the fresh segment": "pub async fn roll\\(&self, from: SegmentId, checkpoint: Option<Checkpoint>\\) -> WriteResult<Lsn> \\{\\s*let mut held = self\\.held\\.write\\(\\)\\.await;\\s*let stand = self\\.stand\\(\\);\\s*if stand\\.segment\\.id != from \\{\\s*return Ok\\(stand\\.rolled_end\\(from\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if\\s+stand\\.fence_seen\\.load\\(Ordering::Acquire\\)\\s+\\{\\s+return\\s+Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\);\\s+\\}\\s*let writer = held\\.take\\(\\)\\.ok_or\\(WriteError::Definite\\(Refusal::Fenced\\)\\)\\?;\\s*match writer\\.reseal\\(checkpoint\\)\\.await \\{\\s*Ok\\(fresh\\) => \\{\\s*let segment = fresh\\.segment\\(\\)\\.clone\\(\\);",
+        "roll uses the latest published tail and installs only the capability reseal returns": "let end = Lsn\\(segment\\.genesis\\.base\\.0\\.saturating_sub\\(1\\)\\);\\s*let mut published = lock\\(&self\\.stand\\);\\s*let mut tail = published\\.tail\\.clone\\(\\);\\s*tail\\.push\\(published\\.segment\\.clone\\(\\)\\);\\s*\\*published = Arc::new\\(Stand::seated\\(segment, tail\\)\\);\\s*drop\\(published\\);\\s*\\*held = Some\\(fresh\\);\\s*Ok\\(end\\)\\s*\\}",
         "forget removes only covered tail segments under the publication lock": "let mut published = lock\\(&self\\.stand\\);\\s*let mut kept = Stand::clone\\(&published\\);\\s*kept\\.tail\\.retain\\(\\|segment\\| !dropped\\.contains\\(&segment\\.id\\)\\);\\s*\\*published = Arc::new\\(kept\\);",
         "settled waits for the exclusive roll before reading the published stand": "pub async fn settled\\(&self\\) -> Arc<Stand> \\{\\s*let _held = self\\.held\\.read\\(\\)\\.await;\\s*self\\.stand\\(\\)",
         "a reseal request needs a live capability and a keeper or lifetime trigger": "pub fn needs_reseal\\(&self\\) -> bool \\{\\s*let Ok\\(held\\) = self\\.held\\.try_read\\(\\) else \\{ return false \\};\\s*held\\.as_ref\\(\\)\\.is_some_and\\(\\|writer\\| \\{\\s*writer\\.needs_reseal\\(\\) \\|\\| self\\.stand\\(\\)\\.installed\\.elapsed\\(\\) \\+ roll_lead\\(self\\.lifetime\\) >= self\\.lifetime",
         "capability observations mark fenced and unknown outcomes on the stand": "if matches!\\(outcome, Err\\(WriteError::Definite\\(Refusal::Fenced\\) \\| WriteError::Unknown\\(_\\)\\)\\) \\{\\s*self\\.stand\\(\\)\\.fence_seen\\.store\\(true, Ordering::Release\\);\\s*\\}\\s*outcome",
-        "in-place admission samples the fence flag and queries the current segment": "let stand = self\\.stand\\(\\);\\s*!stand\\.fence_seen\\.load\\(Ordering::Acquire\\) && reads\\.query\\(&stand\\.segment\\)\\.await\\.is_ok_and\\(\\|query\\| !query\\.fenced\\)"
+        "in-place admission samples the fence flag and queries the current segment": "let stand = self\\.stand\\(\\);\\s*!stand\\.fence_seen\\.load\\(Ordering::Acquire\\) && reads\\.query\\(&stand\\.segment\\)\\.await\\.is_ok_and\\(\\|query\\| !query\\.fenced\\)",
+        "a CAS loser marks the old segment before returning its failed writer": "Err\\(failed\\)\\s+=>\\s+\\{\\s*(?://[^\\n]*\\n\\s*)*if\\s+matches!\\(failed\\.error,\\s+WriteError::Definite\\(Refusal::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+stand\\.fence_seen\\.store\\(true,\\s+Ordering::Release\\);\\s+\\}\\s+\\*held\\s+=\\s+failed\\.writer;\\s+Err\\(failed\\.error\\)"
       }
     },
     {
@@ -30,8 +31,9 @@
         "rust/crates/db/src/multi/seat.rs"
       ],
       "require": {
-        "database roll passes the current segment and its checkpoint to the seat": "if !seat\\.writer\\.unfenced\\(seat\\.log\\.reads\\.as_ref\\(\\)\\)\\.await \\{\\s*return Ok\\(Roll::Fenced\\);\\s*\\}\\s*let from = seat\\.segment\\(\\)\\.id;\\s*let checkpoint = super::roots::newest_checkpoint_in\\(self\\.store\\.as_ref\\(\\), self\\.options\\.database, from\\)\\.await\\?;\\s*seat\\.writer\\.roll\\(from, checkpoint\\)\\.await",
-        "the seat version comes from a fresh head naming its segment": "let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*match head\\.value \\{\\s*Head::Hot \\{ segment, \\.\\. \\} if segment == seat\\.segment\\(\\)\\.id => Ok\\(head\\.version\\),\\s*_ => Err\\(super::no_writer\\(\\)\\),"
+        "database roll passes the current segment and its checkpoint to the seat": "if\\s+!seat\\.writer\\.unfenced\\(seat\\.log\\.reads\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+return\\s+Ok\\(Roll::Fenced\\);\\s+\\}\\s+let\\s+from\\s+=\\s+seat\\.segment\\(\\)\\.id;\\s+let\\s+checkpoint\\s+=\\s+super::roots::newest_checkpoint_in\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+from\\)\\.await\\?;\\s+match\\s+seat\\.writer\\.roll\\(from,\\s+checkpoint\\)\\.await\\s+\\{",
+        "the seat version comes from a fresh head naming its segment": "let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*match head\\.value \\{\\s*Head::Hot \\{ segment, \\.\\. \\} if segment == seat\\.segment\\(\\)\\.id => Ok\\(head\\.version\\),\\s*_ => Err\\(super::no_writer\\(\\)\\),",
+        "the seat reports lost or fenced once and never retries the failed roll": "match\\s+seat\\.writer\\.roll\\(from,\\s+checkpoint\\)\\.await\\s+\\{\\s+Ok\\(end\\)\\s+=>\\s+Ok\\(Roll::InPlace\\(end\\)\\),\\s+Err\\(_\\)\\s+if\\s+!seat\\.writer\\.holds\\(\\)\\.await\\s+=>\\s+Ok\\(Roll::Lost\\),\\s*(?://[^\\n]*\\n\\s*)*Err\\(WriteError::Definite\\(Refusal::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Refusal::Fenced\\)\\)\\s+=>\\s+Ok\\(Roll::Fenced\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(write_anomaly\\(error\\)\\),\\s+\\}"
       }
     },
     {
@@ -39,7 +41,7 @@
         "rust/crates/db/src/multi/fresh.rs"
       ],
       "require": {
-        "confirming a different hot cut waits for the roll to settle": "let own = match \\(self\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if \\*segment != seat\\.segment\\(\\)\\.id => Some\\(seat\\.writer\\.settled\\(\\)\\.await\\.segment\\.id\\),\\s*\\(seat, _\\) => seat\\.map\\(\\|seat\\| seat\\.segment\\(\\)\\.id\\),\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ segment, target, \\.\\. \\} if Some\\(segment\\) == own"
+        "confirming a different hot cut waits for the roll to settle": "let own = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if \\*segment != seat\\.segment\\(\\)\\.id => Some\\(seat\\.writer\\.settled\\(\\)\\.await\\.segment\\.id\\),\\s*\\(seat, _\\) => seat\\.map\\(\\|seat\\| seat\\.segment\\(\\)\\.id\\),\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ segment, target, \\.\\. \\} if Some\\(segment\\) == own"
       }
     },
     {
@@ -55,7 +57,7 @@
         "rust/crates/db/src/multi/adapter_submit.rs"
       ],
       "require": {
-        "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.writer_epoch = None;\\s*self\\.withdraw_writer\\(\\);\\s*self\\.seat = Seating::HandedOff;\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer \\}\\)"
+        "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.database\\.seat_state\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*self\\.database\\.seat_state\\.seating = Seating::HandedOff;\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer \\}\\)"
       }
     },
     {
@@ -63,7 +65,33 @@
         "rust/crates/db/src/multi/fork.rs"
       ],
       "require": {
-        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(super::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.coordinates\\.position\\(end\\)\\?\\),\\s*\\(from, _\\) => from,"
+        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(super::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.coordinates\\.position\\(end\\)\\?\\),\\s*\\(from, _\\) => from,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/agent.rs"
+      ],
+      "require": {
+        "the agent hands a reseal to the cell lifecycle": "match\\s+self\\.cell\\.reseal_reopening\\(db,\\s+\\|\\|\\s+self\\.node\\.reopen\\(\\&name\\)\\)\\.await\\s+\\{",
+        "the node roll invokes the database seat lifecycle": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.serving\\.database\\(\\)\\.lock\\(\\)\\.await\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\s+\\}\\)",
+        "an append error schedules the same reseal as the writer tick": "runtime\\.spawn\\(async\\s+move\\s+\\{\\s+agent\\.reseal\\(db\\)\\.await\\s+\\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/agent/watch.rs"
+      ],
+      "require": {
+        "the writer tick requests reseal when the seat needs it": "if\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.needs_reseal\\(\\)\\)\\s+\\{\\s+self\\.reseal\\(db\\)\\.await;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/wake.rs"
+      ],
+      "require": {
+        "the lifecycle tears down a fenced or lost roll and never tries it again in place": "match\\s+writer\\.roll\\(\\)\\.await\\?\\s+\\{\\s+Roll::InPlace\\(_\\)\\s+=>\\s+return\\s+Ok\\(true\\),\\s+Roll::NotDue\\s+=>\\s+return\\s+Ok\\(false\\),\\s+Roll::Lost\\s+=>\\s+\\{\\s+self\\.drop_writer\\(db\\)\\.await;\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+Roll::Fenced\\s+=>\\s+\\{\\}\\s+\\}\\s+let\\s+_reopen\\s+=\\s+reopening\\(\\);\\s+let\\s+withdrawn\\s+=\\s+writer\\.withdraw\\(\\)\\.await;\\s+self\\.drop_writer\\(db\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.reseal_writer\\(db,\\s+withdrawn\\)\\.await\\?;\\s+self\\.adopt_writer\\(db,\\s+version,\\s+writer\\)\\.await\\?;"
       }
     }
   ]

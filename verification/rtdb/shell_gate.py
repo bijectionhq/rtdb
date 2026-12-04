@@ -349,6 +349,24 @@ class ShellTests(unittest.TestCase):
                        observed.replace("WriteError::Definite(Refusal::Fenced) | ", "")),
         )
 
+    def test_roll_checks_the_fence_signal_after_draining(self):
+        guard = "if stand.fence_seen.load(Ordering::Acquire) {"
+        self.check_rejected_replacements(
+            "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
+            guard, ("if false {",),
+        )
+
+    def test_a_lost_roll_cannot_keep_rolling_in_place(self):
+        signal = "stand.fence_seen.store(true, Ordering::Release);"
+        self.check_rejected_replacements(
+            "seat-roll", "a CAS loser marks the old segment before returning its failed writer",
+            signal, ("",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "the lifecycle tears down a fenced or lost roll and never tries it again in place",
+            "Roll::Fenced => {}", ("Roll::Fenced => return self.resealing(db, reopening).await,",),
+        )
+
     def test_a_rolled_head_fork_cannot_use_the_later_head(self):
         at_end = "(ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().coordinates.position(end)?),"
         self.check_rejected_replacements(
