@@ -217,10 +217,16 @@ pub(super) fn folded_removal(view: &StoreView<'_>, delta: &[u8], original: Basis
     let value = original_value(event, base_basis);
     let bases = view.presence_fold_bases(path.place, &path.relation, &path.field)?;
     let sole_base = matches!(bases.as_slice(), [live] if live.key == base && live.written == base_basis);
-    if !admits_folded_delta(
-        fold.database_id() == original.database_id(), original_value(member, fold) == Some(expected.as_slice()),
-        order[..16] <= head.through[..], sole_base && value.is_some(), original.position(), head.first, fold.position(), head.written,
-    ) {
+    if !admits_folded_delta(FoldedDeltaAdmission {
+        original: fold.database_id() == original.database_id(),
+        exact_membership: original_value(member, fold) == Some(expected.as_slice()),
+        folded_through: order[..16] <= head.through[..],
+        exact_base: sole_base && value.is_some(),
+        publication: original.position(),
+        first: head.first,
+        folded: fold.position(),
+        base: head.written,
+    }) {
         return Ok(None);
     }
     let count = decode_count(value.ok_or_else(invalid)?)?;
@@ -254,4 +260,4 @@ impl Corrections {
 }
 
 mod admission;
-use admission::{admits_folded_delta, corrected_count, exact_fold};
+use admission::{FoldedDeltaAdmission, admits_folded_delta, corrected_count, exact_fold};

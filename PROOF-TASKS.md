@@ -431,3 +431,9 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: Review the guarded append timestamp laws against the placed writer's keeper-witnessed time and checked append.
   Bind each surviving law to the placed writer or retire the classic-only proof and its inventory and link entries.
   The current mount is retained until that review.
+
+## P34 Rebind folded delta admission to its input
+- status: todo
+- files: `rust/crates/tx/src/transact/address_close/presence_fold/admission.rs` (`FoldedDeltaAdmission`, `admits_folded_delta`), `verification/verus/erase_kernel/proof.rs`, `verification/verus/erase_kernel/area.json`.
+- obligation: Construct `FoldedDeltaAdmission` with the original field values in `a_folded_delta_must_still_belong_to_the_original_base_chain` and retain the `presence_removal_trusts_a_replaced_fold_base` mutation control.
+- maps-to: `dev/doc/rtdb-v1.allium` `StoreAddressClose`.
