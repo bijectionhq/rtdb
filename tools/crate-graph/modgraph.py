@@ -75,8 +75,8 @@ def expand(tree):
 class Model:
     """Modules, re-exports and resolved references of the workspace."""
 
-    def __init__(self, meta_path):
-        self.meta, self.root, self.crates = cg.load(meta_path)
+    def __init__(self, meta_path=None, loaded=None):
+        self.root, self.crates = loaded if loaded is not None else cg.load(meta_path)[1:]
         names = set(self.crates)
         self.alias = {n: {a: d for d, a, *_ in cg.internal_deps(c.pkg, names)} for n, c in self.crates.items()}
         self.lib_alias = {c.lib_name: n for n, c in self.crates.items()}

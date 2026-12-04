@@ -493,6 +493,7 @@ Open questions this mapping leaves for Phase 3:
 
 `tools/crate-graph/check.py` runs the checks below over one load of the workspace source, and `dev/lint-vocabulary.sh` runs it before every push.
 Each analysis also runs on its own; the numbers in this section are from the commit that added it.
+`cyclegate.py` fails the lint when the §7 dissolution into new band crates (§9.2) closes a crate cycle or moves a prefix that names no module, naming the cycle and the edges to cut with their reference counts.
 
 ### 9.1 Persisted names
 
