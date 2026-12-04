@@ -99,6 +99,7 @@
    "rtdb.expr/missing-allocation-scope",
    "rtdb.expr/missing-column",
    "rtdb.expr/missing-correlated-column",
+   "rtdb.expr/no-runtime",
    "rtdb.expr/output-schema",
    "rtdb.expr/parameter-schema",
    "rtdb.expr/random-source",
