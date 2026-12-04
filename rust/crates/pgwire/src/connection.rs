@@ -27,7 +27,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         config: Arc<ServerConfig<N::Attachment>>, registry: Arc<CancellationRegistry>,
         cancellation: CancellationToken, draining: CancellationToken,
     ) -> Self {
-        Self { process, stream: Box::new(rtdb_query::DeliveryIo::new(stream)), address, encrypted, node, auth, config, registry, cancellation, draining }
+        Self { process, stream: Box::new(rtdb_cell::delivery::protect_socket(stream)), address, encrypted, node, auth, config, registry, cancellation, draining }
     }
     pub async fn run(self) -> Result<()> {
         let memory = Arc::clone(self.node.memory());
@@ -47,7 +47,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
         let gateway = settings.gateway_session_state;
         let clock = self.node.runtime_clock();
         let mut protocol = crate::protocol::ProtocolSession::new(session, self.node, self.config.clone(), settings, Arc::clone(&registration.slot));
-        let (read, write) = tokio::io::split(rtdb_query::DeliveryIo::new(stream));
+        let (read, write) = tokio::io::split(rtdb_cell::delivery::protect_socket(stream));
         let mut reader = Reader::new(read, Arc::clone(&memory)); let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory).through_gateway(gateway);
         let reader_stop = self.cancellation.child_token();
         let (sender, mut receiver) = mpsc::channel(64);

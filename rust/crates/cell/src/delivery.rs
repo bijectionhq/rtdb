@@ -4,6 +4,18 @@ use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery, Plaintext
 use rtdb_types::{HostClock, MemoryBudget, Result};
 use tokio::time::Instant;
 
+/// Applies the current answer's custody fence at each socket write and flush.
+pub fn protect_socket<S>(socket: S) -> impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin,
+{
+    rtdb_keys::storage::sealing::DeliveryIo::new(socket)
+}
+
+pub fn current_answer_cutoff() -> Option<DeliveryCutoff> {
+    rtdb_keys::storage::sealing::current_delivery_deadline().map(DeliveryCutoff::from)
+}
+
 /// A transport cutoff under both the cell's scheduling and wall clocks.
 #[derive(Clone, Copy)]
 pub struct DeliveryCutoff(DeliveryDeadline);
@@ -82,4 +94,18 @@ impl AnswerRead {
     pub async fn grant(&self) -> Result<DeliveryGrant> {
         self.0.grant().await.map(DeliveryGrant::from)
     }
+}
+
+
+#[cfg(test)]
+#[tokio::test]
+async fn the_relay_observes_the_active_answer_cutoff_only_within_delivery() {
+    let clock = &rtdb_testkit::TestHostClock;
+    let cutoff = DeliveryCutoff::answer_window(clock);
+    assert!(current_answer_cutoff().is_none());
+    cutoff.0.writing(async {
+        assert_eq!(current_answer_cutoff().unwrap().wire_nanos(), cutoff.wire_nanos());
+        Ok(())
+    }).await.unwrap();
+    assert!(current_answer_cutoff().is_none());
 }

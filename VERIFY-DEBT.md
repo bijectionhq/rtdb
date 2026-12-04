@@ -1463,3 +1463,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): own the certified Store clock admission` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib a_timed_store_is_admitted_only_for_its_database_id` and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
 
 - `refactor(session): bind uploaded SQL arguments to controls and DML` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib uploaded_sql_arguments_keep_the_first_page` and `cargo test --locked -p rtdb-flight-sql --test flight prepared_updates_coalesce_compatible_parameter_layouts_across_uploads`.
+
+- `refactor(cell): guard pgwire sockets at the delivery port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib the_relay_observes_the_active_answer_cutoff` and `cargo check --locked -p rtdb-pgwire --tests`.
