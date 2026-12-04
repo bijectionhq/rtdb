@@ -640,7 +640,7 @@ contract HostedMulti {
         -- During recovery the same writer can confirm eligible SQL reads at its acknowledged prefix.
         -- The writer verifies that it still holds the captured epoch and that recovery covers its current acknowledged head before resolving new effects.
         -- The write queue remains bounded while recovery runs.
-        -- Hosted maintenance waits for the writer independently of the placement agent’s lease ticks.
+        -- Hosted maintenance waits for the writer independently of the placement agent’s timer ticks.
         -- Losing the epoch makes the recovered state ineligible for installation.
         -- Cold scans can fetch adjacent authenticated page ranges together within a bounded provider and memory allocation.
         -- Selected ranges authenticate independently when a scan reads part of a page.
