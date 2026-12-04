@@ -93,6 +93,28 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
 }
 
 #[tokio::test]
+async fn an_adapter_write_starts_a_due_flush_cut() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.flush().await.unwrap().expect("the setup rows are due");
+    writer.upload_gate = Some(Arc::new(tokio::sync::Semaphore::new(0)));
+
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let database = Arc::new(tokio::sync::Mutex::new(writer));
+    let pipeline = crate::WritePipeline::start(Arc::clone(&database));
+    let receipt = pipeline.adapter_submit(epoch, PRINCIPAL, write).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+
+    let status = pipeline.tx_status(&key).await.unwrap();
+    assert_eq!(status.basis, receipt.basis);
+    let database = database.lock().await;
+    let cut = database.state().cut.as_ref().expect("the writer ordered the due cut");
+    assert_eq!(u64::try_from(cut.hi.tx_id.0).unwrap(), receipt.basis.position());
+}
+
+#[tokio::test]
 async fn a_submission_after_a_beacon_uses_the_next_log_position() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

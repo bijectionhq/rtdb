@@ -890,9 +890,29 @@ impl EventBatch {
     }
 
     pub fn read_event(&self, row: usize) -> Result<StoredEvent> {
+        self.read_event_with_put_columns(row, None)
+    }
+
+    /// Reads the event header and only the selected cells of a put. None reads the entire document.
+    pub fn read_event_with_put_columns(&self, row: usize, columns: Option<&[String]>) -> Result<StoredEvent> {
         let header = self.header(row)?;
         let operation = match header.op {
-            EventOp::Put => StoredOperation::Put(self.read_put_document(row)?),
+            EventOp::Put => {
+                let document = if let Some(columns) = columns {
+                    let event = self.borrow_event(row)?;
+                    let put = event.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
+                    let mut document = StructFields::new();
+                    for name in columns {
+                        if let Some(position) = put.position(name) {
+                            document.insert(name.clone(), put.value(name, put.field_type(position)?)?);
+                        }
+                    }
+                    document
+                } else {
+                    self.read_put_document(row)?
+                };
+                StoredOperation::Put(document)
+            },
             EventOp::Delete => StoredOperation::Delete,
             EventOp::Erase => StoredOperation::Erase,
             EventOp::Redacted => StoredOperation::Redacted,

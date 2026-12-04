@@ -226,7 +226,7 @@ pub async fn entities_ever(
     let identity_column = ["_id".to_owned()];
     if !ranges.is_empty() {
         let whole = ranges.iter().any(|(lo, hi)| lo.is_empty() && hi.is_empty());
-        reader.visit_with_columns(table, (Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
+        reader.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
             let Some(id) = cells.get("_id") else { return Ok(()) };
             if found.contains_key(&event.iid) { return Ok(()); }
@@ -243,7 +243,7 @@ pub async fn entities_ever(
         }).await?;
     }
     for iid in iids {
-        reader.visit_with_columns(table, (*iid, *iid), Some(&identity_column), &mut |event| {
+        reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(&identity_column), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
             let Some(id) = cells.get("_id") else { return Ok(()) };
             if !found.contains_key(&event.iid) {
@@ -304,6 +304,30 @@ fn event_bytes(event: &StoredEvent) -> Result<usize> {
 type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
 type ChargeEvent<'v> = dyn FnMut(&StoredEvent) -> Result<()> + Send + 'v;
 
+/// An inclusive IID span or a sorted list of the identities nominated for a key range.
+#[derive(Clone, Copy)]
+pub(crate) enum EventSelection<'a> {
+    Span(Iid, Iid),
+    Selected(&'a [Iid]),
+}
+
+impl EventSelection<'_> {
+    pub(crate) fn meets(self, first: Iid, last: Iid) -> bool {
+        match self {
+            Self::Span(lower, upper) => first <= upper && lower <= last,
+            Self::Selected(iids) => iids.get(iids.partition_point(|iid| *iid < first))
+                .is_some_and(|iid| *iid <= last),
+        }
+    }
+
+    fn point(self) -> Option<Iid> {
+        match self {
+            Self::Span(lower, upper) if lower == upper => Some(lower),
+            _ => None,
+        }
+    }
+}
+
 /// Reads raw events of the snapshot's live index and current files at one cut.
 struct Reader<'a> {
     snapshot: Snapshot,
@@ -347,11 +371,11 @@ impl<'a> Reader<'a> {
 
     /// Visits every event at or below the cut whose IID lies in `lower..=upper`, from the live index and then the files.
     async fn visit(&self, table: &TableRef, span: (Iid, Iid), visit: &mut Visit<'_>) -> Result<()> {
-        self.visit_with_columns(table, span, None, visit).await
+        self.visit_selected(table, EventSelection::Span(span.0, span.1), None, visit).await
     }
 
-    async fn visit_with_columns(
-        &self, table: &TableRef, (lower, upper): (Iid, Iid), put_columns: Option<&[String]>, visit: &mut Visit<'_>,
+    async fn visit_selected(
+        &self, table: &TableRef, selected: EventSelection<'_>, put_columns: Option<&[String]>, visit: &mut Visit<'_>,
     ) -> Result<()> {
         // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
         let erased = self.snapshot.lineage_erasures().table(table);
@@ -361,18 +385,24 @@ impl<'a> Reader<'a> {
             if !hidden && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {
-            if lower == upper {
-                for located in segment.iid_sources(lower, &self.memory)? { admitted(located?.1.event()?)?; }
+            if let Some(iid) = selected.point() {
+                for located in segment.iid_sources(iid, &self.memory)? {
+                    let (_, row) = located?;
+                    admitted(row.batch.view().read_event_with_put_columns(row.row, put_columns)?)?;
+                }
             } else {
                 for row in segment.ordered_events()? {
-                    if (lower..=upper).contains(&row.header.iid) { admitted(row.source.event()?)?; }
+                    if selected.meets(row.header.iid, row.header.iid) {
+                        let source = row.source;
+                        admitted(source.batch.view().read_event_with_put_columns(source.row, put_columns)?)?;
+                    }
                 }
             }
         }
         let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
-        for trie in self.files(table, (lower == upper).then_some(lower)) {
+        for trie in self.files(table, selected.point()) {
             let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
-            crate::scan::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, (lower, upper), put_columns, &mut uncapped).await?;
+            crate::scan::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, selected, put_columns, &mut uncapped).await?;
         }
         Ok(())
     }
@@ -419,7 +449,7 @@ impl<'a> Reader<'a> {
         let mut held = 4096usize;
         let identity_column = ["_id".to_owned()];
         let whole = lo.is_empty() && hi.is_empty();
-        self.visit_with_columns(table, (Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
+        self.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
             let Some(id) = cells.get("_id") else { return Ok(()) };
             if entries.contains_key(&event.iid) { return Ok(()); }
@@ -439,11 +469,11 @@ impl<'a> Reader<'a> {
         // A wide range shares a second table pass rather than decoding the same
         // live segments and Arrow file pages once per matching entity.
         if entries.len() > 8 {
-            self.visit(table, (Iid::MIN, Iid::MAX), &mut |event| {
-                if let Some((_, events)) = entries.get_mut(&event.iid) {
-                    charge(&event)?;
-                    events.push(event);
-                }
+            grow(&mut scratch, held.saturating_add(entries.len().saturating_mul(size_of::<Iid>())))?;
+            let iids = entries.keys().copied().collect::<Vec<_>>();
+            self.visit_selected(table, EventSelection::Selected(&iids), None, &mut |event| {
+                charge(&event)?;
+                entries.get_mut(&event.iid).expect("only nominated identities are visited").1.push(event);
                 Ok(())
             }).await?;
             for (_, events) in entries.values_mut() {

@@ -729,7 +729,13 @@ async fn run(
                 let result = Box::pin(async {
                     database.lock().await.adapter_submit(epoch, principal, *submit).await
                 }).await;
+                let appended = result.as_ref().is_ok_and(|receipt| {
+                    !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter::Evidence::Applied { .. }))
+                });
                 let _ = reply.send(result);
+                if appended && upload.is_none() {
+                    upload = start_cut(&database, &append_settlement).await;
+                }
             }
             Command::TimedStore(request, reply) => {
                 let result = Box::pin(async { database.lock().await.append_timed_store_serial(*request).await }).await;

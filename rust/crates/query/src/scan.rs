@@ -995,13 +995,13 @@ pub async fn erased_pages_of(
     Ok(found)
 }
 
-/// Every event, with its document, whose IID lies in `lower..=upper` in one persisted trie, in the trie's order.
+/// The selected events and their documents in one persisted trie, in the trie's order.
 pub(crate) async fn trie_events_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, (lower, upper): (Iid, Iid), put_columns: Option<&[String]>,
+    slug: &TableSlug, trie: &CatalogTrie, selected: crate::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     mut visit: impl FnMut(rtdb_index::StoredEvent) -> Result<()>,
 ) -> Result<()> {
-    let routed = route_pages(storage, memory, cancellation, slug, trie, |first, last| first <= upper && last >= lower).await?;
+    let routed = route_pages(storage, memory, cancellation, slug, trie, |first, last| selected.meets(first, last)).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     file.open(memory).await?;
@@ -1013,8 +1013,7 @@ pub(crate) async fn trie_events_in(
         let iids = events.iids()?;
         for row in 0..events.len() {
             let iid = iids.get(row)?;
-            if iid < lower || iid > upper { continue; }
-            visit(events.read_event(row)?)?;
+            if selected.meets(iid, iid) { visit(events.read_event(row)?)?; }
         }
     }
     Ok(())
@@ -5495,8 +5494,9 @@ mod tests {
         assert_eq!(visit_trie_iids(context, Arc::clone(&storage), &slug, &published, 3, |iid| { iids.push(iid); Ok(()) }).await.unwrap(), Some(3));
         assert_eq!(iids, expected);
         let (lower, upper) = (*expected.iter().min().unwrap(), *expected.iter().max().unwrap());
+        use crate::read_set::EventSelection;
         let mut routed = Vec::new();
-        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, (lower, upper), None,
+        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, EventSelection::Span(lower, upper), None,
             |event| { routed.push(event.iid); Ok(()) }).await.unwrap();
         routed.sort();
         let mut sorted = expected.clone();
@@ -5505,7 +5505,7 @@ mod tests {
 
         let identity_column = ["_id".to_owned()];
         let mut identities = Vec::new();
-        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, (lower, upper), Some(&identity_column),
+        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, EventSelection::Span(lower, upper), Some(&identity_column),
             |event| {
                 let StoredOperation::Put(cells) = event.operation else { panic!("a fixture row"); };
                 assert_eq!(cells.len(), 1);
@@ -5515,6 +5515,12 @@ mod tests {
             }).await.unwrap();
         identities.sort();
         assert_eq!(identities, sorted, "projecting just identity nominates the same stored rows");
+        let selected = [sorted[0], sorted[2]];
+        let mut matched = Vec::new();
+        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, EventSelection::Selected(&selected), None,
+            |event| { matched.push(event.iid); Ok(()) }).await.unwrap();
+        matched.sort();
+        assert_eq!(matched, selected);
     }
 
     #[tokio::test]
