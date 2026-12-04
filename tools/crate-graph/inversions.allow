@@ -14,7 +14,6 @@ dev rtdb-writer rtdb-search # cut-wiring Remove the unused search dependency lef
 normal rtdb-conformance rtdb-testkit # cut-wiring Move fixture reuse behind a dev-dependency.
 normal rtdb-edge rtdb-store # cut-wiring Resolve routes and membership through the cell port.
 normal rtdb-flight-sql rtdb-query # cut-wiring Put binding, parameters and execution behind the session port.
-normal rtdb-flight-sql rtdb-sql # cut-wiring Put binding, parameters and execution behind the session port.
 normal rtdb-flight-sql rtdb-tx # cut-wiring The Control plane database-handle rule puts transaction submission and results behind the cell-issued handle.
 normal rtdb-kafka-connect rtdb-fold # cut-wiring Expose source position and binding through the ingest contract.
 normal rtdb-kafka-connect rtdb-kafka # cut-wiring Inject Kafka transport into the source adapter at the root.

@@ -371,7 +371,7 @@ pub(crate) fn invalid_ticket() -> Status {
     status(Anomaly::incorrect("xtdb.flight-sql/invalid-ticket", "invalid ticket"))
 }
 
-fn default_search_path() -> Vec<String> { rtdb_sql::PrepareOptions::default().search_path }
+fn default_search_path() -> Vec<String> { rtdb_session::StatementOptions::default().into_search_path() }
 
 /// What an inspection's tag signs: every field, each length-prefixed, so that no two tickets share a payload.
 fn inspection_payload(database: &str, nonce: &[u8; NONCE_BYTES], transaction: Option<&[u8]>, sql: &str, search_path: &[String]) -> Result<Vec<u8>, Status> {

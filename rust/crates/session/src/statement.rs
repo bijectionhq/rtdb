@@ -13,6 +13,47 @@ use rtdb_tx::ScheduledOperation;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, LogicalType, MemoryBudget, PgType, Result, Value};
 
+/// The search path and parameter types a protocol binds for a request.
+#[derive(Clone, Default)]
+pub struct StatementOptions(PrepareOptions);
+
+impl StatementOptions {
+    pub fn with_search_path(search_path: Vec<String>) -> Self {
+        Self(PrepareOptions { search_path, ..Default::default() })
+    }
+
+    pub fn with_parameter_types(types: &[LogicalType]) -> Self {
+        Self(PrepareOptions { parameter_types: types.iter().cloned().enumerate().collect(), ..Default::default() })
+    }
+
+    pub fn search_path(&self) -> &[String] {
+        &self.0.search_path
+    }
+
+    pub fn into_search_path(self) -> Vec<String> {
+        self.0.search_path
+    }
+
+    pub fn parse_control(&self, source: &str, memory: &Arc<MemoryBudget>) -> Result<Option<AdmittedSqlControl>> {
+        rtdb_sql::parse_admitted_control_in(source, &self.0, memory).map(|control| control.map(AdmittedSqlControl))
+    }
+
+    pub fn prepare(
+        self, source: &str, context: &Arc<QueryContext>, plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        PreparedSql::prepare_with_cache(source, context, self.0, ResultSignaturePolicy::Dynamic, plans)
+    }
+}
+
+/// A parsed control with its syntax and binding allowance held.
+pub struct AdmittedSqlControl(rtdb_sql::AdmittedControl);
+
+impl AdmittedSqlControl {
+    pub fn statement(&self) -> &rtdb_plan::ControlStatement {
+        self.0.statement()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResultSignaturePolicy { Dynamic, Exact, PostgreSql }
 
@@ -49,6 +90,22 @@ fn deep<T>(source: &str, prepare: impl FnOnce() -> T) -> T {
     } else {
         stacker::maybe_grow(512 << 10, 8 << 20, prepare)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn statement_options_keep_control_admission_until_drop() {
+    let memory = MemoryBudget::new(1 << 20);
+    let options = StatementOptions::with_search_path(vec!["other".into()]);
+    assert!(options.parse_control("SELECT 1", &memory).unwrap().is_none());
+    assert_eq!(memory.used_bytes(), 0);
+
+    let control = options.parse_control("SHOW timezone", &memory).unwrap().unwrap();
+    assert!(control.statement().is_show());
+    assert!(memory.used_bytes() > 0);
+    drop(control);
+    assert_eq!(memory.used_bytes(), 0);
+    assert_eq!(options.into_search_path(), ["other"]);
 }
 
 #[cfg(test)]

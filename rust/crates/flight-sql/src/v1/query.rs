@@ -27,7 +27,7 @@ use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_query::ranked_ivf;
 use rtdb_session::{CustodyScan, QueryView, ScopedLabels, ServingScope};
-use rtdb_session::{PreparedSql, ResultSignaturePolicy, SharedPlans, auth::SessionIdentity, cut::{QuerySource, Reads}};
+use rtdb_session::{PreparedSql, SharedPlans, StatementOptions, auth::SessionIdentity, cut::{QuerySource, Reads}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_session::QueryFiles;
@@ -107,11 +107,7 @@ impl PlanCache {
 }
 
 fn prepare_read(sql: &str, context: &Arc<QueryContext>, types: &[LogicalType], plans: Option<&Arc<SharedPlans>>) -> Result<PreparedSql, Status> {
-    let options = rtdb_sql::PrepareOptions {
-        parameter_types: types.iter().cloned().enumerate().collect(),
-        ..Default::default()
-    };
-    let prepared = PreparedSql::prepare_with_cache(sql, context, options, ResultSignaturePolicy::Dynamic, plans)
+    let prepared = StatementOptions::with_parameter_types(types).prepare(sql, context, plans)
         .map_err(error::anomaly)?;
     if prepared.is_dml() || prepared.selects_read_settings() {
         return Err(error::incorrect(

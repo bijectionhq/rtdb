@@ -85,7 +85,7 @@ mod shared_plan_entries;
 mod shared_plans;
 mod statement;
 pub use shared_plans::SharedPlans;
-pub use statement::{PreparedSql, ResultSignaturePolicy, prepare_query, prepare_query_at_snapshot};
+pub use statement::{AdmittedSqlControl, PreparedSql, ResultSignaturePolicy, StatementOptions, prepare_query, prepare_query_at_snapshot};
 
 mod capture_context;
 pub use capture_context::{CatalogReadCut, open_captured_context};

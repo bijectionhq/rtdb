@@ -1,3 +1,4 @@
+use rtdb_session::StatementOptions;
 use rtdb_cell::delivery::DeliveryGrant;
 use std::{collections::BTreeMap, sync::Arc};
 use arrow_flight::FlightData;
@@ -6,7 +7,7 @@ use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
 use rtdb_session::NativeSessionService;
-use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
+use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, control_schema};
 use rtdb_plan::{Binder, ControlStatement};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_session::ControlArguments;
@@ -80,7 +81,7 @@ impl Service {
         let mut native = connection.borrow().await?;
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(&native);
-        if let Some(control) = rtdb_sql::parse_admitted_control_in(source, &options, self.memory()).map_err(status)? {
+        if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             if matches!(control.statement(), ControlStatement::Begin(_) | ControlStatement::Commit(_) | ControlStatement::Rollback) {
                 return Err(status(Anomaly::incorrect(
                     "xtdb.adbc/tx-control-as-sql",
@@ -91,7 +92,7 @@ impl Service {
             return Ok(Shape { schema: control_schema(control.statement()).map_err(status)?.as_ref().map(|schema| wire::plan_schema(schema, self.memory())).transpose()?, parameters: 0, plan: None });
         }
         let context = native.prepare_context(&token).await.map_err(status)?;
-        let prepared = PreparedSql::prepare_with_cache(source, &context, options, ResultSignaturePolicy::Dynamic, native.shared_plans())
+        let prepared = options.prepare(source, &context, native.shared_plans())
             .map_err(status)?;
         let schema = if prepared.is_dml() { None } else {
             Some(self.parameterized_schema(&prepared, &context, prepared.parameter_types())?)
@@ -136,12 +137,12 @@ impl Service {
     async fn execute_update_in(&self, native: &mut NativeSession<NativeSessionService<Node>>, source: &str, arguments: Option<SqlArguments>) -> Result<(), Status> {
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(native);
-        if let Some(control) = rtdb_sql::parse_admitted_control_in(source, &options, self.memory()).map_err(status)? {
+        if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             if control.statement().is_show() { return Err(not_an_update()); }
             return execute_control_update(native, control.statement(), arguments.as_ref(), &token, self.memory()).await;
         }
         let context = native.prepare_context(&token).await.map_err(status)?;
-        let prepared = PreparedSql::prepare_with_cache(source, &context, options, ResultSignaturePolicy::Dynamic, native.shared_plans())
+        let prepared = options.prepare(source, &context, native.shared_plans())
             .map_err(status)?;
         execute_prepared_update(native, &prepared, arguments, false).await
     }
@@ -159,20 +160,20 @@ impl Service {
         let options = options(&native);
         let database = native.state().database().to_owned();
         let mut cut_charge = None;
-        let (schema, ticket) = if let Some(control) = rtdb_sql::parse_admitted_control_in(source, &options, self.memory()).map_err(status)? {
+        let (schema, ticket) = if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             let Some(schema) = control_schema(control.statement()).map_err(status)? else {
                 let arguments = params.as_ref().map(|params| params.arguments(self.memory())).transpose()?;
                 execute_control_update(&mut native, control.statement(), arguments.as_ref(), &token, self.memory()).await?;
                 drop(control);
                 return self.empty_update_info();
             };
-            (wire::plan_schema(&schema, self.memory())?, Ticket::Inspect(Inspection { database, transaction: transaction.cloned(), sql: source.to_owned(), search_path: options.search_path }))
+            (wire::plan_schema(&schema, self.memory())?, Ticket::Inspect(Inspection { database, transaction: transaction.cloned(), sql: source.to_owned(), search_path: options.into_search_path() }))
         } else {
             let prepared = {
                 let context = native.prepare_context(&token).await.map_err(status)?;
-                match previous.filter(|plan| plan.search_path() == options.search_path.as_slice()) {
+                match previous.filter(|plan| plan.search_path() == options.search_path()) {
                     Some(plan) => plan.clone(),
-                    None => PreparedSql::prepare_with_cache(source, &context, options.clone(), ResultSignaturePolicy::Dynamic, native.shared_plans()).map_err(status)?,
+                    None => options.clone().prepare(source, &context, native.shared_plans()).map_err(status)?,
                 }
             };
             if prepared.is_dml() {
@@ -199,7 +200,7 @@ impl Service {
                 current_time: basis.current_time, timezone: basis.timezone, snapshot_time: basis.snapshot_time,
                 cut,
             };
-            (schema, Ticket::Run(QueryRun { database, sql: source.to_owned(), search_path: options.search_path, basis, params }))
+            (schema, Ticket::Run(QueryRun { database, sql: source.to_owned(), search_path: options.into_search_path(), basis, params }))
         };
         let fields = self.memory().reserve(ticket.fields_bound()?).map_err(status)?;
         let encoded = ticket.encode(&self.ticket_binding(call), self.memory())?;
@@ -225,8 +226,8 @@ impl Service {
         let mut native = connection.borrow().await?;
         let token = native.state().cancellation().child_token();
         let cancel = token.clone().drop_guard();
-        let options = rtdb_sql::PrepareOptions { search_path: search_path.clone(), ..Default::default() };
-        let control = rtdb_sql::parse_admitted_control_in(sql, &options, self.memory()).map_err(status)?;
+        let options = StatementOptions::with_search_path(search_path.clone());
+        let control = options.parse_control(sql, self.memory()).map_err(status)?;
         let cursor = match (&ticket, control.as_ref().map(|control| control.statement())) {
             (Ticket::Inspect(_), Some(statement)) if statement.is_show() => {
                 let cursor = execute_inspection(&mut native, statement, &token).await?;
@@ -254,7 +255,7 @@ impl Service {
                 let plans = native.shared_plans().cloned();
                 drop(native);
                 if let Some(source) = source {
-                    let prepared = PreparedSql::prepare_with_cache(source, &context, options, ResultSignaturePolicy::Dynamic, plans.as_ref()).map_err(status)?;
+                    let prepared = options.prepare(source, &context, plans.as_ref()).map_err(status)?;
                     if prepared.is_dml() { return Err(invalid_ticket()); }
                     let params = run.params.as_ref()
                         .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
@@ -370,4 +371,7 @@ async fn execute_prepared_update(native: &mut NativeSession<NativeSessionService
 
 fn not_an_update() -> Status { status(Anomaly::incorrect("xtdb.adbc/not-an-update", "not an update")) }
 
-pub(crate) fn options(native: &NativeSession<NativeSessionService<Node>>) -> rtdb_sql::PrepareOptions { rtdb_sql::PrepareOptions { search_path: native.state().parameter("search_path").unwrap_or("public").split(',').map(|name| name.trim().trim_matches('"').to_owned()).collect(), ..Default::default() } }
+fn options(native: &NativeSession<NativeSessionService<Node>>) -> StatementOptions {
+    let path = native.state().parameter("search_path").unwrap_or("public");
+    StatementOptions::with_search_path(path.split(',').map(|name| name.trim().trim_matches('"').to_owned()).collect())
+}

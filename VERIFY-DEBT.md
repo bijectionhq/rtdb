@@ -1457,3 +1457,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(session): admit Flight document ingestion` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --test flight bulk_ingestion_uses_each_arrow_batch` and `cargo test --locked -p rtdb-flight-sql --test flight bulk_ingest_refuses_dictionary_and_view_columns`.
 
 - `refactor(pgwire): emit protocol timings through observation ports` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-metrics --lib pgwire_point_trace_keeps_the_flush_interval` and `cargo check --locked -p rtdb-pgwire -p rtdb-host --features checkpoint-bench --tests`.
+
+- `refactor(session): bind Flight statements and SQL controls` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib statement_options_keep_control_admission_until_drop` and `cargo test --locked -p rtdb-flight-sql --test flight prepared_control_uses_the_first_uploaded_arrow_parameter_row`.
