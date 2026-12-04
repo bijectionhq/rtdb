@@ -1131,6 +1131,35 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
     node.kill().await;
 }
 
+// Fork of an expired parent.
+// Setup: one cell, one node, D_SEG 2s, the writer tick stalled at an hour.
+// Actions and assertions:
+// 1. Create P and write on S1; wait past D_SEG, so Logkeeper expires S1 before any tick rolls it.
+// 2. A fork of P is created: it rolls P off S1 and forks from the new segment.
+// 3. The child reads P's row.
+// Must NOT happen: the fork refused `rtdb/segment-expired`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions {
+        segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
+    }).await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    node.put(parent, &[(1, "one")]).await.unwrap();
+    let (Head::Hot { segment: s1, .. }, version) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert_eq!(node.head_version(parent).await.unwrap().1, version, "the stalled tick rolled nothing");
+
+    let child = match node.lifecycle().fork("parent", "child", None, CHILD_WINDOW).await.unwrap() {
+        Outcome::Created { db } => db,
+        other => panic!("the fork answered {other:?}"),
+    };
+    let (Head::Hot { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the parent stays awake") };
+    assert_ne!(segment, s1, "the fork rolled the parent off S1");
+    assert_eq!(written(&node, child).await, BTreeMap::from([(1, "one".to_owned())]), "the child reads the parent's row");
+    node.kill().await;
+}
+
 // Drop refused without coverage.
 // Setup: one cell, one node.
 // Actions and assertions:

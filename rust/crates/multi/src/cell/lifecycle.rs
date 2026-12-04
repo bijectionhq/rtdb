@@ -746,6 +746,11 @@ impl CellLifecycle {
         self.fork_as(parent, child, ForkAt::as_of(as_of_micros), window, None).await
     }
 
+    async fn fork_root(&self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow) -> Result<ForkPoint> {
+        let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
+        writer.fork_root(db, from, window).await
+    }
+
     /// [`CellLifecycle::fork`] to the child database `planned`, when the caller chose its id before acting, as
     /// [`CellLifecycle::create_as`]: a repeat finds the child its earlier attempt made and binds it, rather than fork
     /// again.
@@ -787,8 +792,17 @@ impl CellLifecycle {
                 Head::Hot { writer, .. } if writer != self.options.me => return Ok(Outcome::Redirect { writer }),
                 Head::Hot { .. } => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
-                    let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-                    writer.fork_root(db, from, window).await?
+                    // Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it:
+                    // roll first, and once more from a fresh segment of this node if it expired under the fork.
+                    self.reseal_locked(parent_db).await?;
+                    match self.fork_root(parent_db, db, from, window).await {
+                        Err(error) if error.code == rtdb_db::SEGMENT_EXPIRED => {
+                            self.drop_writer(parent_db).await;
+                            self.wake_locked(parent_db, true).await?;
+                            self.fork_root(parent_db, db, from, window).await?
+                        }
+                        point => point?,
+                    }
                 }
                 Head::Cold { .. } => self.storage.cold_fork_root(parent_db, db, from, window).await?,
             }
