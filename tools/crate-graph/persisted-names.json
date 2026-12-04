@@ -3471,6 +3471,7 @@
    "Act::create",
    "Act::declare_lost",
    "Act::drop",
+   "Act::drop_quarantined",
    "Act::fork",
    "Act::mark_moved",
    "Act::move_out",
