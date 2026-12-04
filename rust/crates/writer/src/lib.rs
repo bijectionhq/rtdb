@@ -36,10 +36,3 @@ pub use multi::restore::Restored;
 pub use multi::store_hold::StoreRetention;
 pub use multi::StoreReadTurn;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
-
-// These white-box tests use the same writer types as the rest of the db unit tests.
-#[cfg(test)]
-use crate as erasure_writer;
-#[cfg(test)]
-#[path = "../../erasure/src/passes/mod.rs"]
-mod erasure_test;

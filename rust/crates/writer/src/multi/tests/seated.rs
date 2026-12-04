@@ -838,7 +838,7 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     assert_eq!(edges[&rtdb_keys::storage::crypt::lineage::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
 
-    crate::close_fork_edge(&cell.storage, DATABASE, COPY).await.unwrap();
+    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
     assert!(rtdb_keys::storage::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
@@ -955,7 +955,7 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
 /// the grace has passed, and wakes the child.
 async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> MultiDatabase {
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
-    let reclamation = Reclamation::over(&cell.storage);
+    let reclamation = Reclamation::over(cell.passes.storage());
     let (forked, pass) = futures::join!(
         parent.forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW),
         reclamation.collect_db(handle),
@@ -1009,7 +1009,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     fork_parked(&cell, &handle, DATABASE, CHILD).await;
-    crate::close_fork_edge(&cell.storage, DATABASE, CHILD).await.unwrap();
+    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     // The parent moves on and nothing of its own names the root the child was born on.
     let mut writer = wake(&cell, &handle, sealed).await;
@@ -1017,7 +1017,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     writer.flush_writer().flush().await.unwrap();
     rtdb_keys::storage::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
-        Reclamation::over(&cell.storage).collect_db(&handle.sibling(db)).await.unwrap();
+        Reclamation::over(cell.passes.storage()).collect_db(&handle.sibling(db)).await.unwrap();
     }
 
     let child = wake_db(&cell, &handle, CHILD).await;

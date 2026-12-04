@@ -80,8 +80,7 @@ A Monitor Object exposes progress that another task can wait for and read again.
 | `multi/test_support/cell.rs` | White-box in-memory database fixture and witness values. |
 | `multi/tests.rs` | Writer pipeline, Store, holds, custody and publication scenarios. |
 | `multi/tests/adapter.rs` | Adapter receipts, seals and writer retries. |
-| `multi/tests/erasure.rs` | Cross-cut erasure and writer fold scenarios. |
-| `multi/tests/reclamation.rs` | Writer and reclamation integration, including tombstones and released lineage. |
+| `multi/tests/erasure.rs` | Writer-local erasure admission, masking, rearming and replay scenarios. |
 | `multi/tests/seated.rs` | Writer seat, roll, replay, fork and parked history scenarios. |
 | `multi/tests/source.rs` | Writer source ingest scenarios. |
 | `multi/tests/suspension.rs` | Suspension fence, bounded reads and resume scenarios. |
@@ -110,5 +109,5 @@ The checked-in [thin shells](../../verification/rtdb/shells/) bind each moved ev
 
 `DomainStorage` and `MultiDatabase` still mediate basis-time and retained-root reads, parked fork preparation, and cold restore.
 Further cuts need ports that let the cell supply the lifecycle steps and the fold supply read results without depending on the writer's mutable state.
-The white-box tests still share that state with the production writer, including the mounted erasure integration scenarios.
+The writer tests inspect writer-local state, and the erasure tests exercise their own passes over the shared placed fixture.
 Compile and execution checks are deferred in [VERIFY-DEBT.md](../../VERIFY-DEBT.md).

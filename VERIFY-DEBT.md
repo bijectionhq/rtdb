@@ -1405,3 +1405,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(testkit): share the placed writer test fixture` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-writer --lib a_batch_over_the_unpublished_budget`.
 
 - `refactor(erasure): exercise erase passes inside the erasure crate` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-erasure --lib tests::erasure` and `cargo test --locked -p rtdb-writer --lib multi::tests::erasure`.
+
+- `refactor(erasure): remove the writer’s cross-crate test mount` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-erasure --lib tests::adapter_erase`, `cargo test --locked -p rtdb-erasure --lib tests::suspension`, `cargo test --locked -p rtdb-erasure --lib tests::source`, and `cargo check --locked -p rtdb-writer -p rtdb-testkit --tests`.

@@ -15,3 +15,7 @@ use test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING};
 rtdb_testkit::writer_case_helpers!();
 
 mod erasure;
+
+mod adapter_erase;
+mod source;
+mod suspension;

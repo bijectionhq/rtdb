@@ -266,3 +266,136 @@ macro_rules! erased_family_fixture {
         }
     };
 }
+
+#[macro_export]
+macro_rules! byte_submission_fixture {
+    () => {
+        const PRINCIPAL: [u8; 32] = [4; 32];
+
+        fn bytes_table() -> TableRef {
+            TableRef::new("public", "bytes")
+        }
+
+        fn key(bytes: &'static [u8]) -> Key {
+            Key { table: bytes_table(), bytes: Bytes::from_static(bytes) }
+        }
+
+        /// A submission of `ops` under `guards`, requested just after the writer's head, with the clock moved there.
+        fn submission(cell: &Cell, writer: &MultiDatabase, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
+            let requested = writer.head().cut().system_time.0.max(0) + 1;
+            cell.reach(requested);
+            adapter::Submit {
+                database_id: adapter::log_database_id(writer.database_id()).0,
+                retry_key: vec![retry; 16],
+                requested: Timestamp(requested),
+                guards,
+                ops,
+                alternative: None,
+            }
+        }
+
+        fn put_value(bytes: &'static [u8], value: &'static [u8]) -> adapter::Op {
+            adapter::Op::Put { key: key(bytes), value: Bytes::from_static(value) }
+        }
+
+        async fn writer_with_history(cell: &Cell) -> (MultiDatabase, u64) {
+            let mut writer = cell.writer(DATABASE, 1).await;
+            writer.writes().transact(&put(1, 1, "history")).await.unwrap();
+            let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+            (writer, epoch)
+        }
+
+        async fn submit(writer: &mut MultiDatabase, epoch: u64, submit: adapter::Submit) -> Receipt {
+            writer.writes().adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! suspended_writer_fixture {
+    () => {
+        /// A writer with an erasable table holding an adapter key, then suspended at its head as a wake under a standing
+        /// suspension opens it: the fence, and the admission.
+        async fn suspended_writer(cell: &Cell) -> (MultiDatabase, u64) {
+            cell.create(DATABASE).await;
+            let mut writer = cell.writer(DATABASE, 1).await;
+            put_adapter_key(&mut writer, 1, b"subject").await;
+            writer.writes().transact(&erasable(2)).await.unwrap();
+            writer.writes().transact(&put(3, 3, "before")).await.unwrap();
+            let fence = writer.head().cut().basis.position();
+            writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
+                scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
+                fence: Some(TerminalCut { position: fence, time_micros: None }),
+                retired_through: 0,
+            });
+            (writer, fence)
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! replay_source_fixture {
+    () => {
+        fn binding(owner: [u8; 16]) -> SourceBinding {
+            SourceBinding {
+                owner, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: vec![1],
+                credential: CredentialRef::new("lineage/source/1").unwrap(), rewound: false, bound_at: 0, snapshot_until: None,
+            }
+        }
+
+        fn at(partition: i32, next: i64) -> SourceCursor { SourceCursor::Partitions([(partition, next)].into()) }
+
+        fn doc_of(offset: i64, id: EntityId, column: &str, text: &str) -> IngestRow {
+            doc_at(SourcePosition::Offset { partition: 0, offset }, id, column, text)
+        }
+
+        fn doc_at(position: SourcePosition, id: EntityId, column: &str, text: &str) -> IngestRow {
+            IngestRow {
+                position,
+                write: SourceWrite::Put {
+                    table: table(), id, doc: StructFields::from([(column.into(), Value::Utf8(text.into()))]),
+                    valid_from: Timestamp(0), valid_to: None,
+                },
+            }
+        }
+
+        /// A writer of `DATABASE` with its source bound from upstream's start; returns it with the binding's record position.
+        async fn bound() -> (Cell, MultiDatabase, u64) {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let mut writer = cell.writer(DATABASE, 1).await;
+            let binding = binding(writer.database_id());
+            let receipt = writer.source_ingest().bind_source(b"bind", binding, None).await.unwrap();
+            assert_eq!(receipt.outcome, Outcome::Then);
+            let bound_at = SourceStart::running(&writer.head().meta).expect("the bound source runs").1.bound_at;
+            (cell, writer, bound_at)
+        }
+
+        /// `DATABASE` bound and fed `rows` through `end`, then erased by `erase`, then forked into `CHILD`, whose source is bound
+        /// to the same upstream at `cursor`. Returns the cell, the child and its binding's position.
+        async fn replaying_child(rows: Vec<IngestRow>, end: SourceCursor, erase: impl AsyncFnOnce(&mut MultiDatabase), cursor: Option<SourceCursor>)
+            -> (Cell, MultiDatabase, u64)
+        {
+            replaying_child_until(rows, end, erase, cursor, None).await
+        }
+
+        /// [`replaying_child`], with the child's binding in snapshot phase below `snapshot_until`.
+        async fn replaying_child_until(
+            rows: Vec<IngestRow>, end: SourceCursor, erase: impl AsyncFnOnce(&mut MultiDatabase), cursor: Option<SourceCursor>,
+            snapshot_until: Option<SourceCursor>,
+        ) -> (Cell, MultiDatabase, u64) {
+            let (cell, mut parent, bound_at) = bound().await;
+            parent.source_ingest().ingest(IngestBatch { bound_at, rows, end }).await.unwrap();
+            erase(&mut parent).await;
+            let (at, root) = parent.forks().retained_root(None).await.unwrap();
+            parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
+            cell.child(DATABASE, at, root).await;
+            let mut child = cell.writer(CHILD, 1).await;
+            let binding = SourceBinding { snapshot_until, ..binding(child.database_id()) };
+            let receipt = child.source_ingest().bind_source(b"child", binding, cursor).await.unwrap();
+            assert_eq!(receipt.outcome, Outcome::Then);
+            let bound_at = SourceStart::running(&child.head().meta).expect("the child runs its own binding").1.bound_at;
+            (cell, child, bound_at)
+        }
+    };
+}

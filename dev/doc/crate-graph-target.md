@@ -212,7 +212,6 @@ The only incoming edges to other Roots are the exceptions below.
 ## Known violations
 
 The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges.json` and `graph.txt`).
-The `path` row gives the source file and the file it mounts.
 
 | Kind | From | To | Fixing lane | Reason |
 | --- | --- | --- | --- | --- |
@@ -262,7 +261,6 @@ The `path` row gives the source file and the file it mounts.
 | normal | `rtdb-store-api` | `rtdb-fold` | `cut-wiring` | Move Store validation and fencing to the owning operation port. |
 | normal | `rtdb-store-api` | `rtdb-tx` | `cut-wiring` | Move Store append and receipt translation to the owning operation port. |
 | normal | `rtdb-writer` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
-| path | `rust/crates/writer/src/lib.rs` | `rust/crates/erasure/src/passes/mod.rs` | `cut-wiring` | Move the white-box tests to erasure or share their fixtures through testkit. |
 
 `cut-query` also owns the ordered-index effects recorded in `tools/crate-graph/purity.allow`.
 The cache and replay code in `lib.rs`, `maintenance.rs` and `pack.rs` uses concrete runtime synchronization, `tree.rs` inspects the runtime, and `pack.rs` opens local spool files.

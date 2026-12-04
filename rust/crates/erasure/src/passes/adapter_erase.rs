@@ -456,3 +456,15 @@ fn selector_digest(table: &TableRef, selector: &EraseSelector) -> [u8; 32] {
     }
     hash.finalize().into()
 }
+
+#[cfg(test)]
+pub(crate) async fn record_attempt(db: &mut MultiDatabase, key: &[u8]) -> Result<()> {
+    let site = db.erasure().erase_site();
+    AdapterErase { db, site }.record_attempt(key).await
+}
+
+#[cfg(test)]
+pub(crate) async fn never_committed(db: &mut MultiDatabase, key: &[u8]) -> Result<bool> {
+    let site = db.erasure().erase_site();
+    AdapterErase { db, site }.never_committed(key).await
+}

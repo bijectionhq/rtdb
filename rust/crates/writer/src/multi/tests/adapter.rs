@@ -7,44 +7,7 @@ use rtdb_types::ADAPTER_FENCED;
 
 use super::*;
 
-const PRINCIPAL: [u8; 32] = [4; 32];
-
-fn bytes_table() -> TableRef {
-    TableRef::new("public", "bytes")
-}
-
-fn key(bytes: &'static [u8]) -> Key {
-    Key { table: bytes_table(), bytes: Bytes::from_static(bytes) }
-}
-
-/// A submission of `ops` under `guards`, requested just after the writer's head, with the clock moved there.
-fn submission(cell: &Cell, writer: &MultiDatabase, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
-    let requested = writer.head().cut().system_time.0.max(0) + 1;
-    cell.reach(requested);
-    adapter::Submit {
-        database_id: adapter::log_database_id(writer.database_id()).0,
-        retry_key: vec![retry; 16],
-        requested: Timestamp(requested),
-        guards,
-        ops,
-        alternative: None,
-    }
-}
-
-fn put_value(bytes: &'static [u8], value: &'static [u8]) -> adapter::Op {
-    adapter::Op::Put { key: key(bytes), value: Bytes::from_static(value) }
-}
-
-async fn writer_with_history(cell: &Cell) -> (MultiDatabase, u64) {
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.writes().transact(&put(1, 1, "history")).await.unwrap();
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    (writer, epoch)
-}
-
-async fn submit(writer: &mut MultiDatabase, epoch: u64, submit: adapter::Submit) -> Receipt {
-    writer.writes().adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
-}
+rtdb_testkit::byte_submission_fixture!();
 
 async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
     use rtdb_fold::meta::store_rows::StoreReads as _;
@@ -90,7 +53,7 @@ async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_
     assert!(!parent_files.is_empty());
     put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
-    Reclamation::over(&cell.storage).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+    Reclamation::over(cell.passes.storage()).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
 
     let expected = vec![(b"left/a".to_vec(), b"at cut".to_vec())];
     let cold_child = cell.reader(CHILD).await;
@@ -100,7 +63,7 @@ async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
     assert!(present(&cell, &parent_files).await);
 
-    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     for file in parent_files {
         assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_types::store::Error::MissingObject(_))));
@@ -363,24 +326,6 @@ async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declarat
 }
 
 #[tokio::test]
-async fn an_erased_byte_table_key_reads_absent() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
-    submit(&mut writer, epoch, write).await;
-    writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-    crate::erasure_test::adapter_erase::erase_rows(&mut writer, rtdb_types::adapter_erase::EraseRows {
-        table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
-        selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants,
-    }).await.unwrap();
-
-    let absent = submission(&cell, &writer, 3, vec![Guard::Absent(key(b"subject"))], vec![put_value(b"other", b"x")]);
-    let applied = submit(&mut writer, epoch, absent).await;
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "the erased key reads absent: {applied:?}");
-}
-
-#[tokio::test]
 async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -444,31 +389,6 @@ fn seals_exactly(exact: Option<rtdb_types::writer_seal::WriterSeal>, position: u
     assert!(seal.span_valid(exact.genesis.base), "a batch of its segment");
     assert!(seal.holds(logkeeper_contract::Lsn(position)), "the batch holds the cut");
     seal
-}
-
-#[tokio::test]
-async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_position() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
-    submit(&mut writer, epoch, write).await;
-    writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-    let erased = crate::erasure_test::adapter_erase::erase_rows(&mut writer, rtdb_types::adapter_erase::EraseRows {
-        table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
-        selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants,
-    }).await.unwrap();
-    let position = erased.basis.position();
-    let rtdb_types::adapter_erase::EraseSeal::Exact(sealed) = erased.seal.clone() else { panic!("an erase that committed is sealed exactly: {:?}", erased.seal) };
-    let kept = rtdb_types::writer_seal::WriterSeal::decode(&sealed.bytes().unwrap()).unwrap();
-    let seal = kept.seal.expect("an exact seal");
-    assert!(seal.verifies_batch(&kept.genesis.header()), "the receipt verifies from its own genesis and seal, with nothing else");
-    assert_eq!(seal.last.0, position, "of the batch the erase ends");
-    let retried = crate::erasure_test::adapter_erase::erase_rows(&mut writer, rtdb_types::adapter_erase::EraseRows {
-        table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
-        selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants,
-    }).await.unwrap();
-    assert_eq!(retried.seal, erased.seal, "a retry answers the seal kept at the first answer");
 }
 
 #[tokio::test]
