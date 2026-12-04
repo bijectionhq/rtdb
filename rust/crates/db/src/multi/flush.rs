@@ -210,7 +210,7 @@ impl MultiDatabase {
     pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
         match reply {
             JobReply::Built(record) => {
-                let decision = match self.publish_derived(record, Some(request.ledger.clone())).await {
+                let decision = match self.publish_derived(record, request.ledger.clone()).await {
                     Err(error) if error.code == crate::domain::erase_ledger::OVERTAKEN => return Ok(None),
                     decided => decided?,
                 };
@@ -592,15 +592,13 @@ impl MultiDatabase {
     /// A job's output, `planned` against the lineage chain's erase ledgers, is refused `rtdb/publish-ledger-overtaken`
     /// when a ledger holds a newer entry, read here after the refresh rather than only when the job came back. An entry
     /// that lands after this read is covered by this writer's next root, since an applied job's mark is kept unrooted.
-    pub async fn publish_derived(&mut self, record: PublishRecord, planned: Option<rtdb_maintenance::jobs::LedgerMark>) -> Result<Decision> {
+    pub async fn publish_derived(&mut self, record: PublishRecord, planned: rtdb_maintenance::jobs::LedgerMark) -> Result<Decision> {
         self.refresh().await?;
         let writer_epoch = self.authority()?;
-        if let Some(planned) = &planned {
-            let ancestors = self.state().transactions.head().meta.ancestors().iter()
-                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-            if self.options.domain_storage.ledger_overtaken(self.options.database, ancestors, planned).await? {
-                return Err(crate::domain::erase_ledger::overtaken_refusal());
-            }
+        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        if self.options.domain_storage.ledger_overtaken(self.options.database, ancestors, &planned).await? {
+            return Err(crate::domain::erase_ledger::overtaken_refusal());
         }
         if !self.settled_for_flush(writer_epoch)? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
@@ -627,9 +625,7 @@ impl MultiDatabase {
         if decision == Decision::Applied {
             crate::domain::record_unrooted(self.store.as_ref(), self.options.database, at.0, &published_keys(&record)?).await?;
             self.append_group(writer_epoch, vec![Record::Publish(record)]).await?;
-            if let Some(planned) = &planned {
-                self.masked_under(planned);
-            }
+            self.masked_under(&planned);
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code, "The catalog-only publish after a publication did not finish; key reclamation retries it");

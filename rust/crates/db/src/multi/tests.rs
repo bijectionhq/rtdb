@@ -1858,10 +1858,10 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     writer.transact(&put(2, 2, "cut")).await.unwrap();
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    assert_eq!(writer.publish_derived(record.clone(), None).await.unwrap_err().code, "rtdb/cut-in-progress");
+    assert_eq!(writer.publish_derived(record.clone(), request.ledger.clone()).await.unwrap_err().code, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.publish_derived(record, None).await.unwrap(), rtdb_index::catalog::Decision::Applied);
+    assert_eq!(writer.publish_derived(record, request.ledger.clone()).await.unwrap(), rtdb_index::catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
@@ -1916,7 +1916,6 @@ async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_
 
 #[tokio::test]
 async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_waits_in_the_slot_and_lands_within_two_cuts() {
-    use rtdb_index::DerivedPublisher;
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1961,7 +1960,8 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 
     let submitted = {
         let pipeline = Arc::clone(&pipeline);
-        tokio::spawn(async move { pipeline.publish_derived(compaction).await })
+        let planned = request.ledger.clone();
+        tokio::spawn(async move { pipeline.publish_job(compaction, planned).await })
     };
     tokio::time::timeout(Duration::from_secs(10), async {
         while held.load(Ordering::SeqCst) == 0 || database.lock().await.state().head <= head_at_cut {

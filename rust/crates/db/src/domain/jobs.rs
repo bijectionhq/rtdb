@@ -242,14 +242,16 @@ impl DomainStorage {
         Ok(requests)
     }
 
-    /// Retires, through `publisher`, every derived file whose definition version has left force at `root` of `db_id`.
-    /// A retirement builds nothing, so the writer publishes it itself.
-    pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, publisher: &dyn rtdb_index::DerivedPublisher,
+    /// Retires, through `db_writer`, every derived file whose definition version has left force at `root` of `db_id`.
+    /// A retirement builds nothing, so the writer publishes it itself, planned against the chain's ledgers as they
+    /// stand now like any job.
+    pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &crate::WritePipeline,
         cancellation: &CancellationToken) -> Result<()>
     {
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(()); };
         let head = value.head()?;
         let base = head.catalog.at();
+        let publisher = &PlannedPublisher { db_writer, planned: self.ledger_mark(db_id, &head.catalog).await? };
         let basis = value.snapshot().tx_basis().map_or(i64::MIN, |basis| basis.tx_id.0);
         let publication = self.publication(db_id, root, head.meta.lineage());
         for (kind, builder) in self.artefact_builders(db_id, &publication.store)? {
@@ -298,6 +300,19 @@ impl DomainStorage {
         let captured = Captured::new(cancellation);
         let built = builder.maintain_independent(&AtRoot(value), &captured, (CURRENT_STORAGE_VERSION, StorageEpoch(0)), &captured.stop).await;
         captured.take(built)
+    }
+}
+
+/// Passive: a writer's derived publications, each planned against the erase ledgers as `planned` records them.
+struct PlannedPublisher<'a> {
+    db_writer: &'a crate::WritePipeline,
+    planned: LedgerMark,
+}
+
+#[async_trait::async_trait]
+impl rtdb_index::DerivedPublisher for PlannedPublisher<'_> {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
+        self.db_writer.publish_job(record, self.planned.clone()).await
     }
 }
 

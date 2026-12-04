@@ -386,6 +386,30 @@ async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_pl
 }
 
 #[tokio::test]
+async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_and_its_rebuild_applies() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let artefact = |requests: Vec<rtdb_maintenance::jobs::JobRequest>| requests.into_iter()
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_format::entity_history::KIND))
+        .expect("the child's flushed trie lacks its entity history");
+    let request = artefact(cell.storage.artefact_requests(CHILD, child.job_root().unwrap(), &cancellation).await.unwrap());
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
+    assert!(built.is_derived());
+
+    cell.at(6_000);
+    parent.transact(&erase(6, 2)).await.unwrap();
+    assert_eq!(child.accept_job(&request, JobReply::Built(built)).await.unwrap(), None,
+        "an artefact planned before the parent's newer ledger entry is not decided");
+
+    child.retained_root(None).await.unwrap();
+    let replanned = artefact(cell.storage.artefact_requests(CHILD, child.job_root().unwrap(), &cancellation).await.unwrap());
+    assert_ne!(replanned.ledger, request.ledger, "the next plan records the newer entry");
+    let rebuilt = crate::domain::DomainJobs(&cell.storage).build(&replanned, &cancellation).await.unwrap().expect("the root offers it again");
+    assert_eq!(child.accept_job(&replanned, JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+}
+
+#[tokio::test]
 async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it_came_back() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let (cell, mut parent, mut child) = erased_in_a_family().await;
@@ -400,7 +424,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
 
     cell.at(6_000);
     parent.transact(&erase(6, 2)).await.unwrap();
-    let refused = child.publish_derived(built, Some(request.ledger.clone())).await.unwrap_err();
+    let refused = child.publish_derived(built, request.ledger.clone()).await.unwrap_err();
     assert_eq!(refused.code, crate::domain::erase_ledger::OVERTAKEN, "the publish itself reads the ledgers again");
 }
 
