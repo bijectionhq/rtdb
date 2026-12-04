@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 rtdb-store.workspace = true
 rtdb-format.workspace = true
-rtdb-storage.workspace = true
+rtdb-keys.workspace = true
 rtdb-types.workspace = true
 imbl.workspace = true
 

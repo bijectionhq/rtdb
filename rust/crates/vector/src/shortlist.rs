@@ -9,7 +9,7 @@ use futures::StreamExt;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventBatch}, ipc::{ArrowFile, inspect_file_reserved}};
 use rtdb_index_inventory::{CatalogTrie, TrieState};
-use rtdb_index::Snapshot;
+use rtdb_index_snapshot::Snapshot;
 use rtdb_index_meta::RankedIndexDeclaration;
 use rtdb_query::{QueryContext};
 use rtdb_query_accelerate::{CandidateIids, IidScope, OrderedIidBuffer};

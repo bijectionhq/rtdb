@@ -410,10 +410,11 @@ The composed head supplies the passive output-sketch reader, which uses the publ
 
 ### Remaining fold composition
 
-`rtdb-index` owns the installed `HeadState`, the captured `Snapshot` and the read that composes them.
-The catalogue and snapshot read boundaries share the storage and format edges that determine their depth.
-At the lane's depth-13 graph, extracting a paged catalog below `HeadState`, extracting the complete snapshot with its trie inventory, or putting the head and read entry points above the residual index each yields maximum depth 14 in `whatif.py`.
-The artefact builder and its snapshot source use that same read composition.
+`rtdb-index-snapshot` owns captured read views over the passive trie inventory and live row segments.
+The snapshot cap and read admission share the fold's history-window refusal.
+
+`rtdb-index` owns the installed `HeadState` and the read that composes it with the requested cut.
+The artefact builder and its snapshot source use that read composition.
 
 ## Sequencing
 

@@ -14,7 +14,7 @@ use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_ba
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
-use crate::Snapshot;
+use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::{IndexBatch, LiveIndex, LiveTable, StagedWrite, TableWrite, document_type_bytes, identical_types};
 use rtdb_types::{declare_column_types, merge_column_types};
 

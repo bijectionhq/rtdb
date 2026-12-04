@@ -95,7 +95,7 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-live` owns live tables, staged writes, frozen blocks, stable row addresses and revision proofs.
 
-`rtdb-index-snapshot` owns captured read custody and snapshot memo storage.
+`rtdb-index-snapshot` owns the passive captured snapshot, read custody and snapshot memos.
 
 == Verification gate
 

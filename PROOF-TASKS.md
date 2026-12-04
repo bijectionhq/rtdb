@@ -664,3 +664,9 @@ No prover runs until the final pass: a written task names its checker command in
 - status: open
 - Move `rust/crates/index/src/catalog/publish_step.rs` to `rust/crates/index-pages/src/publish_step.rs` and remove its path attribute in `rust/crates/index-pages/src/lib.rs`.
 - In `verification/verus/catalog_publish/{proof.rs,area.json}` and `verification/rtdb/link/{specs.json,areas/catalog_publish/controls.json}`, replace `rust/crates/index/src/catalog/publish_step.rs` with `rust/crates/index-pages/src/publish_step.rs`.
+
+## Captured snapshot source after the index split
+
+- status: open
+- Move `rust/crates/index/src/snapshot.rs` to `rust/crates/index-snapshot/src/snapshot.rs` and remove its path attribute in `rust/crates/index-snapshot/src/lib.rs`.
+- In `verification/run.py`, replace both occurrences of `rust/crates/index/src/snapshot.rs` with `rust/crates/index-snapshot/src/snapshot.rs`.

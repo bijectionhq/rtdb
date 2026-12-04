@@ -767,7 +767,7 @@ fn a_ranked_snapshot_combines_a_tree_and_an_older_search_format() {
 }
 
 async fn verify_ranked_snapshot_with_mixed_search_formats() {
-    use rtdb_index::Snapshot;
+    use rtdb_index_snapshot::Snapshot;
     use rtdb_index_live::LiveIndex;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
 
@@ -890,7 +890,7 @@ impl rtdb_query::ScanAccelerator for FrontierProbe {
 }
 
 async fn partition_search(
-    partitions: &[rtdb_index::Snapshot], storage: &Arc<rtdb_cache::cache::BufferPool>,
+    partitions: &[rtdb_index_snapshot::Snapshot], storage: &Arc<rtdb_cache::cache::BufferPool>,
     sql: &str, accelerator: Option<Arc<dyn rtdb_query::ScanAccelerator>>,
 ) -> Vec<Vec<Value>> {
     let memory = rtdb_columnar::MemoryBudget::new(1 << 30);

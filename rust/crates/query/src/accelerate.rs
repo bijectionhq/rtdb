@@ -6,7 +6,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, Float64Array, Int64Array, builder
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_index::Snapshot;
+use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::RowSource;
 use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedScan, PreparedSearchQuery};
 use rtdb_plan::{ColumnId, Expr, Scan, Schema};

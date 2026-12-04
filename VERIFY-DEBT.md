@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(log): own bounded scans of suspended segments` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-log -p rtdb-tx -p rtdb-writer --tests and cargo test --locked -p rtdb-writer --lib tests::suspension.
 
 - `fix(erasure): use the moved disposal check for ancestors` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-erasure --tests.
+- `refactor(index-snapshot): captured read views belong to the snapshot crate` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-snapshot snapshot:: && cargo test --locked -p rtdb-index column_types_are_joined_again_under_another_table_catalog && cargo check --locked -p rtdb-flight-sql -p rtdb-index -p rtdb-maintenance -p rtdb-node -p rtdb-ordered-index -p rtdb-query -p rtdb-resolve -p rtdb-search -p rtdb-tx -p rtdb-vector -p rtdb-writer --all-features --tests`.
 
 - `refactor(fold): own disposal tombstone retention` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-writer --lib tests::reclamation and cargo check --locked -p rtdb-erasure --tests.
 

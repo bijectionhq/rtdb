@@ -10,8 +10,6 @@ multi = ["dep:rtdb-log", "tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-cache.workspace = true
-rtdb-keys.workspace = true
-rtdb-store.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-store.workspace = true
 rtdb-index-writer.workspace = true
@@ -64,6 +62,8 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-store.workspace = true
+rtdb-keys.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-adapter.workspace = true

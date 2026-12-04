@@ -9,7 +9,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_inventory::{CatalogTrie, TrieState};
-use rtdb_index::Snapshot;
+use rtdb_index_snapshot::Snapshot;
 use rtdb_plan::{CatalogUser, Scan, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, pg_name_oid, pg_table_oid};

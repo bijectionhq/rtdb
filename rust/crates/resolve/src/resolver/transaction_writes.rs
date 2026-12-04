@@ -4,7 +4,8 @@ use arrow_array::ArrayRef;
 use arrow_schema::DataType;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{Snapshot, TransactionBuffer};
+use rtdb_index_snapshot::Snapshot;
+use rtdb_index::TransactionBuffer;
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, Result, StructFields, TableRef, Timestamp, TransactionKey};
 
 use super::{

@@ -6,7 +6,8 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{CatalogCut, Snapshot, head::HeadState, snapshot::CatalogPublication};
+use crate::{CatalogCut, head::HeadState};
+use rtdb_index_snapshot::{Snapshot, CatalogPublication};
 use rtdb_index_pages::BoundedCatalog;
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_index_live::{FrozenLive, LiveIndex, ServingSearch, StagedWrite};
@@ -598,4 +599,25 @@ mod tests {
         assert_eq!(refused.code, "rtdb.index/invalid-live-index", "{refused:?}");
         assert!(Arc::ptr_eq(&state.value(), &applied), "a refused write installs nothing");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn column_types_are_joined_again_under_another_table_catalog() {
+    use rtdb_index_catalog::TableCatalog;
+    use rtdb_index_inventory::TrieCatalog;
+    use rtdb_types::StructFields;
+
+    let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
+    let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_columnar::MemoryBudget::new(1 << 24)).unwrap();
+    let table = TableRef::new("public", "docs");
+    transaction.put(table.clone(), StructFields::from([("_id".into(), rtdb_types::Value::I64(1)), ("v".into(), rtdb_types::Value::I64(2))]), rtdb_types::Interval::default()).unwrap();
+    state.apply(&transaction.stage().unwrap()).unwrap();
+    let applied = state.value().snapshot();
+    let types = applied.column_types(&table);
+    assert_eq!(types, applied.column_types_for(&table, applied.column_names(&table)));
+    assert!(types.get("v").is_some());
+    let other = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::clone(applied.live_ref()), rtdb_testkit::keys::lineage_keys());
+    assert_eq!(other.column_types(&table), other.column_types_for(&table, other.column_names(&table)));
 }

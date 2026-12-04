@@ -392,7 +392,7 @@ fn is_search_gap(error: &Anomaly, cancellation: &CancellationToken) -> bool {
 }
 
 fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::Analyzer,
-    seal: Option<&(rtdb_index::Snapshot, Arc<rtdb_index_live::LiveTable>)>, mode: crate::file::BuildMode) -> Result<IndexedRow<'a>> {
+    seal: Option<&(rtdb_index_snapshot::Snapshot, Arc<rtdb_index_live::LiveTable>)>, mode: crate::file::BuildMode) -> Result<IndexedRow<'a>> {
     let header = event.header();
     let cached = seal.and_then(|(snapshot, segment)| {
         let postings = snapshot.serving_search::<crate::runtime::ServingPostings>()?;
@@ -449,7 +449,7 @@ pub(crate) struct ArrowSearchPage {
     events: EventBatch,
     analyzer: rtdb_text::Analyzer,
     _owned: OwnedBatch,
-    seal: Option<(rtdb_index::Snapshot, Arc<rtdb_index_live::LiveTable>)>,
+    seal: Option<(rtdb_index_snapshot::Snapshot, Arc<rtdb_index_live::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
 
@@ -474,7 +474,7 @@ pub(crate) struct PageRows {
     cancellation: CancellationToken,
     page: usize,
     analyzer: rtdb_text::Analyzer,
-    seal: Option<(rtdb_index::Snapshot, Arc<rtdb_index_live::LiveTable>)>,
+    seal: Option<(rtdb_index_snapshot::Snapshot, Arc<rtdb_index_live::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
 

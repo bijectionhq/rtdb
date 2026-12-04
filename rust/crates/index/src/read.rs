@@ -20,11 +20,12 @@
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
 use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
-use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
-use crate::{HeadState, Snapshot, TransactionBuffer};
+use crate::{HeadState, TransactionBuffer};
+use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::StagedWrite;
-use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut};
+use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::{LineageErasures, MissingPage, RevokedVersion};
 
@@ -157,12 +158,6 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
     Err(history_window(floor))
 }
 
-pub(crate) fn history_window(floor: Timestamp) -> Anomaly {
-    Anomaly::incorrect(HISTORY_WINDOW,
-        format!("The read's system time is before the database's retained history; the earliest readable system time is {} microseconds since the epoch", floor.0))
-        .with_context("earliest-system-time", floor.0.into())
-}
-
 struct BuiltMasks {
     erased: Arc<LineageErasures>,
     catalog: Arc<TableCatalog>,
@@ -201,6 +196,7 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
 
 #[cfg(test)]
 mod tests {
+    use rtdb_types::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
     use rtdb_testkit::memory_store::MemoryStore;

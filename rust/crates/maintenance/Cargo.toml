@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 rtdb-index-pages.workspace = true
-rtdb-cache.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-index-inventory.workspace = true
@@ -42,6 +41,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-cache.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-metrics.workspace = true
 rtdb-testkit.workspace = true

@@ -12,7 +12,6 @@ pub mod read_set;
 mod partition;
 #[cfg(test)]
 mod row_address;
-mod snapshot;
 pub mod table_history;
 
 
@@ -20,7 +19,6 @@ pub use head::HeadState;
 pub use live::TransactionBuffer;
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;
-pub use snapshot::Snapshot;
 pub use rtdb_format::data::{StoredEvent, StoredOperation};
 
 pub mod placed_roots;

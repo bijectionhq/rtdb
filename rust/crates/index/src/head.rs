@@ -5,7 +5,7 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
-use crate::Snapshot;
+use rtdb_index_snapshot::Snapshot;
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_index_live::LiveIndex;
 use rtdb_index_catalog::TableCatalog;

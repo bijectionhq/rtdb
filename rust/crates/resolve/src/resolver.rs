@@ -1303,7 +1303,7 @@ fn require_unchanged_range(verified: Result<bool>) -> Result<()> {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_columnar::EntityIdRef;
-    use rtdb_index::Snapshot;
+    use rtdb_index_snapshot::Snapshot;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use super::*;
 

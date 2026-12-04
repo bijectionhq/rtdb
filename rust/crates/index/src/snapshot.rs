@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::Any;
 
-use rtdb_index_snapshot::{ReadHolds, SnapshotMemos};
+use crate::hold::{ReadHolds, SnapshotMemos};
 
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
@@ -21,7 +21,7 @@ struct VisibleState {
     layered: BTreeMap<TableRef, Vec<Arc<LiveTable>>>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
-    /// The history floor [`crate::read::read`] admitted this snapshot above: no cap may lower it below.
+    /// The history floor the read law admitted this snapshot above: no cap may lower it below.
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
     erased: Arc<rtdb_index_mask::LineageErasures>,
@@ -71,7 +71,7 @@ impl VisibleState {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct CatalogPublication {
+pub struct CatalogPublication {
     pub cut: CatalogCut,
     pub checkpoint: CatalogCheckpoint,
 }
@@ -160,7 +160,7 @@ impl Snapshot {
         Ok(())
     }
 
-    pub(crate) fn with_catalog_publication(mut self, publication: Option<CatalogPublication>) -> Self {
+    pub fn with_catalog_publication(mut self, publication: Option<CatalogPublication>) -> Self {
         self.catalog_publication = publication;
         self
     }
@@ -236,7 +236,7 @@ impl Snapshot {
                 .and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)
         })
     }
-    pub(crate) fn with_read_floor(mut self, floor: Timestamp) -> Self {
+    pub fn with_read_floor(mut self, floor: Timestamp) -> Self {
         if self.visible.read_floor != floor {
             self.visible = Arc::new(VisibleState { read_floor: floor, ..(*self.visible).clone() });
         }
@@ -248,7 +248,7 @@ impl Snapshot {
     /// refuses `rtdb/history-window`.
     pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
         if let Some(cap) = cap && cap < self.visible.read_floor {
-            return Err(crate::read::history_window(self.visible.read_floor));
+            return Err(rtdb_index_meta::history_window(self.visible.read_floor));
         }
         if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
             return Err(Anomaly::incorrect("rtdb.index/future-read-basis", "Query basis exceeds the captured partition head"));
@@ -263,7 +263,7 @@ impl Snapshot {
     pub fn trie_catalog(&self) -> &TrieCatalog { &self.visible.trie_catalog }
     pub fn trie_catalog_ref(&self) -> &Arc<TrieCatalog> { &self.visible.trie_catalog }
     pub fn table_catalog(&self) -> &TableCatalog { &self.visible.table_catalog }
-    pub(crate) fn shared_table_catalog(&self) -> &Arc<TableCatalog> { &self.visible.table_catalog }
+    pub fn shared_table_catalog(&self) -> &Arc<TableCatalog> { &self.visible.table_catalog }
     pub fn table_entry(&self, table: &TableRef) -> Option<&TableEntry> { self.visible.table_catalog.entry(table) }
     pub fn trie_entries(&self, table: &TableRef) -> Vec<&CatalogTrie> { self.visible.trie_catalog.current_tries(table) }
     /// The files of `table` that may hold rows of a position in `(after, upper]`, the one starting lowest first, so a
@@ -454,23 +454,6 @@ fn the_store_key_index_refuses_iids_derived_from_its_id() {
     assert!(snapshot.id_iids(&rtdb_index_meta::store_rows::store_table()).is_ok());
 }
 
-
-#[cfg(test)]
-#[test]
-fn column_types_are_joined_again_under_another_table_catalog() {
-    let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
-    let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_columnar::MemoryBudget::new(1 << 24)).unwrap();
-    let table = TableRef::new("public", "docs");
-    transaction.put(table.clone(), StructFields::from([("_id".into(), rtdb_types::Value::I64(1)), ("v".into(), rtdb_types::Value::I64(2))]), rtdb_types::Interval::default()).unwrap();
-    state.apply(&transaction.stage().unwrap()).unwrap();
-    let applied = state.value().snapshot();
-    let types = applied.column_types(&table);
-    assert_eq!(types, applied.column_types_for(&table, applied.column_names(&table)));
-    assert!(types.get("v").is_some());
-    let other = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::clone(&applied.visible.durable), rtdb_testkit::keys::lineage_keys());
-    assert_eq!(other.column_types(&table), other.column_types_for(&table, other.column_names(&table)));
-}
 
 #[cfg(test)]
 #[test]
