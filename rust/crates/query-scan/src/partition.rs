@@ -64,7 +64,7 @@ pub fn projects_retained_metadata(scan: &Scan) -> bool {
         && scan.columns.iter().any(|field| field.name == "user_metadata")
 }
 
-fn point_resolver(
+pub fn point_resolver(
     bounds: TemporalBounds,
     clamp_valid_time: bool,
     basis: Option<Basis>,

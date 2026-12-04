@@ -86,7 +86,7 @@ impl<'a> ScanRequest<'a> {
     pub async fn ranked_selection(&self, rows: Vec<crate::VerifiedRankRow>) -> Result<Option<ScanSelection>> {
         let scores = rows.iter().map(|winner| (winner.row.version.iid, winner.key.score)).collect();
         let Some(scores) = CandidateScores::from_verified(scores, self.memory)? else { return Ok(None); };
-        let mut candidates = OrderedIidBuffer::with_capacity(scores.iids.len(), self.memory)?;
+        let mut candidates = OrderedIidBuffer::with_capacity(rows.len(), self.memory)?;
         for (iid, _) in scores.iter() { candidates.push(iid); }
         let iids = candidates.into_sorted_membership()?;
         let rows = match self.verifier.gather_ranked(rows).await {
@@ -157,7 +157,7 @@ pub fn resolve_located_point<W: Copy>(history: BTreeMap<Iid, Vec<LocatedHistoryE
 
 fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
     clamp_valid_time: bool, basis: Option<rtdb_fold::temporal::basis::Basis>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
-    let Some(mut resolver) = crate::scan::basis::point_resolver(bounds, clamp_valid_time, basis)? else { return Ok(None); };
+    let Some(mut resolver) = rtdb_query_scan::point_resolver(bounds, clamp_valid_time, basis)? else { return Ok(None); };
     let mut visible = Vec::new();
     for events in history.values_mut() {
         events.sort_unstable_by_key(|event| (std::cmp::Reverse(event.header.precedence()), event.header.valid_time.lower()));
