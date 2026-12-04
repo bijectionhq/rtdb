@@ -34,6 +34,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(verification): re-point the shell rules and selftests the code moved under` (eg-s6/revoke3): ran `python3 verification/rtdb/shell_gate.py` (17 shells pass) and `--selftest` (OK); nothing else to run.
 - `test(db): a retried revocation of a destroyed key discharges cleanly and its disposal proceeds` (eg-s6/revoke3): not run; run `cargo test --locked -p rtdb-db a_retried_revocation_of_a_destroyed_key_is_discharged_cleanly_and_its_disposal_proceeds`.
 - `dev(verification): P4's retry answer names its fix` (eg-s6/revoke2): docs only; nothing to run.
 - `docs(dev): link the proof evidence to the Gradle wrapper` (codex-owned): built: no. Documentation only.

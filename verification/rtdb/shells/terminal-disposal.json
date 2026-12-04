@@ -32,7 +32,7 @@
       "require": {
         "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}, dropped \\}\\s*if TerminalMemo::decode\\(memo\\)\\.is_some_and\\(\\|memo\\| decided\\(&memo, dropped, \\*end\\)\\) => Ok\\(Self \\{ db, end: \\*end \\}\\),\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
         "the register drop agrees on the memo identity and expected position": "let decision = dropped\\.decision\\(\\);\\s*memo\\.successor == decision\\.successor\\.0 && memo\\.capture_digest == decision\\.capture_digest && end\\.0 == decision\\.expected\\.position",
-        "the witness comes from the same database's dropped register": "let dropped = registers\\.terminal_dropped\\(cell, Db\\(db\\)\\)\\.await\\?\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Self::checked\\(db, EndWitness::Terminal \\{ head, dropped: &dropped \\}\\)"
+        "the witness comes from the same database's dropped register": "let dropped = registers\\.terminals\\(\\)\\.terminal_dropped\\(cell, Db\\(db\\)\\)\\.await\\?\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Self::checked\\(db, EndWitness::Terminal \\{ head, dropped: &dropped \\}\\)"
       }
     }
   ]

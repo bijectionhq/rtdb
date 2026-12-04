@@ -429,10 +429,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_delete_before_its_due_check(self):
-        guard = "self.discharge_before_disposal(db_id).await?;"
+        guard = "let store = self.storage.store.as_ref();\n        self.discharge_before_disposal(db_id).await?;"
         self.check_rejected_replacements(
             "custody-destroy", "the due check precedes any disposal pass deletion",
-            guard, ("self.sweep_disposed(&mut family, db_id).await?;",),
+            guard, ("let store = self.storage.store.as_ref();\n        self.sweep_disposed(&mut family, db_id).await?;",),
         )
 
     def test_disposal_waits_for_the_right_origins(self):

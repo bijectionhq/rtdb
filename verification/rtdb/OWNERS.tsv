@@ -955,7 +955,6 @@ verification/rtdb/shells/activation.json	eg-multi-agent
 verification/rtdb/shells/change-feed.json	eg-multi-holder
 verification/rtdb/shells/collector.json	r-w3-storage
 verification/rtdb/shells/compactor.json	r-w5-compaction
-verification/rtdb/shells/default-catalog.json	r-w2-replication
 verification/rtdb/shells/default-writer.json	r-w2-replication
 verification/rtdb/shells/fold-subfolds.json	r-w2-fold
 verification/rtdb/shells/eraser.json	r-w7-erase

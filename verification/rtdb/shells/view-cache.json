@@ -40,7 +40,7 @@
     {
       "paths": ["rust/crates/db/src/multi/pipeline.rs"],
       "require": {
-        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(database\\.head\\(\\)\\)"
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<'_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\),"
       }
     },
     {
@@ -70,9 +70,7 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/node/src/multi_serving.rs"
-      ],
+      "paths": ["rust/crates/node/src/multi_serving.rs"],
       "require": {
         "the Multi driver provides its writer role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn writer\\(&self\\) -> Option<&dyn Writer> \\{ Some\\(self\\) \\}",
         "the Multi driver provides its feed role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn feed\\(&self\\) -> Option<&dyn Feed> \\{ Some\\(self\\) \\}",
@@ -83,45 +81,37 @@
         "the Multi query role takes the captured view path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query\\(\\s*&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,\\s*\\) -> Result<QueryView> \\{\\s*self\\.open_query_view\\(source, track, now, cancellation\\)\\.await",
         "the Multi query head role takes the admitted head path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query_head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.open_query_head\\(at, now, cancellation\\)\\.await",
         "the Multi writer submits the request through the routed writer": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: Transact,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*self\\.transact_routed\\(request, None, cancellation\\)\\.await",
-        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.tx_status\\(key\\)\\.await",
+        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await",
         "the Multi workload watches the database applied head": "(?s)impl Workload for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> rtdb_db::AppliedWatch \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.watch_applied\\(\\)"
       }
     },
     {
-      "paths": [
-        "rust/crates/node/src/serving.rs"
-      ],
+      "paths": ["rust/crates/node/src/serving.rs"],
       "require": {
         "custody role lookup refuses an absent custody catalog": "pub fn custody\\(driver: &dyn ServingDriver\\) -> Result<&dyn Custody> \\{\\s*driver\\.custody\\(\\)\\.ok_or_else\\(\\|\\| Anomaly::unsupported\\(\"rtdb/custody-release\",",
         "the default protected delivery denies nonempty custody groups": "async fn check_custody_delivery\\(&self, groups: &BTreeSet<CustodyGroupId>, _cancellation: &CancellationToken\\) -> Result<\\(\\)> \\{\\s*if groups\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(rtdb_types::Anomaly::unsupported\\(\"rtdb/row-custody\","
       }
     },
     {
-      "paths": [
-        "rust/crates/flight-sql/src/v1.rs"
-      ],
+      "paths": ["rust/crates/flight-sql/src/v1.rs"],
       "require": {
         "Flight role lookup refuses unsupported writer verbs": "pub\\(crate\\) fn writer[^\\n]*\\{\\s*driver\\.writer\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(verb\\)\\)",
-        "Flight sends unscoped writes through the writer role": "None => writer\\(driver, \"transact\"\\)\\?\\.transact\\(transaction, &call\\.cancellation\\)\\.await",
-        "Flight sends unscoped receipt queries through the writer role": "None => writer\\(driver, \"tx-status\"\\)\\?\\.tx_status\\(&request\\.key, &call\\.cancellation\\)\\.await",
+        "Flight sends unscoped writes through the writer role": "let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?, \"transact\"\\)\\?;(?s:.*?)fn transaction_writer<'a>\\([^)]*\\) -> Result<TransactionWriter<'a>, Status> \\{\\s*match scope \\{\\s*Some\\(scope\\) => Ok\\(TransactionWriter::Scoped \\{[^}]*\\}\\),\\s*None => Ok\\(TransactionWriter::Unscoped\\(writer\\(driver, verb\\)\\?\\)\\),",
+        "Flight sends unscoped receipt queries through the writer role": "let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?, \"tx-status\"\\)\\?;(?s:.*?)fn transaction_writer<'a>\\([^)]*\\) -> Result<TransactionWriter<'a>, Status> \\{\\s*match scope \\{\\s*Some\\(scope\\) => Ok\\(TransactionWriter::Scoped \\{[^}]*\\}\\),\\s*None => Ok\\(TransactionWriter::Unscoped\\(writer\\(driver, verb\\)\\?\\)\\),",
         "Flight denies workload root requests without a workload role": "pub\\(crate\\) fn workload_root[^\\n]*\\{\\s*driver\\.workload\\(\\)\\.ok_or_else\\(\\|\\| error::anomaly\\(rtdb_tx::transact::workload::denied\\(\\)\\)\\)"
       }
     },
     {
-      "paths": [
-        "rust/crates/flight-sql/src/v1/store.rs"
-      ],
+      "paths": ["rust/crates/flight-sql/src/v1/store.rs"],
       "require": {
-        "Flight refuses ordered store requests without the store role": "fn store_surface[^\\n]*\\{\\s*database\\.serving_driver\\(\\)\\.and_then\\(\\|driver\\| driver\\.store\\(\\)\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(\"rtdb\\.store\\.v1\"\\)\\)"
+        "Flight refuses ordered store requests without the store role": "fn store_surface[^\\n]*\\{\\s*database\\.serving_driver\\(\\)\\.store\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(\"rtdb\\.store\\.v1\"\\)\\)"
       }
     },
     {
-      "paths": [
-        "rust/crates/flight-sql/src/adapter.rs"
-      ],
+      "paths": ["rust/crates/flight-sql/src/adapter.rs"],
       "require": {
         "adapter erase requires the lifecycle role before calling it": "let erased = call\\.lifecycle\\(\"rtdb/erase\", \"This attachment has no erase entry point\"\\)\\?\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",
-        "an adapter call refuses an absent lifecycle capability": "fn lifecycle\\(&self, feature: &'static str, message: &'static str\\) -> Outcome<&dyn Lifecycle> \\{\\s*self\\.database\\.serving_driver\\(\\)\\.and_then\\(\\|driver\\| driver\\.lifecycle\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| refusal_of\\(&Anomaly::unsupported\\(feature, message\\)\\)\\)"
+        "an adapter call refuses an absent lifecycle capability": "fn lifecycle\\(&self, feature: &'static str, message: &'static str\\) -> Outcome<&dyn Lifecycle> \\{\\s*self\\.database\\.serving_driver\\(\\)\\.lifecycle\\(\\)\\s*\\.ok_or_else\\(\\|\\| refusal_of\\(&Anomaly::unsupported\\(feature, message\\)\\)\\)"
       }
     }
   ]
