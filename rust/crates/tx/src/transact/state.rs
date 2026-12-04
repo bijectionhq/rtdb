@@ -377,7 +377,7 @@ impl TransactState {
         check_publication(&self.head.meta, self.cut(), &tx.receipt, tx, &tx.effects)?;
         let (taints, owed) = taints(&self.head, &meta, &tx.effects, position)?;
         self.head = HeadState {
-            snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
+            snapshot: self.head.snapshot.with_applied(&write)?,
             catalog: Arc::clone(&self.head.catalog),
             meta,
         };
@@ -399,7 +399,7 @@ impl TransactState {
         let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory)?;
         let (taints, owed) = taints(&self.head, &meta, &effects, cut.basis.position())?;
         self.head = HeadState {
-            snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
+            snapshot: self.head.snapshot.with_applied(&write)?,
             catalog: Arc::clone(&self.head.catalog),
             meta,
         };

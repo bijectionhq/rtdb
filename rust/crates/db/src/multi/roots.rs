@@ -643,17 +643,13 @@ mod tests {
     fn cold_roots_round_trip_through_their_head_bytes() {
         let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         let fork = ForkRoot {
-            parent: Uuid::from_u128(2), at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(6), cut: ForkCut::Head,
+            parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY,
         };
         let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
-        assert_eq!((ColdRoot::Fork(fork).through(), ColdRoot::Fork(fork).last_masking()), (Lsn(7), Lsn(6)),
-            "a fork child's log continues from the parent root its basis names");
         for cold in [ColdRoot::Empty { window: DAY }, root, ColdRoot::Fork(fork), as_of, loss] {
-            let image = ColdImage::of(&cold).unwrap();
-            assert_eq!(image.decode().unwrap(), cold);
-            assert_eq!(image.depth().unwrap(), cold.depth());
+            assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
 
@@ -670,7 +666,7 @@ mod tests {
     fn a_head_parks_on_the_chain_and_leaves_its_caller_names() {
         let rooted = ColdImage::of(&ColdRoot::Root(RootRef {
             root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0,
-        })).unwrap();
+        }), RootBasis::Empty).unwrap();
         assert!(matches!(rooted.next([6; 32], vec![[7; 32]]), Next::Cold { chain: [6, ..], through: Lsn(10), leaves, .. }
             if leaves == vec![[7; 32]]));
     }
@@ -743,7 +739,7 @@ mod tests {
     fn a_birth_root_stays_until_a_root_of_the_childs_own_is_at_or_below_its_floor() {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
-            parent: Uuid::from_u128(1), at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(0), cut: ForkCut::Head,
+            parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::Head,
             depth: 1, window: DAY,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
@@ -757,7 +753,7 @@ mod tests {
     fn a_loss_successors_birth_root_retires_like_any_birth_root() {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
-            parent: Uuid::from_u128(1), at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(0), cut: ForkCut::DeclaredLoss,
+            parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss,
             depth: 1, window: DAY,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
@@ -803,7 +799,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
             let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
-            put_root(store.as_ref(), db, 1, &root).await.unwrap();
+            put_object(store.as_ref(), db, 1, &ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap()).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
     }

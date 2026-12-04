@@ -413,6 +413,29 @@ impl Snapshot {
         self.visible.require_virgin_adoption(write)
     }
 
+    /// This snapshot with `write`, a committed transaction's, applied to its durable live index, where a flush cut
+    /// finds and freezes it; [`Self::with_staged`] only layers a decided write over the durable head.
+    pub fn with_applied(&self, write: &StagedWrite) -> Result<Self> {
+        let mut next = self.clone();
+        next.mutate_visible(|visible| {
+            if !visible.layered.is_empty() {
+                return Err(Anomaly::incorrect("rtdb.index/overlay-order", "A committed write applies under no staged overlay"));
+            }
+            if write.predecessor() != visible.basis {
+                return Err(Anomaly::incorrect("rtdb.index/overlay-order", "A committed write does not follow the snapshot basis"));
+            }
+            visible.require_virgin_adoption(write)?;
+            visible.durable = Arc::new(visible.durable.apply(write)?);
+            if write.registers_tables(&visible.table_catalog) {
+                visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
+            }
+            visible.basis = Some(write.tx_key());
+            visible.system_time_cap = Some(write.tx_key().system_time);
+            Ok(())
+        })?;
+        Ok(next)
+    }
+
     pub fn with_staged(&self, staged: &[Arc<StagedWrite>]) -> Result<Self> {
         let mut next = self.clone();
         if staged.is_empty() { return Ok(next); }

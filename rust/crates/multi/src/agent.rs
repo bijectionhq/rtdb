@@ -438,11 +438,15 @@ impl Agent {
         };
         // The wake checked the parked head before its CAS (`CellLifecycle::head`); check the value it opens from again.
         checked(log.as_ref(), DbId(db.0), &previous)?;
-        // The woken segment continues the parked end and chain the certificate admits: Logkeeper's seal from `Cold`
-        // names it as `Predecessor::Root{through, chain}`. Storage checks the root object's own chain against it.
+        // The woken segment continues the parked end and chain: Logkeeper's seal from `Cold` names it by the head's
+        // basis, `Empty` from an empty birth, the checkpoint itself, or the root for a fork, re-root or loss.
         if let Head::Cold { through, chain, .. } = &previous
-            && !matches!(&segment.genesis.predecessor, Predecessor::Root { through: from, chain: continued, .. }
-                if from == through && continued == chain)
+            && !match &segment.genesis.predecessor {
+                Predecessor::Empty => through.0 == 0,
+                Predecessor::Checkpoint(checkpoint) => checkpoint.through == *through && checkpoint.chain == *chain,
+                Predecessor::Root { through: from, chain: continued, .. } => from == through && continued == chain,
+                Predecessor::Segment { .. } => false,
+            }
         {
             return Err(Anomaly::fault("rtdb/root-mismatch", "The woken segment does not continue the parked head's end and chain"));
         }

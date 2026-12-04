@@ -75,7 +75,7 @@ impl HeadState {
     /// applies go to a new segment.
     pub fn seal_live(&self) -> Self {
         let live = Arc::new(self.live().seal());
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.catalog.table_catalog()), live, self.snapshot.lineage_keys().clone())
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.snapshot.shared_table_catalog()), live, self.snapshot.lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
         Self { snapshot, ..self.clone() }
     }

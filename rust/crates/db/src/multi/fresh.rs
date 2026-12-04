@@ -222,7 +222,7 @@ mod tests {
     async fn awake(log: &MemoryLog) -> (SegmentRef, HeadVersion) {
         let handle = log.as_writer(KEY);
         let born = handle.create(db(), Bytes::from_static(b"empty")).await.unwrap();
-        let won = handle.seal(db(), born.version, Next::Hot { writer: KEY }).await.unwrap();
+        let won = handle.seal(db(), born.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
         (won.head.segment().expect("a wake installs a Hot head"), won.version)
     }
 
@@ -283,14 +283,24 @@ mod tests {
             self.inner.adopt(db, root, through, chain, basis, last_masking, after)
         }
         fn verifier(&self) -> &dyn rtdb_stream_log::log::IdentityVerifier { self.inner.verifier() }
-        fn seal_floor(&self, db: DbId) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<()>> { self.inner.seal_floor(db) }
+        fn db_ref(&self, db: DbId) -> rtdb_stream_log::log::DbRef { self.inner.db_ref(db) }
+        fn set_root_fetch(&self, roots: Arc<dyn rtdb_stream_log::log::RootFetch>) { self.inner.set_root_fetch(roots) }
+        fn witness(&self, nonce: [u8; 32]) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Witnessed>> {
+            self.inner.witness(nonce)
+        }
+        fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: rtdb_stream_log::log::Digest32, last_masking: Lsn)
+            -> rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Checkpoint>
+        {
+            self.inner.checkpoint(segment, through, root, last_masking)
+        }
         fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>> {
             self.inner.seal(db, expected, next)
         }
-        fn reseal(&self, db: DbId) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>> { self.inner.reseal(db) }
+        fn reseal(&self, db: DbId, checkpoint: Option<rtdb_stream_log::log::Checkpoint>) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>> {
+            self.inner.reseal(db, checkpoint)
+        }
         fn limits(&self) -> Option<rtdb_stream_log::log::LogLimits> { self.inner.limits() }
         fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
-        fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> { self.inner.oldest_epoch_held(segment) }
         fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Appended>> {
             self.inner.append(segment, at, records)
         }
@@ -305,8 +315,9 @@ mod tests {
             self.inner.read(segment, from, max)
         }
         fn fence<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::FenceCertificate>> { self.inner.fence(segment) }
-        fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<()>> { self.inner.trim(segment, through) }
-        fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<()>> { self.inner.drop_segment(segment) }
+        fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a rtdb_stream_log::log::Checkpoint) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<()>> {
+            self.inner.drop_segment(segment, coverage)
+        }
     }
 
     fn gated(log: &MemoryLog) -> Arc<Gated> {

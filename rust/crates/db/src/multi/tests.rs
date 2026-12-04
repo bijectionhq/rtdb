@@ -30,25 +30,6 @@ impl crate::WitnessSource for Witnesses {
     }
 }
 
-/// The log's epoch keys over the cell's key home, on the cell's clock, recording each day a key was asked for.
-struct AskedLogKeys {
-    keys: crate::KeyHomeLogKeys,
-    asked: std::sync::Mutex<std::collections::BTreeSet<u32>>,
-}
-
-impl AskedLogKeys {
-    fn take_asked(&self) -> std::collections::BTreeSet<u32> { std::mem::take(&mut self.asked.lock().unwrap()) }
-}
-
-impl crate::LogKeys for AskedLogKeys {
-    fn current(&self) -> Result<crate::EpochName> { self.keys.current() }
-
-    fn key<'a>(&'a self, epoch: &'a crate::EpochName) -> futures::future::BoxFuture<'a, Result<keyhome::Key32>> {
-        self.asked.lock().unwrap().insert(epoch.day);
-        self.keys.key(epoch)
-    }
-}
-
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 struct Cell {
     time_witnesses: Arc<Witnesses>,
@@ -57,10 +38,6 @@ struct Cell {
     time: Arc<AtomicI64>,
     keyrings: Arc<UnitKeyrings>,
     storage: DomainStorage,
-    /// The keepers' epoch keys in the cell's key home `memory`, which the log seals records under for pool
-    /// `memory` on the cell's day.
-    epochs: Arc<keyhome::KeyHomeEpochKeys>,
-    db_log_keys: Arc<AskedLogKeys>,
 }
 
 impl Cell {
@@ -97,16 +74,6 @@ impl Cell {
         let clock = Arc::clone(&time);
         let time_witnesses = Arc::new(Witnesses::default());
         let memory = rtdb_types::MemoryBudget::new(64 << 20);
-        let home = futures::executor::block_on(keyhome::KeyHome::open("memory",
-            Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary"))))
-            .expect("a key home in memory opens");
-        let epochs = Arc::new(keyhome::KeyHomeEpochKeys::new(Arc::new(home), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([3; 32])))));
-        let day_clock = Arc::clone(&time);
-        let db_log_keys = Arc::new(AskedLogKeys {
-            keys: crate::KeyHomeLogKeys::new(Arc::clone(&epochs), "memory".into(), "memory".into(),
-                Arc::new(move || Timestamp(day_clock.load(Ordering::SeqCst)))),
-            asked: Default::default(),
-        });
         let options = DomainOptions {
             drift_micros: 5,
             limits,
@@ -121,7 +88,6 @@ impl Cell {
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,
-            db_log_keys: db_log_keys.clone(),
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
@@ -133,7 +99,7 @@ impl Cell {
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
-        Self { time_witnesses, logs, store, time, keyrings, storage, epochs, db_log_keys }
+        Self { time_witnesses, logs, store, time, keyrings, storage }
     }
 
     /// Creates `db_id` born `Cold` on the empty root.
@@ -2728,6 +2694,38 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
     assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_index::catalog::Decision::Applied), "{again:?}");
 }
 
+#[tokio::test]
+async fn a_derived_job_reads_its_roots_definitions_through_the_read_law() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "defined")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+
+    let root = writer.job_root().expect("a published root");
+    let value = cell.storage.root_partition(DATABASE, root, None).await.unwrap().expect("the root is held");
+    value.head().expect("a job's partition has its root installed");
+    value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
+}
+
+#[tokio::test]
+#[ignore = "erasure lane: an Op::Erase transact answers rtdb/erasure-pending, so no erase-ledger entry exists to read under"]
+async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.transact(&erase(2, 1)).await.unwrap();
+    writer.transact(&put(3, 2, "kept")).await.unwrap();
+    writer.flush().await.unwrap();
+
+    let root = writer.job_root().expect("a published root");
+    let value = cell.storage.root_partition(DATABASE, root, None).await.unwrap().expect("the root is held");
+    let head = value.head().expect("a job's partition has its root installed");
+    assert!(head.snapshot.lineage_erasures().subjects() > 0, "the job reads under the erase its ledger holds");
+    value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
+}
+
 const SUBJECT: &str = "x-erasure-subject-5f1c9a0e";
 const SUBJECT_VALUE: &str = "x-erasure-value-b7e2049d";
 
@@ -2804,7 +2802,7 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
 
     let cell = Cell::new();
     let fork = ForkRoot {
-        parent: DATABASE, at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(0), cut: ForkCut::Head, depth: 1,
+        parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1,
         window: crate::DEFAULT_HISTORY_WINDOW,
     };
     let ordinary = ColdRoot::Fork(fork);
@@ -3456,23 +3454,6 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
     let keys = crate::EraseRows { selector: crate::EraseSelector::Keys(vec![b"s".to_vec()]), ..adapter_erase(9, IssuerAndDescendants) };
     let other = writer.erase_rows(keys).await.unwrap_err();
     assert_eq!(other.code, "rtdb/idempotency-key", "keys under the predicate's key");
-}
-
-#[tokio::test]
-async fn the_writer_trims_once_its_oldest_held_epoch_falls_before_today() {
-    let day = rtdb_stream_log::log::DAY_MICROS;
-    let cell = Cell::new();
-    cell.at(3 * day - 1_000_000);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "before midnight")).await.unwrap();
-    assert_eq!(writer.stream.oldest_epoch_held(), Some(2));
-
-    cell.at(3 * day + 1_000_000);
-    writer.flush().await.unwrap();
-    assert!(writer.stream.oldest_epoch_held().is_none_or(|held| held >= 3),
-        "two seconds after midnight, far inside the fixed cadence, the writer has trimmed every record of the old day");
-    assert_eq!(visible_docs(&writer).await, 1, "what it trimmed is in its roots");
 }
 
 #[tokio::test]

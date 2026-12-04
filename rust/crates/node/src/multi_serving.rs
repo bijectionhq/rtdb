@@ -1268,7 +1268,8 @@ fn interrupted() -> Anomaly {
 impl MultiServing {
     /// Refuses unless this node's state covers every commit now: a writer whose segment a successor fenced, or a
     /// reader that cannot reach the register's committed target, answers `NOT_HELD` rather than serve a stale state.
-    pub async fn confirm_linearizable(&self) -> Result<()> {
+    /// Answers the cut the fresh round answered at.
+    pub async fn confirm_linearizable(&self) -> Result<rtdb_db::FreshCut> {
         self.writes.confirm_read().await.map_err(not_held)
     }
 

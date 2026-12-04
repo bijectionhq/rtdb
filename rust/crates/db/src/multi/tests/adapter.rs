@@ -129,7 +129,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert!(writer.transact(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
 
     let claimed = cell.logs.handle(2)
-        .seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(2) }).await
+        .seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(2), checkpoint: None }).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.version, HeadVersion(handed.version + 1));
     assert!(writer.handed_off(), "a successor's claim elsewhere leaves this residence handed off");
@@ -143,7 +143,7 @@ async fn a_writer_woken_again_on_a_handed_off_residence_is_no_longer_handed_off(
     let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
 
     let log: Arc<dyn Log> = Arc::new(cell.logs.handle(1));
-    let sealed = log.seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(1) }).await.unwrap();
+    let sealed = log.seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(1), checkpoint: None }).await.unwrap();
     let won = Won::failover(log, cell.store.as_ref(), DbId(DATABASE), sealed).await.unwrap();
     writer.open_writer(won).await.unwrap();
     assert!(!writer.handed_off());

@@ -144,7 +144,7 @@ impl DomainStorage {
     }
 
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
-    async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[rtdb_types::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
+    pub(crate) async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[rtdb_types::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let erased = self.chain_erasures_now(db_id, &catalog).await?;
         partition_of(&catalog, root.through, tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
