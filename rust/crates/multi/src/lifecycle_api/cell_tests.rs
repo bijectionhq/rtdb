@@ -8,12 +8,14 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use bytes::Bytes;
 use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
-use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope};
+use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
+use rtdb_db::CredentialRef;
 use rtdb_directory::{Cell, Db, LossRecord, LossStage, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, Tier, now_ms};
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{Head, Log, WriterKey};
 
-use rtdb_cell::testing::{self, FakeStorage, Node, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
+use rtdb_cell::seam::SourceDeclaration;
+use rtdb_cell::testing::{self, BoundSource, FakeStorage, Node, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
 use rtdb_cell::edge::Control;
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
@@ -81,7 +83,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -93,10 +95,16 @@ impl Acts for Scripted {
 fn options() -> LifecycleOptions { LifecycleOptions { pool: Some(pool("p")), tier: Tier::Standard, ..Default::default() } }
 
 fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
+    let (api, local, _) = local_with_storage(registers);
+    (api, local)
+}
+
+/// [`local`], with the storage double its node writes through.
+fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
     let log: Arc<dyn Log> = Arc::new(MemoryLog::default().as_writer(key(1)));
     let local = Arc::new(Local { node: node(registers, &storage, vec![(pool("p"), log)], "x", key(1)), fail_after_acting: AtomicUsize::new(0), seal_fault: AtomicU8::new(SealFault::None as u8) });
-    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options()), local)
+    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options()), local, storage)
 }
 
 fn retry_key(n: u8) -> Bytes { Bytes::from(vec![n; 16]) }
@@ -162,14 +170,72 @@ async fn a_retried_key_answers_the_same_outcome_and_makes_nothing_more() {
     assert_eq!(api.bind("alice").create(create("orders", 1)).await, Ok(first), "bob's refusal did not touch alice's record");
 }
 
+const PG_SOURCE: &str = "xtdb.postgres.proto.PostgresSourceConfig";
+
+fn spec(kind: &str) -> proto::SourceSpec {
+    proto::SourceSpec { kind: kind.into(), settings: Bytes::from_static(b"settings"), credential: "orders-pg".into() }
+}
+
+fn declared(kind: &str) -> SourceDeclaration {
+    SourceDeclaration { kind: kind.into(), settings: b"settings".to_vec(), credential: CredentialRef::new("orders-pg").unwrap() }
+}
+
 #[tokio::test]
-async fn a_create_that_names_a_source_is_refused_and_creates_nothing() {
+async fn a_create_that_names_a_source_is_born_bound_to_it_before_its_name_binds() {
     let registers = registers();
-    let (api, _) = local(&registers);
-    let mut request = create("orders", 1);
-    request.source = Some(proto::SourceSpec { kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: Bytes::new(), credential: "pg".into() });
-    assert_eq!(api.bind("alice").create(request).await, Err(Reason::Unsupported(rtdb_adapter::proto::refusal::Unsupported { feature: "create.source".into() })));
+    let (api, _, storage) = local_with_storage(&registers);
+    let request = proto::CreateRequest { source: Some(spec(PG_SOURCE)), ..create("orders", 1) };
+    let orders = db_of(&api.bind("alice").create(request.clone()).await.expect("create").database_id);
+    assert_eq!(storage.sources_bound.lock().get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: None }));
+    assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
+    let again = api.bind("alice").create(request).await.expect("a retry answers the recorded create");
+    assert_eq!(db_of(&again.database_id), orders);
+}
+
+#[tokio::test]
+async fn a_create_whose_source_its_writer_refuses_creates_nothing() {
+    let registers = registers();
+    let (api, _, storage) = local_with_storage(&registers);
+    let request = proto::CreateRequest { source: Some(spec(UNREGISTERED_SOURCE_KIND)), ..create("orders", 1) };
+    assert_eq!(api.bind("alice").create(request).await, Err(Reason::Unsupported(Unsupported { feature: "rtdb/source-kind".into() })));
+    assert!(registers.name(&pool("p"), "orders").await.unwrap().is_none(), "no name binds the refused create's database");
+    assert!(storage.sources_bound.lock().is_empty());
     api.bind("alice").create(create("orders", 2)).await.expect("the name is still free");
+}
+
+#[tokio::test]
+async fn bind_source_and_unbind_source_reach_the_databases_writer() {
+    let registers = registers();
+    let (api, _, storage) = local_with_storage(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.expect("create");
+    let orders = db_of(&created.database_id);
+    let cursor = proto::SourceCursor { position: Some(proto::source_cursor::Position::PgStream(proto::source_cursor::PgStream { lsn: 7 })) };
+    let bind = proto::BindSourceRequest {
+        database_id: created.database_id.clone(), retry_key: retry_key(2), source: Some(spec(PG_SOURCE)), cursor: Some(cursor),
+    };
+    let bound = backend.bind_source(bind.clone()).await.expect("bind");
+    assert_eq!(bound.database_id, created.database_id);
+    let at = rtdb_db::SourceCursor::Pg(rtdb_db::PgPosition::Stream { lsn: 7 });
+    assert_eq!(storage.sources_bound.lock().get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: Some(at) }));
+    assert_eq!(backend.bind_source(bind).await, Ok(bound), "a retried bind answers its recorded outcome");
+
+    let unbind = proto::UnbindSourceRequest { database_id: created.database_id.clone(), retry_key: retry_key(3) };
+    let unbound = backend.unbind_source(unbind.clone()).await.expect("unbind");
+    assert_eq!(unbound.database_id, created.database_id);
+    assert!(storage.sources_bound.lock().get(&orders).is_none());
+    assert_eq!(backend.unbind_source(unbind).await, Ok(unbound), "a retried unbind answers its recorded outcome");
+}
+
+#[tokio::test]
+async fn a_node_of_another_pool_may_not_bind_a_databases_source() {
+    let registers = registers();
+    let (api, _, storage) = local_with_storage(&registers);
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    let bind = proto::BindSourceRequest { database_id: created.database_id, retry_key: retry_key(2), source: Some(spec(PG_SOURCE)), cursor: None };
+    let refused = api.bind_for(Caller::Pool(pool("q")), "alice").bind_source(bind).await;
+    assert_eq!(refused, Err(Reason::Forbidden(Empty {})));
+    assert!(storage.sources_bound.lock().is_empty());
 }
 
 #[tokio::test]

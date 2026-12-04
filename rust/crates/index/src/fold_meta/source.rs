@@ -101,8 +101,8 @@ pub struct Reinstated {
     pub erases: Vec<EraseRef>,
 }
 
-/// A reference to a credential wrapped in the key home under the database's lineage. It names the secret and never
-/// holds it, so a fold, a checkpoint or a fork child carries no secret.
+/// A reference to a credential kept in the storage domain's key home. It names the secret and never holds it, so a
+/// fold, a checkpoint or a fork child carries no secret.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CredentialRef(String);
 

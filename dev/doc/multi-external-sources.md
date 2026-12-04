@@ -57,8 +57,10 @@ A binding's settings name no node remote, and settings that do are refused.
 
 The binding is declared through the lifecycle API at create, as the create request's optional `SourceSpec`.
 Rebind, rebind at an explicit cursor, and unbind are lifecycle API commands too, never client SQL; the owning writer turns each into its own `BindSource` or `UnbindSource`.
-`rtdb.adapter.v1.proto` defines `SourceSpec`, `bind_source` and `unbind_source` ahead of service: until the control plane routes them to the writer, a create naming a source is refused `Unsupported{create.source}`, and the two commands fail `UNIMPLEMENTED`.
-The writer half is built: `MultiServing::bind_source` and `unbind_source`.
+The control plane serves `bind_source` and `unbind_source` as it serves a history-window change: it resolves the database id, sends the command as an act to a node of the pool, which follows `Redirect` to the writer and wakes a parked database, and the writer runs `MultiServing::bind_source` or `unbind_source`.
+The writer's key for the command is derived from the request's retry record, so two principals' retry keys never meet in its receipts, and a retried request answers from the writer's receipt as well as the control plane's record.
+A create's `SourceSpec` rides its create act with the database's planned id.
+The node makes the unbound head, wakes the new database's writer, has it bind the source under the planned id and parks it again, and only then binds the name, so a create exists parked and bound or not at all: a refused binding parks the head all the same, and a parked head no name binds is one its `unbound` timer ends.
 A `BindSource` on a database that already runs a source replaces the binding.
 `UnbindSource` stops the source; a later binding starts afresh.
 Either way the cursor the replaced binding reached joins `source_replay_below`.

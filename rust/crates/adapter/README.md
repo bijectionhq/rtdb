@@ -14,7 +14,7 @@ Counters occupy a separate signed i64 column.
 | `hold` | VersionHold and its renewal operations | 1 to create, then 0 renewals |
 | `handoff` | FenceWriter, ClaimWriter, HandoffWriter, and ReadWriterHandoff | 1 per handoff, including the adopted cut |
 | `erase` | Erase as a submit mutation | 1 per erase |
-| `create`, `drop`, `fork`, `restore` | none | 1 per lifecycle action |
+| `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source` | none | 1 per lifecycle action |
 
 Every request names its database by its 16-byte database id; the server never infers it from the connection's name or SNI.
 A request built for a database that reaches a name now bound to another is refused `Gone{REBOUND}`, rescoped to the database the name now names.
@@ -70,9 +70,12 @@ A predicate that names no row of a database with a fork child still records an e
 If the range scan exceeds the 64 MiB read budget, it returns `Overloaded{UnpublishedBytes}`.
 The engine rejects reuse of a retry key with a different table or selector.
 
-The lifecycle actions `create`, `drop`, `fork` and `restore` are each idempotent under a retry key, and are served by the control plane rather than a database route.
+The lifecycle actions `create`, `drop`, `fork`, `restore`, `bind_source` and `unbind_source` are each idempotent under a retry key, and are served by the control plane rather than a database route.
 A create, fork or kept restore whose name another database holds or is moving refuses `NameTaken` with the name; `Forbidden` is kept for authorization.
 `create` makes a parked database with its history window, `fork` makes a child at a cut, and `restore` goes back in place, keeping the undone head as a fork when `keep_undone` names one.
+A create's `SourceSpec` is bound by the new database's writer before its name binds, so the create exists bound to its source or not at all.
+`bind_source` binds the database's external source, at an explicit cursor or from upstream's start, replacing the one it runs, and `unbind_source` stops it; both run on the database's writer, waking it.
+A `SourceSpec` names its credential in the storage domain's key home and never carries a secret.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.
 

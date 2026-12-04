@@ -1,5 +1,5 @@
-//! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `restore`) on the control process, as
-//! `rtdb_adapter::LifecycleBackend`.
+//! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source`) on
+//! the control process, as `rtdb_adapter::LifecycleBackend`.
 //!
 //! **Where it runs.** The control process ([`LifecycleApi`], answering `peer::Request::Lifecycle`). It alone may write
 //! `route/`, `named/` and `retry/` (IAM), and it already routes every lifecycle act to a ranked node of the database's
@@ -16,6 +16,15 @@
 //! | drop | resolve the id | `Drop` | `Dropped` |
 //! | fork | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, cut at}` with the cut's system time, after `named/<child>` |
 //! | restore | resolve the id; with `keep_undone`, route it | `Restore{keep_as, kept}` | `RestoreDone{marker?, kept}`, after `named/<kept>` |
+//! | bind_source | resolve the id | `BindSource{retry_key, source, cursor?}` on the writer | `SourceBound{bound_at}` |
+//! | unbind_source | resolve the id | `UnbindSource{retry_key}` on the writer | `SourceUnbound` |
+//!
+//! A create's `SourceSpec` rides its `Create` act: the new database's writer binds it before the name binds, so the
+//! create exists bound or not at all ([`CellLifecycle::create_as`](rtdb_cell::lifecycle::CellLifecycle::create_as)).
+//! A source command reaches the writer as an act, as a history-window change does, waking a parked database; the
+//! writer appends its own `BindSource` or `UnbindSource` under a key derived from the request's retry record, so a
+//! retried request answers from the writer's receipt as well as from its own record. A `SourceSpec` names its
+//! credential in the key home and carries no secret.
 //!
 //! `named/<cell>/<db>` is a reverse index of `name/`: a hint, never authority. It is written only once
 //! `name/<pool>/<name>` binds the database, and every reader confirms it by following the route to the pool and
@@ -66,6 +75,7 @@ use rtdb_cell::edge::Control;
 use rtdb_cell::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window};
 use rtdb_cell::lifecycle::millis;
 use rtdb_cell::seam::Fut;
+use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, LossStep};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
@@ -159,6 +169,8 @@ pub enum Request {
     Drop(proto::DropRequest),
     Fork(proto::ForkRequest),
     Restore(proto::RestoreRequest),
+    BindSource(proto::BindSourceRequest),
+    UnbindSource(proto::UnbindSourceRequest),
 }
 
 /// What a lifecycle request did.
@@ -168,6 +180,8 @@ pub enum Done {
     Dropped(proto::Dropped),
     Forked(proto::Forked),
     Restored(proto::RestoreDone),
+    SourceBound(proto::SourceBound),
+    SourceUnbound(proto::SourceUnbound),
 }
 
 impl Request {
@@ -177,6 +191,8 @@ impl Request {
             Self::Drop(_) => Verb::Drop,
             Self::Fork(_) => Verb::Fork,
             Self::Restore(_) => Verb::Restore,
+            Self::BindSource(_) => Verb::BindSource,
+            Self::UnbindSource(_) => Verb::UnbindSource,
         }
     }
 
@@ -187,7 +203,7 @@ impl Request {
                 Ok(mode) => Ok(mode == proto::LifecycleMode::ReplayOnly),
                 Err(_) => Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
             },
-            Self::Create(_) | Self::Drop(_) | Self::Restore(_) => Ok(false),
+            Self::Create(_) | Self::Drop(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) => Ok(false),
         }
     }
 
@@ -197,6 +213,8 @@ impl Request {
             Self::Drop(request) => &request.retry_key,
             Self::Fork(request) => &request.retry_key,
             Self::Restore(request) => &request.retry_key,
+            Self::BindSource(request) => &request.retry_key,
+            Self::UnbindSource(request) => &request.retry_key,
         }
     }
 
@@ -206,6 +224,8 @@ impl Request {
             Self::Drop(request) => request.encode_to_vec(),
             Self::Fork(request) => request.encode_to_vec(),
             Self::Restore(request) => request.encode_to_vec(),
+            Self::BindSource(request) => request.encode_to_vec(),
+            Self::UnbindSource(request) => request.encode_to_vec(),
         }
     }
 
@@ -216,6 +236,8 @@ impl Request {
             Verb::Drop => Self::Drop(proto::DropRequest::decode(bytes).map_err(invalid)?),
             Verb::Fork => Self::Fork(proto::ForkRequest::decode(bytes).map_err(invalid)?),
             Verb::Restore => Self::Restore(proto::RestoreRequest::decode(bytes).map_err(invalid)?),
+            Verb::BindSource => Self::BindSource(proto::BindSourceRequest::decode(bytes).map_err(invalid)?),
+            Verb::UnbindSource => Self::UnbindSource(proto::UnbindSourceRequest::decode(bytes).map_err(invalid)?),
         })
     }
 
@@ -230,6 +252,8 @@ impl Request {
                 request.mode = proto::LifecycleMode::Order.into();
             }
             Self::Restore(request) => request.retry_key = Bytes::new(),
+            Self::BindSource(request) => request.retry_key = Bytes::new(),
+            Self::UnbindSource(request) => request.retry_key = Bytes::new(),
         }
         let mut hash = Sha256::new();
         hash.update(b"rtdb.multi.lifecycle-request.v1");
@@ -242,7 +266,7 @@ impl Request {
     fn plans(&self) -> bool {
         match self {
             Self::Create(_) | Self::Fork(_) => true,
-            Self::Drop(_) => false,
+            Self::Drop(_) | Self::BindSource(_) | Self::UnbindSource(_) => false,
             Self::Restore(request) => request.keep_undone.is_some(),
         }
     }
@@ -280,6 +304,20 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
                 Err(reason) => proto::restore_reply::Outcome::Refusal(refusal(reason)),
             }),
         }.encode_to_vec(),
+        Verb::BindSource => proto::BindSourceReply {
+            outcome: Some(match reply {
+                Ok(Done::SourceBound(bound)) => proto::bind_source_reply::Outcome::Bound(bound.clone()),
+                Ok(_) => proto::bind_source_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::bind_source_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        Verb::UnbindSource => proto::UnbindSourceReply {
+            outcome: Some(match reply {
+                Ok(Done::SourceUnbound(unbound)) => proto::unbind_source_reply::Outcome::Unbound(unbound.clone()),
+                Ok(_) => proto::unbind_source_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::unbind_source_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
     }
 }
 
@@ -302,6 +340,14 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         Verb::Restore => match proto::RestoreReply::decode(bytes).ok()?.outcome? {
             proto::restore_reply::Outcome::Restored(done) => Ok(Done::Restored(done)),
             proto::restore_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::BindSource => match proto::BindSourceReply::decode(bytes).ok()?.outcome? {
+            proto::bind_source_reply::Outcome::Bound(bound) => Ok(Done::SourceBound(bound)),
+            proto::bind_source_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::UnbindSource => match proto::UnbindSourceReply::decode(bytes).ok()?.outcome? {
+            proto::unbind_source_reply::Outcome::Unbound(unbound) => Ok(Done::SourceUnbound(unbound)),
+            proto::unbind_source_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
     })
 }
@@ -360,14 +406,14 @@ impl LifecycleApi {
             Ok(Begun::Drive { record, again }) => (record, again),
             Err(error) => return Err(refusal(&error)),
         };
-        let mut driven = self.drive(caller, &request, record.value.planned, again).await;
+        let mut driven = self.drive(caller, &id, &request, record.value.planned, again).await;
         // The earlier attempt's planned head was ended by its timer before its name bound: it made nothing, so plan
         // another database and drive once more.
         if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
             driven = match self.replan(&id, &record).await {
                 Ok(replanned) => {
                     record = replanned;
-                    self.drive(caller, &request, record.value.planned, false).await
+                    self.drive(caller, &id, &request, record.value.planned, false).await
                 }
                 Err(error) => Err(error),
             };
@@ -455,19 +501,19 @@ impl LifecycleApi {
     }
 
     /// Drives one request with its planned database. `again` when an earlier attempt may have acted.
-    async fn drive(&self, caller: &Caller, request: &Request, planned: Option<Db>, again: bool) -> Result<Reply<Done>> {
+    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Db>, again: bool) -> Result<Reply<Done>> {
         match request {
             Request::Create(request) => self.create(caller, request, planned).await,
             Request::Drop(request) => self.drop_database(caller, request, again).await,
             Request::Fork(request) => self.fork(caller, request, planned).await,
             Request::Restore(request) => self.restore(caller, request, planned).await,
+            Request::BindSource(request) => self.bind_source(caller, id, request).await,
+            Request::UnbindSource(request) => self.unbind_source(caller, id, request).await,
         }
     }
 
     async fn create(&self, caller: &Caller, request: &proto::CreateRequest, planned: Option<Db>) -> Result<Reply<Done>> {
-        if request.source.is_some() {
-            return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.source".into() })));
-        }
+        let source = request.source.as_ref().map(declaration).transpose()?;
         let Some(pool) = caller.create_pool(&self.options) else {
             return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.pool".into() })));
         };
@@ -476,7 +522,7 @@ impl LifecycleApi {
         if let Some(secs) = window_secs { check_window(self.options.tier, Duration::from_secs(secs))?; }
         let db = planned.ok_or_else(unplanned)?;
         self.control.route_new(&request.name, &pool, self.options.tier).await?;
-        let act = Act::Create { name: request.name.clone(), window_secs, db: Some(db) };
+        let act = Act::Create { name: request.name.clone(), window_secs, db: Some(db), source };
         let acted = self.acts.act(&pool, None, &act).await?;
         Ok(match self.answer(&pool, &request.name, None, &acted).await? {
             Ok(Some(created)) => {
@@ -571,6 +617,38 @@ impl LifecycleApi {
                     kept_database_id: acted.kept.map(wire),
                 }))
             }
+            Err(reason) => Err(reason),
+        })
+    }
+
+    async fn bind_source(&self, caller: &Caller, id: &RetryId, request: &proto::BindSourceRequest) -> Result<Reply<Done>> {
+        let spec = request.source.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-spec", "A bind_source names its source"))?;
+        let source = declaration(spec)?;
+        let cursor = request.cursor.as_ref().map(source_cursor).transpose()?;
+        let resolved = match self.resolve(caller, &request.database_id).await? {
+            Ok(resolved) => resolved,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let act = Act::BindSource { name: resolved.name.clone(), retry_key: writer_key(id), source, cursor };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
+        Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
+            Ok(_) => match acted.bound_at {
+                Some(bound_at) => Ok(Done::SourceBound(proto::SourceBound { database_id: request.database_id.clone(), bound_at })),
+                None => Err(unavailable()),
+            },
+            Err(reason) => Err(reason),
+        })
+    }
+
+    async fn unbind_source(&self, caller: &Caller, id: &RetryId, request: &proto::UnbindSourceRequest) -> Result<Reply<Done>> {
+        let resolved = match self.resolve(caller, &request.database_id).await? {
+            Ok(resolved) => resolved,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let act = Act::UnbindSource { name: resolved.name.clone(), retry_key: writer_key(id) };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
+        Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
+            Ok(_) => Ok(Done::SourceUnbound(proto::SourceUnbound { database_id: request.database_id.clone() })),
             Err(reason) => Err(reason),
         })
     }
@@ -671,6 +749,20 @@ impl LifecycleBackend for ControlLifecycle {
             _ => Err(unavailable()),
         }
     }
+
+    async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
+        match self.api.serve(&self.caller, &self.principal, Request::BindSource(request)).await? {
+            Done::SourceBound(bound) => Ok(bound),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
+        match self.api.serve(&self.caller, &self.principal, Request::UnbindSource(request)).await? {
+            Done::SourceUnbound(unbound) => Ok(unbound),
+            _ => Err(unavailable()),
+        }
+    }
 }
 
 /// The node's end: a `LifecycleBackend` for one authenticated principal that forwards each request to the control
@@ -741,6 +833,14 @@ impl LifecycleBackend for BoundRelay {
 
     async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
         match self.call(Request::Restore(request)).await? { Done::Restored(done) => Ok(done), _ => Err(unavailable()) }
+    }
+
+    async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
+        match self.call(Request::BindSource(request)).await? { Done::SourceBound(bound) => Ok(bound), _ => Err(unavailable()) }
+    }
+
+    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
+        match self.call(Request::UnbindSource(request)).await? { Done::SourceUnbound(unbound) => Ok(unbound), _ => Err(unavailable()) }
     }
 }
 
@@ -927,6 +1027,29 @@ fn unplanned() -> Anomaly { Anomaly::fault("rtdb.multi/unplanned", "A create or 
 fn fresh() -> Db { Db(uuid::Uuid::new_v4()) }
 
 fn wire(db: Db) -> Bytes { Bytes::copy_from_slice(db.0.as_bytes()) }
+
+/// A `SourceSpec` as the writer folds it: the kind, its settings, and its credential's key-home name, never a secret.
+fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
+    if spec.kind.is_empty() {
+        return Err(Anomaly::incorrect("rtdb.multi/source-spec", "A source names its kind"));
+    }
+    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_db::CredentialRef::new(spec.credential.clone())? })
+}
+
+/// An explicit `SourceCursor` as the fold holds it.
+fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_db::SourceCursor> {
+    use proto::source_cursor::Position;
+    use rtdb_db::{PgPosition, SourceCursor};
+    Ok(match cursor.position.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names a position"))? {
+        Position::PgSnapshot(at) => SourceCursor::Pg(PgPosition::Snapshot { lsn: at.lsn, batch_seq: at.batch_seq }),
+        Position::PgStream(at) => SourceCursor::Pg(PgPosition::Stream { lsn: at.lsn }),
+        Position::Partitions(partitions) => SourceCursor::Partitions(partitions.next.iter().map(|(partition, next)| (*partition, *next)).collect()),
+    })
+}
+
+/// The key a source command's writer appends it under: the request's retry record's, so two principals' keys never
+/// meet in the writer's receipts.
+fn writer_key(id: &RetryId) -> Vec<u8> { format!("{}.{}", id.principal, id.key).into_bytes() }
 
 /// A window in whole seconds, as the act carries it.
 fn window_secs(micros: Option<u64>) -> Result<Option<u64>> {

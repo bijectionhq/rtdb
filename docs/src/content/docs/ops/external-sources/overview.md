@@ -23,6 +23,36 @@ An external source is set up when you [attach the secondary database](/about/dbs
 
 See each source's setup guide for the specifics.
 
+## Declaring a source on a Multi database
+
+On a Multi cell a database declares its source through the adapter's lifecycle API rather than an `ATTACH DATABASE` config, and the database's own writer ingests it.
+
+1. Store the source's credential in the key home of the cell's storage domain, under a name of your choosing:
+
+   ```sh
+   rtdb-multi source-credential --config node.yaml --name orders-pg --credential-file orders-pg.json
+   ```
+
+   Run it where the key home's write role is held.
+   The file holds the whole connection, secret included, as JSON.
+   For Postgres it is `{"hostname": "...", "port": 5432, "database": "...", "username": "...", "password": "..."}`.
+   For Kafka Connect it is `{"bootstrapServers": "...", "properties": {...}, "schemaRegistryUrl": "..."}`, where `properties` holds the client settings, SASL secrets included.
+   Running it again under the same name rotates the credential; a source reads the new one when it next connects.
+
+2. Declare the source with a `SourceSpec`: its kind (`xtdb.postgres.proto.PostgresSourceConfig` or `xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig`), its settings encoded as that kind's message, and the credential's name.
+   The settings name no remote: the connection is the credential's, and settings that name a remote are refused.
+   No request carries the secret.
+
+   - `create` with a `source` makes the database already bound to it, reading from upstream's start.
+     If the source is refused, for example because its kind is not registered, the create is refused and no database is made.
+   - `bind_source` binds an existing database's source, replacing the one it runs.
+     An explicit `cursor` starts it where a restore left it; without one it reads from upstream's start, a snapshot first.
+   - `unbind_source` stops it.
+     The rows it ingested stay, and releasing the upstream slot or consumer is yours.
+
+Each is idempotent under its retry key.
+A fork of the database inherits its binding but runs no source until it is bound itself, with its own slot or consumer.
+
 ## Ingest-only nodes
 
 External sources can also run on a dedicated ingest-only node — a node with no query surface, useful for scaling ingestion independently of the nodes serving queries.

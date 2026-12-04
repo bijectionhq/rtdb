@@ -122,6 +122,15 @@ pub struct MultiServing {
     quorum_head: view_cache::FreshViewCoalescer<rtdb_log::QuorumHead>,
 }
 
+/// A source command's receipt: refused when the writer refused the command.
+fn source_settled(receipt: &Receipt) -> Result<()> {
+    match &receipt.outcome {
+        Outcome::Then => Ok(()),
+        Outcome::Refused { error } => Err(error.clone()),
+        other => Err(Anomaly::fault("rtdb/source-command", format!("A source command settled {other:?}"))),
+    }
+}
+
 /// A writer's running source ingest: what stops it, and the port that remembers its last commit.
 struct RunningSource {
     cancellation: CancellationToken,
@@ -757,10 +766,11 @@ impl MultiServing {
     /// Binds the database's external source at `cursor`, or from upstream's start when `None`, and starts ingesting it;
     /// a database that already runs one is rebound, and a batch read under the old binding is refused. The binding's
     /// settings are checked by its kind before anything is folded, and a binding from upstream's start records the
-    /// high-water mark its kind reads, below which it reads a snapshot.
+    /// high-water mark its kind reads, below which it reads a snapshot. Answers the position of the record that bound
+    /// it; a repeat under `retry_key` answers from its receipt, and a refused command is the error.
     pub async fn bind_source(
         &self, kinds: &SourceFactories, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
-    ) -> Result<Receipt> {
+    ) -> Result<u64> {
         let kind = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
         kind.validate(&binding.settings)?;
         let snapshot_until = match cursor {
@@ -768,19 +778,17 @@ impl MultiServing {
             Some(_) => None,
         };
         let receipt = self.writes.bind_source(retry_key, SourceBinding { snapshot_until, ..binding }, cursor).await?;
-        if receipt.outcome == Outcome::Then {
-            self.run_source(kinds).await?;
-        }
-        Ok(receipt)
+        source_settled(&receipt)?;
+        self.run_source(kinds).await?;
+        Ok(receipt.basis.position())
     }
 
-    /// Stops the database's external source and its ingest.
-    pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<Receipt> {
+    /// Stops the database's external source and its ingest; a refused command is the error.
+    pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<()> {
         let receipt = self.writes.unbind_source(retry_key).await?;
-        if receipt.outcome == Outcome::Then {
-            self.stop_source();
-        }
-        Ok(receipt)
+        source_settled(&receipt)?;
+        self.stop_source();
+        Ok(())
     }
 
     fn stop_source(&self) {

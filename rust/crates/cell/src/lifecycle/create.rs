@@ -1,26 +1,35 @@
 use std::time::Duration;
 
 use rtdb_directory::{Db, DueKind};
-use rtdb_logkeeper::log::LogError;
+use rtdb_logkeeper::log::{LogError, Versioned};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::db_id;
+use crate::seam::SourceDeclaration;
 use crate::decide::{self, Outcome, Unbound, create_window, unended};
 use crate::timers::disposal_marker;
 
-use super::{CellLifecycle, log_error, unknown};
+use super::{CellLifecycle, log_error, not_writing, unknown};
 
 impl CellLifecycle {
     /// Create (born `Cold{empty}` keeping `window` from its first cut): `unbound` timer, then the head, then the name,
     /// then a re-read of the head. Storage refuses a window of zero or past 35 days before the head; the tier's cap is
     /// the caller's.
-    pub async fn create(&self, name: &str, window: Duration) -> Result<Outcome> { self.create_as(name, window, None).await }
+    pub async fn create(&self, name: &str, window: Duration) -> Result<Outcome> { self.create_as(name, window, None, None).await }
 
     /// [`CellLifecycle::create`] of the database `planned`, when the caller chose its id before acting (the adapter's
     /// lifecycle API records it under the request's retry key). A repeat with the same id finds the head and the name
     /// its earlier attempt made and finishes that attempt, rather than make another database. A planned head its
     /// `unbound` timer already ended refuses [`PLANNED_ENDED`]: that attempt made nothing, and a new id may be planned.
-    pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Db>) -> Result<Outcome> {
+    ///
+    /// With `source`, the new database's own writer binds it before the name binds, under the planned id as its retry
+    /// key, and parks it again, so it is born parked and bound: a create exists bound or not at all. A refused binding
+    /// leaves a parked head no name binds, which the `unbound` timer ends, as it ends a crashed creator's; a repeat binds
+    /// again under the same key and answers from its receipt.
+    pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Db>, source: Option<SourceDeclaration>) -> Result<Outcome> {
+        if source.is_some() && planned.is_none() {
+            return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
+        }
         rtdb_lineage::validate_deployment_name(name)?;
         let db = planned.unwrap_or_else(|| Db(uuid::Uuid::new_v4()));
         if planned.is_some() && let Some(done) = self.planned_done(name, db).await? { return Ok(done); }
@@ -28,7 +37,7 @@ impl CellLifecycle {
         let timer = self.timer(DueKind::Unbound, db, self.options.timing.bind);
         self.arm(&timer, Some(name)).await?;
         // Step 2: the decision. A fresh `DbId` cannot meet another database; a planned one meets only its own attempt.
-        let created = match self.head(db).await? {
+        let mut created = match self.head(db).await? {
             Some(existing) => unended(name, existing)?,
             None => {
                 let root = self.storage.empty_root(db, window).await?;
@@ -39,6 +48,7 @@ impl CellLifecycle {
                 }
             }
         };
+        if let Some(source) = source { created = self.bind_born_source(db, source).await?; }
         // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
         self.bind(name, db).await?;
         // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database.
@@ -48,6 +58,26 @@ impl CellLifecycle {
         }
         self.clear(&timer).await;
         Ok(Outcome::Created { db })
+    }
+
+    /// Binds `source` on the new database `db`, which no name binds yet, through its writer here, waking it, then parks
+    /// it whether or not the binding took, so the head is `Cold` for the `unbound` timer to end should the name never
+    /// bind it. Answers the parked head.
+    async fn bind_born_source(&self, db: Db, source: SourceDeclaration) -> Result<Versioned> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        if self.writer(db).is_none() {
+            match self.wake_locked(db, false).await? {
+                Outcome::Writing { .. } => {}
+                other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/create-source",
+                    format!("{db} did not wake here to bind its source ({other:?}); retry"))),
+            }
+        }
+        let writer = self.writer(db).ok_or_else(not_writing)?;
+        let bound = writer.bind_source(db.0.as_bytes().to_vec(), source, None).await;
+        let parked = self.park_locked(db).await;
+        bound?;
+        parked
     }
 
     /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
@@ -81,12 +111,12 @@ impl CellLifecycle {
     /// is written. The database is born keeping it from its first record ([`CellLifecycle::create`]): a create either
     /// exists with its window or does not exist.
     pub async fn create_windowed(&self, name: &str, window: Option<Duration>) -> Result<Outcome> {
-        self.create_windowed_as(name, window, None).await
+        self.create_windowed_as(name, window, None, None).await
     }
 
-    /// [`CellLifecycle::create_windowed`] of the database `planned` ([`CellLifecycle::create_as`]).
-    pub async fn create_windowed_as(&self, name: &str, window: Option<Duration>, planned: Option<Db>) -> Result<Outcome> {
+    /// [`CellLifecycle::create_windowed`] of the database `planned`, bound to `source` ([`CellLifecycle::create_as`]).
+    pub async fn create_windowed_as(&self, name: &str, window: Option<Duration>, planned: Option<Db>, source: Option<SourceDeclaration>) -> Result<Outcome> {
         let window = create_window(self.tier(name).await?, window)?;
-        self.create_as(name, window, planned).await
+        self.create_as(name, window, planned, source).await
     }
 }

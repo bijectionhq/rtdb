@@ -556,10 +556,9 @@ message CreateRequest {
   // The history window fixed at birth. Absent selects the default window.
   optional uint64 window_micros = 3;
   // The external source the database ingests from birth, read from
-  // upstream's start. Absent creates a database with no source.
-  //
-  // Defined ahead of service: until RTDB serves it, a create that names a
-  // source is refused Unsupported{create.source} and creates nothing.
+  // upstream's start. Absent creates a database with no source. The new
+  // database's writer binds it before the name binds it: a create whose
+  // source is refused creates nothing.
   SourceSpec source = 4;
 }
 
@@ -574,8 +573,9 @@ message SourceSpec {
   // The source's connection settings, encoded as kind's message. They hold no
   // secret.
   bytes settings = 2;
-  // The name of the source's credential, wrapped in the key home under the
-  // database's lineage.
+  // The name of the source's credential in the storage domain's key home,
+  // which holds the connection and its secret. The request never carries
+  // the secret.
   string credential = 3;
 }
 
@@ -756,9 +756,6 @@ message SealTerminalReply {
 // under the replaced binding is refused, and an erase recorded while either
 // ran keeps its rows erased when they are read again. Idempotent under its
 // retry key.
-//
-// Defined ahead of service: until RTDB serves this command, the exchange
-// fails with RPC status UNIMPLEMENTED and changes nothing.
 message BindSourceRequest {
   bytes database_id = 1;
   bytes retry_key = 2;
@@ -785,9 +782,6 @@ message BindSourceReply {
 // rows it ingested stay; a later binding starts afresh. Releasing the
 // upstream slot or consumer is the operator's. Idempotent under its retry
 // key.
-//
-// Defined ahead of service: until RTDB serves this command, the exchange
-// fails with RPC status UNIMPLEMENTED and changes nothing.
 message UnbindSourceRequest {
   bytes database_id = 1;
   bytes retry_key = 2;

@@ -394,6 +394,8 @@ impl rtdb_adapter::LifecycleBackend for BoundLifecycle {
     async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
     async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
     async fn restore(&self, _: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { unreachable!() }
+    async fn bind_source(&self, _: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { unreachable!() }
+    async fn unbind_source(&self, _: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { unreachable!() }
 }
 
 #[tokio::test]

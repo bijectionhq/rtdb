@@ -24,8 +24,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, SourceFactories, Won,
-    unknown_source_kind,
+    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, SourceBinding,
+    SourceCursor, SourceFactories, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
@@ -41,7 +41,7 @@ use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
 use rtdb_cell::decide::{Outcome, loss_undeclared};
 use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked, log_error};
-use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourcePoll, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourceDeclaration, SourcePoll, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
@@ -984,6 +984,22 @@ impl Writer for NodeWriter {
             if database.history_window() == window { return Ok(()); }
             database.set_history_window(window).await
         })
+    }
+
+    /// The binding is owned by this database, so it runs here and on no fork child.
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<SourceCursor>) -> Fut<'_, u64> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let SourceDeclaration { kind, settings, credential } = source;
+            let binding = SourceBinding {
+                owner: self.db_id.0.into_bytes(), kind, settings, credential, rewound: false, bound_at: 0, snapshot_until: None,
+            };
+            self.serving.bind_source(&agent.sources, retry_key, binding, cursor).await
+        })
+    }
+
+    fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()> {
+        Box::pin(async move { self.serving.unbind_source(retry_key).await })
     }
 
     fn restore_points(&self) -> Fut<'_, RestorePoints> {

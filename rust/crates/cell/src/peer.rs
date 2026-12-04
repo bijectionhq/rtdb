@@ -118,7 +118,7 @@ pub enum Request {
 /// The verb of a [`LifecycleCall`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Verb { Create, Drop, Fork, Restore }
+pub enum Verb { Create, Drop, Fork, Restore, BindSource, UnbindSource }
 
 /// `Request::Lifecycle`: one lifecycle request, for `principal`, its protobuf in hex. Answered
 /// `Answer::Lifecycle` with the verb's reply (`CreateReply`, ...) in hex.

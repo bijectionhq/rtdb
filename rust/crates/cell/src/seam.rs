@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use rtdb_db::{CredentialRef, SourceCursor};
 use rtdb_directory::{Db, DueKind, Millis, SurvivingCut};
 use rtdb_logkeeper::log::{DurablePoint, Head, HeadVersion, Log, Lsn, RootBasis, Versioned};
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,16 @@ pub enum SourcePoll {
     CaughtUp,
     /// Upstream holds data past the folded cursor: wake the database, whose writer ingests it.
     Behind,
+}
+
+/// An external source as the lifecycle API declares it: its kind, its settings with no secret in them, and the name of
+/// its credential in the key home. The owning writer folds it as the database's binding.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceDeclaration {
+    pub kind: String,
+    pub settings: Vec<u8>,
+    pub credential: CredentialRef,
 }
 
 /// A boxed future of a port's answer.
@@ -166,6 +177,14 @@ pub trait Writer: Send + Sync {
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()>;
+    /// Binds the database's external source to `source` at `cursor`, or from upstream's start, replacing the one it
+    /// runs, and starts ingesting it (storage's `MultiServing::bind_source`): the writer's own `BindSource`, under
+    /// `retry_key`, so a repeat answers from its receipt. Its kind checks the settings first; a kind this node does not
+    /// register refuses `rtdb/source-kind`. Answers the position of the record that bound it.
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<SourceCursor>) -> Fut<'_, u64>;
+    /// Stops the database's external source (storage's `MultiServing::unbind_source`): the writer's own `UnbindSource`,
+    /// under `retry_key`. Refuses `rtdb/source-not-owner` when the database runs none.
+    fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()>;
     /// The readable floor and the restorable range (storage's `history_floor`, `history_window` and
     /// `restorable_range`). Reads the folded head; no flush and no hold.
     fn restore_points(&self) -> Fut<'_, RestorePoints>;

@@ -520,6 +520,10 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
 
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     require(!request.name.is_empty(), "adapter create requires a name")?;
+    require(
+        request.source.as_ref().is_none_or(|source| !source.kind.is_empty() && !source.credential.is_empty()),
+        "adapter create's source names a kind and its credential",
+    )?;
     retry_key(&request.retry_key)
 }
 
@@ -569,6 +573,24 @@ pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
         request.keep_undone.as_ref().is_none_or(|keep| !keep.keep_as.is_empty()),
         "adapter restore keeps the undone head under a name",
     )
+}
+
+pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    retry_key(&request.retry_key)?;
+    require(
+        request.source.as_ref().is_some_and(|source| !source.kind.is_empty() && !source.credential.is_empty()),
+        "adapter bind_source names a source kind and its credential",
+    )?;
+    require(
+        request.cursor.as_ref().is_none_or(|cursor| cursor.position.is_some()),
+        "adapter bind_source cursor names a position",
+    )
+}
+
+pub(super) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    retry_key(&request.retry_key)
 }
 
 /// A restore to the head undoes nothing, records nothing and carries no marker.

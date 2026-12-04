@@ -20,7 +20,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use crate::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use crate::decide::{LOSS_UNDECLARED, LossEvidence, NOT_LOST, Outcome};
 use crate::lifecycle::{CellLifecycle, Options, Timing};
-use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourcePoll, Storage, Writer};
+use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourceDeclaration, SourcePoll, Storage, Writer};
 use crate::timers::{LocalRequests, Runner};
 use crate::{Logs, db_id, pool_id};
 
@@ -64,7 +64,19 @@ struct FakeWriter {
     reclaims: Arc<Reclaims>,
     /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
     closure_pages: Arc<std::sync::atomic::AtomicUsize>,
+    /// Each database's bound source, shared with the storage double.
+    sources_bound: Arc<Mutex<HashMap<Db, BoundSource>>>,
 }
+
+/// A source the writer double bound: what the database's fold would hold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundSource {
+    pub source: SourceDeclaration,
+    pub cursor: Option<rtdb_db::SourceCursor>,
+}
+
+/// The source kind no node of the double registers: a binding of it is refused before anything is folded.
+pub const UNREGISTERED_SOURCE_KIND: &str = "unregistered";
 
 /// The reclaim passes every writer runs, shared with the storage double: `owed` stands in for a fold that revoked a
 /// custody group whose key is not destroyed, and a pass fails while `failing` is set, as one whose key home cannot
@@ -235,6 +247,19 @@ impl Writer for FakeWriter {
         *self.window.lock() = window;
         ok(())
     }
+    fn bind_source(&self, _retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>) -> Fut<'_, u64> {
+        if source.kind == UNREGISTERED_SOURCE_KIND {
+            return Box::pin(async move { Err(rtdb_db::unknown_source_kind(&source.kind)) });
+        }
+        self.sources_bound.lock().insert(Db(self.db.0), BoundSource { source, cursor });
+        ok(1)
+    }
+    fn unbind_source(&self, _retry_key: Vec<u8>) -> Fut<'_, ()> {
+        if self.sources_bound.lock().remove(&Db(self.db.0)).is_none() {
+            return Box::pin(async { Err(Anomaly::incorrect("rtdb/source-not-owner", "Only the database that bound the source runs it")) });
+        }
+        ok(())
+    }
     fn restore_points(&self) -> Fut<'_, RestorePoints> {
         let history_window_secs = self.window.lock().as_secs();
         ok(RestorePoints {
@@ -302,6 +327,8 @@ pub struct FakeStorage {
     reclaims: Arc<Reclaims>,
     /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
     closure_pages: Arc<std::sync::atomic::AtomicUsize>,
+    /// Each database's bound source, which its writers bind and unbind.
+    pub sources_bound: Arc<Mutex<HashMap<Db, BoundSource>>>,
 }
 
 const LOSS: &str = "loss:";
@@ -314,6 +341,7 @@ impl FakeStorage {
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims), closure_pages: Arc::clone(&self.closure_pages),
+            sources_bound: Arc::clone(&self.sources_bound),
         })
     }
 

@@ -27,7 +27,7 @@ use super::decide::{
     self, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, Reseal, Wake, WakeRefused, check_loss_evidence,
     check_window, loss_undeclared, not_lost, successor_ended,
 };
-use super::seam::{RestorePoints, Storage, Writer};
+use super::seam::{RestorePoints, SourceDeclaration, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id};
 use rtdb_directory::now_ms;
@@ -633,6 +633,30 @@ impl CellLifecycle {
             Err(outcome) => return Ok(outcome),
         };
         writer.set_history_window(window).await?;
+        Ok(Outcome::Done)
+    }
+
+    /// Binds `name`'s external source to `source` at `cursor`, or from upstream's start, on its writer, waking a parked
+    /// database: the binding is the writer's own logged `BindSource`, under `retry_key`. Answers the position of the
+    /// record that bound it.
+    pub async fn bind_source(
+        &self, name: &str, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>,
+    ) -> Result<(Outcome, Option<u64>)> {
+        let writer = match self.on_writer(name).await? {
+            Ok(writer) => writer,
+            Err(outcome) => return Ok((outcome, None)),
+        };
+        Ok((Outcome::Done, Some(writer.bind_source(retry_key, source, cursor).await?)))
+    }
+
+    /// Stops `name`'s external source on its writer, waking a parked database: the writer's own `UnbindSource`, under
+    /// `retry_key`.
+    pub async fn unbind_source(&self, name: &str, retry_key: Vec<u8>) -> Result<Outcome> {
+        let writer = match self.on_writer(name).await? {
+            Ok(writer) => writer,
+            Err(outcome) => return Ok(outcome),
+        };
+        writer.unbind_source(retry_key).await?;
         Ok(Outcome::Done)
     }
 

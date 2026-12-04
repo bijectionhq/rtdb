@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::edge::writer_digest;
 use super::decide::{LossEvidence, Outcome};
 use super::lifecycle::CellLifecycle;
-use super::seam::{ForkAt, RestoreMark, RestorePoints};
+use super::seam::{ForkAt, RestoreMark, RestorePoints, SourceDeclaration};
 
 /// One lifecycle act a node runs on its own pool's lifecycle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +29,9 @@ pub enum Act {
         /// The new database's id, when the caller planned it ([`CellLifecycle::create_as`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         db: Option<Db>,
+        /// The source the new database is born bound to, which needs a planned `db`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<SourceDeclaration>,
     },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
@@ -80,6 +83,17 @@ pub enum Act {
     SetHistoryWindow { name: String, window_secs: u64 },
     /// O7: the readable floor and restorable range, read on the writer (waking a parked database).
     RestorePoints { name: String },
+    /// Bind the external source on the writer (waking a parked database), at `cursor` or from upstream's start, as the
+    /// writer's own `BindSource` under `retry_key`.
+    BindSource {
+        name: String,
+        retry_key: Vec<u8>,
+        source: SourceDeclaration,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<rtdb_db::SourceCursor>,
+    },
+    /// Stop the external source on the writer (waking a parked database), as its own `UnbindSource` under `retry_key`.
+    UnbindSource { name: String, retry_key: Vec<u8> },
 }
 
 /// The halves of a declared loss, which the control process records the loss between.
@@ -98,7 +112,8 @@ impl Act {
         match self {
             Self::Create { name, .. } | Self::Drop { name } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
-            | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } => name,
+            | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
+            | Self::UnbindSource { name, .. } => name,
             Self::Fork { parent, .. } => parent,
         }
     }
@@ -134,6 +149,9 @@ pub struct Acted {
     /// For a declared loss that made a successor, the prefix the lost database and the successor share.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surviving: Option<SurvivingCut>,
+    /// For a source binding, the position of the record that bound it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_at: Option<u64>,
 }
 
 impl From<Outcome> for Answered {
@@ -184,9 +202,13 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 
 /// Runs one act on this node's lifecycle.
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
-    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None };
+    let plain = |outcome: Outcome| Acted {
+        outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None,
+    };
     Ok(match act {
-        Act::Create { name, window_secs, db } => plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), db).await?),
+        Act::Create { name, window_secs, db, source } => {
+            plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), db, source).await?)
+        }
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
         Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {
             let from = at_position.map_or_else(|| ForkAt::as_of(as_of_micros), ForkAt::Position);
@@ -199,7 +221,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         }
         Act::Restore { name, as_of_micros, keep_as, kept } => {
             let (outcome, kept, restored) = lifecycle.restore_as(&name, as_of_micros, keep_as.as_deref(), kept).await?;
-            Acted { outcome: outcome.into(), kept, points: None, restored, cut_time_micros: None, surviving: None }
+            Acted { kept, restored, ..plain(outcome) }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
         Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
@@ -218,8 +240,13 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::SetHistoryWindow { name, window_secs } => plain(lifecycle.set_history_window(&name, Duration::from_secs(window_secs)).await?),
         Act::RestorePoints { name } => {
             let (outcome, points) = lifecycle.restore_points(&name).await?;
-            Acted { outcome: outcome.into(), kept: None, points, restored: None, cut_time_micros: None, surviving: None }
+            Acted { points, ..plain(outcome) }
         }
+        Act::BindSource { name, retry_key, source, cursor } => {
+            let (outcome, bound_at) = lifecycle.bind_source(&name, retry_key, source, cursor).await?;
+            Acted { bound_at, ..plain(outcome) }
+        }
+        Act::UnbindSource { name, retry_key } => plain(lifecycle.unbind_source(&name, retry_key).await?),
     })
 }
 
@@ -243,7 +270,7 @@ mod tests {
     #[test]
     fn a_create_or_fork_without_a_window_keeps_its_old_wire_shape() {
         let act: Act = serde_json::from_str(r#"{"act":"create","name":"n"}"#).unwrap();
-        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None });
+        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None, source: None });
         assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
         let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
         assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });

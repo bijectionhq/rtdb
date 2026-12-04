@@ -52,6 +52,8 @@ pub enum Verb {
     Fork,
     Restore,
     SealTerminal,
+    BindSource,
+    UnbindSource,
 }
 
 impl Verb {
@@ -82,13 +84,15 @@ impl Verb {
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
             b"rtdb.adapter.v1.restore" => Some(Self::Restore),
             b"rtdb.adapter.v1.seal_terminal" => Some(Self::SealTerminal),
+            b"rtdb.adapter.v1.bind_source" => Some(Self::BindSource),
+            b"rtdb.adapter.v1.unbind_source" => Some(Self::UnbindSource),
             _ => None,
         }
     }
 
     /// Served by the control plane through `lifecycle_exchange`, not by a database route.
     pub fn is_lifecycle(self) -> bool {
-        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore | Self::SealTerminal)
+        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore | Self::SealTerminal | Self::BindSource | Self::UnbindSource)
     }
 }
 
@@ -253,6 +257,10 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     /// Seal the database terminally in favour of its successor (TERM-v1): one decision under the retry key, which an
     /// ordered or replayed identical request answers again.
     async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed>;
+    /// Bind the database's external source, replacing the one it runs.
+    async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound>;
+    /// Stop the database's external source.
+    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound>;
 }
 
 #[async_trait::async_trait]
@@ -264,6 +272,8 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
     async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> {
         (**self).seal_terminal(request).await
     }
+    async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { (**self).bind_source(request).await }
+    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { (**self).unbind_source(request).await }
 }
 
 /// Kernel execution on one authenticated database route.
@@ -628,7 +638,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore => {
+        Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
     }
@@ -900,6 +910,50 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::SealTerminalReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::BindSource => {
+            use proto::bind_source_reply::Outcome;
+            let request: proto::BindSourceRequest = decode_control(frame)?;
+            validate::bind_source(&request)?;
+            let database = request.database_id.clone();
+            let outcome = match backend.bind_source(request).await {
+                Ok(bound) => {
+                    if bound.database_id != database {
+                        return Err(Status::internal("adapter bind_source bound another database"));
+                    }
+                    Outcome::Bound(bound)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::BindSourceReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::UnbindSource => {
+            use proto::unbind_source_reply::Outcome;
+            let request: proto::UnbindSourceRequest = decode_control(frame)?;
+            validate::unbind_source(&request)?;
+            let database = request.database_id.clone();
+            let outcome = match backend.unbind_source(request).await {
+                Ok(unbound) => {
+                    if unbound.database_id != database {
+                        return Err(Status::internal("adapter unbind_source unbound another database"));
+                    }
+                    Outcome::Unbound(unbound)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::UnbindSourceReply {
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
