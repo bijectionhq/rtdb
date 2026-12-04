@@ -419,7 +419,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         let attestation = self.while_mounted(async {
             let (head, writer) = release.current_with_writer(authority).await?;
             let observed_at = head.cut().basis.position();
-            let Some(store_writer) = head.meta.store().writer_claim_at(observed_at) else { return Ok(None); };
+            let Some(store_writer) = head.meta.store().writers().writer_claim_at(observed_at) else { return Ok(None); };
             let Some(native) = custody_lookup(release.custody()?, &head, BTreeSet::new(), self.cancellation, |set| {
                 close.native_readiness_at(&head, set, observed_at, partition)
             }).await? else { return Ok(None); };
@@ -429,7 +429,7 @@ impl<'mount> MountedResponseRelease<'mount> {
             if !request.matches_presenter(authority) { return Ok(None); }
             let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
             let (head, after) = release.current_with_writer(authority).await?;
-            let exact = head.meta.store().writer_claim_at(head.cut().basis.position()) == Some(store_writer)
+            let exact = head.meta.store().writers().writer_claim_at(head.cut().basis.position()) == Some(store_writer)
                 && custody_lookup(release.custody()?, &head, BTreeSet::new(), self.cancellation, |set| {
                     request.close.native_readiness_at(&head, set, observed_at, request.partition)
                 }).await?.as_ref() == Some(&request.native);

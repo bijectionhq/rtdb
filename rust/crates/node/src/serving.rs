@@ -3,12 +3,8 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{
-    fold_meta::{FoldMeta, RestoreMark},
-    head::{Cut, HeadState},
-    read::Read,
-    store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::StorageSizes},
-};
+use rtdb_index::{fold_meta::{FoldMeta, RestoreMark}, head::{Cut, HeadState}, read::Read, store::{KeyRange, StorePage, StoreRead, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::StorageSizes}};
+use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_index::store::watch::StoreWatchIndex;
 use rtdb_index::store::{StoreReads, StoreView};
 use rtdb_query::{QueryContext};

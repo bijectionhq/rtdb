@@ -41,7 +41,7 @@ impl FoldMeta {
             store: StoreFence {
                 history_floor: store_history_floor, // (1)
                 last_reading: last_store_reading, // (1)
-                writer_fences: _, // (2)
+                writers: _, // (2)
                 holds: _, // (2)
             },
             definitions: Definitions {
@@ -209,7 +209,7 @@ mod tests {
 
         assert_eq!(child.retention().fork_pins().count(), 0);
         assert_eq!(child.custody().latest_revocation(), None);
-        assert!(!child.store().has_writer_fence());
+        assert!(child.store().writers().is_empty());
         assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())
     }

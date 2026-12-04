@@ -12,6 +12,7 @@ test-util = ["dep:logkeeper-testkit", "rtdb-types/test-key"]
 
 [dependencies]
 rtdb-writer.workspace = true
+rtdb-index-writer.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-index-mask.workspace = true
 rtdb-metrics.workspace = true

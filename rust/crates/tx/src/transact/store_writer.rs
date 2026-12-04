@@ -45,8 +45,8 @@ impl TransactState {
         let meta = &self.head().meta;
         let found = self.tx_status(set, &request.key, Some(receipt_namespace()))?;
         let Lookup::Found(receipt) = found else { return Ok(found); };
-        if meta.store().current_writer_handoff() != Some(handoff)
-            || meta.store().writer_handoff_at(receipt.basis.position()) != Some(handoff)
+        if meta.store().writers().current_writer_handoff() != Some(handoff)
+            || meta.store().writers().writer_handoff_at(receipt.basis.position()) != Some(handoff)
             || !matches!(receipt.outcome, Outcome::StoreWriterClosed { .. })
         {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/stale-writer",
@@ -105,7 +105,7 @@ impl WriterCommand {
 }
 
 pub(super) fn close_outcome(meta: &db_writer::FoldMeta, head: Cut, epoch: u64) -> Outcome {
-    let previous = meta.store().writer_claim_at(head.basis.position());
+    let previous = meta.store().writers().writer_claim_at(head.basis.position());
     Outcome::StoreWriterClosed { epoch, final_cut: head, previous }
 }
 

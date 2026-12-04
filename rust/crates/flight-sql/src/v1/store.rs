@@ -718,7 +718,7 @@ impl StoreAppendInput {
                 if !binding.claim.is_empty() { return Err(error::incorrect("A writer claim requires its ordered generation")); }
                 Guard::StoreWriter { database_id, fence }
             } else {
-                let rtdb_index::store::StoreWriterClaim { fence, generation, claim } =
+                let rtdb_index_writer::StoreWriterClaim { fence, generation, claim } =
                     writer::ordered_claim(fence, binding.generation, &binding.claim)?;
                 Guard::StoreWriterGeneration { database_id, fence, generation, claim }
             });

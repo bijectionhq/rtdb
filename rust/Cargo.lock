@@ -5199,6 +5199,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-catalog",
  "rtdb-index-mask",
+ "rtdb-index-writer",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
@@ -5441,6 +5442,7 @@ dependencies = [
  "rtdb-flight-sql",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-writer",
  "rtdb-java-date",
  "rtdb-log",
  "rtdb-metrics",
@@ -5603,6 +5605,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index-catalog",
  "rtdb-index-mask",
+ "rtdb-index-writer",
  "rtdb-java-date",
  "rtdb-lineage",
  "rtdb-metrics",
@@ -5648,6 +5651,16 @@ dependencies = [
  "rtdb-format",
  "rtdb-lineage",
  "rtdb-types",
+]
+
+[[package]]
+name = "rtdb-index-writer"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "imbl",
+ "rtdb-types",
+ "serde",
 ]
 
 [[package]]
@@ -5925,6 +5938,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-catalog",
  "rtdb-index-mask",
+ "rtdb-index-writer",
  "rtdb-java-date",
  "rtdb-kafka",
  "rtdb-kafka-connect",
@@ -6674,6 +6688,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-catalog",
  "rtdb-index-mask",
+ "rtdb-index-writer",
  "rtdb-java-date",
  "rtdb-log",
  "rtdb-plan",

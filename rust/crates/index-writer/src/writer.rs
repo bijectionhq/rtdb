@@ -1,7 +1,7 @@
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::fold_meta::{FoldMeta, StoreFence};
+use crate::writer_fence;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreWriterFence {
@@ -25,7 +25,7 @@ pub struct StoreWriterHandoff {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub(crate) struct StoreWriterState {
+struct StoreWriterState {
     pub epoch: u64,
     pub writer: Option<[u8; 16]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,7 +45,47 @@ fn stale_writer() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, STALE_WRITER, "The store writer fence has changed")
 }
 
-impl StoreFence {
+/// The Store writer transitions folded in position order.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WriterHistory {
+    writer_fences: imbl::OrdMap<u64, StoreWriterState>,
+}
+
+impl WriterHistory {
+    pub fn len(&self) -> usize { self.writer_fences.len() }
+
+    pub fn is_empty(&self) -> bool { self.writer_fences.is_empty() }
+
+    pub fn has_writer_generations(&self) -> bool {
+        self.writer_fences.values().any(|state| state.claim.is_some())
+    }
+
+    pub fn require_store_writer(&self, head_database_id: [u8; 16], writer: Option<([u8; 16], StoreWriterFence, u64, [u8; 16])>) -> Result<()> {
+        let current = self.writer_fences.iter().next_back().map(|(&generation, state)| {
+            writer_fence::CurrentWriter {
+                epoch: state.epoch,
+                writer: state.writer,
+                generation,
+                claim: state.claim,
+            }
+        });
+        let requested = writer.map(|(database_id, fence, generation, claim)| {
+            writer_fence::RequestedWriter {
+                database_id,
+                epoch: fence.epoch,
+                writer: fence.writer,
+                generation,
+                claim,
+            }
+        });
+        if writer_fence::admits_store_writer(&head_database_id, current, requested) {
+            Ok(())
+        } else {
+            Err(stale_writer())
+        }
+    }
+
     /// The ordered position of the current byte-store writer claim or fence.
     pub fn writer_fence_position(&self) -> Option<u64> {
         self.writer_fences.keys().next_back().copied()
@@ -73,51 +113,9 @@ impl StoreFence {
     }
 }
 
-impl FoldMeta {
-    pub fn require_store_writer(&self, writer: Option<([u8; 16], StoreWriterFence, u64, [u8; 16])>) -> Result<()> {
-        let current = self.store.writer_fences.iter().next_back().map(|(&generation, state)| {
-            super::writer_fence::CurrentWriter {
-                epoch: state.epoch,
-                writer: state.writer,
-                generation,
-                claim: state.claim,
-            }
-        });
-        let requested = writer.map(|(database_id, fence, generation, claim)| {
-            super::writer_fence::RequestedWriter {
-                database_id,
-                epoch: fence.epoch,
-                writer: fence.writer,
-                generation,
-                claim,
-            }
-        });
-        let head_database_id = self.head().basis.database_id();
-        if super::writer_fence::admits_store_writer(&head_database_id, current, requested) {
-            Ok(())
-        } else {
-            Err(stale_writer())
-        }
-    }
-
-    pub fn prepare_store_writer_handoff(
-        &self, database_id: [u8; 16], handoff: StoreWriterHandoff,
-    ) -> Result<StoreWriterFence> {
-        self.store.prepare_writer_handoff(self.head().basis.database_id(), database_id, handoff)
-    }
-
-    pub fn check_store_writer_claim(&self, database_id: [u8; 16], fence: StoreWriterFence) -> Result<()> {
-        self.store.check_writer_claim(self.head().basis.database_id(), database_id, fence)
-    }
-
-    pub fn check_store_writer_fence(&self, database_id: [u8; 16], requested: StoreWriterFence) -> Result<bool> {
-        self.store.check_writer_fence(self.head().basis.database_id(), database_id, requested)
-    }
-}
-
 /// The store-writer transitions, judged by the database id `own` of the fold's head and recorded at its position `at`.
-impl StoreFence {
-    fn prepare_writer_handoff(
+impl WriterHistory {
+    pub fn prepare_writer_handoff(
         &self, own: [u8; 16], database_id: [u8; 16], handoff: StoreWriterHandoff,
     ) -> Result<StoreWriterFence> {
         if handoff.operation == [0; 16]
@@ -139,7 +137,7 @@ impl StoreFence {
         Ok(StoreWriterFence { epoch, writer: None })
     }
 
-    pub(crate) fn apply_writer_handoff(
+    pub fn apply_writer_handoff(
         &mut self, own: [u8; 16], at: u64, database_id: [u8; 16], handoff: StoreWriterHandoff,
     ) -> Result<()> {
         let fence = self.prepare_writer_handoff(own, database_id, handoff)?;
@@ -148,7 +146,7 @@ impl StoreFence {
         Ok(())
     }
 
-    fn check_writer_claim(&self, own: [u8; 16], database_id: [u8; 16], fence: StoreWriterFence) -> Result<()> {
+    pub fn check_writer_claim(&self, own: [u8; 16], database_id: [u8; 16], fence: StoreWriterFence) -> Result<()> {
         if fence.writer.is_none_or(|assignment| assignment == [0; 16]) {
             return Err(Anomaly::incorrect("rtdb.store/writer-assignment", "A store writer claim names its placement assignment"));
         }
@@ -165,7 +163,7 @@ impl StoreFence {
         self.check_writer_fence(own, database_id, fence).map(|_| ())
     }
 
-    pub(crate) fn apply_writer_claim(
+    pub fn apply_writer_claim(
         &mut self, own: [u8; 16], at: u64, database_id: [u8; 16], fence: StoreWriterFence, claim: [u8; 16],
     ) -> Result<()> {
         self.check_writer_claim(own, database_id, fence)?;
@@ -175,7 +173,7 @@ impl StoreFence {
         Ok(())
     }
 
-    fn check_writer_fence(&self, own: [u8; 16], database_id: [u8; 16], requested: StoreWriterFence) -> Result<bool> {
+    pub fn check_writer_fence(&self, own: [u8; 16], database_id: [u8; 16], requested: StoreWriterFence) -> Result<bool> {
         if requested.epoch == 0 {
             return Err(Anomaly::incorrect("rtdb.store/writer-epoch", "A store writer epoch must be positive"));
         }
@@ -193,7 +191,7 @@ impl StoreFence {
         if closes_later_epoch || claims_closed_epoch { Ok(true) } else { Err(stale_writer()) }
     }
 
-    pub(crate) fn apply_writer_fence(
+    pub fn apply_writer_fence(
         &mut self, own: [u8; 16], at: u64, database_id: [u8; 16], fence: StoreWriterFence,
     ) -> Result<()> {
         if !self.check_writer_fence(own, database_id, fence)? {
@@ -202,5 +200,29 @@ impl StoreFence {
         self.writer_fences.insert(at,
             StoreWriterState { epoch: fence.epoch, writer: fence.writer, claim: None, handoff: None });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writer_history_preserves_the_fold_wire_map() {
+        let own = [1; 16];
+        let handoff = StoreWriterHandoff { operation: [2; 16], predecessor: None, successor: Some([3; 16]) };
+        let mut history = WriterHistory::default();
+        history.apply_writer_handoff(own, 7, own, handoff).unwrap();
+        history.apply_writer_claim(own, 8, own, StoreWriterFence { epoch: 1, writer: handoff.successor }, [4; 16]).unwrap();
+
+        let mut wrapped = Vec::new();
+        ciborium::into_writer(&history, &mut wrapped).unwrap();
+        let mut original = Vec::new();
+        ciborium::into_writer(&history.writer_fences, &mut original).unwrap();
+
+        assert_eq!(wrapped, original);
+        let decoded: WriterHistory = ciborium::from_reader(original.as_slice()).unwrap();
+        assert_eq!(decoded.writer_claim_at(7), None);
+        assert_eq!(decoded.writer_claim_at(8), history.writer_claim_at(8));
     }
 }

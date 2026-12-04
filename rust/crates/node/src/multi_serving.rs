@@ -11,7 +11,8 @@ use rtdb_index::{
     fold_meta::{FoldMeta, SourceBinding, SourceCursor},
     head::{Cut, HeadState},
 };
-use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
+use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
+use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_tx::transact::{
     CustodyGroupId, CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
 };
@@ -1619,7 +1620,8 @@ mod tests {
 
     #[tokio::test]
     async fn store_close_fences_delivery_until_the_writer_tick_scans_every_route() {
-        use rtdb_index::store::{Projection, StoreWriterFence, closure_fence::SCAN_PROGRESS};
+        use rtdb_index::store::{Projection, closure_fence::SCAN_PROGRESS};
+        use rtdb_index_writer::StoreWriterFence;
         use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
             StoreAppend, StoreClose, StoreFactClose, StoreWrite};
 
@@ -1694,7 +1696,7 @@ mod tests {
 
     /// Claims a Store writer on `writer`, writes a key under each of two routes, and closes an address over both.
     async fn close_two_routes(writer: &MultiServing) -> [rtdb_tx::transact::ClosureRoute; 2] {
-        use rtdb_index::store::StoreWriterFence;
+        use rtdb_index_writer::StoreWriterFence;
         use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend, StoreWrite};
 
         let cancellation = CancellationToken::new();
@@ -1784,7 +1786,8 @@ mod tests {
 
     #[tokio::test]
     async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
-        use rtdb_index::store::{Projection, StoreWriterFence};
+        use rtdb_index::store::Projection;
+        use rtdb_index_writer::StoreWriterFence;
         use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));

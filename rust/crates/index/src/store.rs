@@ -32,10 +32,6 @@ mod page;
 mod range;
 pub mod sizes;
 pub mod watch;
-mod writer;
-mod writer_fence;
-pub use writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
-pub(crate) use writer::StoreWriterState;
 pub use store_filter::ValueFilter;
 
 pub use effect_key::{STORE_RELATION, STORE_SCHEMA};

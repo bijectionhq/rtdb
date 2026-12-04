@@ -482,7 +482,7 @@ impl StoreRetention<'_> {
             retained_from,
             deadline,
             epoch: writer.epoch.0,
-            writer_fence_position: head.meta.store().writer_fence_position(),
+            writer_fence_position: head.meta.store().writers().writer_fence_position(),
             owner: Arc::new(()),
             watch: None,
             drain: None,
@@ -589,7 +589,7 @@ impl StoreRetention<'_> {
             .is_some_and(|hold| hold.watch_turn == Some(admission)));
         let registered = self.database.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
-            meta.store().writer_fence_position(),
+            meta.store().writers().writer_fence_position(),
             turn.writer_fence_position, ordered, registered)
         {
             return Err(stale_read_turn());

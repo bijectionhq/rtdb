@@ -4,13 +4,13 @@
 use rtdb_types::Timestamp;
 
 use super::{Map, StoreHeld};
-use crate::store::StoreWriterState;
+use rtdb_index_writer::WriterHistory;
 
 #[derive(Clone, Debug, Default)]
 pub struct StoreFence {
     pub(super) history_floor: Option<u64>,
     pub(super) last_reading: Option<Timestamp>,
-    pub(crate) writer_fences: Map<u64, StoreWriterState>,
+    pub(super) writers: WriterHistory,
     pub(super) holds: Map<[u8; 16], StoreHeld>,
 }
 
@@ -19,9 +19,5 @@ impl StoreFence {
 
     pub fn last_reading(&self) -> Option<Timestamp> { self.last_reading }
 
-    pub fn has_writer_fence(&self) -> bool { !self.writer_fences.is_empty() }
-
-    pub fn has_writer_generations(&self) -> bool {
-        self.writer_fences.values().any(|state| state.claim.is_some())
-    }
+    pub fn writers(&self) -> &WriterHistory { &self.writers }
 }

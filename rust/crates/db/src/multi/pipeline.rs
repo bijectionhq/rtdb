@@ -14,12 +14,8 @@ use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
-use rtdb_index::{
-    catalog::{Decision as CatalogDecision, pressure::{Admission, UnpublishedBudget}},
-    fold_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor},
-    head::HeadState,
-    store::{KeyRange, StoreWriterClaim, StoreWriterHandoff},
-};
+use rtdb_index::{catalog::{Decision as CatalogDecision, pressure::{Admission, UnpublishedBudget}}, fold_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor}, head::HeadState, store::KeyRange};
+use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::CapRewrite;
 use rtdb_index::read_set::{ReadKey, ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
@@ -1388,7 +1384,7 @@ impl Writes<'_> {
     async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<ScanStep> {
         let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(ScanStep::Idle); };
         let head = writer.pipeline.durable().head().clone();
-        let Some(claim) = head.meta.store().writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
+        let Some(claim) = head.meta.store().writers().writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
         let buffers = Arc::clone(&self.database.buffers);
         let mut admission = Admission::read(&self.database.options.memory)?;
         let previous = *after;
@@ -1909,7 +1905,7 @@ impl WriteView<'_> {
     pub(super) async fn store_closure_owed(&self) -> Result<bool> {
         let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(false); };
         let head = writer.pipeline.durable().head().clone();
-        if head.meta.store().writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
+        if head.meta.store().writers().writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
         let pipeline = &writer.pipeline;
         let (mut after, mut first) = (None, None);
         loop {

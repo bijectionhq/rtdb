@@ -298,6 +298,10 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-writer` is the passive sub-fold of Store writer claims, fences and handoffs.
+Its history encodes as the position-keyed map in the fold-metadata wire image.
+The writer admission predicate keeps its mounted source path until its Verus bindings move together.
+
 `rtdb-index-catalog` owns the passive table registry, definition history and statistics.
 The paged catalog supplies inherited erase coordinates when the registry decides which sketches to drop.
 

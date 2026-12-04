@@ -573,3 +573,13 @@ No prover runs until the final pass: a written task names its checker command in
 - status: todo (proof lane)
 - paths: Replace `rust/crates/db/src/domain/{collection,collector,erase_progress,erasure}` with `rust/crates/erasure/src/passes/{collection,collector,erase_progress,erasure}`, including the children of `collection` and `erasure`. Replace `rust/crates/db/src/multi/adapter_erase.rs` with `rust/crates/erasure/src/passes/adapter_erase.rs`. Active shell mounts use these paths.
 - find/replace: Within the moved sources, change `crate::domain::erase_progress::` to `super::erase_progress::` in the adapter. Change writer-side references to `crate::erasure_writer::domain::` or to the writer's root exports. Storage field matches now use `store()`, `units()`, `options()`, `families()`, `domain_name()`, `collection_clock()` and `collection_masking_marks()` on `DomainStorage`. Apply these replacements to any pending proof controls mounted on the moved source before running the affected areas.
+
+## Store writer fence source after the index split
+
+- status: todo
+- Move `rust/crates/index/src/store/writer_fence.rs` to `rust/crates/index-writer/src/writer_fence.rs` with its contents intact.
+- In `verification/verus/hosted_same_incarnation_writer_replacement/proof.rs` and `verification/verus/store_append_application/{proof.rs,area.json}`, replace every `rust/crates/index/src/store/writer_fence.rs` with `rust/crates/index-writer/src/writer_fence.rs`.
+- In `verification/verus/store_append_application/proof.rs`, replace `index/src/store/writer_fence.rs` in the header with `index-writer/src/writer_fence.rs`.
+- In `verification/verus/store_append_application/laws.rs`, replace the historical path `index/src/branches/store/writer_fence.rs` with `index-writer/src/writer_fence.rs`.
+- Remove `#[path = "../../index/src/store/writer_fence.rs"]` from `rust/crates/index-writer/src/lib.rs` and keep `mod writer_fence;`.
+- Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.

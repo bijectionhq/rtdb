@@ -8,13 +8,8 @@ pub use rtdb_index::fold_meta::{
     RankedIndexDefinition, RankedIndexKind, PgPosition, Reinstated, ScopedHoldCommand, SourceBinding, SourceCursor,
 };
 pub use rtdb_index::store::{KeyRange, StoreBound, StoreWrite};
-use rtdb_index::store::{
-    DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND,
-    StoreStamp, StoreWriterClaim, StoreWriterFence, StoreWriterHandoff, VALUE_COLUMN, check_bounds,
-    check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value,
-    closure_fence::{is_contribution_key, owns_address_key}, resolve_derives_capturing, resolve_derives_with_maintenance,
-    stamp_writes, store_table,
-};
+use rtdb_index::store::{DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND, StoreStamp, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, closure_fence::{is_contribution_key, owns_address_key}, resolve_derives_capturing, resolve_derives_with_maintenance, stamp_writes, store_table};
+use rtdb_index_writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, Result, StructFields, TableRef,
     TimeUnit, TimedLogCutoff, Timestamp, Value,
