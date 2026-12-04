@@ -337,6 +337,11 @@ impl LedgerReads {
         LedgerMark(self.ledgers.iter().map(|(db, (newest, _))| (*db.as_bytes(), *newest)).collect())
     }
 
+    /// [`Self::mark`], once the ledgers have been read at all.
+    pub(crate) fn read_mark(&self) -> Option<LedgerMark> {
+        self.current.as_ref().map(|_| self.mark())
+    }
+
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
     /// whether it was issued before or after the fork.
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than

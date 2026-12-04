@@ -150,6 +150,8 @@ struct VerifiedExactState {
     head: HeadState,
     root: Option<rtdb_maintenance::jobs::JobRoot>,
     committed_head: u64,
+    /// The newest entry of each erase ledger of the lineage chain `head` masks; `None` before the first read of them.
+    ledgers: Option<rtdb_maintenance::jobs::LedgerMark>,
 }
 
 /// Passive snapshot returned by `ExactQuorumMirror::probe`.
@@ -158,6 +160,26 @@ pub struct ExactMirrorView {
     pub root: Option<rtdb_maintenance::jobs::JobRoot>,
     pub committed_head: u64,
     pub probe: ExactQuorumHeadProbe,
+    ledgers: Option<rtdb_maintenance::jobs::LedgerMark>,
+    listing: LedgerListing,
+}
+
+/// Where a lineage chain's erase ledgers are listed: the domain's store, under the domain's name.
+#[derive(Clone)]
+struct LedgerListing {
+    store: Arc<dyn ObjectStore>,
+    domain: String,
+}
+
+impl ExactMirrorView {
+    /// Whether every erase ledger of the lineage chain still ends at the entry the mirrored head masks under, so that
+    /// an ancestor's erase since then counts as masking past the head; a head that never read its ledgers does not.
+    pub async fn ledgers_unchanged(&self) -> Result<bool> {
+        let Some(mark) = &self.ledgers else { return Ok(false) };
+        let chain = mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
+        let LedgerListing { store, domain } = &self.listing;
+        Ok(!crate::domain::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?)
+    }
 }
 
 /// Passive: the latest committed head, read without contending on `MultiDatabase`.
@@ -166,6 +188,7 @@ pub struct ExactMirrorView {
 pub struct ExactQuorumMirror {
     fresh: Option<FreshProbe>,
     snapshot: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
+    listing: LedgerListing,
 }
 
 impl ExactQuorumMirror {
@@ -183,6 +206,8 @@ impl ExactQuorumMirror {
             root: state.root,
             committed_head: state.committed_head,
             probe: ExactQuorumHeadProbe { fresh },
+            ledgers: state.ledgers.clone(),
+            listing: self.listing.clone(),
         })
     }
 }
@@ -781,6 +806,7 @@ impl MultiDatabase {
         if let Some(writer) = self.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }
+        self.publish_exact_mirror();
         Ok(())
     }
 
@@ -833,6 +859,7 @@ impl MultiDatabase {
         ExactQuorumMirror {
             fresh: self.fresh.clone(),
             snapshot: Arc::clone(&self.exact_mirror),
+            listing: LedgerListing { store: Arc::clone(&self.store), domain: self.options.domain.clone() },
         }
     }
 
@@ -846,6 +873,7 @@ impl MultiDatabase {
             head: self.durable_transactions().head().with_lineage_erasures(self.ledger_reads.current()),
             root: self.job_root(),
             committed_head: state.head.0,
+            ledgers: self.ledger_reads.read_mark(),
         });
         *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
     }

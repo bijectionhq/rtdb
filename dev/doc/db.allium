@@ -3558,6 +3558,7 @@ rule FreshRead {
     -- An exact-cut mirror answers only while `last_masking` is at or below the cut it holds.
     -- The masking class is an erase, a restore, a revocation or custody transfer, and a `Punctured`.
     -- A writer appends a `Punctured{issuer, erase}` at its next root for each erase of its lineage chain whose job's keyring swap punctured, the job recording each such swap beside the issuer's ledger, so an inherited erase that this log never carried still advances `last_masking`.
+    -- The mirror also answers only while every erase ledger of the lineage chain still ends at the entry its head was masked under, so an inherited erase counts as masking from the moment its ledger entry lands, before any job or `Punctured`; a read that finds a newer entry takes the confirmed path, which re-reads the ledgers and republishes the mirror.
     -- See: db/src/multi/fresh.rs
     when: FreshReadRequested(database)
 

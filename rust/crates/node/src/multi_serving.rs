@@ -519,8 +519,8 @@ impl MultiServing {
 
     /// The committed head, read without the database lock, for an `Exactly` or `AtLeast` read whose basis it covers.
     /// Rows written or floors raised past it leave its cuts as they were, but an erase, a custody revocation or
-    /// transfer there, by this writer or a successor, changes them, so the read then takes the confirmed path however
-    /// old its basis.
+    /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
+    /// since the head read it, so the read then takes the confirmed path however old its basis.
     async fn mirrored_head(&self, at: At) -> Result<Option<HeadState>> {
         let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
@@ -528,7 +528,7 @@ impl MultiServing {
             let probe = mirrored.probe.clone();
             async move { probe.head().await }
         }).await?;
-        if !live.agrees_through(mirrored.committed_head)? {
+        if !live.agrees_through(mirrored.committed_head)? || !mirrored.ledgers_unchanged().await? {
             return Ok(None);
         }
         Ok(Some(mirrored.head))
@@ -2250,6 +2250,33 @@ mod tests {
         parent.transact(&erase_note(3, 1)).await.unwrap();
         let titles = imaged_titles(&child).await.unwrap();
         assert!(!titles.contains(&pii), "{titles:?}");
+    }
+
+    #[tokio::test]
+    async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_absent() {
+        let (cell, clock, parent) = clocked_writer().await;
+        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let cancellation = CancellationToken::new();
+        parent.transact(note(1, 2, "kept"), &cancellation).await.unwrap();
+        let mut parent = parent.database().lock().await;
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
+        clock.store(20, Ordering::Relaxed);
+        let written = child.transact(note(2, 1, "pii"), &cancellation).await.unwrap().basis;
+        let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
+        let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
+
+        clock.store(30, Ordering::Relaxed);
+        parent.transact(&erase_note(3, 1)).await.unwrap();
+        assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
+        let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(30), &cancellation).await.unwrap();
+        assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
+        let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
+        let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
