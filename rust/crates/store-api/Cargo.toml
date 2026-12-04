@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-index-store.workspace = true
+rtdb-index.workspace = true
 bytes.workspace = true
 prost.workspace = true
 rtdb-session.workspace = true

@@ -23,23 +23,15 @@ use rtdb_index_meta::{Cut, FoldMeta, visible_version, store_rows::{StoreReads, s
 use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
 use rtdb_format::protected_row::{cells, written_basis};
 
-#[path = "../../index-store/src/store/closure_fence.rs"]
 pub mod closure_fence;
-#[path = "../../index-store/src/store/epoch_claim.rs"]
 pub mod epoch_claim;
-#[path = "../../index-store/src/store/epoch_presence.rs"]
 mod epoch_presence;
 pub use epoch_presence::EpochOwner;
-#[path = "../../index-store/src/store/epoch_index_backfill.rs"]
 mod epoch_index_backfill;
 pub use epoch_index_backfill::{BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochIndexPath, compact_epoch_owner_key};
-#[path = "store/page.rs"]
 mod page;
-#[path = "store/range.rs"]
 mod range;
-#[path = "../../index-store/src/store/sizes.rs"]
 pub mod sizes;
-#[path = "../../index-store/src/store/watch.rs"]
 pub mod watch;
 pub use store_filter::ValueFilter;
 
@@ -97,7 +89,6 @@ impl KeyRange {
     }
 }
 
-#[path = "store/stamp.rs"]
 mod stamp;
 
 pub use stamp::STAMP_BYTES;
@@ -953,7 +944,7 @@ mod tests {
     #[test]
     fn the_vendored_store_filter_is_bijections_pinned_copy() {
         use sha2::{Digest, Sha256};
-        let source = include_bytes!("../../../vendor/bijection-store-filter/src/lib.rs");
+        let source = include_bytes!("../../../../vendor/bijection-store-filter/src/lib.rs");
         let digest = Sha256::digest(source).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         assert_eq!(digest, BIJECTION_STORE_FILTER_SHA256, "vendor/bijection-store-filter drifted from Bijection's filter.rs");
     }
@@ -1099,3 +1090,8 @@ mod tests {
     }
 
 }
+
+pub mod holds;
+mod store_changes;
+pub mod store_watch_window;
+pub use store_changes::{StoreChangedKeys, StoreChanges};

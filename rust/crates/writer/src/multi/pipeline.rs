@@ -1,4 +1,4 @@
-use rtdb_index_store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_index::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -18,7 +18,7 @@ use rtdb_tx::transact::{
     Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
 use rtdb_index::head::HeadState;
-use rtdb_index_store::KeyRange;
+use rtdb_index::store::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};

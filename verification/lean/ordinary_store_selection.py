@@ -11,7 +11,7 @@ from branch_index_store_put import ROOT, TX, require_in_order, section
 
 RESOLVE = 'rust/crates/tx/src/transact/store_resolve.rs'
 CANDIDATE = 'rust/crates/tx/src/transact/candidate.rs'
-STORE = 'rust/crates/fold/src/store.rs'
+STORE = 'rust/crates/index/src/store/mod.rs'
 KEY = 'rust/crates/fold/src/store_rows/effect_key.rs'
 INPUTS = (TX, RESOLVE, CANDIDATE, STORE, KEY)
 

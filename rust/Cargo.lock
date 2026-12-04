@@ -5328,7 +5328,6 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-meta",
  "rtdb-index-reader",
- "rtdb-index-store",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-metrics",
@@ -5573,6 +5572,8 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "async-trait",
+ "bijection-store",
+ "bijection-store-filter",
  "bincode",
  "bytes",
  "chrono",
@@ -5772,21 +5773,6 @@ dependencies = [
  "rtdb-trie",
  "rtdb-types",
  "tokio",
-]
-
-[[package]]
-name = "rtdb-index-store"
-version = "0.1.0"
-dependencies = [
- "bijection-store",
- "bijection-store-filter",
- "imbl",
- "rtdb-format",
- "rtdb-index-meta",
- "rtdb-testkit",
- "rtdb-types",
- "serde",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -6057,8 +6043,8 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-index-meta",
- "rtdb-index-store",
  "rtdb-keys",
  "rtdb-plan",
  "rtdb-tx",
@@ -6103,7 +6089,6 @@ dependencies = [
  "rtdb-index-pages",
  "rtdb-index-reader",
  "rtdb-index-snapshot",
- "rtdb-index-store",
  "rtdb-java-date",
  "rtdb-kafka",
  "rtdb-kafka-connect",
@@ -6662,7 +6647,6 @@ dependencies = [
  "rtdb-index-pages",
  "rtdb-index-reader",
  "rtdb-index-snapshot",
- "rtdb-index-store",
  "rtdb-java-date",
  "rtdb-keys",
  "rtdb-log",
@@ -6799,7 +6783,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-columnar",
  "rtdb-fold",
- "rtdb-index-store",
+ "rtdb-index",
  "rtdb-native-api",
  "rtdb-session",
  "rtdb-tx",
@@ -6935,7 +6919,6 @@ dependencies = [
  "rtdb-index-pages",
  "rtdb-index-reader",
  "rtdb-index-snapshot",
- "rtdb-index-store",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-plan",
@@ -7091,7 +7074,6 @@ dependencies = [
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",
- "rtdb-index-store",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",

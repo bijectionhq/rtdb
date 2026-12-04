@@ -3,7 +3,7 @@ use rtdb_native_api::error;
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_index_store::KeyRange;
+use rtdb_index::store::KeyRange;
 use rtdb_fold::store_writer::StoreWriterClaim;
 use rtdb_node::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};

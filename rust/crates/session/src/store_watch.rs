@@ -4,7 +4,7 @@ use rtdb_index::HeadState;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_log::AppliedWatch;
 use rtdb_index_meta::RestoreMark;
-use rtdb_index_store::{KeyRange, store_watch_window, watch::StoreWatchIndex};
+use rtdb_index::store::{KeyRange, store_watch_window, watch::StoreWatchIndex};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, rtdb_v1::Basis};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;

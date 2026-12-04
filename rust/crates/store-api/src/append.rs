@@ -1,5 +1,5 @@
 use rtdb_session::auth::StoreScope;
-use rtdb_index_store::{StoreBound, StoreWrite, check_bounds, check_derives, check_placeholders};
+use rtdb_index::store::{StoreBound, StoreWrite, check_bounds, check_derives, check_placeholders};
 use rtdb_native_api::{error, transact::check_key};
 use rtdb_tx::transact::{
     ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE,
@@ -120,7 +120,7 @@ impl StoreAppendInput {
         {
             return Err(Status::permission_denied("An address close requires the current unscoped Store writer generation"));
         }
-        use rtdb_index_store::{closure_fence::EPOCH_INDEX_BACKFILL, closure_fence::PRESENCE_FOLD_REQUEST};
+        use rtdb_index::store::{closure_fence::EPOCH_INDEX_BACKFILL, closure_fence::PRESENCE_FOLD_REQUEST};
         if writes.iter().any(|write| write.key.starts_with(PRESENCE_FOLD_REQUEST) || write.key.starts_with(EPOCH_INDEX_BACKFILL))
             && (!admits_native_write || request.writer_fence.as_ref().is_none_or(|fence| fence.generation == 0))
         {

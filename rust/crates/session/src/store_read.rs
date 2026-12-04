@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_index::HeadState;
 use rtdb_format::data::StoredEvent;
 use rtdb_index_meta::{Cut, FoldMeta, store_rows::StoreReads};
-use rtdb_index_store::{
+use rtdb_index::store::{
     KeyRange, StoreChangedKeys, StoreChanges, StorePage, StoreRead, StoreView,
     closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check},
     sizes::{StorageSizes, store_sizes_table},

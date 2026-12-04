@@ -5,7 +5,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_index::head::HeadState;
-use rtdb_index_store::KeyRange;
+use rtdb_index::store::KeyRange;
 use rtdb_index_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn;
@@ -21,7 +21,7 @@ use rtdb_log::db_log::{Entry, Retained};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use crate::store_delivery::store_delivery_expired;
 use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
-use rtdb_index_store::holds::StoreHolds;
+use rtdb_index::store::holds::StoreHolds;
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
 /// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.

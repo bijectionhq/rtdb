@@ -6,9 +6,9 @@ mod publication;
 mod close_cut;
 #[path = "../../../rust/crates/fold/src/writer_fence.rs"]
 mod writer_fence;
-#[path = "../../../rust/crates/fold/src/store/page.rs"]
+#[path = "../../../rust/crates/index/src/store/page.rs"]
 mod page;
-#[path = "../../../rust/crates/fold/src/store/range.rs"]
+#[path = "../../../rust/crates/index/src/store/range.rs"]
 mod range;
 #[path = "../../../rust/crates/flight-sql/src/v1/store/read_reply.rs"]
 mod read_reply;

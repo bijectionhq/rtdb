@@ -412,7 +412,7 @@ The in-flight erasure check compares the passive captured erase basis with the c
 The fold addresses rows through the table registry's passive oid lookup.
 A read keeps its typed mask memo with the fold-metadata version it read.
 
-`rtdb-index-store` owns the passive Store resolver, its cut-scoped view, and the index over retained writes.
+`rtdb-index::store` owns the passive Store resolver, its cut-scoped view, and the index over retained writes.
 The Store row port and table identities live with fold metadata so the prefetched read set can supply rows to the resolver.
 
 `rtdb-fold::store_writer` is the passive sub-fold of Store writer claims, fences and handoffs.

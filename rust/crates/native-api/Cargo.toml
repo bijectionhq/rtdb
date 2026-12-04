@@ -34,7 +34,7 @@ tonic = "=0.14.5"
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-index-store.workspace = true
+rtdb-index.workspace = true
 
 [build-dependencies]
 prost-build.workspace = true

@@ -259,14 +259,14 @@
       "defect": "Wrong stamp: zero out the low version byte in stamp::encode so tied-clock versions collide.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/store/stamp.rs",
+          "file": "rust/crates/index/src/store/stamp.rs",
           "find": "        (position >> 24u64) as u8, (position >> 16u64) as u8, (position >> 8u64) as u8, position as u8,",
           "replace": "        (position >> 24u64) as u8, (position >> 16u64) as u8, (position >> 8u64) as u8, 0u8,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/store/stamp.rs",
+          "file": "rust/crates/index/src/store/stamp.rs",
           "function": "encode",
           "category": "assertion failed"
         }

@@ -18,7 +18,6 @@ rtdb-index-reader.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-index-meta.workspace = true
-rtdb-index-store.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-fold.workspace = true

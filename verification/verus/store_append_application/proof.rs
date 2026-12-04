@@ -1,11 +1,11 @@
 //! End-to-end provider refinement for `rtdb.store.v1.Append`:
 //! Transport decode (`flight-sql/src/v1/store/append_decode.rs`)
 //! -> Store scope (`auth/src/store_scope/prefix.rs`)
-//! -> KeyRange validity (`fold/src/store/range.rs`)
+//! -> KeyRange validity (`index/src/store/range.rs`)
 //! -> Blind writer fence (`fold/src/writer_fence.rs`)
 //! -> Exclusive order clock judge (`tx/src/transact/store_clock.rs` + vendored `judge.rs`)
 //! -> Atomic resolution & application (`tx/src/transact/store_apply.rs`)
-//! -> 16-byte Stamp encode & fill (`fold/src/store/stamp.rs`)
+//! -> 16-byte Stamp encode & fill (`index/src/store/stamp.rs`)
 //! -> Wire reply mapping (`append_decode::classify_append_reply`).
 //!
 //! Directly mounts all 8 shipped RTDB production modules by `#[path]` (zero
@@ -55,10 +55,10 @@ mod prefix;
 #[path = "../../../rust/crates/fold/src/writer_fence.rs"]
 mod writer_fence;
 
-#[path = "../../../rust/crates/fold/src/store/stamp.rs"]
+#[path = "../../../rust/crates/index/src/store/stamp.rs"]
 mod stamp;
 
-#[path = "../../../rust/crates/fold/src/store/range.rs"]
+#[path = "../../../rust/crates/index/src/store/range.rs"]
 mod range;
 
 mod laws;

@@ -10,7 +10,7 @@ from branch_index_store_put import HISTORICAL_BRANCH_REVISION, ROOT, pinned_sour
 from branch_index_store_put_delete import INPUTS as POINT_INPUTS, lower as lower_point
 
 
-STORE = 'rust/crates/fold/src/store.rs'
+STORE = 'rust/crates/index/src/store/mod.rs'
 KEY = 'rust/crates/fold/src/store_rows/effect_key.rs'
 STATE = 'rust/crates/tx/src/transact/state.rs'
 WRITER = 'rust/crates/tx/src/transact/db_writer.rs'

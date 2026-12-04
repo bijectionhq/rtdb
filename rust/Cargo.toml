@@ -38,7 +38,6 @@ rtdb-index-snapshot = { path = "crates/index-snapshot" }
 rtdb-index-live = { path = "crates/index-live" }
 rtdb-index-artefact = { path = "crates/index-artefact" }
 rtdb-index-meta = { path = "crates/index-meta" }
-rtdb-index-store = { path = "crates/index-store" }
 rtdb-index-pages = { path = "crates/index-pages" }
 rtdb-index-inventory = { path = "crates/index-inventory" }
 rtdb-index-ledger = { path = "crates/index-ledger" }

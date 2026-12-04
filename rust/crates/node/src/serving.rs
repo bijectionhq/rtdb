@@ -1,15 +1,15 @@
 use rtdb_session::cut::QuerySource;
-use rtdb_index_store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_index::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_index::{head::HeadState, read::Read};
-use rtdb_index_store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
+use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_index_meta::Cut;
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_session::{AdapterReader, ChangePage, Changes, CustodyContributors, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
-use rtdb_index_store::{StoreChangedKeys, StoreChanges};
+use rtdb_index::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 use rtdb_index_meta::CustodyGroupId;

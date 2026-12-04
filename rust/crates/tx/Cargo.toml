@@ -12,7 +12,6 @@ rtdb-index-pages.workspace = true
 rtdb-keys.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-meta.workspace = true
-rtdb-index-store.workspace = true
 rtdb-fold.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true

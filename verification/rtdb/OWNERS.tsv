@@ -87,8 +87,7 @@ rust/crates/index-live/**	r-w4-query
 rust/crates/index-reader/**	r-w4-query
 rust/crates/index-snapshot/**	r-w4-query
 rust/crates/index/**	r-w5-compaction
-rust/crates/index-store/**	r-w9-retire-docs
-rust/crates/fold/src/store.rs	r-w9-retire-docs
+rust/crates/index/src/store/mod.rs	r-w9-retire-docs
 rust/crates/fold/src/store/**	r-w9-retire-docs
 rust/crates/index-meta/src/fold_meta/custody*	r-w7-erase
 rust/crates/fold/src/visibility*	r-w4-query
