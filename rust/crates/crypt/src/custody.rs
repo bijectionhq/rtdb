@@ -7,7 +7,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    Context, Destroyed, DestructionGrant, KeyService, Plaintext, SealedRecord, ServiceGeneration, ServicePlaintext,
+    Context, Destroyed, DestructionGrant, KeyFailure, KeyService, Plaintext, SealedRecord, ServiceGeneration, ServicePlaintext,
     condemned_generation, erased_under_view, open_in_generation, record_key_failure, seal_with_service,
 };
 
@@ -85,7 +85,8 @@ impl CustodyVault {
     pub async fn seal(&self, group: [u8; 16], binding: [u8; 32], payload: &[u8]) -> Result<Vec<u8>> {
         match &self.keys {
             Keys::Service(keys) => seal_with_service(keys.as_ref(), self.generation(group), Context::CustodyValue { binding }, payload)
-                .await.map(SealedRecord::into_bytes),
+                .await.map(SealedRecord::into_bytes)
+                .map_err(|error| if error.code == Anomaly::from(KeyFailure::Destroyed).code { erased_under_view() } else { error }),
             Keys::Home(keys) => seal_value(&*self.home_key(keys.as_ref(), group).await?, group, binding, payload),
         }
     }
