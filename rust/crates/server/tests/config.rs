@@ -529,10 +529,29 @@ fn compactor_config_reads_scheduling_without_a_layout_environment_setting() {
         None
     };
     let config = NodeConfiguration::from_yaml_with_environment(
-        "compactor: {threads: 2, automatic: false}", &environment, false,
+        "compactor: {threads: 2}", &environment, false,
     ).unwrap();
     assert_eq!(config.compactor.threads, 2);
-    assert!(!config.compactor.automatic);
+}
+
+#[test]
+fn compactor_config_refuses_automatic_in_yaml() {
+    let decoders: &[fn(&str) -> rtdb_types::Result<NodeConfiguration>] = &[
+        decode,
+        NodeConfiguration::from_ingest_yaml,
+        #[cfg(feature = "multi")]
+        NodeConfiguration::from_hosted_yaml,
+        #[cfg(feature = "multi")]
+        NodeConfiguration::from_local_multi_yaml,
+    ];
+    for value in ["true", "false", "null", "!Env RTDB_RETIRED_COMPACTOR_AUTOMATIC"] {
+        let yaml = format!("compactor: {{threads: 2, automatic: {value}}}");
+        for decode in decoders {
+            let error = decode(&yaml).unwrap_err();
+            assert_eq!(error.code, "xtdb/invalid-node-config");
+            assert!(error.to_string().contains("compactor.automatic"), "{error}");
+        }
+    }
 }
 
 #[test]

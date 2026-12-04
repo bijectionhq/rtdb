@@ -27,6 +27,18 @@ fn bounded_yaml_preserves_provider_tags_aliases_and_environment_defaults() {
 }
 
 #[test]
+fn bounded_yaml_refuses_the_retired_compactor_option() {
+    let memory = MemoryBudget::new(1_000_000);
+    let yaml = "compactor: {automatic: !Env RTDB_RETIRED_COMPACTOR_AUTOMATIC}";
+    let Err(error) = ParsedConfiguration::from_yaml(yaml, &empty(), &memory, false) else {
+        panic!("the retired compactor option was accepted");
+    };
+    assert_eq!(error.code, "xtdb/invalid-node-config");
+    assert!(error.to_string().contains("compactor.automatic"), "{error}");
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn yaml_alias_expansion_reserves_each_copied_node_before_construction() {
     let memory = MemoryBudget::new(400_000);
     let yaml = "a: &a [0, 0, 0, 0, 0, 0, 0, 0]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a]\nc: [*b, *b, *b, *b, *b, *b, *b, *b]\n";

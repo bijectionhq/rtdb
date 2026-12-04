@@ -196,7 +196,7 @@ external entity ObjectStore {
 
 external entity Compactor {
     -- Compacts a database's tries as a peer of the log processor.
-    -- Block adoption signals the compactor when automatic compaction is enabled.
+    -- Block adoption signals the compactor.
     -- See: compaction.allium.
 }
 
@@ -734,8 +734,6 @@ config {
     -- The worst-case interval over which an external source's upstream must retain its log, so the value bounds more than block cadence.
     flush_timeout: Duration = 15.minutes
     rows_per_block: Integer = 102400
-    -- Native YAML exposes this setting as compactor.automatic.
-    automatic_compaction: Boolean = true
 }
 
 ---- Rules: Role Transitions
@@ -1581,8 +1579,7 @@ rule FollowerHandlesBlockUploaded {
         -- The adopt, over the block at that index read from the object store.
         AdoptBlock(msg)
 
-        if config.automatic_compaction:
-            CompactorSignalled()
+        CompactorSignalled()
 
         -- The block's covered source position, ahead of the drain below: the held records carry later positions, so behind them this one would go backwards (see the watchers' monotonicity obligations).
         watchers.notifyMsg(msg.latest_processed_msg_id)

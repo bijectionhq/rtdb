@@ -2,7 +2,7 @@
 -- compaction.allium
 --
 -- Merges small tries into larger ones for better query performance.
--- Native YAML configuration sets the number of compactor threads and whether compaction runs automatically.
+-- Native YAML configuration sets the number of compactor threads.
 -- The consumer of this work is the scan operator.
 -- It reads the trie catalog to understand which files it has to read for a given query.
 -- A compaction job reads its captured catalog without registering with collection.

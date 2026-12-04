@@ -5,6 +5,13 @@ title: Configuration
 <details>
 <summary>Changelog (last updated v2.3.0)</summary>
 
+v2.3.0: `compactor.automatic` removed from RTDB YAML
+
+: The database writer in RTDB Multi plans [compaction](#compactor) deterministically.
+
+  Delete `compactor.automatic` from your YAML before upgrading.
+  RTDB refuses to start if the key is present, regardless of its value.
+
 v2.3.0: `rowsPerBlock`, `blocksToKeep` and `garbageLifetime` removed
 
 : A block is cut on age and unflushed bytes rather than on row count — see [Indexer](#indexer) — and the garbage collector keeps no window of its own — see [Garbage Collector](#garbage-collector).
@@ -301,14 +308,16 @@ flightSql:
 
 ### Compactor
 
-Defaults to running on roughly half the number of threads the system has processor cores.
+In RTDB Multi, the database writer plans compaction jobs deterministically.
+
+The JVM compactor defaults to using roughly half the system's processor cores.
 
 ```yaml
 compactor:
   # Number of threads to use for compaction.
 
   # Defaults to !Env XTDB_COMPACTOR_THREADS # or if that's not specified min(availableProcessors / 2, 1).
-  # Set to 0 to disable the compactor.
+  # Set to 0 to disable the JVM compactor.
   threads: 4
 ```
 

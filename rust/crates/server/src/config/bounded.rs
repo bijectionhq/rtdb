@@ -7,7 +7,7 @@ use serde::de::{self, DeserializeSeed, EnumAccess, MapAccess, SeqAccess, Variant
 use serde_yaml::{Mapping, value::{Tag, TaggedValue}};
 use zeroize::Zeroizing;
 
-use super::{NodeConfiguration, invalid};
+use super::{NodeConfiguration, invalid, reject_retired_compactor_setting};
 
 pub struct EnvironmentValue { value: Zeroizing<String>, reservation: Arc<MemoryReservation> }
 impl EnvironmentValue {
@@ -47,6 +47,7 @@ impl ParsedYamlDocument {
         };
         charges.check()?;
         let mut value = parsed?;
+        reject_retired_compactor_setting(&value)?;
         let lookup = |name: &str| charges.environment(name, environment);
         let resolved = resolve_env_vars(&mut value, &lookup);
         charges.check()?;

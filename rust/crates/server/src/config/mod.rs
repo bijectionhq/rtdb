@@ -62,7 +62,6 @@ pub struct IndexerSettings { pub log_limit: usize, pub page_limit: usize, pub fl
 #[derive(Clone, Debug)]
 pub struct CompactorSettings {
     pub threads: usize,
-    pub automatic: bool,
 }
 /// Full-text search's index lane; with it off, `MATCH` is still answered, by scanning.
 #[derive(Clone, Debug)]
@@ -187,6 +186,7 @@ impl NodeConfiguration {
     pub fn from_hosted_yaml(text: &str) -> Result<Self> {
         let environment = |name: &str| std::env::var(name).ok();
         let mut value = parse_yaml(text)?;
+        reject_retired_compactor_setting(&value)?;
         hosted::check(&value)?;
         resolve_env_vars(&mut value, &environment)?;
         let config = Self::from_value(value, &environment, false)?;
@@ -199,6 +199,7 @@ impl NodeConfiguration {
     pub fn from_local_multi_yaml(text: &str) -> Result<Self> {
         let environment = |name: &str| std::env::var(name).ok();
         let mut value = parse_yaml(text)?;
+        reject_retired_compactor_setting(&value)?;
         hosted::check_local(&value)?;
         resolve_env_vars(&mut value, &environment)?;
         let config = Self::from_value(value, &environment, false)?;
@@ -213,6 +214,7 @@ impl NodeConfiguration {
     pub fn from_ingest_yaml(text: &str) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true) }
     pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool) -> Result<Self> {
         let mut value = if text.trim().is_empty() { Yaml::Mapping(Default::default()) } else { parse_yaml(text)? };
+        reject_retired_compactor_setting(&value)?;
         resolve_env_vars(&mut value, environment)?;
         Self::from_value(value, environment, ingest)
     }
@@ -314,6 +316,13 @@ impl NodeConfiguration {
         fields.finish()?;
         Ok(configuration)
     }
+}
+
+fn reject_retired_compactor_setting(value: &Yaml) -> Result<()> {
+    if value.get("compactor").and_then(|compactor| compactor.get("automatic")).is_some() {
+        return Err(invalid("Remove the retired configuration key 'compactor.automatic'"));
+    }
+    Ok(())
 }
 
 /// Reads an erasure switch from its YAML key, else from its environment variable.
@@ -487,9 +496,8 @@ pub fn default_compaction_threads(environment: impl Fn(&str) -> Option<String>) 
 fn compactor(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -> Result<CompactorSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "compactor")?;
     let threads = fields.integer("threads")?.map_or_else(|| default_compaction_threads(environment), |threads| threads.max(0) as usize);
-    let automatic = fields.boolean("automatic")?.unwrap_or(true);
     fields.finish()?;
-    Ok(CompactorSettings { threads, automatic })
+    Ok(CompactorSettings { threads })
 }
 fn garbage(value: Option<Yaml>) -> Result<GarbageSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "garbageCollector")?;

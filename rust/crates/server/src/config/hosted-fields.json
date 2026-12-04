@@ -24,7 +24,7 @@
       "scopedAudience": {"issuerUrl": true, "issuerCaCertificate": true, "clientIdPrefix": true}
     }
   }},
-  "compactor": {"threads": true, "automatic": true},
+  "compactor": {"threads": true},
   "defaultCheckpointRestoreDirectory": true,
   "defaultTz": true,
   "deploymentAdminPrincipals": [true],

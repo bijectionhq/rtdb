@@ -88,6 +88,7 @@ mod tests {
     fn hosted_fields_check_nested_settings_and_provider_tags() {
         for yaml in [
             "query: {spillLimitBytes: 123}",
+            "compactor: {threads: 2}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
             "remotes: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
             "domainStorage: {bucket: !Env BUCKET, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, kmsKeyArn: arn, replicaKmsKeyArn: arn}}",
@@ -96,6 +97,7 @@ mod tests {
         }
         for yaml in [
             "query: {spillLimitByte: 123}",
+            "compactor: {automatic: false}",
             "authn: !UserList {user: {principal: !BCrypt fixture}}",
             "remotes: {source: !Kafka {propertiesTypo: {security.protocol: SSL}}}",
             "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}",
