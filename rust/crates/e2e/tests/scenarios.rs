@@ -315,9 +315,10 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 #[tokio::test(flavor = "multi_thread")]
 async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_child_and_its_key_bytes_are_gone() {
     let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
+    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
     let parent = node.create("parent").await.unwrap();
     node.put(parent, &[(1, "personal"), (2, "kept")]).await.unwrap();
+    let (Head::Hot { segment: logged, genesis, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     let written = cut().await;
     let child = match node.lifecycle().fork("parent", "child", None, CHILD_WINDOW).await.unwrap() {
         Outcome::Created { db } => db,
@@ -359,6 +360,20 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
         }
     }
     assert!(unreadable > 0, "a copy taken before the erase no longer opens once its leaf is punctured");
+
+    // One member is down through the drop, so it keeps whatever bytes of the erased row's segment it held.
+    let kept = genesis.members[0].keeper;
+    cell.keepers().stop(kept);
+    rolled_past(&node, parent, logged).await;
+    put_after_roll(&node, parent, &[(3, "after the roll")]).await;
+    assert!(retired(&cell, logged).await, "the drop under a covering checkpoint deletes the K_S of the erased row's segment");
+    let reading = node.read_segment(&SegmentRef::new(genesis), Lsn(1)).await;
+    assert!(reading.is_err(), "a reader of the erased row's log copy is refused once its key is gone: {reading:?}");
+    cell.keepers().restart(kept);
+    if let Ok(records) = cell.stored(POOL, kept, logged).await.unwrap() {
+        assert!(records.iter().all(|(_, record)| !contains(&record.bytes, b"personal")), "what the keeper kept is ciphertext");
+        assert_eq!(cell.segment_key(POOL, logged).await.unwrap(), SegmentKey::Retired, "and no key opens it");
+    }
     node.kill().await;
 }
 
