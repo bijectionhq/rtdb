@@ -11,7 +11,6 @@ experiments = []
 
 [dependencies]
 rtdb-java-date.workspace = true
-rtdb-fold.workspace = true
 rtdb-types.workspace = true
 rtdb-temporal.workspace = true
 rtdb-text.workspace = true

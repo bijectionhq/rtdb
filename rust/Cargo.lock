@@ -6138,7 +6138,6 @@ dependencies = [
  "object_store",
  "parking_lot",
  "rtdb-columnar",
- "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-java-date",
