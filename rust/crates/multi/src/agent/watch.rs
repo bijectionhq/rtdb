@@ -43,15 +43,21 @@ impl Agent {
     /// storage says it must (`MultiDatabase::needs_reseal`); an append error checks at once ([`super::InUse`]), this
     /// catches the rest. Then each written database whose pending witness has waited β beacons. A beacon's error is
     /// logged and never fails the tick: a `Fenced` one leaves `needs_reseal` set, and the next tick reseals.
+    ///
+    /// An append the log refused `Expired` (`Log::roll_wanted`) wakes the tick at once, and it then runs at its fastest
+    /// for [`URGENT_TICKS`] rounds: a writer busy under its lock reads as not needing a reseal, so one round may miss it.
     pub(crate) async fn run_reseal(self: Arc<Self>, cancellation: CancellationToken) {
         let beta = self.options.witness_beacon_every;
         let interval = writer_tick(self.options.reseal_every, beta);
+        let mut urgent: u32 = 0;
         loop {
-            tokio::select! {
+            let next = if urgent > 0 { MIN_TICK } else { interval };
+            urgent = tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(interval) => {}
-            }
+                _ = tokio::time::sleep(next) => urgent.saturating_sub(1),
+                _ = self.cell.log().roll_wanted() => URGENT_TICKS,
+            };
             for db in self.cell.storm_order() {
                 if self.cell.writer(db).is_some_and(|writer| writer.needs_reseal()) {
                     self.reseal(db).await;
@@ -90,7 +96,12 @@ impl Agent {
 }
 
 /// The writer tick's period: `reseal_every`, or β when shorter, so a due witness beacons within β; never under 100 ms.
-fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_every.min(beta).max(Duration::from_millis(100)) }
+fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_every.min(beta).max(MIN_TICK) }
+
+const MIN_TICK: Duration = Duration::from_millis(100);
+
+/// The fastest rounds the writer tick runs after an `Expired` append: a second's worth.
+const URGENT_TICKS: u32 = 10;
 
 #[cfg(test)]
 mod tests {

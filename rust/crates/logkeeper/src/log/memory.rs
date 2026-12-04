@@ -872,6 +872,8 @@ impl Log for FaultLog {
         match self.fault(LogCall::Append) { Some(error) => ready(Err(error)), None => self.inner.append(segment, at, records) }
     }
 
+    fn roll_wanted(&self) -> BoxFuture<'_, ()> { self.inner.roll_wanted() }
+
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> {
         match self.fault(LogCall::Query) { Some(error) => ready(Err(error)), None => self.inner.query(segment) }
     }

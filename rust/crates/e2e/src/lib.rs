@@ -80,13 +80,19 @@ pub struct NodeOptions {
     pub segment_lifetime: Option<Duration>,
     /// The most records the node's writer seals under one K_S before it rolls (`LogConfig`; 2^30 by default).
     pub max_segment_records: Option<u64>,
+    /// The writer tick's period (`AgentOptions::reseal_every` and β); 250 ms by default.
+    pub writer_tick: Option<Duration>,
 }
 
 impl Default for NodeOptions {
     fn default() -> Self {
-        Self { pool: POOL.into(), admission: AdmissionOptions::default(), segment_lifetime: None, max_segment_records: None }
+        Self { pool: POOL.into(), admission: AdmissionOptions::default(), segment_lifetime: None, max_segment_records: None, writer_tick: None }
     }
 }
+
+/// The code of a session the node refused to open, as one does while a roll reopens the database on a fresh
+/// residence.
+pub const PGWIRE_CONNECT: &str = "rtdb.e2e/pgwire-connect";
 
 /// What the key home holds for a segment's key, K_S.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,7 +241,8 @@ impl Cell {
                 park_after: None, member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
                 // A tick inside a short segment lifetime's roll lead, so a scenario's writer rolls before Logkeeper
                 // expires its segment.
-                reseal_every: Duration::from_millis(250),
+                reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
+                witness_beacon_every: options.writer_tick.unwrap_or(AgentOptions::default().witness_beacon_every),
                 ..AgentOptions::default()
             },
         })?;
@@ -752,7 +759,10 @@ impl Session {
     async fn connect(address: std::net::SocketAddr, database: &str) -> Result<Self> {
         let config = format!("host={} port={} dbname={} user=xtdb", address.ip(), address.port(), database);
         let (client, connection) = tokio_postgres::connect(&config, tokio_postgres::NoTls).await
-            .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/pgwire", error.to_string()))?;
+            .map_err(|error| {
+                let message = error.as_db_error().map_or_else(|| error.to_string(), |refusal| refusal.message().to_owned());
+                Anomaly::new(AnomalyCategory::Unavailable, PGWIRE_CONNECT, message)
+            })?;
         let connection = tokio::spawn(async move { let _ = connection.await; });
         Ok(Self { client, connection })
     }

@@ -160,6 +160,8 @@ pub struct LogkeeperLog {
     /// When this handle's own seals installed the segment each database writes. Logkeeper keeps the age it expires a
     /// segment by to itself; this one trails it by the seal's latency, well inside [`super::roll_lead`].
     installed: Mutex<Installed>,
+    /// Woken by an append refused `Expired` ([`Log::roll_wanted`]).
+    expired: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -182,7 +184,7 @@ impl Installed {
 
 impl LogkeeperLog {
     pub fn new(log: Arc<dyn LogApi>, verifier: Arc<dyn IdentityVerifier>, cell: CellId, pool: PoolId, limits: LogLimits) -> Self {
-        Self { log, verifier, cell, pool, limits, lifetime: logkeeper_contract::next::log::D_SEG, installed: Mutex::default() }
+        Self { log, verifier, cell, pool, limits, lifetime: logkeeper_contract::next::log::D_SEG, installed: Mutex::default(), expired: tokio::sync::Notify::new() }
     }
 
     /// A handle over a client whose segments live `lifetime` rather than `D_SEG`.
@@ -358,7 +360,17 @@ impl Log for LogkeeperLog {
     }
 
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
-        Box::pin(async move { self.log.append(segment, at, records).await.map_err(error) })
+        Box::pin(async move {
+            let appended = self.log.append(segment, at, records).await.map_err(error);
+            if matches!(appended, Err(LogError::Expired)) {
+                self.expired.notify_one();
+            }
+            appended
+        })
+    }
+
+    fn roll_wanted(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.expired.notified())
     }
 
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> {

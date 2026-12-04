@@ -3578,7 +3578,7 @@ rule FreshRead {
 
 rule WriterCoversRolledSegments {
     -- The log rolls a writer's segment `ROLL_LEAD` before `D_SEG`, or near `MAX_SEGMENT_RECORDS` records, whichever comes first (`Log::needs_reseal`), and the writer reseals onto a fresh segment, handing over its old segment's newest checkpoint.
-    -- The lead is a writer tick and a margin, so the log does not refuse a writer's appends `Expired` at `D_SEG` in the steady state; an `Expired` refusal (`rtdb/segment-expired`) leaves the writer installed, and the next roll moves it onto a fresh segment.
+    -- The lead is a writer tick and a margin, so the log does not refuse a writer's appends `Expired` at `D_SEG` in the steady state; an `Expired` refusal (`rtdb/segment-expired`) is definite, since the log appended nothing of the batch, leaves the writer installed, and wakes the writer tick, which rolls the segment at once, so the client's retry lands on the fresh one.
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
     -- Nothing holds a covered segment back: a Store watch reads its changes from the roots and the fold, never from the log below them.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.

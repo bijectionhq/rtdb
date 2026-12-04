@@ -1518,7 +1518,7 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
 }
 
 /// A segment past its lifetime refuses the write `Expired`, which appended nothing: the writer keeps its tenure, the
-/// refusal surfaces as retryable, and the retry lands once.
+/// refusal is definite rather than an unknown outcome, and the retry lands once.
 #[tokio::test]
 async fn an_expired_segment_refuses_a_write_without_withdrawing_its_writer() {
     use rtdb_logkeeper::log::{LogError, memory::{FaultLog, LogCall}};
@@ -1535,8 +1535,8 @@ async fn an_expired_segment_refuses_a_write_without_withdrawing_its_writer() {
     }).await.unwrap();
 
     faults.inject(LogCall::Append, LogError::Expired);
-    let refused = writer.transact(&put(1, 1, "expired")).await.err().map(|error| error.code);
-    assert_eq!(refused.as_deref(), Some(crate::db_log::SEGMENT_EXPIRED));
+    let refused = writer.transact(&put(1, 1, "expired")).await.err().map(|error| (error.category, error.code));
+    assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, crate::db_log::SEGMENT_EXPIRED.into())));
     writer.transact(&put(1, 1, "retried")).await.expect("the writer kept its tenure");
     assert_eq!(visible_docs(&writer).await, 1);
 }

@@ -621,8 +621,8 @@ pub(crate) fn log_record_regressed(at: Lsn) -> Anomaly {
     log_regressed(format!("position {} holds a different record than the one this process applied", at.0))
 }
 
-/// The code of a write the log refused because its segment reached its lifetime: the writer rolls, and a retry lands
-/// on the fresh segment.
+/// The code of a write the log refused, appending nothing, because its segment reached its lifetime: the writer rolls
+/// at once, and a retry lands on the fresh segment.
 pub const SEGMENT_EXPIRED: &str = "rtdb/segment-expired";
 
 pub(crate) fn db_log_error(error: DbLogError) -> Anomaly {

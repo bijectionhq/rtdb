@@ -1672,6 +1672,9 @@ impl MultiDatabase {
     }
 
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
+        // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
+        // position."
+        let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired));
         let anomaly = match error {
             AttemptError::DbLog(
                 error @ (DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }),
@@ -1689,7 +1692,7 @@ impl MultiDatabase {
             writer.pipeline.withdraw();
             writer.recovering = true;
         }
-        if pressure { anomaly } else { interrupted(anomaly) }
+        if pressure || definite { anomaly } else { interrupted(anomaly) }
     }
 
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that

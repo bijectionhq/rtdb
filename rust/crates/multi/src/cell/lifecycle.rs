@@ -451,6 +451,12 @@ impl CellLifecycle {
                 self.wake_locked(db, true).await?;
                 return Err(error);
             }
+            // The segment expired under the park, which appended nothing of the refused batch and released the
+            // writer: seal onto a fresh segment of this node and park from there, once.
+            Err(error) if error.code == rtdb_db::SEGMENT_EXPIRED => {
+                self.wake_locked(db, true).await?;
+                self.park_locked(db).await?;
+            }
             Err(error) => return Err(error),
         }
         // Hygiene: the awake timers of this wake. A crash leaves them; they find `Cold` and clear.

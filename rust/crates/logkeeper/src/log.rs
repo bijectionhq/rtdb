@@ -349,6 +349,9 @@ pub trait Log: Send + Sync {
     /// is within [`roll_lead`] of its lifetime ([`roll_due`]), or it nears the record count its AEAD allows under one
     /// key.
     fn needs_reseal(&self, segment: SegmentId) -> bool;
+    /// Resolves once an append through this handle was refused `Expired`, so the writer tick rolls the segment at once
+    /// rather than at its next period. A handle that never reports one stays pending.
+    fn roll_wanted(&self) -> BoxFuture<'_, ()> { Box::pin(std::future::pending()) }
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced. The log
     /// client seals each payload under the segment's `K_S` before it leaves the process.
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>>;

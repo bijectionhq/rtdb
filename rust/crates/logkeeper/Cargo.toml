@@ -11,20 +11,20 @@ bytes.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-history.workspace = true
 rtdb-identity = { path = "../identity" }
-tokio = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["sync"] }
 uuid.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "832415bc5490114b792ed1fe3d6d427ef633824b", features = ["stream"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "aa9c3e00b28f4c4a5b716b2d292d9365123e422b", features = ["stream"] }
 
 [features]
 # Logkeeper's in-process keepers for RTDB tests, and its history checker.
 testing = ["signed-logkeeper/testing", "logkeeper-contract/conformance"]
 # The scheduled-effect queue of the deterministic Flight tests.
-dst = ["testing", "dep:tokio"]
+dst = ["testing"]
 
 [dev-dependencies]
 logkeeper-contract = { workspace = true, features = ["conformance", "serde"] }
 serde_json.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "832415bc5490114b792ed1fe3d6d427ef633824b", features = ["testing"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "aa9c3e00b28f4c4a5b716b2d292d9365123e422b", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
