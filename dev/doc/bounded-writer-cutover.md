@@ -382,9 +382,7 @@ The lifecycle's `RestoreAt` and `Restore` requests are the control plane's, over
 `MultiDatabase::pin_time(name, time, expires)` appends `HistoryPin { name, time, expires }` (wire tag 33), folded into `FoldMeta.pins`, and `release_pin(name)` appends `HistoryPinReleased` (tag 34).
 `expires` is brought within 35 days of `time`, a pin stops holding once the folded head reaches it, and `FoldMetaLimits.pins` (64) bounds the map.
 A pin holds the read floor (`fold_publish` lowers its target to the oldest pin), the compaction horizon and the Store purge floor, so `fork_point(pin time)` works while it holds.
-`export_pin(name)` returns an `ExportManifest` naming the current files, the pin's time as cap, the definitions then, the key generations and `erased_through`.
-`open_export(ticket)` refuses `rtdb/export-superseded` (Unavailable) once a named file is superseded, and `rtdb/pin-unknown` once the pin is gone.
-The Multi serving driver's `export_checkpoint` pins at the basis's batch time until `retain_until` under the request's pin id and hands the manifest out as a CBOR ticket, and `release_checkpoint_export` releases the pin.
+There is no export: `rtdb.admin.v1.ExportCheckpoint` and its `export_pin`/`open_export` read lease are deleted, and a copy kept longer is a fork.
 The held bytes are not counted apart: what a pin keeps lies in historical files, which owned usage already reports as history bytes, and there is no storage admission to charge them to.
 
 The child's ancestor cursor starts at the cut's position.

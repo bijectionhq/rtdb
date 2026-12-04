@@ -348,11 +348,6 @@ pub fn branches_retired() -> Anomaly {
     Anomaly::unsupported("rtdb/branches-retired", "In-database branches are retired")
 }
 
-/// A driver that keeps no history window to pin exports nothing; a Multi database exports through its pins.
-pub fn export_unsupported() -> Anomaly {
-    Anomaly::unsupported("rtdb/export-unsupported", "This database's driver does not export checkpoints")
-}
-
 /// A scope that names the whole database, the only read scope since in-database branches retired.
 pub fn claim_scope(basis: Basis) -> ClaimScope {
     ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }
@@ -526,16 +521,6 @@ pub trait ServingDriver: Send + Sync {
         _cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         Err(rtdb_tx::transact::funding_kernel_unavailable())
-    }
-
-    #[cfg(feature = "multi")]
-    async fn export_checkpoint(&self, _pin: uuid::Uuid, _basis: Basis, _until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {
-        Err(export_unsupported())
-    }
-
-    #[cfg(feature = "multi")]
-    async fn release_checkpoint_export(&self, _ticket: Vec<u8>, _cancellation: &CancellationToken) -> Result<()> {
-        Err(export_unsupported())
     }
 
     /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.

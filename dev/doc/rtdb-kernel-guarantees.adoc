@@ -53,7 +53,6 @@ The recorded backup contract requires an admitted in-domain backup at cut `c` to
 If an ERASE committed after `c` has reached its physical-erasure deadline, restoration refuses with `rtdb/backup-erased{e}`, where `e` is the erasing position.
 An independent export is re-encrypted under its own keys and has its own erasure authority.
 The IDEAL rollout removed offline checkpoint restore and fork-by-checkpoint from the administrative surface.
-Multi's checkpoint export is a read lease over retained files.
 Multi restores in place within retained history and keeps longer snapshots as parked forks. link:https://github.com/bijectionhq/rtdb/commit/700b42196acc6fedc69d28e6bf6079ca8cc77aee[Administrative cutover] · link:../../allium/rtdb-multi.allium[Pin, restore and fork contract]
 
 G9 Declared loss::

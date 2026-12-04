@@ -72,13 +72,6 @@ impl DeploymentAdminClient {
         self.invoke(crate::admin::DELETE, request).await
     }
 
-    pub async fn export(
-        &mut self,
-        request: proto::ExportCheckpointRequest,
-    ) -> Result<proto::CheckpointExport> {
-        self.invoke(crate::admin::EXPORT, request).await
-    }
-
     async fn invoke<M: Message, R: Message + Default>(
         &mut self,
         action: &str,

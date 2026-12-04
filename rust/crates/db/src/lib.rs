@@ -25,7 +25,6 @@ pub use multi::{ColdParked, FENCE_CERTIFICATE, FreshCut, FreshProbe, WeakFreshPr
 pub use multi::LogCell;
 pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows, PREDICATE_ERASE_WITH_DESCENDANTS};
 pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
-pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
 pub use rtdb_format::db_log::KeptFork;
 pub use multi::StoreReadTurn;

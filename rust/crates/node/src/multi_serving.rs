@@ -730,25 +730,6 @@ impl ServingDriver for MultiServing {
 
     fn files(&self) -> Option<Arc<BufferPool>> { Some(Arc::clone(&self.storage)) }
 
-    /// Pins the database at `basis`'s batch time under the pin id until `until`, at most the maximum history window
-    /// later, and hands out an export of the pin; the ticket names the pin.
-    async fn export_checkpoint(&self, pin: Uuid, basis: Basis, until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {
-        self.serve(async {
-            let mut database = self.database.lock().await;
-            let time = database.basis_time(basis).await?;
-            let name = pin.to_string();
-            let most = i64::try_from(rtdb_index::fold_meta::MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
-            let longest = Timestamp(time.0.saturating_add(most));
-            database.pin_time(&name, time, until.map_or(longest, |until| until.min(longest))).await?;
-            database.export_pin(&name).await?.ticket()
-        }).await
-    }
-
-    async fn release_checkpoint_export(&self, ticket: Vec<u8>, _cancellation: &CancellationToken) -> Result<()> {
-        let manifest = rtdb_db::ExportManifest::from_ticket(&ticket)?;
-        self.serve(async { self.database.lock().await.release_pin(&manifest.pin).await }).await
-    }
-
     async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_index::head::Cut> {
         self.serve(async { self.database.lock().await.hold_feed(&name, after, until).await }).await
     }

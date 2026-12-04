@@ -1598,40 +1598,9 @@ async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_ma
     drain(&cell, DATABASE, &mut writer, 10).await;
     let later = capped_fork_as(&cell, &mut writer, time, Uuid::from_u128(0xc2)).await;
     assert_eq!(visible_docs(&later).await, 1, "after the rewrite too");
-    let manifest = writer.export_pin("nightly").await.unwrap();
-    assert!(manifest.erased_through.is_some(), "the export records the erase position it was taken at");
     let catalog = Arc::clone(&writer.state().transactions.head().catalog);
     assert_eq!(catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count(), 0,
         "after the rewrite, no file the pin keeps holds the erased rows");
-}
-
-#[tokio::test]
-async fn an_export_names_the_files_at_the_pin_and_refuses_as_superseded_after_a_rewrite() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let first = writer.transact(&put(1, 1, "before the pin")).await.unwrap();
-    writer.flush().await.unwrap();
-    writer.transact(&put(2, 2, "after the pin")).await.unwrap();
-    writer.flush().await.unwrap();
-    assert_eq!(writer.basis_time(first.basis).await.unwrap(), first.system_time, "an export at a basis pins its batch's time");
-    writer.pin_time("nightly", first.system_time, longest(first.system_time)).await.unwrap();
-
-    let manifest = writer.export_pin("nightly").await.unwrap();
-    assert_eq!(manifest.cap, Some(first.system_time), "the export reads as of the pin's time");
-    assert!(manifest.definitions.iter().all(|(name, _)| *name == table()));
-    assert!(!manifest.files.is_empty() && !manifest.keyrings.is_empty(), "it names the current files and their keyrings");
-    let ticket = manifest.ticket().unwrap();
-    assert_eq!(writer.open_export(&ticket).await.unwrap(), manifest);
-    assert_eq!(writer.export_pin("other").await.unwrap_err().code, "rtdb/pin-unknown");
-
-    compact_all(&cell, DATABASE, &mut writer).await;
-    let error = writer.open_export(&ticket).await.unwrap_err();
-    assert_eq!((error.code.as_str(), error.category), ("rtdb/export-superseded", AnomalyCategory::Unavailable));
-    let again = writer.export_pin("nightly").await.unwrap().ticket().unwrap();
-    assert!(writer.open_export(&again).await.is_ok(), "the control plane exports again");
-    writer.release_pin("nightly").await.unwrap();
-    assert_eq!(writer.open_export(&again).await.unwrap_err().code, "rtdb/pin-unknown");
 }
 
 #[tokio::test]

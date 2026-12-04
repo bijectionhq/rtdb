@@ -11,11 +11,10 @@ use crate::{
     v1::error,
 };
 
-pub(crate) const EXPORT: &str = "rtdb.admin.v1.ExportCheckpoint";
 pub(crate) use crate::v1::MANAGED_CREATE as CREATE;
 pub(crate) const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
 pub(crate) const RECLAIM_KEYS: &str = "rtdb.admin.v1.ReclaimKeys";
-pub(crate) const ACTIONS: [&str; 4] = [CREATE, DELETE, EXPORT, RECLAIM_KEYS];
+pub(crate) const ACTIONS: [&str; 3] = [CREATE, DELETE, RECLAIM_KEYS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentAdminAction<'a> {
@@ -23,9 +22,6 @@ pub enum DeploymentAdminAction<'a> {
         deployment: &'a str,
     },
     Delete {
-        deployment: &'a str,
-    },
-    Export {
         deployment: &'a str,
     },
     ReclaimKeys {
@@ -50,7 +46,6 @@ impl Service {
         let catalog = self.0.node.catalog();
         match name {
             CREATE | DELETE => catalog.is_managed(),
-            EXPORT if catalog.is_managed() => false,
             _ => true,
         }
     }
@@ -138,35 +133,6 @@ impl Service {
                     deployment: request.deployment,
                     proof,
                     unreadable_by_micros: unreadable_by.0,
-                }
-                .encode_to_vec())
-            }
-            EXPORT => {
-                let request: proto::ExportCheckpointRequest = decode(body)?;
-                authority
-                    .authorize(
-                        principal,
-                        DeploymentAdminAction::Export {
-                            deployment: &request.deployment,
-                        },
-                    )
-                    .map_err(error::anomaly)?;
-                let basis = basis(request.basis)?;
-                let pin = pin(&request.pin)?;
-                let retain_until = request.retain_until_micros.map(Timestamp);
-                let checkpoint = catalog
-                    .export_deployment_checkpoint(
-                        &request.deployment,
-                        pin,
-                        basis,
-                        retain_until,
-                        &call.cancellation,
-                    )
-                    .await
-                    .map_err(error::anomaly)?;
-                Ok(proto::CheckpointExport {
-                    checkpoint,
-                    basis: Some(basis_wire(basis)),
                 }
                 .encode_to_vec())
             }
