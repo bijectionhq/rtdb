@@ -14,6 +14,7 @@ rtdb-trie.workspace = true
 rtdb-format.workspace = true
 rtdb-fold = { path = "../fold" }
 rtdb-storage.workspace = true
+tokio.workspace = true
 tokio-util.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
@@ -38,7 +39,6 @@ test-support = []
 
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }
-tokio.workspace = true
 
 [lints]
 workspace = true

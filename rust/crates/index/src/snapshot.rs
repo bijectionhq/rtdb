@@ -110,7 +110,7 @@ pub struct Snapshot {
 #[derive(Clone, Debug, Default)]
 struct ReadHolds {
     catalog: Option<CatalogRead>,
-    custody: Option<(CatalogRead, std::time::Instant)>,
+    custody: Option<(CatalogRead, tokio::time::Instant)>,
     certified: Option<Arc<rtdb_types::authority_trace::CertifiedRead>>,
 }
 

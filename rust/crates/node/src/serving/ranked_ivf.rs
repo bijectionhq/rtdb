@@ -210,7 +210,7 @@ impl Catalog {
     }
 }
 
-pub(crate) fn unsupported() -> Anomaly {
+pub fn unsupported() -> Anomaly {
     Anomaly::unsupported(
         "rtdb.vector/native-unsupported",
         format!("The route does not support {RANKED_IVF}"),
