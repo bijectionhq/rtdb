@@ -1,4 +1,4 @@
-//! The process key. A process keeps one key for its life: the tenure records
+//! The process key. A process keeps one key for its life: the head records
 //! its digest, so a renewal that rotated it would fence every holding
 //! (C-SOUNDNESS-15). Renewal is a CSR over this same key.
 

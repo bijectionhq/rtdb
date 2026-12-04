@@ -49,7 +49,7 @@ impl MultiDatabase {
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
         Box::pin(async move {
             self.refresh().await?;
-            let tenure = self.authority()?;
+            let writer_epoch = self.authority()?;
             let point = match self.flushed_point(time).await? {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
@@ -60,10 +60,10 @@ impl MultiDatabase {
             }
             let position = crate::head::batch_at(&point.head, &self.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
-            self.append_control(tenure, record).await?;
-            self.register_roots(tenure, None).await?;
+            self.append_control(writer_epoch, record).await?;
+            self.register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
-            if let Err(error) = self.publish_catalog(tenure).await {
+            if let Err(error) = self.publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code, "The publish after a restore did not finish; the next flush publishes the caps");
             }
             Ok(Restored { cap: point.cap, at: point.at, root: point.root, kept })
@@ -164,12 +164,12 @@ impl MultiDatabase {
             let chain = rtdb_fold::digest::chain_link(parked.root_publish.chain, rtdb_fold::digest::stored_frame_digest(&plaintext));
             let folded = LogRecord::masking(bytes::Bytes::from(plaintext));
             let restored_chain = chain_step(&log_chain, &folded);
-            let tenure = super::Tenure { epoch: crate::db_log::Epoch(head.version.0) };
-            let root = self.cut_root(tenure, at, chain, at).await?;
+            let writer_epoch = super::WriterEpoch { epoch: crate::db_log::Epoch(head.version.0) };
+            let root = self.cut_root(writer_epoch, at, chain, at).await?;
             let sealed = log.seal(db, head.version, root.next(restored_chain, vec![leaf_digest(&folded)])?).await.map_err(log_anomaly)?;
             let image = ColdImage::of_cold_head(&sealed.head)
                 .ok_or_else(|| Anomaly::fault("rtdb/restore-head", "A cold restore's seal installed no Cold head"))?;
-            super::roots::put_cold(self.store.as_ref(), self.options.database, tenure.epoch.0, &image).await?;
+            super::roots::put_cold(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &image).await?;
             Ok((sealed, Restored { cap: time, ..unchanged }))
         }).await
     }

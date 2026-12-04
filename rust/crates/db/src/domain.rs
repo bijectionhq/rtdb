@@ -25,7 +25,7 @@ pub(crate) mod lineage;
 mod lineage_secrets;
 mod unrooted;
 pub(crate) mod tags;
-pub(crate) use tags::TenureTag;
+pub(crate) use tags::WriterUploadTag;
 mod versioned;
 
 pub use collection::{Audit, Collected, DisposalProgress, MAX_FORK_FANOUT};
@@ -39,7 +39,7 @@ pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_ed
 #[cfg(test)]
 pub(crate) use lineage::{edge_key, edges as fork_edges};
 pub(crate) use unrooted::record as record_unrooted;
-pub(crate) use collection::{RegisteredPin, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement};
+pub(crate) use collection::{RegisteredPin, has_registered_root, named_roots, registered_epoch, record_retirement, register_roots, registered_root, Retirement};
 #[cfg(test)]
 pub(crate) use collection::{RegisteredRoot, forget_roots};
 pub(crate) use jobs::DomainJobs;

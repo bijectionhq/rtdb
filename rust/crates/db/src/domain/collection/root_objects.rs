@@ -7,8 +7,8 @@
 //!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
 //! - Which roots are published is what the registry records as published, and below the oldest of those, the root
-//!   objects that have lost their tenure tag. A root object written for an `RootPublish` that never landed keeps its tag,
-//!   is never retired here, and leaves through that tag once its tenure has ended.
+//!   objects that have lost their upload tag. A root object written for an `RootPublish` that never landed keeps its tag,
+//!   is never retired here, and leaves through that tag once its writer epoch has ended.
 //! - It reads only the database's own root objects, registry, tags and lineage manifest, and its fork children's root
 //!   objects.
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the

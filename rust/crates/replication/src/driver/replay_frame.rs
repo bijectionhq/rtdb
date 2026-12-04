@@ -12,7 +12,7 @@ use rtdb_format::envelope::{
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result, Term, TermSequence,
-    kernel::{Claim, Digest, Entry, Epoch, Framed, Op, Pos, Src, StoredEntry, TenureKind},
+    kernel::{Claim, Digest, Entry, Epoch, Framed, Op, Pos, Src, StoredEntry, AuthorityKind},
 };
 
 use super::source_cursor::source_intake;
@@ -211,7 +211,7 @@ fn project_entry<V>(
         ChainedBody::Claim(_) => Ok((
             Entry::Claim(Claim {
                 epoch: Epoch(u64::try_from(frame.term.0).map_err(|_| regressed())?),
-                tenure: TenureKind::Writer,
+                authority: AuthorityKind::Writer,
             }),
             None,
         )),

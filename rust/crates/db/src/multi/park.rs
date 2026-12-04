@@ -10,7 +10,7 @@ use rtdb_logkeeper::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
-    MultiDatabase, Tenure,
+    MultiDatabase, WriterEpoch,
     due::Due,
     flush::Trigger,
     no_writer,
@@ -52,18 +52,18 @@ impl MultiDatabase {
         if let Err(error) = self.refresh().await {
             return Err(self.tail_moving_or(error).await);
         }
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.seat.held().ok_or_else(no_writer)?.opened;
         self.parking = true;
         let parked = async {
-            while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
+            while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
             self.refresh().await?;
-            if !self.settled_for_flush(tenure)? {
+            if !self.settled_for_flush(writer_epoch)? {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-unsettled",
                     "A write is still applying or a timed write is undecided; park again once it settles"));
             }
-            self.drop_rolled_for_park(tenure).await?;
+            self.drop_rolled_for_park(writer_epoch).await?;
             // An idle writer opened from the root at this position. Order a beacon so the
             // next park keeps the original root object and its checkpoint immutable.
             if self.state().head == opened {
@@ -73,11 +73,11 @@ impl MultiDatabase {
             let through = Pos(self.state().coordinates.position(end)?);
             let chain = self.chain_at(through).await?;
             let last_masking = self.last_masking().await?.min(end);
-            let root = self.cut_root(tenure, end, chain, last_masking).await?;
+            let root = self.cut_root(writer_epoch, end, chain, last_masking).await?;
             let due = self.due(root.through != opened).await?;
             let (fenced, recovered) = fenced_end(seat.log.as_ref(), &seat.segment,
                 seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
-            self.tenure = None;
+            self.writer_epoch = None;
             self.withdraw_writer();
             if fenced != end {
                 return Err(tail_moving());
@@ -99,7 +99,7 @@ impl MultiDatabase {
         self.authority()?;
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let (end, _) = fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
-        self.tenure = None;
+        self.writer_epoch = None;
         self.withdraw_writer();
         self.seat = Seating::Unseated;
         Ok(end)
@@ -112,13 +112,13 @@ impl MultiDatabase {
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.held().ok_or_else(no_writer)?;
-        let tenure = Tenure { epoch: crate::db_log::Epoch(writer.version.0) };
+        let writer_epoch = WriterEpoch { epoch: crate::db_log::Epoch(writer.version.0) };
         match seat.log.seal(writer.db, writer.version, parked.root.next(parked.chain, Vec::new())?).await {
             Ok(head) => {
                 self.seat = Seating::Unseated;
                 let image = ColdImage::of_cold_head(&head.head)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
-                put_cold(self.store.as_ref(), self.options.database, tenure.epoch.0, &image).await?;
+                put_cold(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &image).await?;
                 Ok(head)
             }
             Err(LogError::TailBeyondRoot { .. }) => Err(tail_moving()),
@@ -129,7 +129,7 @@ impl MultiDatabase {
     /// Drops every rolled segment before the Cold seal, cutting a root first where no checkpoint covers them yet: the
     /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it.
     /// Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered `Needed` leaves it.
-    async fn drop_rolled_for_park(&mut self, tenure: Tenure) -> Result<()> {
+    async fn drop_rolled_for_park(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let rolled_end = match self.stream.seat() {
             Some(seat) if !seat.tail.is_empty() => Lsn(seat.segment.genesis.base.0.saturating_sub(1)),
             Some(_) => return Ok(()),
@@ -138,9 +138,9 @@ impl MultiDatabase {
         let covered = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
             .is_some_and(|coverage| coverage.through >= rolled_end);
         if !covered {
-            self.publish_current_root(tenure).await?;
+            self.publish_current_root(writer_epoch).await?;
         }
-        self.drop_covered_segments(tenure).await?;
+        self.drop_covered_segments(writer_epoch).await?;
         if self.stream.seat().is_some_and(|seat| !seat.tail.is_empty()) {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-tail-retained",
                 "A rolled segment is still retained; park again once it drops"));
@@ -152,7 +152,7 @@ impl MultiDatabase {
     /// seal that installs it gives it a basis ([`super::roots::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
-        &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
+        &mut self, writer_epoch: WriterEpoch, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
     ) -> Result<RootRef> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
@@ -171,10 +171,10 @@ impl MultiDatabase {
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
-        let publication = self.publications_under(tenure).publication();
+        let publication = self.publications_under(writer_epoch).publication();
         let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
         self.record_retirement(&since, &catalog, previous, &root_publish).await?;
-        self.register_roots(tenure, Some(&root_publish)).await?;
+        self.register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
 }

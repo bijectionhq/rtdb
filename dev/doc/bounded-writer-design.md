@@ -18,7 +18,7 @@ flowchart LR
   R -->|reads at a cut| RD
 
   %% ---------- writer: serial work only ----------
-  subgraph H["Writer: one writer per database (tenure fenced by the log epoch)"]
+  subgraph H["Writer: one writer per database (writer epoch fenced by the log epoch)"]
     direction LR
     ADM{"admit_bytes<br/>unpublished + batch ≤ U<br/>max_l0 &lt; l0_files_per_table"}
     ADM -->|"refuse Overloaded<br/>no effect"| X([Busy: UnpublishedBytes /<br/>CompactionBacklog])

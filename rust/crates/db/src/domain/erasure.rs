@@ -712,7 +712,7 @@ impl DomainStorage {
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
     ///
-    /// Its uploads are tagged pending ([`super::tags::EraseUploads`]), whatever the issuer's tenure: collection deletes
+    /// Its uploads are tagged pending ([`super::tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swap leaves its uploads to the issuer's disposal.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
@@ -723,7 +723,7 @@ impl DomainStorage {
             return Ok(outcomes);
         }
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
-        let tenure = super::registered_tenure(self.store.as_ref(), issuer).await?;
+        let writer_epoch = super::registered_epoch(self.store.as_ref(), issuer).await?;
         let members = self.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
             Some(own) => own.catalog.fold_meta()?.map(|meta| (own, meta)),
@@ -747,7 +747,7 @@ impl DomainStorage {
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = self.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
-            let mut outcome = self.erase(&erased, &family, tenure, &members, &covered, entry.erase_by, &mut content).await?;
+            let mut outcome = self.erase(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content).await?;
             if outcome.punctured > 0 {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }
@@ -998,7 +998,7 @@ impl DomainStorage {
     /// read whole and holds none. One whose read the budget leaves undone is rewritten.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
-        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, tenure: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
         erase_by: Timestamp, content: &mut ContentAudit<'_>,
     ) -> Result<EraseOutcome> {
         let (issuer, subjects) = (erased.issuer, erased.subjects);
@@ -1103,8 +1103,8 @@ impl DomainStorage {
                 continue;
             }
             let key = patch_key(self.domain.as_str(), issuer, erased.position)?;
-            // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered tenure stands in for it.
-            let patch = PublishedPatch::publish(sealing.as_ref(), &keys, key, &Patch { files }, issuer, tenure).await?;
+            // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered writer epoch stands in for it.
+            let patch = PublishedPatch::publish(sealing.as_ref(), &keys, key, &Patch { files }, issuer, writer_epoch).await?;
             for (old, entry) in replaced {
                 for edit in replaced_erasures(&old, &patch, entry, &outside)? {
                     outcome.punctured += usize::from(edit.puncture != Puncture::Keep);

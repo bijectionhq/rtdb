@@ -24,7 +24,7 @@ Nothing in this programme has been built or run yet; every commit is marked unve
 - Unit format 2: a unit's header names its fork family's `LineageId`, its keyring and its object ordinal, and each 64 KiB frame is a page of that object, sealed under `seal_key` of its page key and bound to the unit's name; a unit past 4 GiB is refused. Writer format 4 registers it.
 - `FoldMeta` carries its fork family's lineage; a fork child seals under its parent's lineage, in keyrings of its own, and `kernel::ForkEdge` names the fork's predecessor.
 - An `RootPublish` names no keys, and a reader finds each unit's keyring from the unit's header.
-- Tenure tags name the keyring their object is sealed under; collection retires a keyring once it has deleted every object the keyring covers, and a disposed eraser's notices go, with their keyrings, once their database is disposed and childless.
+- Upload tags name the keyring their object is sealed under; collection retires a keyring once it has deleted every object the keyring covers, and a disposed eraser's notices go, with their keyrings, once their database is disposed and childless.
 - Export manifests list the keyrings their files are sealed under.
 - Plaintext caches expire with the keyring lease they were decrypted under.
 - The server opens the key home on the media its key service names: `FileKeyBucket` and `FileKms` under the configured path for `files`, and two `ObjectStoreBucket`s under `AwsKms` for `buckets`.
@@ -59,10 +59,10 @@ Done on `eg-w4/keyring` (part 4a), unverified.
 Part 4a2, unverified:
 
 - Coverage is per database and per root (`erase-ledger/covered/<issuer>/<position>/<database>/<through>`), replacing the terminal `.settled` marker, so a descendant's flush that lands after a pass is walked by the next.
-- The job's uploads are tagged under the issuer's registered tenure; a pass fenced by a later tenure records nothing.
+- The job's uploads are tagged under the issuer's registered writer epoch; a pass fenced by a later head records nothing.
 - Puncture is by reachability: an object no root outside the issuer's subtree reaches, registered and pinned roots included.
 - A declared loss joins its successor's family, both in the subtree and in each database's lineage chain.
-- A keyring `Successor` records the issuer's tenure the erase job ran under (keyring format 2), and collection never deletes a patch by its tag: a swap can name it after the tenure ended.
+- A keyring `Successor` records the issuer's writer epoch the erase job ran under (keyring format 2), and collection never deletes a patch by its tag: a swap can name it after the writer epoch ended.
 - The erase job walks every root a member's registry names beside its newest, since a drop retires the table's files from the newest root's slot (`TableCat::retire` clears its live files and keeps only their lifetimes) while an older retained root still reads them.
 - A lineage's losses are read one `lost/<db_id>` key at a time, from the database and its ancestors and each successor found, never by listing the domain's losses: a successor is a fork of what it succeeds, so its predecessor is already an ancestor.
 - A successor rewrite is a `SuccessorJob`; `Replacement::of` refuses a split, and a replacement names no derived files.
@@ -81,7 +81,7 @@ Part 4a3, unverified:
 Still open:
 
 - Search runs held in a `SearchManifest` outside the catalog's descriptors are neither replaced nor punctured.
-- The fence between collection and an erase pass's keyring compare-and-swap when a later tenure registers between its tenure check and the swap.
+- The fence between collection and an erase pass's keyring compare-and-swap when a later writer epoch registers between its writer epoch check and the swap.
 - A transaction's own resolver reads the pipeline head without the lineage erasures; its read set applies them, its constraint checks do not.
 
 ## Step 3: notice machinery deleted

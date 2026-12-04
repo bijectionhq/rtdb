@@ -571,7 +571,7 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))
     }
 
-    /// The writer an adapter exchange binds: the log and tenure epoch this database appends under.
+    /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
     #[cfg(feature = "multi")]
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))
@@ -585,7 +585,7 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))
     }
 
-    /// The adapter's handoff of the writer tenure from `from_epoch`.
+    /// The adapter's handoff of the writer epoch from `from_epoch`.
     #[cfg(feature = "multi")]
     async fn adapter_handoff(&self, _from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))

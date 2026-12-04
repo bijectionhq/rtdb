@@ -291,7 +291,7 @@ pub struct Removed {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum TenureKind {
+pub enum AuthorityKind {
     Writer,
     Custody,
 }
@@ -299,7 +299,7 @@ pub enum TenureKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Claim {
     pub epoch: Epoch,
-    pub tenure: TenureKind,
+    pub authority: AuthorityKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -472,7 +472,7 @@ mod tests {
             stored: StoredEntry {
                 entry: Entry::Claim(Claim {
                     epoch: Epoch(3),
-                    tenure: TenureKind::Writer,
+                    authority: AuthorityKind::Writer,
                 }),
                 digest: [2; 32],
             },

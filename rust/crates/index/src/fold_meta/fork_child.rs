@@ -13,7 +13,7 @@ impl FoldMeta {
     /// format floor and the history window, and its lineage, so the child joins the parent's fork family.
     /// The placements, the store floor and reading and the format floor are not versioned, so the child takes the
     /// root's: each only refuses more than the cut's would have.
-    /// It starts fresh with what belongs to the parent's database id or tenure: (2) its head, fork edge, store-writer
+    /// It starts fresh with what belongs to the parent's database id or writer epoch: (2) its head, fork edge, store-writer
     /// fences, custody transfers, scoped, Store and log holds, attached databases, fork pins and its erases' deadlines.
     /// It derives (3) the ancestor and successor cursors from the parent's metadata, with the parent's cursor at the
     /// cut's position so the child applies every notice the parent wrote after the cut, including those inside the root.
@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_child_carries_the_parents_definitions_custody_floors_and_window_and_starts_its_own_tenure_fresh() -> Result<()> {
+    fn a_fork_child_carries_the_parents_definitions_custody_floors_and_window_and_starts_its_own_writer_epoch_fresh() -> Result<()> {
         let parent = parent()?;
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         let table = TableRef::new("public", "docs");

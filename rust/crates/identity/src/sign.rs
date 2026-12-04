@@ -1,7 +1,7 @@
 //! Signatures under the process key, for grants storage records and checks.
 //!
 //! The process key is the certificate's key (ECDSA P-256 from [`crate::NodeKey::generate`]; P-384 and Ed25519 are accepted
-//! from PKCS #8). Its identity is [`KeyDigest`], SHA-256 of the SubjectPublicKeyInfo DER: the digest the tenure
+//! from PKCS #8). Its identity is [`KeyDigest`], SHA-256 of the SubjectPublicKeyInfo DER: the digest the writer epoch
 //! records and Logkeeper names every ballot by (`NodeIdentity::key_digest` in logkeeper `src/stream/transport.rs`).
 //! A verifier holds that digest and the signer's SPKI or certificate; [`verify`] checks both.
 

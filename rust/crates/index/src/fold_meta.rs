@@ -475,7 +475,7 @@ impl NamedMeta {
     }
 }
 
-/// The bounded non-row state a writer folds alongside its rows: table definitions, custody, store-writer tenure,
+/// The bounded non-row state a writer folds alongside its rows: table definitions, custody, store-writer epoch,
 /// scoped holds, fork edge and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FoldMeta {

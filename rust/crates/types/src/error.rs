@@ -80,7 +80,7 @@ impl OverloadCause {
 pub const GONE: &str = "rtdb/gone";
 
 /// An adapter submission's writer binding was superseded before its append; the `epoch` context names the current
-/// tenure epoch, when this database holds one.
+/// writer epoch, when this database holds one.
 pub const ADAPTER_FENCED: &str = "rtdb.adapter/fenced";
 
 /// The table is not defined in the database.

@@ -807,7 +807,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
 }
 
 #[tokio::test]
-async fn collection_leaves_an_object_no_record_retires_and_no_tenure_tagged() {
+async fn collection_leaves_an_object_no_record_retires_and_no_upload_tagged() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
@@ -818,7 +818,7 @@ async fn collection_leaves_an_object_no_record_retires_and_no_tenure_tagged() {
 }
 
 #[tokio::test]
-async fn an_unrooted_upload_survives_collection_until_its_tenure_is_fenced() {
+async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -827,16 +827,16 @@ async fn an_unrooted_upload_survives_collection_until_its_tenure_is_fenced() {
     let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
     writer.publications().publication().store.put(&upload, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
     assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].db_writer,
-        crate::domain::tags::TagWriter::Tenure(writer.authority().unwrap().epoch.0),
+        crate::domain::tags::TagWriter::Epoch(writer.authority().unwrap().epoch.0),
         "tagged before it was uploaded");
 
     collect_all(&cell).await;
-    assert!(cell.store.get_fresh(&upload).await.is_ok(), "its tenure may still publish it");
+    assert!(cell.store.get_fresh(&upload).await.is_ok(), "its writer epoch may still publish it");
 
     writer.park().await.unwrap();
     let _successor = cell.writer(DATABASE, 2).await;
     assert!(cell.store.get_fresh(&upload).await.is_err(),
-        "the successor's registration ends the tenure, and that event collects what nothing names");
+        "the successor's registration ends the writer epoch, and that event collects what nothing names");
     assert!(!crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&upload), "its tag went with it");
 }
 
@@ -985,15 +985,15 @@ async fn a_cut_whose_keyring_fails_to_record_its_objects_appends_nothing() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "unpublished")).await.unwrap();
-    let tenure = writer.authority().unwrap();
-    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = writer.authority().unwrap();
+    let upload = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let uploaded = upload.upload().await.unwrap();
     let head = writer.stream.head().await.unwrap();
     let newest = |writer: &MultiDatabase| writer.state().root_publishes.clone().map(|(_, newest)| newest.root_publish.root);
     let root_published = newest(&writer);
 
     failing.store(true, Ordering::SeqCst);
-    assert!(writer.finish_cut(tenure, uploaded).await.is_err(), "the cut fails when its keyring cannot name its objects");
+    assert!(writer.finish_cut(writer_epoch, uploaded).await.is_err(), "the cut fails when its keyring cannot name its objects");
     assert_eq!(writer.stream.head().await.unwrap(), head, "no Publish and no RootPublish was appended");
     assert_eq!(newest(&writer), root_published, "no root was published");
 }
@@ -1710,12 +1710,12 @@ async fn a_write_between_a_flush_cut_and_its_publish_is_read_by_a_fork_capped_ab
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "under the cut")).await.unwrap();
-    let tenure = parent.authority().unwrap();
-    let upload = parent.begin_cut(tenure, super::flush::Trigger::Park).await.unwrap().expect("the row is due");
+    let writer_epoch = parent.authority().unwrap();
+    let upload = parent.begin_cut(writer_epoch, super::flush::Trigger::Park).await.unwrap().expect("the row is due");
     cell.at(20);
     parent.transact(&put(2, 2, "between the cut and its publish")).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
-    parent.finish_cut(tenure, uploaded).await.unwrap().expect("the cut publishes");
+    parent.finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut publishes");
     let (_, at, root) = parent.newest_retained_publish(None).unwrap();
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
@@ -1951,9 +1951,9 @@ async fn a_catalog_only_root_is_not_cut_over_unflushed_rows_and_the_flush_root_c
     writer.transact(&ttl(2, 1_000_000)).await.unwrap();
     writer.transact(&put(3, 3, "live")).await.unwrap();
     writer.transact(&ttl(4, 2_000_000)).await.unwrap();
-    let tenure = writer.authority().unwrap();
+    let writer_epoch = writer.authority().unwrap();
     let newest = writer.state().root_publishes.clone().unwrap().1.root_publish;
-    assert_eq!(writer.publish_catalog(tenure).await.unwrap(), None, "a live row keeps the catalog-only root uncut");
+    assert_eq!(writer.publish_catalog(writer_epoch).await.unwrap(), None, "a live row keeps the catalog-only root uncut");
     assert_eq!(writer.state().root_publishes.clone().unwrap().1.root_publish, newest);
 
     writer.park().await.unwrap();
@@ -1971,11 +1971,11 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     writer.transact(&put(1, 1, "flushed")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
     let mut follower = cell.reader(DATABASE).await;
-    let tenure = writer.authority().unwrap();
+    let writer_epoch = writer.authority().unwrap();
     let mut roots = Vec::new();
     for _ in 0..2 {
         writer.witness_beacon().await.unwrap();
-        writer.publish_root(tenure, super::flush::RootCut::Head).await.unwrap();
+        writer.publish_root(writer_epoch, super::flush::RootCut::Head).await.unwrap();
         roots.push(writer.state().root_publishes.clone().unwrap().1.root_publish);
     }
     assert_eq!(roots[0].root, roots[1].root, "a beacon leaves the image unchanged");
@@ -2015,8 +2015,8 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "frozen")).await.unwrap();
-    let tenure = writer.authority().unwrap();
-    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = writer.authority().unwrap();
+    let upload = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let cut = writer.state().cut.clone().expect("the FlushCut folded");
     let mut prefix = writer.stream.read(Lsn(1)).await.unwrap();
     prefix.records.retain(|(lsn, _)| lsn.0 <= cut.through());
@@ -2030,7 +2030,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let declared = writer.transact(&ttl(3, 1_000_000)).await.unwrap();
     assert!(declared.basis.position() > cut.at, "the definition follows the cut");
     let uploaded = upload.upload().await.unwrap();
-    writer.finish_cut(tenure, uploaded).await.unwrap().expect("the cut is published");
+    writer.finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
     let (_, newest) = writer.state().root_publishes.clone().unwrap();
     assert_eq!(newest.root_publish.through.0, cut.through(), "a data root is the state at its cut's tip");
     assert_eq!(newest.root_publish.t_through, cut.meta.head().system_time);
@@ -2055,11 +2055,11 @@ async fn a_writer_that_stopped_between_a_cuts_publications_and_its_publish_is_su
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "published")).await.unwrap();
-    let tenure = writer.authority().unwrap();
-    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = writer.authority().unwrap();
+    let upload = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     writer.transact(&put(2, 2, "live")).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
-    writer.append_group(tenure, uploaded.publications).await.unwrap();
+    writer.append_group(writer_epoch, uploaded.publications).await.unwrap();
     drop(writer);
 
     let mut successor = cell.writer(DATABASE, 2).await;
@@ -2084,11 +2084,11 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
         .await.unwrap().expect("the root offers the roll-up");
 
     writer.transact(&put(2, 2, "cut")).await.unwrap();
-    let tenure = writer.authority().unwrap();
-    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = writer.authority().unwrap();
+    let upload = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     assert_eq!(writer.publish_derived(record.clone(), None).await.unwrap_err().code, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
-    writer.finish_cut(tenure, uploaded).await.unwrap().expect("the cut is published");
+    writer.finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
     assert_eq!(writer.publish_derived(record, None).await.unwrap(), rtdb_index::catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
@@ -2113,8 +2113,8 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
         }
         assert!(key < 200, "admission refuses before U is exceeded");
     }
-    let tenure = writer.authority().unwrap();
-    let _stalled = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = writer.authority().unwrap();
+    let _stalled = writer.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     assert_eq!(writer.transact(&put(key, i64::from(key), &text)).await.unwrap_err().code,
         "rtdb/overloaded-unpublished-bytes", "the frozen rows still count against U while their upload is stalled");
     assert!(writer.unpublished.unpublished() <= 256 << 10);
@@ -2323,12 +2323,12 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     writer.transact(&put(2, 2, "publishes the compaction")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
     collect_all(&cell).await;
-    for key in &abandoned { assert!(cell.store.get(key).await.is_ok(), "{key}'s tenure may still publish it"); }
+    for key in &abandoned { assert!(cell.store.get(key).await.is_ok(), "{key}'s writer epoch may still publish it"); }
 
     writer.park().await.unwrap();
     let successor = cell.writer(DATABASE, 2).await;
     for key in &published { assert!(cell.store.get(key).await.is_ok(), "{key} is reachable from the new root"); }
-    for key in &abandoned { assert!(cell.store.get(key).await.is_err(), "{key} no root reaches goes once its tenure ends"); }
+    for key in &abandoned { assert!(cell.store.get(key).await.is_err(), "{key} no root reaches goes once its writer epoch ends"); }
     let reader = cell.reader(DATABASE).await;
     assert_eq!(reader.head().cut(), successor.head().cut());
 }
@@ -2709,9 +2709,9 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
     let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
     let sealing = UnitStore::new(Arc::clone(&raw), Arc::clone(&keyrings))
-        .sealing(Arc::clone(&keys), crate::domain::tags::TenureTag::new(Arc::clone(&raw), DATABASE, Some(0)));
+        .sealing(Arc::clone(&keys), crate::domain::tags::WriterUploadTag::new(Arc::clone(&raw), DATABASE, Some(0)));
     let orphan = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
-    sealing.put(&orphan, bytes::Bytes::from_static(b"uploaded under an ended tenure")).await.unwrap();
+    sealing.put(&orphan, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&orphan, cell.store.get(&orphan).await.unwrap()).await.unwrap();
@@ -3515,8 +3515,8 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     writer.flush().await.unwrap();
     let rooted = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     let file = rtdb_store::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
-    // Uploaded under a tenure that has since ended, so only the unrooted publication keeps it.
-    let (keys, sealing) = writer.options.units.publication(crate::domain::TenureTag::new(cell.store.clone(), DATABASE, Some(0)));
+    // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
+    let (keys, sealing) = writer.options.units.publication(crate::domain::WriterUploadTag::new(cell.store.clone(), DATABASE, Some(0)));
     sealing.put(&file, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     crate::domain::record_unrooted(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
@@ -3565,7 +3565,7 @@ async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds()
     crate::domain::register_roots(cell.store.as_ref(), DATABASE, epoch, [], None, Vec::new()).await.unwrap();
     let files = current_files(&writer).await;
     assert!(!files.is_empty());
-    // Tagged as though an ended tenure had uploaded them, so only a current root keeps them.
+    // Tagged as though an ended writer epoch had uploaded them, so only a current root keeps them.
     for file in &files {
         crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, file).await.unwrap();
     }
@@ -3842,7 +3842,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
 
     collect_all(&cell).await;
     let tags = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its tenure's tag");
+    assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's tag");
     assert!(!tags.contains_key(&super::roots::root_key(DATABASE, Lsn(landed)).unwrap()),
         "the landed root a later cut superseded is governed by reachability");
 }

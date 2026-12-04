@@ -6,7 +6,7 @@
 //! function has been unreachable for longer than P6's liveness assumption.
 //! `release_lead` before expiry the watcher tells the agent to release its
 //! holdings, in order, while the certificate still admits it to keepers. A
-//! certificate error never ends a tenure; an expired certificate only stops
+//! certificate error never ends a writer epoch; an expired certificate only stops
 //! new connections, so releasing first is what keeps failover immediate.
 //!
 //! A renewal is in place, over the same key. Every consumer that copied the

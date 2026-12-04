@@ -4,7 +4,7 @@
 //!
 //! - Each writer registers its retained roots under `roots/<db_id>`, before it publishes a new one, and records what
 //!   each root retires under `collection/retired/<db_id>` ([`retirements`]) before its `RootPublish`.
-//! - A pass over database `D` reads `D`'s retirement records and tenure tags, and deletes a retired or orphaned
+//! - A pass over database `D` reads `D`'s retirement records and upload tags, and deletes a retired or orphaned
 //!   object only once no current root of `D`'s lineage reaches it: `D`'s ancestors and every descendant, ended ones
 //!   included, found through the lineage manifests and bounded by fork depth and fan-out.
 //! - A root of `D` at or past the position a record names reaches nothing the record retires, since a retired file
@@ -69,11 +69,11 @@ pub struct Audit {
     pub members: BTreeSet<Uuid>,
     /// Each member's pending retirement records.
     pub retirements: BTreeMap<Uuid, usize>,
-    /// Each member's tenure tags: uploads no root has yet been seen to reach.
+    /// Each member's upload tags: uploads no root has yet been seen to reach.
     pub tagged: BTreeMap<Uuid, usize>,
     /// Disposed members whose tombstone remains.
     pub disposed: usize,
-    /// Stored pages and published objects under the members' prefixes that nothing accounts for: no tenure tag, no
+    /// Stored pages and published objects under the members' prefixes that nothing accounts for: no upload tag, no
     /// retirement record and no `unrooted` entry names them, and no current root reaches them. Every upload is tagged
     /// before it is written, so each one is an incident to investigate; the audit deletes none.
     pub strays: Vec<ObjectKey>,
@@ -115,7 +115,7 @@ pub(crate) struct RegisteredPin {
     pub(crate) root: RegisteredRoot,
 }
 
-/// One database id's registry: the tenure that wrote it, its registered roots and the roots its fork children pin.
+/// One database id's registry: the writer epoch that wrote it, its registered roots and the roots its fork children pin.
 /// `pending` names the registered root, if any, whose `RootPublish` was not yet appended when it was registered; every
 /// other root in `live` is published.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -134,7 +134,7 @@ fn registry(db_id: Uuid) -> Versioned {
     Versioned::new(format!("{ROOTS}/{}", db_id.simple()))
 }
 
-/// Replaces `db_id`'s registered roots, unless a writer under a later tenure registered first: `roots` are published, and
+/// Replaces `db_id`'s registered roots, unless a writer under a later writer epoch registered first: `roots` are published, and
 /// `pending` is about to be.
 pub(crate) async fn register_roots(
     store: &dyn ObjectStore, db_id: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>,
@@ -174,8 +174,8 @@ impl Registry {
     }
 }
 
-/// The tenure `db_id`'s registry was last written under, zero for one with no registry.
-pub(crate) async fn registered_tenure(store: &dyn ObjectStore, db_id: Uuid) -> Result<u64> {
+/// The writer epoch `db_id`'s registry was last written under, zero for one with no registry.
+pub(crate) async fn registered_epoch(store: &dyn ObjectStore, db_id: Uuid) -> Result<u64> {
     Ok(read_registry(store, db_id).await?.map_or(0, |registry| registry.epoch))
 }
 
@@ -427,11 +427,11 @@ impl DomainStorage {
     }
 
     /// One collection pass of `db` (IDEAL §5), run by each event that may let one of its files go: a root cut's
-    /// `Collect` item, an epoch trim, a fork edge closing or a pin released (for the parent), a tenure ending, and a
+    /// `Collect` item, an epoch trim, a fork edge closing or a pin released (for the parent), a writer epoch ending, and a
     /// disposal.
     ///
     /// - Each retirement record of `db` whose objects no current root of its lineage reaches is carried out and deleted.
-    /// - Each object `db` uploaded under an ended tenure and no current root reaches is deleted, unless a `Publish` that
+    /// - Each object `db` uploaded under an ended writer epoch and no current root reaches is deleted, unless a `Publish` that
     ///   names it waits for a root.
     /// - `db`'s superseded root objects are retired.
     /// - A disposed `db` is collected as [`Self::collect_disposed`] does.
@@ -651,18 +651,18 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// Deletes what `db` uploaded under a tenure that has ended, and what its erase job uploaded and named, that no
+    /// Deletes what `db` uploaded under a writer epoch that has ended, and what its erase job uploaded and named, that no
     /// current root of the lineage reaches, keeping what a `Publish` beyond `db`'s newest root names. An object a root
     /// reaches loses its tag instead. An erase upload not yet named stays until `db` is disposed: the job's keyring
     /// swap may still name it.
-    /// Reads `db`'s own tags only, so a database whose tenures have not changed costs one listing.
+    /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
         let store = self.store.as_ref();
         let tags = super::tags::of(store, db).await?;
         let disposed = family.disposed.contains(&db);
         let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
         let collectable = |tag: &super::tags::Tag| disposed || match tag.db_writer {
-            super::tags::TagWriter::Tenure(epoch) => epoch < registered,
+            super::tags::TagWriter::Epoch(epoch) => epoch < registered,
             super::tags::TagWriter::EraseNamed => true,
             super::tags::TagWriter::ErasePending => false,
         };
@@ -1009,7 +1009,7 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// The audit of `db`'s lineage tree: counts each member's pending retirement records and tenure tags and the
+    /// The audit of `db`'s lineage tree: counts each member's pending retirement records and upload tags and the
     /// disposed members, and names the strays. It reads the tree through its manifests, never the domain (L9), deletes
     /// nothing and starts no pass; a count that keeps growing names a database whose collection events are not firing.
     pub async fn audit(&self, db: Uuid) -> Result<Audit> {
@@ -1082,7 +1082,7 @@ impl DomainStorage {
         Ok((strays, BTreeSet::new()))
     }
 
-    /// What `members`' tenure tags, retirement records and `unrooted` entries name, and their current roots; or the
+    /// What `members`' upload tags, retirement records and `unrooted` entries name, and their current roots; or the
     /// members whose state could not be read.
     async fn accounted(&self, members: &BTreeSet<Uuid>) -> ((BTreeSet<ObjectKey>, BTreeSet<Root>), BTreeSet<Uuid>) {
         let store = self.store.as_ref();

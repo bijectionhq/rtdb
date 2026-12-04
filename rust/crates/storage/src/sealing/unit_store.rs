@@ -57,8 +57,8 @@ pub enum KeyFamily {
     EmptyTombstone,
     /// `collection/`: collection candidates and condemned object names.
     CollectionOfNames,
-    /// `tags/`: tenure tags, empty objects named by a database id, an epoch and an object name.
-    TenureTag,
+    /// `tags/`: upload tags, empty objects named by a database id, an epoch and an object name.
+    UploadTag,
 }
 
 impl KeyFamily {
@@ -75,7 +75,7 @@ impl KeyFamily {
             ("lineage" | "unrooted" | "family", _) => Some(Self::ManifestOfIds),
             ("disposed", _) => Some(Self::EmptyTombstone),
             ("collection", _) => Some(Self::CollectionOfNames),
-            ("tags", _) => Some(Self::TenureTag),
+            ("tags", _) => Some(Self::UploadTag),
             ("data", rest) => match rest.split_once('/') {
                 Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
                 Some((_, path)) if path.starts_with("patches/") => Some(Self::ErasurePatch),
@@ -92,7 +92,7 @@ impl KeyFamily {
             Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch => true,
             Self::WrappedTokenKey | Self::RegistryOfNames
             | Self::RootOfPositions | Self::ManifestOfIds | Self::EmptyTombstone
-            | Self::CollectionOfNames | Self::TenureTag => false,
+            | Self::CollectionOfNames | Self::UploadTag => false,
         }
     }
 
@@ -123,8 +123,8 @@ struct Leased {
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
 
-/// What a unit writer records before it uploads a published object or a catalog page: the tenure the bytes are written
-/// for, so collection keeps them until a root reaches them or that tenure is known to have ended (SPEC r4 §6.3), and
+/// What a unit writer records before it uploads a published object or a catalog page: the writer epoch the bytes are written
+/// for, so collection keeps them until a root reaches them or that writer epoch is known to have ended (SPEC r4 §6.3), and
 /// the keyring `ring` they are sealed under, so collection retires it once it deletes them unpublished.
 #[async_trait]
 pub trait UploadTag: Send + Sync {
@@ -286,7 +286,7 @@ impl UnitStore {
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, None) => Err(unsealed()),
             (KeyFamily::WrappedTokenKey | KeyFamily::RegistryOfNames
                 | KeyFamily::RootOfPositions | KeyFamily::ManifestOfIds | KeyFamily::EmptyTombstone
-                | KeyFamily::CollectionOfNames | KeyFamily::TenureTag, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
+                | KeyFamily::CollectionOfNames | KeyFamily::UploadTag, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }
     }
 

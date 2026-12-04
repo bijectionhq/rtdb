@@ -5,8 +5,8 @@
 //!   No later root of the same database reaches one again: page names only grow, a published name is never admitted
 //!   twice, and a restore hides history rather than reinstating files.
 //! - `added` lists the pages, published objects and root object the root reaches and its predecessor does not, whose
-//!   tenure tags collection removes once the root is registered as published, since reachability governs them from then
-//!   on. A root whose `RootPublish` never landed leaves its uploads tagged, for its tenure's end to settle.
+//!   upload tags collection removes once the root is registered as published, since reachability governs them from then
+//!   on. A root whose `RootPublish` never landed leaves its uploads tagged, for its writer epoch's end to settle.
 //! - A record is written only from the writer's committed catalog, so it is true whether or not its `RootPublish` lands.
 //! - Disposal writes one more at position `u64::MAX`, retiring everything the ended database's roots reached.
 //! - Collection deletes a record once every object it retires is gone; until then a retry re-deletes, which a missing

@@ -147,7 +147,7 @@ impl NodeIdentity {
         self.inner.current.read().certified.not_after
     }
 
-    /// The tenure key keepers record for this process's claims.
+    /// The identity key keepers record for this process's claims.
     pub fn key_digest(&self) -> KeyDigest {
         self.inner.key.digest()
     }

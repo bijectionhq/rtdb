@@ -32,7 +32,7 @@ pub struct JobRoot {
     pub digest: [u8; 32],
     /// The writer's compaction horizon when it planned the job, which the job drops superseded versions under.
     pub horizon: Timestamp,
-    /// The writer's tenure, which tags every object the job uploads.
+    /// The writer's epoch, which tags every object the job uploads.
     pub epoch: u64,
 }
 

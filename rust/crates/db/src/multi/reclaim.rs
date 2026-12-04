@@ -25,10 +25,10 @@ impl MultiDatabase {
         Box::pin(async move {
             let reclaimed = async {
                 self.settle_fork_caps().await?;
-                let tenure = self.authority()?;
-                self.release_forks(tenure).await?;
+                let writer_epoch = self.authority()?;
+                self.release_forks(writer_epoch).await?;
                 // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
-                self.publish_catalog(tenure).await?;
+                self.publish_catalog(writer_epoch).await?;
                 self.revoke_inherited().await?;
                 self.revoke_custody_keys().await
             }.await;
@@ -202,9 +202,9 @@ impl MultiDatabase {
         Box::pin(async move {
             let Some(basis) = self.state().transactions.pending_erasure() else { return Ok(()) };
             let recorded = async {
-                let tenure = self.authority()?;
+                let writer_epoch = self.authority()?;
                 self.ensure_pending_ledger_entry().await?;
-                self.append_control(tenure, Record::EraseRecorded { at: basis.position() }).await
+                self.append_control(writer_epoch, Record::EraseRecorded { at: basis.position() }).await
             }.await;
             self.arm_obligations().await;
             recorded

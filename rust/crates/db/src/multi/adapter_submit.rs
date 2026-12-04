@@ -1,8 +1,8 @@
 //! The adapter's submit and handoff: the entry points a route calls, over this database's ordered transaction pipeline.
 //!
 //! A submission is one adapter operation under its principal-scoped key, so an identical retry returns the original
-//! receipt. It applies only while the writer binding's epoch is this database's tenure epoch at the ordered append:
-//! the check runs under the database's lock, and the append itself is fenced by the keepers under that tenure.
+//! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
+//! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
 use rtdb_index::head::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
@@ -10,7 +10,7 @@ use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Datab
 
 use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, log_anomaly}};
 
-/// The writer an adapter exchange binds to at admission: the log it appends to and its tenure epoch.
+/// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWriter {
     pub db_log: DatabaseId,
@@ -84,14 +84,14 @@ impl MultiDatabase {
     }
 
     /// Resolves one submission by `principal` under the writer epoch its exchange bound.
-    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's tenure.
+    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
         self.refresh().await?;
         self.require_adapter_epoch(epoch)?;
         self.transact(&Transact::adapter(principal, submit)).await
     }
 
-    /// Hands the writer tenure off from `from_epoch`, or the current epoch when none is named: flushes and publishes
+    /// Hands the writer epoch off from `from_epoch`, or the current epoch when none is named: flushes and publishes
     /// the head, fences this writer's own segment as [`MultiDatabase::fence_for_move`] does, then withdraws this
     /// database's writer so no submission bound to the departing epoch applies here again. The successor claims its
     /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
@@ -111,7 +111,7 @@ impl MultiDatabase {
         let cut = self.head().cut();
         let version = self.seat.held().ok_or_else(no_writer)?.version.0;
         let last_writer = seat.segment.genesis.writer;
-        self.tenure = None;
+        self.writer_epoch = None;
         self.withdraw_writer();
         self.seat = Seating::HandedOff;
         Ok(AdapterHandoff { epoch, cut, version, last_writer })

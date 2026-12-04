@@ -384,7 +384,7 @@ impl MultiServing {
         (self.memory.peak_bytes() as u64, cpu, replay)
     }
 
-    /// The writer this serves; the control plane drives its tenure through it.
+    /// The writer this serves; the control plane drives its writer epoch through it.
     pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { &self.database }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
@@ -1269,7 +1269,7 @@ fn require_ordinary_request(request: &Transact) -> Result<()> {
 
 
 fn no_writer() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer tenure").with_kind(AnomalyKind::NoWriter)
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer epoch").with_kind(AnomalyKind::NoWriter)
 }
 
 fn interrupted() -> Anomaly {

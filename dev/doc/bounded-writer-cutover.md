@@ -366,11 +366,11 @@ Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`
 `ForkMaterialized { at }` (wire tag 32) is background cleanup: the writer appends it after a job or a reclaim pass leaves no inherited file.
 
 A restore is in place: `MultiDatabase::restore_to(time, keep_undone: Option<String>) -> Result<Restored { cap, at, root, kept: Option<KeptFork { child, name }> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to(as_of_micros, keep_undone: Option<String>) -> Restored { cap, at, root, kept: Option<Kept { db_id, name }> }` calls.
-It fences itself: it runs under the writer's own tenure with the database held throughout, flushes and publishes the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
+It fences itself: it runs under the writer's own epoch with the database held throughout, flushes and publishes the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
 `keep_undone` names the fork that keeps the undone head: its database id is derived from the database, the name and `at`, and folding the same record pins the head's root for it, so no kept fork exists without its name and two restores keeping one name keep two forks.
 A retry of a restore that landed reads the kept fork from `last_restored`.
 The writer refuses `rtdb/name-taken` when an earlier restore's kept fork, still pinned, holds the name; the control plane checks every other database's names when it binds the name, and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
-It needs the writer, so the agent seals the tenure after it.
+It needs the writer, so the agent seals the writer epoch after it.
 A restore cannot be undone; the kept fork can be read.
 Folding it applies `FoldMeta::restored`: definitions as set by the cap, custody groups created after the cap dropped unless revoked or released, every revocation, transfer, release and grant kept, a `ForkCap` at the record's position so every file admitted before it reads under the cap, and a `Restore` kept for the change feeds (the newest `MAX_RESTORES`).
 Folding it also advances the catalog to the record's position, so the root published after it plans from there, and the writer refuses only a compaction publish planned at a catalog position below the record, whose job read the files uncapped.
@@ -464,7 +464,7 @@ The one deletion of something a current root names is an erase's condemned copy,
 A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
 `rtdb_directory::format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
 `rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `multi::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
-A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the tenure `rtdb.fold/format-gate-closed` (Busy).
+A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the writer epoch `rtdb.fold/format-gate-closed` (Busy).
 Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
 The register of formats:
 
@@ -483,7 +483,7 @@ The register of formats:
 | 11 | catalog page format 5, whose schema page records the oid allocator's high-water mark, and oids that follow transaction order and are renewed when a dropped table is redeclared; refused. |
 | 12 | stats pages that fold each flush's row counts, column types and column sketches as its `Publish` is folded; refused. |
 | 13 | stats pages whose table loses every column sketch when an erase of it is folded, and gains none from a flush tail that began before that erase; refused. |
-| 14 | retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet published, and tenure-tagged root objects (§11.13); refused. |
+| 14 | retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet published, and upload-tagged root objects (§11.13); refused. |
 | 15 | `Publish` records whose publication names its table by the oid the table registry gave it (`table_oid`, field 11), never by name; refused. |
 | 16 | sealed meta files whose byte-column statistics carry, beside the bloom, the least and greatest 64-byte prefix of the column's values on each page (`bytes.min`, `bytes.max`); refused. |
 | 17 | `HistoryPin` records carrying the feed cursor a feed hold was taken from (`after`, field 4), and fold metadata whose pins carry it and the position of the record that set them; refused. |
@@ -541,8 +541,8 @@ The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pin
 A fork records the root it reads on its edge by a second compare-and-swap, and collection walks every root an edge records, so the edge pins it until the fork settles.
 A pending edge is safe without a walk of its own: its fork reads a registered root of the parent, or flushes and registers a new one, and the pass walks both.
 Before it appends a `Publish`, a writer records the publication's objects with the record's position in `unrooted/<db>`.
-Collection keeps them until a walked root of the database reaches that position, so a database left cold after a fenced tenure's last `Publish` keeps them however long it stays cold.
-The grace still applies on top, and so does its window between the last catch-up and a deletion; worker uploads not yet published have only the grace, until objects carry tenure tags (SPEC r4 §6.3).
+Collection keeps them until a walked root of the database reaches that position, so a database left cold after a fenced writer epoch's last `Publish` keeps them however long it stays cold.
+The grace still applies on top, and so does its window between the last catch-up and a deletion; worker uploads not yet published have only the grace, until objects carry upload tags (SPEC r4 §6.3).
 
 ### 11.6 Edges hold their roots (SPEC r4 Q13)
 
@@ -551,20 +551,20 @@ The 15-minute basis hold is gone: a parked parent appends nothing, its edge keep
 The lifecycle's `BASIS_HOLD` bound on the intent's timer went with it.
 An edge whose bind or abort could not reach the parent's writer stays open, with its hold, until a later close.
 
-### 11.7 Tenure tags, and no deletion grace (SPEC r4 §6.3, Q12)
+### 11.7 Upload tags, and no deletion grace (SPEC r4 §6.3, Q12)
 
 `UnitStore::sealing(generation, tag)` takes an `UploadTag`, and every published object and catalog page it writes is tagged first, as `tags/<db>/<epoch>/<key>`.
-The writer's store tags with its tenure; a worker's with the tenure in its job's `JobRoot.epoch`, so worker outputs not yet published are tagged too.
-A pass removes the tag of an object a root reaches, and deletes an unreachable object only once every tenure its tags name has ended: the database is disposed, or a later tenure registered roots.
+The writer's store tags with its writer epoch; a worker's with the writer epoch in its job's `JobRoot.epoch`, so worker outputs not yet published are tagged too.
+A pass removes the tag of an object a root reaches, and deletes an unreachable object only once every writer epoch its tags name has ended: the database is disposed, or a later writer epoch registered roots.
 The candidate ledger and its grace are gone, and an untagged unreachable object goes in the pass that finds it.
 `collection_grace` remained for tombstone walks, disposal pacing and notice cadence until readers restarted on a missing file (§11.10).
-An object written and superseded between two passes while its tenure lives keeps its tag until the tenure ends.
+An object written and superseded between two passes while its writer epoch lives keeps its tag until the writer epoch ends.
 
 ### 11.8 Collection walks root objects (SPEC r4 §6.1)
 
 A pass counts each lineage member's newest root object among its current roots beside its registered roots, and an unrooted publication settles against the newer of the two.
 A fork child whose newest root object is still its birth `ForkRoot` has the parent's root it names walked, so a child that has not flushed keeps its state after the parent's edge closes and the parent retires that root.
-Root objects are tagged for their tenure, and once published collection retires them by their own rule (§11.13).
+Root objects are tagged for their writer epoch, and once published collection retires them by their own rule (§11.13).
 Registries stay for what root objects do not carry: retained roots for as-of reads and restores, and fork pins.
 
 ### 11.9 Only a tagged handle writes published objects (SPEC r4 §6.3)
@@ -620,7 +620,7 @@ A pass over `db`:
 * untags what each record's root adds, once the registry records that root as published;
 * carries out each record in root order: it waits while `db` still has a current root before the record's position, since a root at or past that position reaches nothing the record retires; otherwise it deletes each retired object that no other member's current root reaches, re-reading the members' registries and manifests before each deletion, and deletes the record once nothing it retires is left;
 * deletes a unit key only if its generation is already destroyed, and otherwise leaves it to the keyring step without holding the record;
-* deletes what `db` uploaded under an ended tenure (a tag under an epoch below the registry's, or any tag of a disposed database) that no current root reaches and no `Publish` beyond `db`'s newest root names;
+* deletes what `db` uploaded under an ended writer epoch (a tag under an epoch below the registry's, or any tag of a disposed database) that no current root reaches and no `Publish` beyond `db`'s newest root names;
 * retires `db`'s superseded root objects.
 
 A deletion of a missing object succeeds, and each collector re-checks the lineage before each deletion, so two collectors of one database each delete only what they found unreachable.
@@ -628,7 +628,7 @@ The keyring step, puncturing the keys of the deleted objects and deleting a keyr
 
 Root objects are retired by `rtdb_db::multi::roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
 It keeps the newest published root's object and the one before it, every object above the newest published, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any published after the restore floor, and the newest published at or below it.
-A root object is tagged for its tenure before it is written, so one whose `RootPublish` never landed leaves once that tenure has ended, like any other unpublished upload.
+A root object is tagged for its writer epoch before it is written, so one whose `RootPublish` never landed leaves once that writer epoch has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.
 
 Disposal writes one more record, at position `u64::MAX`, retiring everything the ended database's roots reached and every object its log names beyond them, before its roots are deregistered.
@@ -642,7 +642,7 @@ Each live ancestor is then collected, since what the ended database reached may 
 | a writer's epoch trim | its own database |
 | `ForkReleased` | the parent that released the pin |
 | a fork edge closing, by its fork or its `fork_edge` timer | the parent |
-| a new tenure registering, when an earlier tenure left a tag | its own database |
+| a new writer epoch registering, when an earlier writer epoch left a tag | its own database |
 | a disposal and each `dispose` timer (`collect_disposed`) | the disposed database, then each live ancestor |
 
 An idle database with no event costs nothing.
@@ -652,7 +652,7 @@ A pass over a database with no relatives reads its records, its tags, its regist
 What remains domain-wide:
 
 * `DomainStorage::audit`, run every `collectionInterval` by one node per pool: it lists `collection/retired/`, `tags/` and `disposed/` and logs per-database counts. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
-  It also names the strays: every object under `~objects/` and `catalog/` that no tenure tag, no retirement record and no `unrooted` entry names and no current root of any database reaches, read again before it is named. Every upload is tagged before it is written, so each stray is logged as an incident. This is the one walk of every database's current roots left, and while it cannot read some database's collection state it names none and logs that database instead.
+  It also names the strays: every object under `~objects/` and `catalog/` that no upload tag, no retirement record and no `unrooted` entry names and no current root of any database reaches, read again before it is named. Every upload is tagged before it is written, so each stray is logged as an incident. This is the one walk of every database's current roots left, and while it cannot read some database's collection state it names none and logs that database instead.
 * `named_generations` and `generation_namers`, which rotation and key reclamation read over every registry.
 * `notice_laggards`, `custody_readers`, `lost_successors` and the condemned-copy ledger's writers, which erasure reads over every registry; the keyring lane replaces them.
 

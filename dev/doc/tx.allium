@@ -2203,7 +2203,7 @@ surface ConnectionLifecycle {
 -- That operation, Op::Adapter, carries the digest of the authenticated principal beside the submission.
 -- Its receipt is the transaction receipt under the key derived from the authenticated principal and the retry key.
 -- The ordered record of a submission carries its submit frame, and replay folds that frame rather than resolving the submission again.
--- An adapter submission applies only while its writer binding's epoch is the database's tenure epoch at the ordered append.
+-- An adapter submission applies only while its writer binding's epoch is the database's writer epoch at the ordered append.
 -- Erase is its own adapter command, naming rows by entity key, typed entity id or byte range of key, and never by iid.
 -- A key names the entity whose binary or string id it spells, and a typed id names the entity written under exactly that id.
 -- A key or byte range over a table holding an integer, uuid or keyword id refuses Unsupported rtdb/unordered-id.

@@ -23,7 +23,7 @@ use rtdb_types::{
     kernel::{RootPublish, ObjectName, ObjectRef, Pos},
 };
 
-use super::{Obligation, ObligationReason, ObligationSet, Tenure, MultiDatabase, no_writer};
+use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase, no_writer};
 use crate::domain::{Retirement, record_retirement};
 use crate::db_log::next;
 
@@ -98,7 +98,7 @@ impl FlushCut {
     }
 }
 
-/// Passive: one publication's keyring, and the store that seals its objects under it, tagged with the writer's tenure.
+/// Passive: one publication's keyring, and the store that seals its objects under it, tagged with the writer's epoch.
 pub(crate) struct Publication {
     pub(crate) keys: Arc<PublicationKeys>,
     pub(crate) store: Arc<dyn ObjectStore>,
@@ -196,11 +196,11 @@ impl CutUpload {
 impl MultiDatabase {
     /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
-        let tenure = self.tenure?;
+        let writer_epoch = self.writer_epoch?;
         self.state().newest_root()
             .map(|root| JobRoot {
                 through: root.root_publish.through.0, digest: root.root_publish.root,
-                horizon: self.state().compaction_horizon(), epoch: tenure.epoch.0,
+                horizon: self.state().compaction_horizon(), epoch: writer_epoch.epoch.0,
             })
     }
 
@@ -230,16 +230,16 @@ impl MultiDatabase {
     /// Runs one flush cut if policy calls for it, and reports the log position of its `RootPublish`.
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.refresh().await?;
-        let tenure = self.authority()?;
-        let flushed = self.flush_as(tenure, Trigger::Policy).await?;
-        self.cover_rolled(tenure).await?;
+        let writer_epoch = self.authority()?;
+        let flushed = self.flush_as(writer_epoch, Trigger::Policy).await?;
+        self.cover_rolled(writer_epoch).await?;
         Ok(flushed)
     }
 
     /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer cuts a root at its head if no checkpoint yet covers
     /// the oldest rolled segment, and drops what is covered: an idle awake database so never keeps a segment, or its key,
     /// past a roll. A parked database holds no segment open and needs none.
-    async fn cover_rolled(&mut self, tenure: Tenure) -> Result<()> {
+    async fn cover_rolled(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let Some(seat) = self.stream.seat() else { return Ok(()) };
         if seat.tail.is_empty() {
             return Ok(());
@@ -248,25 +248,25 @@ impl MultiDatabase {
         let covered = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
             .is_some_and(|checkpoint| checkpoint.through >= end);
         if !covered {
-            if !self.settled_for_flush(tenure)? {
+            if !self.settled_for_flush(writer_epoch)? {
                 return Ok(());
             }
-            while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
-            self.publish_current_root(tenure).await?;
-            self.register_roots(tenure, None).await?;
+            while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+            self.publish_current_root(writer_epoch).await?;
+            self.register_roots(writer_epoch, None).await?;
         }
-        self.drop_covered_segments(tenure).await?;
+        self.drop_covered_segments(writer_epoch).await?;
         // An awake writer is never parked, so this is what retires its root objects, at most a roll late.
         self.collect_or_warn().await;
         Ok(())
     }
 
     /// One whole flush cut, its upload included, as the direct API, a park, a fork basis and a rotation run it.
-    pub(super) async fn flush_as(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<Lsn>> {
+    pub(super) async fn flush_as(&mut self, writer_epoch: WriterEpoch, trigger: Trigger) -> Result<Option<Lsn>> {
         Box::pin(async move {
-            let Some(upload) = self.begin_cut(tenure, trigger).await? else { return Ok(None) };
+            let Some(upload) = self.begin_cut(writer_epoch, trigger).await? else { return Ok(None) };
             let uploaded = upload.upload().await?;
-            self.finish_cut(tenure, uploaded).await
+            self.finish_cut(writer_epoch, uploaded).await
         }).await
     }
 
@@ -275,9 +275,9 @@ impl MultiDatabase {
     /// as the record after `T` with nothing in flight, so the fold it freezes is the fold at `T`. It freezes the live
     /// index through the newest completed transaction: later writes apply to a new segment while the upload runs. Only
     /// an undecided timed write, or an append still in flight, holds a cut back.
-    pub(super) async fn begin_cut(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<CutUpload>> {
+    pub(super) async fn begin_cut(&mut self, writer_epoch: WriterEpoch, trigger: Trigger) -> Result<Option<CutUpload>> {
         if self.state().cut.is_none() {
-            let settled = self.settled_for_flush(tenure)?;
+            let settled = self.settled_for_flush(writer_epoch)?;
             let state = self.state();
             if !settled {
                 return match trigger {
@@ -293,8 +293,8 @@ impl MultiDatabase {
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
             let tx_lsn = state.coordinates.lsn(position)?;
-            let seal = self.seal_tip(tenure).await?;
-            self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0, seal }]).await?;
+            let seal = self.seal_tip(writer_epoch).await?;
+            self.append_group(writer_epoch, vec![Record::FlushCut { tx_lsn: tx_lsn.0, seal }]).await?;
         }
         self.cut_upload().await.map(Some)
     }
@@ -358,10 +358,10 @@ impl MultiDatabase {
 
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
     /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
-    async fn seal_tip(&mut self, tenure: Tenure) -> Result<[u8; rtdb_format::db_log::BATCH_SEAL_BYTES]> {
+    async fn seal_tip(&mut self, writer_epoch: WriterEpoch) -> Result<[u8; rtdb_format::db_log::BATCH_SEAL_BYTES]> {
         let base = self.stream.seat().ok_or_else(no_writer)?.segment.genesis.base;
         if self.state().head < base {
-            self.append_group(tenure, vec![Record::Beacon]).await?;
+            self.append_group(writer_epoch, vec![Record::Beacon]).await?;
         }
         let seat = self.stream.seat().ok_or_else(no_writer)?;
         let seal = seat.log.committed_seal(&seat.segment, self.state().head)
@@ -375,18 +375,18 @@ impl MultiDatabase {
     /// live index absorbs at the last of them, then its `RootPublish` through the tip the `FlushCut` follows. A keyring that fails to
     /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
-    pub(super) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
+    pub(super) async fn finish_cut(&mut self, writer_epoch: WriterEpoch, uploaded: UploadedCut) -> Result<Option<Lsn>> {
         let Some(cut) = self.state().cut.clone().filter(|cut| cut.through() == uploaded.through) else { return Ok(None) };
         let uploaded = self.absorbing_later_erases(uploaded).await?;
         for keys in &uploaded.keys {
             keys.publish().await?;
         }
         if !uploaded.publications.is_empty() {
-            self.append_group(tenure, uploaded.publications).await?;
+            self.append_group(writer_epoch, uploaded.publications).await?;
         }
-        let root_published = self.publish_root(tenure, RootCut::Flush { through: Pos(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
-        self.drop_covered_segments(tenure).await?;
-        self.register_roots(tenure, None).await?;
+        let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Pos(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
+        self.drop_covered_segments(writer_epoch).await?;
+        self.register_roots(writer_epoch, None).await?;
         Ok(Some(root_published))
     }
 
@@ -398,10 +398,10 @@ impl MultiDatabase {
     /// position: no sketch page the root names was taken from an erased value, and every page it names is one this
     /// writer encoded. The ledgers are read once more after the root object is written, so that a root an entry
     /// overtook, whose sketch pages the job would only have to puncture, is cut again rather than published.
-    pub(super) async fn publish_root(&mut self, tenure: Tenure, cut: RootCut) -> Result<Lsn> {
+    pub(super) async fn publish_root(&mut self, writer_epoch: WriterEpoch, cut: RootCut) -> Result<Lsn> {
         for _ in 0..DROP_ATTEMPTS {
-            let dropped = self.drop_inherited_sketches(tenure).await?;
-            if let Some(root_published) = self.publish_root_once(tenure, &cut).await? {
+            let dropped = self.drop_inherited_sketches(writer_epoch).await?;
+            if let Some(root_published) = self.publish_root_once(writer_epoch, &cut).await? {
                 if dropped {
                     self.rerun_erasures().await;
                 }
@@ -414,25 +414,25 @@ impl MultiDatabase {
 
     /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop,
     /// and each whose sketch page this writer cannot read. Answers whether it appended one.
-    async fn drop_inherited_sketches(&mut self, tenure: Tenure) -> Result<bool> {
+    async fn drop_inherited_sketches(&mut self, writer_epoch: WriterEpoch) -> Result<bool> {
         self.refresh_ledgers_now().await?;
         let tables = self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
-        self.append_group(tenure, vec![Record::SketchesDropped { tables }]).await?;
+        self.append_group(writer_epoch, vec![Record::SketchesDropped { tables }]).await?;
         Ok(true)
     }
 
     /// Appends a masking `Punctured` for each erase of the lineage chain whose job's keyring swap punctured and which this
     /// log does not yet carry, so that `last_masking` passes every puncture that may have taken a page a cut below read.
     /// One listing per ledger of the chain.
-    pub(super) async fn log_punctures(&mut self, tenure: Tenure) -> Result<()> {
+    pub(super) async fn log_punctures(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.store), self.options.domain.clone(), self.options.database);
         for issuer in chain {
             for erase in crate::domain::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
-                self.append_control(tenure, Record::Punctured { issuer, erase }).await?;
+                self.append_control(writer_epoch, Record::Punctured { issuer, erase }).await?;
                 let publication = self.publications().publication();
                 crate::domain::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
@@ -455,12 +455,12 @@ impl MultiDatabase {
     }
 
     /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
-    async fn publish_root_once(&mut self, tenure: Tenure, cut: &RootCut) -> Result<Option<Lsn>> {
+    async fn publish_root_once(&mut self, writer_epoch: WriterEpoch, cut: &RootCut) -> Result<Option<Lsn>> {
         let state = self.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
             RootCut::Head => {
-                if !self.settled_for_flush(tenure)? {
+                if !self.settled_for_flush(writer_epoch)? {
                     return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
                 }
                 (Pos(state.coordinates.position(state.head)?), Arc::clone(&state.transactions.head().meta))
@@ -485,20 +485,20 @@ impl MultiDatabase {
         let publication = self.publications().publication();
         let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, t_through, chain, &publication).await?;
         let retires = self.record_retirement(&since, &catalog, previous, &root_publish).await?;
-        self.register_roots(tenure, Some(&root_publish)).await?;
-        self.put_root_object(tenure, root_publish.clone(), meta.fork_depth()).await?;
+        self.register_roots(writer_epoch, Some(&root_publish)).await?;
+        self.put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         self.refresh_ledgers_now().await?;
         if !self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current()).is_empty() {
             return Ok(None);
         }
-        let root_published = self.append_group(tenure, vec![Record::RootPublish(root_publish)]).await?;
+        let root_published = self.append_group(writer_epoch, vec![Record::RootPublish(root_publish)]).await?;
         // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
         // job as a due item, so it does not fail the publish.
         if let Err(error) = self.cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
         }
-        if let Err(error) = self.log_punctures(tenure).await {
+        if let Err(error) = self.log_punctures(writer_epoch).await {
             tracing::warn!(code = %error.code, database = %self.options.database,
                 "The punctures of the chain's erase jobs were not logged; the next root logs them");
         }
@@ -559,7 +559,7 @@ impl MultiDatabase {
     /// newest masking position at or below it and the fork depth the fold carries, before the `RootPublish` is appended.
     /// The log checkpoints the root's bytes at `through` first (IDEAL §0.2), and the object carries that checkpoint as
     /// its basis: one checkpoint per root.
-    async fn put_root_object(&self, tenure: Tenure, root_publish: RootPublish, depth: u32) -> Result<()> {
+    async fn put_root_object(&self, writer_epoch: WriterEpoch, root_publish: RootPublish, depth: u32) -> Result<()> {
         let root_publish_through = root_publish.through.0;
         let through = self.state().coordinates.lsn(root_publish_through)?;
         let last_masking = self.last_masking().await?.min(through);
@@ -575,14 +575,14 @@ impl MultiDatabase {
             _ => seat.log.checkpoint(&seat.segment, through, digest, last_masking)
                 .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?,
         };
-        super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root, checkpoint).await
+        super::roots::put_root(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
 
-    pub(super) async fn publish_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
-        if !self.settled_for_flush(tenure)? {
+    pub(super) async fn publish_current_root(&mut self, writer_epoch: WriterEpoch) -> Result<Lsn> {
+        if !self.settled_for_flush(writer_epoch)? {
             return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
         }
-        self.publish_root(tenure, RootCut::Head).await
+        self.publish_root(writer_epoch, RootCut::Head).await
     }
 
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
@@ -594,7 +594,7 @@ impl MultiDatabase {
     /// that lands after this read is covered by this writer's next root, since an applied job's mark is kept unrooted.
     pub async fn publish_derived(&mut self, record: PublishRecord, planned: Option<rtdb_maintenance::jobs::LedgerMark>) -> Result<Decision> {
         self.refresh().await?;
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         if let Some(planned) = &planned {
             let ancestors = self.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
@@ -602,7 +602,7 @@ impl MultiDatabase {
                 return Err(crate::domain::erase_ledger::overtaken_refusal());
             }
         }
-        if !self.settled_for_flush(tenure)? {
+        if !self.settled_for_flush(writer_epoch)? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
                 "A derived publication waits for the in-flight writes to apply"));
         }
@@ -626,12 +626,12 @@ impl MultiDatabase {
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             crate::domain::record_unrooted(self.store.as_ref(), self.options.database, at.0, &published_keys(&record)?).await?;
-            self.append_group(tenure, vec![Record::Publish(record)]).await?;
+            self.append_group(writer_epoch, vec![Record::Publish(record)]).await?;
             if let Some(planned) = &planned {
                 self.masked_under(planned);
             }
             // With no rows to flush, nothing else would name the publication in a root.
-            if let Err(error) = self.publish_catalog(tenure).await {
+            if let Err(error) = self.publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code, "The catalog-only publish after a publication did not finish; key reclamation retries it");
             }
         }
@@ -642,19 +642,19 @@ impl MultiDatabase {
     /// Admission refuses new batches with `rtdb/parking` until this returns.
     pub async fn park(&mut self) -> Result<Parked> {
         self.refresh().await?;
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         self.parking = true;
-        let parked = self.park_as(tenure).await;
+        let parked = self.park_as(writer_epoch).await;
         self.parking = false;
         parked
     }
 
-    async fn park_as(&mut self, tenure: Tenure) -> Result<Parked> {
-        while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
+    async fn park_as(&mut self, writer_epoch: WriterEpoch) -> Result<Parked> {
+        while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
         if self.state().root_publishes.is_none() {
-            self.publish_current_root(tenure).await?;
+            self.publish_current_root(writer_epoch).await?;
         } else {
-            self.publish_catalog(tenure).await?;
+            self.publish_catalog(writer_epoch).await?;
         }
         let state = self.state();
         let head = state.transactions.head();
@@ -666,22 +666,22 @@ impl MultiDatabase {
         if !head.catalog.image_complete(newest.root_publish.through) || !state.names_newest_root()? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
-        let at = self.publish_current_root(tenure).await?;
+        let at = self.publish_current_root(writer_epoch).await?;
         let (_, newest) = self.state().root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
             .ok_or_else(|| Anomaly::fault("rtdb/parking", "The parked root did not apply"))?;
         let (through, root) = (newest.root_publish.through, newest.root);
-        self.drop_covered_segments(tenure).await?;
-        self.register_roots(tenure, None).await?;
+        self.drop_covered_segments(writer_epoch).await?;
+        self.register_roots(writer_epoch, None).await?;
         let publish_at = Pos(self.state().coordinates.position(at)?);
         Ok(Parked { through, root, publish_at, obligations: self.obligations().await? })
     }
 
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
     /// past the newest root. With no write to flush, an idle database names a published rewrite only so.
-    pub(super) async fn publish_catalog(&mut self, tenure: Tenure) -> Result<Option<Lsn>> {
+    pub(super) async fn publish_catalog(&mut self, writer_epoch: WriterEpoch) -> Result<Option<Lsn>> {
         let state = self.state();
         let head = state.transactions.head();
-        if !self.settled_for_flush(tenure)?
+        if !self.settled_for_flush(writer_epoch)?
             || state.cut.is_some()
             || !head.live().last_writes().is_empty()
             || !head.live().batch_times().is_empty()
@@ -699,43 +699,43 @@ impl MultiDatabase {
             None if state.forked.is_some() || state.head >= state.floor => {}
             None => return Ok(None),
         }
-        let at = self.publish_current_root(tenure).await?;
-        self.drop_covered_segments(tenure).await?;
-        self.register_roots(tenure, None).await?;
+        let at = self.publish_current_root(writer_epoch).await?;
+        self.drop_covered_segments(writer_epoch).await?;
+        self.register_roots(writer_epoch, None).await?;
         Ok(Some(at))
     }
 
-    /// Where this writer's publications seal their objects: in the database's fork family, tagged with its tenure.
+    /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
     pub(super) fn publications(&self) -> Publications {
-        self.publications_tagged(self.tenure.map(|tenure| tenure.epoch.0))
+        self.publications_tagged(self.writer_epoch.map(|writer_epoch| writer_epoch.epoch.0))
     }
 
-    /// Like [`Self::publications`], tagged with `tenure`: a cold restore cuts its root under the head's version with no
+    /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
     /// writer seated.
-    pub(super) fn publications_under(&self, tenure: Tenure) -> Publications {
-        self.publications_tagged(Some(tenure.epoch.0))
+    pub(super) fn publications_under(&self, writer_epoch: WriterEpoch) -> Publications {
+        self.publications_tagged(Some(writer_epoch.epoch.0))
     }
 
     fn publications_tagged(&self, epoch: Option<u64>) -> Publications {
-        let tag = crate::domain::TenureTag::new(Arc::clone(&self.store), self.options.database, epoch);
+        let tag = crate::domain::WriterUploadTag::new(Arc::clone(&self.store), self.options.database, epoch);
         Publications { units: self.options.units.clone(), tag }
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
-    pub(super) async fn append_group(&mut self, tenure: Tenure, records: Vec<Record>) -> Result<Lsn> {
+    pub(super) async fn append_group(&mut self, writer_epoch: WriterEpoch, records: Vec<Record>) -> Result<Lsn> {
         let mut writes = Vec::with_capacity(records.len());
         for record in records {
-            writes.push(self.reserve_control(tenure, record)?);
+            writes.push(self.reserve_control(writer_epoch, record)?);
         }
         let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
-        self.commit_group(tenure, writes).await?;
+        self.commit_group(writer_epoch, writes).await?;
         Ok(last)
     }
 
     /// A cut freezes the applied head, so no decided write may be waiting to apply, and no timed write may straddle the cut.
-    pub(super) fn settled_for_flush(&self, tenure: Tenure) -> Result<bool> {
+    pub(super) fn settled_for_flush(&self, writer_epoch: WriterEpoch) -> Result<bool> {
         let state = self.state();
-        let writer = self.writer.as_ref().filter(|writer| writer.tenure.epoch == tenure.epoch).ok_or_else(no_writer)?;
+        let writer = self.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0
             && state.transactions.recover_pending().is_none())
     }
@@ -743,11 +743,11 @@ impl MultiDatabase {
     /// Drops each rolled segment the newest root's checkpoint covers: nothing reads the log below the newest root, since
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
-    pub(super) async fn drop_covered_segments(&mut self, tenure: Tenure) -> Result<()> {
+    pub(super) async fn drop_covered_segments(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let Some(coverage) = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await? else {
             return Ok(());
         };
-        self.require_authority(tenure)?;
+        self.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
         self.stream.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { crate::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
         self.refresh().await

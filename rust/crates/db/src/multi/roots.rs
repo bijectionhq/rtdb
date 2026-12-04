@@ -418,8 +418,8 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
 
 /// Writes `root` as `db`'s root object at its `through`, on `checkpoint`, the `Committed` checkpoint its writer took
 /// there for exactly these root bytes, before the `RootPublish` that names it, so a published root always has its
-/// object and its checkpoint. It is tagged for the writing tenure `epoch` first: once its root is registered as
-/// published, collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that tenure
+/// object and its checkpoint. It is tagged for the writer epoch `epoch` first: once its root is registered as
+/// published, collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that writer epoch
 /// has ended. A repeat with the same bytes is a completed retry.
 pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint) -> Result<()> {
     let image = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Checkpoint(Box::new(checkpoint)))?;
@@ -463,7 +463,7 @@ async fn put_object(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdI
 /// digest alone once the database wakes, and a failover that walks back to it finds the bytes, and the window they
 /// carry, here.
 /// Its birth record goes first: it outlives this object, and is what places it in a fork family.
-/// Like every root object it carries no tenure tag; collection retires it once the child has a root at or below its
+/// Like every root object it carries no upload tag; collection retires it once the child has a root at or below its
 /// read floor, and the child's disposal sweeps it otherwise.
 /// Until the child cuts a root of its own, collection walks the parent's root it names, so the pages it reads through
 /// stay whether or not the parent's fork edge remains.
@@ -600,7 +600,7 @@ pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Ve
 /// - neither the newest published root's nor the one before it, which a failover and an epoch trim open from;
 /// - no root `protected` names by its published position and top digest: a registered or pinned root, a fork edge's,
 ///   or one a fork child's `ForkRoot` is born on;
-/// - none still `tagged` for its tenure, which leaves through that tenure's tags;
+/// - none still `tagged` for its writer epoch, which leaves through that writer epoch's tags;
 /// - not published after `floor`, the database's read floor lowered by its holds and pins, nor the newest published
 ///   root at or below it, from which a restore to the floor reads. Below the oldest root the registry records, a root
 ///   object counts as published once its tag is gone, which happens only once its root has landed.
@@ -864,7 +864,7 @@ mod tests {
         let root_published = all_published(&objects[3..]);
         let orphan = BTreeSet::from([objects[1].0.clone()]);
         assert!(retired(&objects, &root_published, &Default::default(), &orphan, Timestamp(250)).is_empty(),
-            "the untagged root below the floor is the floor root, and the orphan is left to its tenure's tags");
+            "the untagged root below the floor is the floor root, and the orphan is left to its writer epoch's tags");
         assert_eq!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(250)), vec![objects[0].0.clone()],
             "an untagged root below the registry's oldest counts as published");
     }

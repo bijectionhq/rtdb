@@ -1394,17 +1394,17 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
     let (mut second, _) = resealed(&cell, &log, &handle, first).await;
     second.transact(&put(2, 2, "under the cut")).await.unwrap();
     let at_cut = second.head().cut().system_time;
-    let tenure = second.authority().unwrap();
-    second.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = second.authority().unwrap();
+    second.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let tip = second.state().cut.as_ref().unwrap().through();
     second.transact(&put(3, 3, "past the cut")).await.unwrap();
     drop(second);
 
     let (mut third, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
     assert!(won.tail.contains(&s0), "the failover's tail holds the segment the cut's tip covers");
-    let tenure = third.authority().unwrap();
-    let upload = third.begin_cut(tenure, flush::Trigger::Policy).await.unwrap().expect("the successor resumes the pending cut");
-    third.finish_cut(tenure, upload.upload().await.unwrap()).await.unwrap().expect("and publishes it from its predecessor's seal");
+    let writer_epoch = third.authority().unwrap();
+    let upload = third.begin_cut(writer_epoch, flush::Trigger::Policy).await.unwrap().expect("the successor resumes the pending cut");
+    third.finish_cut(writer_epoch, upload.upload().await.unwrap()).await.unwrap().expect("and publishes it from its predecessor's seal");
     let newest = crate::multi::roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root");
     assert_eq!(newest.through, Lsn(tip), "the root covers the tip its FlushCut follows");
     assert!(matches!(newest.basis.checkpoint(), Some(Checkpoint { evidence: CheckpointEvidence::Committed { .. }, .. })),
@@ -1428,8 +1428,8 @@ async fn records_after_a_cuts_tip_replay_once_onto_its_root_after_failover() {
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     first.transact(&put(1, 1, "under the cut")).await.unwrap();
-    let tenure = first.authority().unwrap();
-    first.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = first.authority().unwrap();
+    first.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     first.transact(&put(2, 2, "past the cut")).await.unwrap();
     first.transact(&super::ttl(3, 1_000_000)).await.unwrap();
     drop(first);
@@ -1454,8 +1454,8 @@ async fn a_cut_whose_root_never_publishes_leaves_its_upload_to_collection() {
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     first.transact(&put(1, 1, "under the cut")).await.unwrap();
-    let tenure = first.authority().unwrap();
-    let upload = first.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = first.authority().unwrap();
+    let upload = first.begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let abandoned = upload.upload().await.unwrap();
     let files = abandoned.publications.iter().map(|record| match record {
         Record::Publish(record) => flush::published_keys(record).unwrap(),
@@ -1500,11 +1500,11 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
     let mut first = wake(&cell, &handle, cold).await;
     first.transact(&put(1, 1, "erased")).await.unwrap();
     first.transact(&put(2, 2, "kept")).await.unwrap();
-    let tenure = first.authority().unwrap();
-    let upload = first.begin_cut(tenure, crate::multi::flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let writer_epoch = first.authority().unwrap();
+    let upload = first.begin_cut(writer_epoch, crate::multi::flush::Trigger::Park).await.unwrap().expect("live rows are due");
     first.transact(&super::erase(3, 1)).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
-    first.finish_cut(tenure, uploaded).await.unwrap().expect("the cut publishes");
+    first.finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut publishes");
     assert_eq!(super::visible_docs(&first).await, 1);
 
     log.lose_member(segment(&handle).await.id);
@@ -1517,7 +1517,7 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
     assert_eq!(super::visible_docs(&second).await, 2);
 }
 
-/// A segment past its lifetime refuses the write `Expired`, which appended nothing: the writer keeps its tenure, the
+/// A segment past its lifetime refuses the write `Expired`, which appended nothing: the writer keeps its writer epoch, the
 /// refusal is definite rather than an unknown outcome, and the retry lands once.
 #[tokio::test]
 async fn an_expired_segment_refuses_a_write_without_withdrawing_its_writer() {
@@ -1537,6 +1537,6 @@ async fn an_expired_segment_refuses_a_write_without_withdrawing_its_writer() {
     faults.inject(LogCall::Append, LogError::Expired);
     let refused = writer.transact(&put(1, 1, "expired")).await.err().map(|error| (error.category, error.code));
     assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, crate::db_log::SEGMENT_EXPIRED.into())));
-    writer.transact(&put(1, 1, "retried")).await.expect("the writer kept its tenure");
+    writer.transact(&put(1, 1, "retried")).await.expect("the writer kept its writer epoch");
     assert_eq!(visible_docs(&writer).await, 1);
 }

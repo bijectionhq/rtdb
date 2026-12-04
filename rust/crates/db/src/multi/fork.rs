@@ -21,7 +21,7 @@ use rtdb_logkeeper::log::{Checkpoint, DbId, HeadVersion, Log, LogResult, RootBas
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
-use super::{Lsn, MultiDatabase, Tenure, flush::Trigger};
+use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
 use super::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef};
 use crate::domain::RegisteredPin;
 
@@ -83,14 +83,14 @@ impl MultiDatabase {
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, Digest)> {
         Box::pin(async move {
             self.refresh().await?;
-            let tenure = self.authority()?;
+            let writer_epoch = self.authority()?;
             if at.is_none() {
-                while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
+                while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
                 if !self.state().transactions.head().live().last_writes().is_empty() {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/retained-root", "Rows remain unflushed at the head"));
                 }
                 // A definition or control record since the newest root is in no root until one is cut through it.
-                self.publish_catalog(tenure).await?;
+                self.publish_catalog(writer_epoch).await?;
             }
             let (_, through, root) = self.newest_retained_publish(at).ok_or_else(basis_retired)?;
             Ok((through, root))
@@ -121,7 +121,7 @@ impl MultiDatabase {
     /// with them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's
     /// objects unregistered. No older root is current (IDEAL §1): a read on one restarts on the newest once a file it
     /// needs has gone, and a fork holds the root it reads through its edge.
-    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&RootPublish>) -> Result<()> {
+    pub(super) async fn register_roots(&self, writer_epoch: WriterEpoch, extra: Option<&RootPublish>) -> Result<()> {
         let state = self.state();
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
         let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
@@ -129,7 +129,7 @@ impl MultiDatabase {
         let pins = state.transactions.head().meta.fork_pins()
             .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
-        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots, pending, pins).await
+        crate::domain::register_roots(self.store.as_ref(), self.options.database, writer_epoch.epoch, roots, pending, pins).await
     }
 
     /// The system times a fork or restore of this database may be taken at, through its head, from the later of its
@@ -173,12 +173,12 @@ impl MultiDatabase {
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
             let Some(at) = self.state().transactions.head().meta.fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };
-            let tenure = self.authority()?;
+            let writer_epoch = self.authority()?;
             let catalog = std::sync::Arc::clone(&self.state().transactions.head().catalog);
             if rtdb_maintenance::capped_files_remain(&catalog, at).await? {
                 return Ok(true);
             }
-            self.append_control(tenure, Record::ForkMaterialized { at }).await?;
+            self.append_control(writer_epoch, Record::ForkMaterialized { at }).await?;
             Ok(false)
         }).await
     }
@@ -187,7 +187,7 @@ impl MultiDatabase {
     pub async fn fork(&mut self, child: LineageDbId, at: u64) -> Result<(u64, Digest)> {
         Box::pin(async move {
             self.refresh().await?;
-            let tenure = self.authority()?;
+            let writer_epoch = self.authority()?;
             if crate::domain::disposed(self.store.as_ref(), child.0).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
@@ -201,26 +201,26 @@ impl MultiDatabase {
             // A full pin budget refuses `Busy` here, rather than wedge every replay on a record that cannot fold.
             let pin = PinnedRoot { at: through, root };
             self.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
-            self.append_control(tenure, Record::Fork { child: child.0, at: through, root }).await?;
-            self.register_roots(tenure, None).await?;
+            self.append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
+            self.register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await
     }
 
     /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
-    pub(super) async fn release_forks(&mut self, tenure: Tenure) -> Result<()> {
+    pub(super) async fn release_forks(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let children: Vec<Uuid> = self.state().transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
         let mut released = false;
         for child in children {
             let store = self.store.as_ref();
             if crate::domain::disposed(store, child).await? || crate::domain::has_registered_root(store, child).await? {
-                self.append_control(tenure, Record::ForkReleased { child }).await?;
+                self.append_control(writer_epoch, Record::ForkReleased { child }).await?;
                 released = true;
             }
         }
         if released {
-            self.register_roots(tenure, None).await?;
+            self.register_roots(writer_epoch, None).await?;
             self.collect_or_warn().await;
         }
         Ok(())

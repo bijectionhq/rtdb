@@ -1,7 +1,7 @@
 //! The objects a database's log may name beyond its newest root (SPEC r4 Q12): a writer records a publication's
 //! objects here, with the position its `Publish` lands at, before it appends the record.
 //!
-//! A tenure fenced right after the append leaves the objects named only by the log until a successor folds the record
+//! A writer epoch fenced right after the append leaves the objects named only by the log until a successor folds the record
 //! and roots it, however long the database stays cold. Collection keeps them until a root of the database reaches that
 //! position: such a root names them, or a later publication has retired them, and a retired file never reappears.
 //! If the append never landed, the root proves nothing names them.

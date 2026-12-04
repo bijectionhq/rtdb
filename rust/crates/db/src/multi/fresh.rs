@@ -186,7 +186,7 @@ impl MultiDatabase {
                     }
                 }
                 _ => {
-                    self.tenure = None;
+                    self.writer_epoch = None;
                     self.withdraw_writer();
                     return Err(super::no_writer());
                 }

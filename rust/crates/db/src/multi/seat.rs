@@ -14,7 +14,7 @@ use rtdb_logkeeper::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
 
-use super::{MultiDatabase, Tenure, roots::{ColdImage, ColdRoot}};
+use super::{MultiDatabase, WriterEpoch, roots::{ColdImage, ColdRoot}};
 use crate::{db_log::Seat, replay::Committed};
 
 /// A `Hot` head this node's CAS installed: `segment` is the one this writer alone appends to.
@@ -210,9 +210,9 @@ impl MultiDatabase {
             tail.push(parked);
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
-        let tenure = Tenure { epoch: Epoch(won.version.0) };
+        let writer_epoch = WriterEpoch { epoch: Epoch(won.version.0) };
         self.stream = self.stream.seated(Seat {
-            log: Arc::clone(&won.log), segment: won.segment, tail, epoch: tenure.epoch,
+            log: Arc::clone(&won.log), segment: won.segment, tail, epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.witnessed),
         });
         self.seat = Seating::Seated(WriterSeat { db: won.db, version: won.version, opened });
@@ -233,17 +233,17 @@ impl MultiDatabase {
         }
         self.refresh().await?;
         self.witnessed.resume(self.state().witnessed.clone());
-        if self.state().epoch > tenure.epoch {
+        if self.state().epoch > writer_epoch.epoch {
             return Err(super::no_writer());
         }
-        self.tenure = Some(tenure);
+        self.writer_epoch = Some(writer_epoch);
         let unwritten = self.state().head == opened;
         if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
             super::roots::put_birth_root(self.store.as_ref(), self.options.database, &won.root).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(won.root.basis, RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }) {
-            super::roots::put_cold_if_missing(self.store.as_ref(), self.options.database, tenure.epoch.0, &won.root).await?;
+            super::roots::put_cold_if_missing(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &won.root).await?;
         }
         let first = match cold {
             ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {
@@ -251,7 +251,7 @@ impl MultiDatabase {
             }),
             _ => None,
         };
-        self.start_writer(tenure, first).await?;
+        self.start_writer(writer_epoch, first).await?;
         let state = self.state();
         Ok(Pos(state.coordinates.position(state.head)?))
     }

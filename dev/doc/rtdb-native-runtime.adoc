@@ -112,7 +112,7 @@ The interval starts at the later of the readable floor and the first batch time 
 The interval is the target for arbitrary-cut fork and restore in EG-W4.
 A fork below the root's head carries its cap in the child's genesis `ForkBasis`.
 `Restore` resolves the time of a retained root and `RestoreAt` uses the requested system time.
-For an older cut, the writer appends `Restored` to the live database id's log under its current tenure.
+For an older cut, the writer appends `Restored` to the live database id's log under its current writer epoch.
 The cap hides undone writes in that database id and preserves applied erasures.
 Declared-loss salvage owns the separate successor-database-id path. link:control-plane-cutover.md[Restore and salvage]
 

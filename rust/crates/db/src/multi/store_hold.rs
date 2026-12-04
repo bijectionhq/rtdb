@@ -359,7 +359,7 @@ impl MultiDatabase {
         }
         let change_history = matches!(point, StoreReadPoint::Watch(_));
         self.refresh().await?;
-        let tenure = self.settled_store_writer()?;
+        let writer_epoch = self.settled_store_writer()?;
         if self.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
@@ -373,7 +373,7 @@ impl MultiDatabase {
         let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
         let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
         self.state().store_holds().check_new(use_record, lower)?;
-        self.append_control(tenure, Record::StoreHold {
+        self.append_control(writer_epoch, Record::StoreHold {
             change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
         }).await?;
         turn.require_unexpired(self.keeper_time().await?.upper.0)?;
@@ -389,12 +389,12 @@ impl MultiDatabase {
         if hold.reader != reader || hold.watch_turn.is_none_or(|turn| turn.receiver != receiver) {
             return Err(stale_read_turn());
         }
-        let tenure = self.settled_store_writer()?;
+        let writer_epoch = self.settled_store_writer()?;
         if self.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
         let lower = self.keeper_time().await?.lower.0;
-        self.append_control(tenure, Record::StoreHold {
+        self.append_control(writer_epoch, Record::StoreHold {
             change: StoreHoldChange::Release(hold), lower_bound_micros: lower,
         }).await
     }
@@ -587,14 +587,14 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         self.refresh().await?;
-        let tenure = self.settled_store_writer()?;
+        let writer_epoch = self.settled_store_writer()?;
         let state = self.state();
         if state.transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
         let head = state.head;
 
-        self.require_store_writer_prefix(tenure, head).await?;
+        self.require_store_writer_prefix(writer_epoch, head).await?;
         let time = self.keeper_time().await?;
         let (lower, upper) = (time.lower.0, time.upper.0);
 
@@ -615,7 +615,7 @@ impl MultiDatabase {
             return Err(watch_gap());
         }
         for change in changes {
-            self.append_control(tenure, Record::StoreHold { change, lower_bound_micros: lower }).await?;
+            self.append_control(writer_epoch, Record::StoreHold { change, lower_bound_micros: lower }).await?;
         }
         let upper = self.keeper_time().await?.upper.0;
         if matches!(reply, StoreVersionHoldReply::Held(hold) if upper >= hold.expires_at.0) {

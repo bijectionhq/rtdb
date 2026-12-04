@@ -94,7 +94,7 @@ pub enum Error {
     /// A unit store was asked for a key that belongs to no family it either seals or names as plaintext.
     #[error("object {key} belongs to no sealed or plaintext key family")]
     UnsealedKeyFamily { key: String },
-    /// A published object or catalog page was to be written through a store that carries no tenure tag, which
+    /// A published object or catalog page was to be written through a store that carries no upload tag, which
     /// collection would delete as soon as it found it unreachable.
     #[error("object {key} is written only through a tagged sealing handle")]
     UntaggedUpload { key: String },

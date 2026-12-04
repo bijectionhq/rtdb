@@ -36,7 +36,7 @@ use crate::db_log::retained_charge;
 
 use super::flush::UploadedCut;
 use super::{
-    Entry, LogAppend, LogBudget, Tenure, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
+    Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next, no_writer,
     store_hold::{StoreReadPoint, StoreWatchDrain},
 };
@@ -361,7 +361,7 @@ impl WritePipeline {
         self.database.lock().await.check_local_store_basis(basis, ranges, turn).await
     }
 
-    /// Settles and withdraws the writer between append groups; the caller then releases the tenure.
+    /// Settles and withdraws the writer between append groups; the caller then releases the writer epoch.
     pub async fn shutdown(&self) -> Result<()> {
         let (reply, result) = oneshot::channel();
         self.control.send(Control::Shutdown { reply }).await.map_err(|_| pipeline_closed())?;
@@ -422,7 +422,7 @@ pub(super) struct Append {
 pub(super) struct Authority {
     store: Arc<dyn rtdb_storage::ObjectStore>,
     stream: DbLog,
-    pub(super) tenure: Tenure,
+    pub(super) writer_epoch: WriterEpoch,
     next: Lsn,
     budget: LogBudget,
 }
@@ -452,7 +452,7 @@ impl Authority {
         let mut records = Vec::with_capacity(writes.len());
         let mut writes = writes;
         for (offset, write) in writes.iter_mut().enumerate() {
-            if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.tenure.epoch.0, write.entry.epoch.0) {
+            if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
@@ -519,7 +519,7 @@ impl Authority {
                 let before = request.store_append()?.window.before?;
                 Some(serde_json::json!({
                     "stage": stage, "key_sha256": dst_trace::digest(&request.key),
-                    "stream_id": format!("{:032x}", self.stream.number()), "epoch": self.tenure.epoch.0,
+                    "stream_id": format!("{:032x}", self.stream.number()), "epoch": self.writer_epoch.epoch.0,
                     "position": position.0, "payload_sha256": dst_trace::digest(&record.bytes),
                     "before_micros": before.0,
                 }))
@@ -528,14 +528,14 @@ impl Authority {
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
         let (head, witnessed) = self.stream.append_witnessed(records).await.map_err(AttemptError::DbLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
-        let cut = acknowledged::Cut { stream: self.stream.number(), epoch: self.tenure.epoch.0, through: expected.0 };
+        let cut = acknowledged::Cut { stream: self.stream.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
             .ok_or_else(|| AttemptError::Local(order_error("The log acknowledged a different group head")))?;
         if let Some(trace) = trace {
             for (at, payload_sha256, (event, mut fields)) in trace {
                 dst_trace::record(event, || {
                     fields["stream_id"] = serde_json::json!(format!("{:032x}", self.stream.number()));
-                    fields["epoch"] = serde_json::json!(self.tenure.epoch.0);
+                    fields["epoch"] = serde_json::json!(self.writer_epoch.epoch.0);
                     fields["position"] = serde_json::json!(at.0);
                     fields["payload_sha256"] = serde_json::json!(payload_sha256);
                     fields
@@ -764,8 +764,8 @@ async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()
     let _settlement = append_settlement.lock().await;
     let begun = Box::pin(async {
         let mut database = database.lock().await;
-        let Ok(tenure) = database.authority() else { return Ok(None) };
-        database.begin_cut(tenure, super::flush::Trigger::Policy).await
+        let Ok(writer_epoch) = database.authority() else { return Ok(None) };
+        database.begin_cut(writer_epoch, super::flush::Trigger::Policy).await
     }).await;
     match begun {
         Ok(cut) => cut.map(|cut| tokio::spawn(cut.upload())),
@@ -788,7 +788,7 @@ async fn finish_cut(
     let mut database = database.lock().await;
     let finished = match uploaded {
         Ok(Ok(uploaded)) => match database.authority() {
-            Ok(tenure) => Box::pin(database.finish_cut(tenure, uploaded)).await.map(drop),
+            Ok(writer_epoch) => Box::pin(database.finish_cut(writer_epoch, uploaded)).await.map(drop),
             Err(error) => Err(error),
         },
         Ok(Err(error)) => Err(error),
@@ -800,8 +800,8 @@ async fn finish_cut(
     let mut resealed = false;
     for (class, record, reply) in waiting.drain() {
         if !matches!(class, DerivedClass::Erasure { .. }) && !std::mem::replace(&mut resealed, true)
-            && let Ok(tenure) = database.authority()
-            && let Err(error) = Box::pin(database.publish_catalog(tenure)).await
+            && let Ok(writer_epoch) = database.authority()
+            && let Err(error) = Box::pin(database.publish_catalog(writer_epoch)).await
         {
             tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
         }
@@ -810,8 +810,8 @@ async fn finish_cut(
         let _ = reply.send(result);
     }
     if !resealed
-        && let Ok(tenure) = database.authority()
-        && let Err(error) = Box::pin(database.publish_catalog(tenure)).await
+        && let Ok(writer_epoch) = database.authority()
+        && let Err(error) = Box::pin(database.publish_catalog(writer_epoch)).await
     {
         tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
     }
@@ -986,7 +986,7 @@ async fn burst(
         };
         let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
         let mut database_guard = database.lock().await;
-        let mut receipts = match database_guard.publish_staged(authority.tenure, accepted).await {
+        let mut receipts = match database_guard.publish_staged(authority.writer_epoch, accepted).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
                 drop(database_guard);
@@ -1000,7 +1000,7 @@ async fn burst(
         for ((work, original_timed), position) in waiters.into_iter().zip(positions) {
             if original_timed {
                 let result = async {
-                    let (write, redecide) = database_guard.decide_terminal(authority.tenure, position, upper)?;
+                    let (write, redecide) = database_guard.decide_terminal(authority.writer_epoch, position, upper)?;
                     let queued = take_redecisions(&mut staged, &redecide)?;
                     stage_batch(&mut database_guard, &mut staged, queued).await;
                     Ok(write)
@@ -1250,8 +1250,8 @@ impl MultiDatabase {
     pub async fn managed_appointment_status(&mut self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
         appointment.check_key(key)?;
         self.refresh().await?;
-        let tenure = self.authority()?;
-        self.check_managed_appointment(tenure.epoch, appointment, Timestamp::MIN).await?;
+        let writer_epoch = self.authority()?;
+        self.check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
         Ok(self.durable_lookup(appointment.read_keys(&self.options.lineage_keys), |state, set| appointment.status(state, set, key)).await?.0)
     }
 
@@ -1323,7 +1323,7 @@ impl MultiDatabase {
             |set| pipeline.next_closure_scan_route(set, previous)).await?;
         let Some(route) = route else { return Ok(ScanStep::Idle); };
         *after = Some(route);
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         self.require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let now = (self.clock)();
@@ -1339,8 +1339,8 @@ impl MultiDatabase {
                 }
             }
         };
-        let result = match plan(decision, tenure, coordinates) {
-            Ok(Planned::Append(write)) => self.commit_one(tenure, write).await.map(|_| ()),
+        let result = match plan(decision, writer_epoch, coordinates) {
+            Ok(Planned::Append(write)) => self.commit_one(writer_epoch, write).await.map(|_| ()),
             Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a log record")),
             Err(error) => Err(error),
         };
@@ -1384,13 +1384,13 @@ impl MultiDatabase {
                 Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a log record")),
             };
         }
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         self.require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         let timed = request.takes_terminal(None);
         let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, scope, &mut admission, decide).await?;
-        plan(decision, tenure, coordinates).map(|planned| planned.holding(admission))
+        plan(decision, writer_epoch, coordinates).map(|planned| planned.holding(admission))
     }
 
     /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
@@ -1413,7 +1413,7 @@ impl MultiDatabase {
         requests: &[Transact],
         claims: &dyn ClaimVerifier,
     ) -> Result<Vec<Result<Planned>>> {
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         self.require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let features = self.write_features();
@@ -1423,13 +1423,13 @@ impl MultiDatabase {
             let decision = async {
                 let mut admission = self.admit(request)?;
                 let now = self.sample_ordering_clock(request).await;
-                if self.authority()?.epoch != tenure.epoch { return Err(no_writer()); }
+                if self.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
                 let writer = self.writer.as_mut().ok_or_else(no_writer)?;
                 let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
                     pipeline.decide(frame, request, reads, now, features, claims);
                 let timed = request.takes_terminal(None);
                 let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, None, &mut admission, decide).await?;
-                plan(decision, tenure, coordinates).map(|planned| planned.holding(admission))
+                plan(decision, writer_epoch, coordinates).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
         }
@@ -1458,7 +1458,7 @@ impl MultiDatabase {
 
     async fn managed_workload_serial(&mut self, request: &workload::Request) -> Result<workload::Reply> {
         self.refresh().await?;
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         let claims = match &request.operation {
             workload::Operation::Submit { authority: authority @ workload::Authority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
                 let scope = authority.original_family_claim_scope(request.namespace)?;
@@ -1471,7 +1471,7 @@ impl MultiDatabase {
             _ => self.tokens.verify_claims_in(std::iter::empty(), None).await,
         };
         let now = (self.clock)();
-        self.append_authority(tenure.epoch)?;
+        self.append_authority(writer_epoch.epoch)?;
         let upper = self.keeper_time().await?.upper;
         let decision_time = now.max(self.durable_transactions().cut().system_time.next()?);
         request.check_expiry(upper.max(decision_time))?;
@@ -1489,13 +1489,13 @@ impl MultiDatabase {
         {
             let cutoff = admission.cutoff().filter(|cutoff| decision_time < *cutoff)
                 .ok_or_else(workload::denied)?;
-            if self.append_authority(tenure.epoch)?.witnessed_lower() >= cutoff { return Err(workload::denied()); }
+            if self.append_authority(writer_epoch.epoch)?.witnessed_lower() >= cutoff { return Err(workload::denied()); }
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
             let vault = self.tokens.custody_vault().with_origins(self.durable_transactions().head().meta.custody_origins());
             prepare_custody(&mut transaction, &vault).await?;
-            let clock = self.append_authority(tenure.epoch)?.witnessed_lower();
+            let clock = self.append_authority(writer_epoch.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload::denied()); }
             self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.check_effect(state, set, clock)).await?;
             features.push(ROW_CUSTODY);
@@ -1509,13 +1509,13 @@ impl MultiDatabase {
             pipeline.decide_workload(frame, &transaction, reads, now, &features, &claims, &admission);
         let timed = transaction.takes_terminal(Some(&admission));
         let decision = resolve_at_next(writer, coordinates, timed, &buffers, &transaction, None, &mut held, decide).await?;
-        let mut write = match plan(decision, tenure, coordinates)?.holding(held) {
+        let mut write = match plan(decision, writer_epoch, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
             Planned::Append(write) => write,
         };
         let original = write.at;
         write.admit_before = Some(admission.cutoff().unwrap_or(request.expires_at));
-        let (upper, receipts) = self.commit_one(tenure, write).await?;
+        let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
         let (position, receipts) = if let Some(cutoff) = admission.cutoff() {
             // The original's own witnessed `hi`: its terminal folds that witness, and the ack waits for the terminal.
             let current = self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.check_terminal(state, set, upper, &claims)).await;
@@ -1524,13 +1524,13 @@ impl MultiDatabase {
             } else {
                 Timestamp::MAX
             };
-            let (mut terminal, _) = self.decide_terminal(tenure, original, terminal_clock)
+            let (mut terminal, _) = self.decide_terminal(writer_epoch, original, terminal_clock)
                 .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
             if matches!(terminal.entry.record, Record::Settle { .. }) {
                 terminal.admit_before = Some(cutoff);
             }
             let at = terminal.at;
-            let (_, receipts) = self.commit_one(tenure, terminal).await?;
+            let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
             (at, receipts)
         } else {
             (original, receipts)
@@ -1540,7 +1540,7 @@ impl MultiDatabase {
 
     pub(super) fn decide_terminal(
         &mut self,
-        tenure: Tenure,
+        writer_epoch: WriterEpoch,
         at: Lsn,
         upper: Timestamp,
     ) -> Result<(Append, Vec<TxKey>)> {
@@ -1565,7 +1565,7 @@ impl MultiDatabase {
                 _admission: None,
                 settled: Some(settled),
                 entry: Entry {
-                    epoch: tenure.epoch,
+                    epoch: writer_epoch.epoch,
                     record,
                     witnessed: Vec::new(),
                 },
@@ -1575,15 +1575,15 @@ impl MultiDatabase {
     }
 
     pub(super) fn append_authority(&self, epoch: Epoch) -> Result<Authority> {
-        let tenure = self.authority()?;
-        if tenure.epoch != epoch {
+        let writer_epoch = self.authority()?;
+        if writer_epoch.epoch != epoch {
             return Err(no_writer());
         }
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             store: self.store.clone(),
             stream: self.stream.clone(),
-            tenure,
+            writer_epoch,
             next: next(writer.acknowledged)?,
             budget: self.log_budget(),
         })
@@ -1591,11 +1591,11 @@ impl MultiDatabase {
 
     pub(super) async fn publish_staged(
         &mut self,
-        tenure: Tenure,
+        writer_epoch: WriterEpoch,
         accepted: Acknowledged<Append>,
     ) -> Result<Vec<Receipt>> {
         let (cut, writes, charges, tail) = accepted.into_parts();
-        if !acknowledged::belongs_to(&cut, self.stream.number(), tenure.epoch.0) {
+        if !acknowledged::belongs_to(&cut, self.stream.number(), writer_epoch.epoch.0) {
             return Err(order_error("The acknowledged group belongs to a different stream or writer epoch"));
         }
         let through = Lsn(cut.through);
@@ -1635,14 +1635,14 @@ impl MultiDatabase {
             }
         }
         self.install_committed(state);
-        self.require_authority(tenure)?;
+        self.require_authority(writer_epoch)?;
         let coordinates = self.state().coordinates;
         let folded = self.state().transactions.head().clone();
         let reloaded = reload.then(|| self.new_pipeline()).transpose()?;
         let writer = self
             .writer
             .as_mut()
-            .filter(|writer| !writer.recovering && writer.tenure.epoch == tenure.epoch)
+            .filter(|writer| !writer.recovering && writer.writer_epoch.epoch == writer_epoch.epoch)
             .ok_or_else(no_writer)?;
         if let Some(pipeline) = reloaded {
             writer.pipeline = pipeline;
@@ -1687,7 +1687,7 @@ impl MultiDatabase {
             self.note_flush_pressure();
         }
         if let Some(writer) = &mut self.writer {
-            tracing::debug!(database = %self.options.database, epoch = ?writer.tenure.epoch,
+            tracing::debug!(database = %self.options.database, epoch = ?writer.writer_epoch.epoch,
                 refusal = %anomaly.code, "Recovering the log writer after an interrupted write");
             writer.pipeline.withdraw();
             writer.recovering = true;
@@ -1709,24 +1709,24 @@ impl MultiDatabase {
         let Some(writer) = self.writer.as_ref().filter(|writer| writer.recovering) else {
             return Ok(());
         };
-        let tenure = writer.tenure;
+        let writer_epoch = writer.writer_epoch;
         let acknowledged = writer.acknowledged;
-        self.require_authority(tenure)?;
-        // A recovering writer reads the head under its own tenure: a fenced or ended log refuses it.
-        let Some(head) = self.stream.fresh_head().await.and_then(|head| head.held_at(tenure.epoch)).map_err(super::db_log_error)? else {
-            self.tenure = None;
+        self.require_authority(writer_epoch)?;
+        // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
+        let Some(head) = self.stream.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::db_log_error)? else {
+            self.writer_epoch = None;
             self.withdraw_writer();
             return Err(no_writer());
         };
         self.catch_up(head).await?;
-        self.require_authority(tenure)?;
+        self.require_authority(writer_epoch)?;
         let state = self.committed.as_ref().ok_or_else(no_writer)?;
         if head < acknowledged {
             // The writer acknowledged commits the log no longer holds.
             self.withdraw_writer();
             return Err(crate::db_log::log_head_regressed(head, acknowledged));
         }
-        if state.epoch > tenure.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
+        if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();
             return Err(no_writer());
         }
@@ -1788,9 +1788,9 @@ impl MultiDatabase {
         writer.recovering = false;
         if let Some(TransactionRecord::Refuse { tx_lsn }) = state.transactions.recover_pending() {
             let (terminal, _) = self
-                .decide_terminal(tenure, coordinates.lsn(tx_lsn)?, Timestamp::MAX)
+                .decide_terminal(writer_epoch, coordinates.lsn(tx_lsn)?, Timestamp::MAX)
                 .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-            self.commit_one(tenure, terminal).await?;
+            self.commit_one(writer_epoch, terminal).await?;
         }
         Ok(())
         }).await
@@ -1798,26 +1798,26 @@ impl MultiDatabase {
 
     pub(super) async fn commit_one(
         &mut self,
-        tenure: Tenure,
+        writer_epoch: WriterEpoch,
         write: Append,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
-        self.commit_one_reserving(tenure, write, 0).await
+        self.commit_one_reserving(writer_epoch, write, 0).await
     }
 
     pub(super) async fn commit_one_reserving(
         &mut self,
-        tenure: Tenure,
+        writer_epoch: WriterEpoch,
         write: Append,
         reserve: u64,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
         Box::pin(async move {
-        let authority = self.append_authority(tenure.epoch)?;
+        let authority = self.append_authority(writer_epoch.epoch)?;
         let Appended { upper, accepted } = authority
             .append(vec![write], reserve)
             .await
             .map_err(|error| self.begin_write_recovery(error))?;
         let receipts = self
-            .publish_staged(tenure, accepted)
+            .publish_staged(writer_epoch, accepted)
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok((upper, receipts))
@@ -1825,14 +1825,14 @@ impl MultiDatabase {
     }
 
     /// Appends one ordered group of control records and applies it on read-back.
-    pub(super) async fn commit_group(&mut self, tenure: Tenure, writes: Vec<Append>) -> Result<Vec<Receipt>> {
+    pub(super) async fn commit_group(&mut self, writer_epoch: WriterEpoch, writes: Vec<Append>) -> Result<Vec<Receipt>> {
         Box::pin(async move {
-        let authority = self.append_authority(tenure.epoch)?;
+        let authority = self.append_authority(writer_epoch.epoch)?;
         let Appended { accepted, .. } = authority
             .append(writes, 0)
             .await
             .map_err(|error| self.begin_write_recovery(error))?;
-        self.publish_staged(tenure, accepted)
+        self.publish_staged(writer_epoch, accepted)
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
         }).await
@@ -1845,7 +1845,7 @@ impl MultiDatabase {
     }
 }
 
-pub(super) fn plan(decision: Decision, tenure: Tenure, coordinates: LogCoordinates) -> Result<Planned> {
+pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, coordinates: LogCoordinates) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
@@ -1855,7 +1855,7 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, coordinates: LogCoordinat
             _admission: None,
             settled: None,
             entry: Entry {
-                epoch: tenure.epoch,
+                epoch: writer_epoch.epoch,
                 record: log_record(record, coordinates)?,
                 witnessed: Vec::new(),
             },

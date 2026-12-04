@@ -78,7 +78,7 @@ contract DomainCollection {
         -- Collection deletes no object that any of these protects:
         -- the roots the fold names, that is each writer's head, the K=2 roots kept for recovery, the roots held by scoped holds, and each fork's pinned parent root;
         -- each database's newest root object, every open fork edge's pinned roots and every unrooted publication's objects;
-        -- a tenure tag whose tenure has not ended, for every object a writer or worker uploaded.
+        -- an upload tag whose writer epoch has not ended, for every object a writer or worker uploaded.
         -- Nothing else protects an object, and no clock or grace delays a deletion.
 
     @invariant ReadsRestartRatherThanWait
@@ -152,12 +152,12 @@ contract DomainCollection {
         -- A sketch page such a root names for an erased table, from before its database dropped that table's sketches, is punctured where no root outside the subtree names it.
         -- The root commits to the page by its digest alone, so a reader installing it reaches its digest and reads no sketch there, and no patch replaces the page.
         -- That digest is of the page's sealed bytes as stored, so once the page is punctured the root confirms no guess at its registers.
-        -- It records successor[page] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, on the first page alone of the file's data object, the tenure recording which of the issuer's tenures the pass read when it began and fencing nothing.
+        -- It records successor[page] = (patch, entry, issuer, writer epoch) in the file's keyring by compare-and-swap, on the first page alone of the file's data object, the writer epoch recording which of the issuer's writer epochs the pass read when it began and fencing nothing.
         -- In the same swap it punctures whole every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
         -- It takes those objects from the file's own object table, never from a locator, so an object of the file that no locator reached is punctured all the same.
         -- Every object of a replaced file is replaced whole, however few of its pages the footprint reached: the locators decide which files are replaced, never which pages of one stay open.
         -- An ended ancestor of the issuer counts as inside the subtree, so an object of its that only the subtree reads, through a root a child pins, is punctured; a live database that reads one is outside in its own right.
-        -- Collection deletes none of the job's uploads until that swap has named them, whatever the issuer's tenure, so the swap never names a replacement collection has taken and then punctures its original.
+        -- Collection deletes none of the job's uploads until that swap has named them, whatever the issuer's writer epoch, so the swap never names a replacement collection has taken and then punctures its original.
         -- A pass and its audit read only the issuer's lineage tree, through its manifests and bounded by `MAX_FORK_DEPTH` and `MAX_FORK_FANOUT`, since no database outside it shares a file with the subtree; neither lists the domain.
         -- After each pass that reached a database, an audit walks every current root of the issuer and its descendants as that database reads it, through its successors, and reads every file of an erased table it reaches, trusting no summary and no locator.
         -- It reads the data pages each file's page index routes an erased iid to, through the scan path's page reader, and every document of each search run the file carries, through the object its record or, failing that, its artefact names, and finds no version of an erased iid at or below t_e; and no sketch page of an erased table from before its database's drop still opens, but one a root outside the subtree names.
@@ -216,7 +216,7 @@ contract DomainCollection {
 
     @invariant RestoreInPlace
         -- A restore to a time c in the restorable range is an operation on the same database id: its log, its vault, its keys and its descendants go on, and no successor database id or name move is involved.
-        -- The writer runs it under its own tenure: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
+        -- The writer runs it under its own writer epoch: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
         -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose database id is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
         -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
@@ -285,7 +285,7 @@ rule CollectUnreachableObjects {
 
     ensures:
         WalkFromRegisteredCurrentAndPinnedRoots(domain)
-        DeleteUnreachableObjectsNoLiveTenureTags(domain)
+        DeleteUnreachableObjectsNoLiveUploadTags(domain)
 }
 
 contract HostedMulti {
@@ -323,7 +323,7 @@ contract HostedMulti {
         -- A wake becomes serving only after it wins the head's compare-and-set and its local attachment verifies.
         -- Replacing an authorized wake first withdraws its startup permission and advances the application fence.
         -- The parked state carries the certified exact committed cut and has no serving cell.
-        -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the tenure is released.
+        -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the writer epoch is released.
         -- The obligation is an immediate erase job while an erase is open, and a collection pass after a root cut that retired files.
         -- An orderly park returns them, and storage folds the same from the newest root and the log tail without any write, so a writer that never parked leaves nothing owed unarmed.
         -- A serving writer also arms them once each commit that changes them is durable and before that commit is acknowledged: an erase, and the `EraseRecorded` record that arms it.
@@ -995,7 +995,7 @@ rule DisposeNativeApplication {
 ------------------------------------------------------------
 
 -- `head/<pool>/<db>` is the only authority over who writes: `Hot{segment, writer}`, `Cold{root, through}` or `End`.
--- The tenure rules above (TakeWriter, MoveWriter, Park, MaintainParkedApplication) describe the path the control plane still drives until it moves onto these.
+-- The writer epoch rules above (TakeWriter, MoveWriter, Park, MaintainParkedApplication) describe the path the control plane still drives until it moves onto these.
 -- The database side of each rule is in db.allium: WriterOpensOnWonHead, ParkSealsColdRoot, ColdRestore, FreshRead and WriterCoversRolledSegments.
 
 -- A node reaches heads and segments through one log tier, LogkeeperLogs, opened at startup from its certificate, its registers store, the cell's keepers and the cell's limits.

@@ -158,7 +158,7 @@ pub struct FlightConfig {
     /// `rtdb.adapter.v1.submit`; `crate::NodeSubmit` serves it through the attachment's own database.
     #[cfg(feature = "multi")]
     pub adapter_submit: Option<Arc<dyn crate::AdapterSubmitRoute>>,
-    /// `rtdb.adapter.v1.handoff`; `crate::NodeHandoff` serves it through the attachment's own writer tenure.
+    /// `rtdb.adapter.v1.handoff`; `crate::NodeHandoff` serves it through the attachment's own writer epoch.
     #[cfg(feature = "multi")]
     pub adapter_handoff: Option<Arc<dyn crate::AdapterHandoffRoute>>,
     /// `rtdb.adapter.v1.changes`; `crate::NodeChanges` serves it through the attachment's own database.

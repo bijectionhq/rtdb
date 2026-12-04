@@ -22,7 +22,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 
 | Spec part | Where it landed |
 | --- | --- |
-| P1 logs (claim, `release(to)`, `end(dispose)`, `extend`, `head_lin`, `stamp`) | `rtdb-logkeeper` (`Keepers`, `HeadLin`, the `log::Log` head register) and `rtdb-tenure` (session, `plan` classification) |
+| P1 logs (claim, `release(to)`, `end(dispose)`, `extend`, `head_lin`, `stamp`) | `rtdb-logkeeper` (`Keepers`, `HeadLin`, the `log::Log` head register) and the writer-session crate (session, `plan` classification; since removed) |
 | P3 location as a function | `multi/src/candidates.rs` (`rank`, standby, drain successor) |
 | P4 table (`name#`, `route#`, `member#`, `worker#`, `due#`) | `rtdb-directory` (`Table`, `FileTable`, `DynamoTable`, `names`) |
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
@@ -77,7 +77,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   Since the Logkeeper adoption pass below, it also puts the recorded basis in the child's genesis as its `ForkBasis`.
 - **Fork children are writable.** They open through `writer_database` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
-  A node collects one database at a time, `DomainStorage::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a tenure ending and a disposal (`bounded-writer-cutover.md` §11.13).
+  A node collects one database at a time, `DomainStorage::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a writer epoch ending and a disposal (`bounded-writer-cutover.md` §11.13).
   `Agent::run` drives only `DomainStorage::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`multi/src/agent/collect.rs`); the audit counts pending records, tags and disposals, names strays as incidents, and deletes nothing.
   Concurrent collectors of one database are safe: each re-reads the lineage's registries and manifests before each delete, and a delete of a missing object succeeds.
   The node reaches its domain through `WriterDatabases::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
@@ -174,13 +174,13 @@ A restore now happens in place, on the same database id, log, keys and name (SPE
   `Restore{cut}` first maps the cut to the system time of the newest retained root at or below it (`Holding::cut_time`: `retained_root(Some(cut))`, then `MultiDatabase::basis_time`).
   The answer is `Outcome::Restored{name, db_id, restored: {cap, at, root, kept}}`.
 - **No intent, no transition.** The name item is only read as `Live(db_id)` and stays `Live(db_id)`; there is no CAS, no lifecycle item and nothing for `reconcile.rs` to resume.
-  A concurrent drop or move is decided by the log: the writer's tenure is fenced or the log is ended, and the restore's append is refused.
-- **Writer side (`Agent::restore_log`).** Under the holding's tenure and its turn lock, the writer:
+  A concurrent drop or move is decided by the log: the writer's epoch is fenced or the log is ended, and the restore's append is refused.
+- **Writer side (`Agent::restore_log`).** Under the holding's writer epoch and its turn lock, the writer:
   1. answers the head's last `Restored` when it is already at `as_of`, and changes nothing (idempotent repeat);
-  2. seals its tenure: the view closes and the writer stops (`take`), so no write lands between the seal and `Restored`;
+  2. seals its writer epoch: the view closes and the writer stops (`take`), so no write lands between the seal and `Restored`;
   3. calls storage's `MultiDatabase::restore_to`, which appends `Restored{cap, at, root}` on the same log;
   4. arms what the restored head owes, then releases to nobody, so the next activation installs the restored head.
-  The storage calls sit in two functions behind one `TODO(storage round 32): confirm signature` in `agent.rs`, so adopting the landed API is a one-spot change. If `restore_to` fences the tenure itself, step 2 stays as the view close.
+  The storage calls sit in two functions behind one `TODO(storage round 32): confirm signature` in `agent.rs`, so adopting the landed API is a one-spot change. If `restore_to` fences the writer epoch itself, step 2 stays as the view close.
 - **Masking.** A `Restored` record changes answers at older cuts, so it is appended with the masking bit (CONTRACT §5a). Storage sets it; the control plane only calls `restore_to`.
 - **`keep_undone`.** Storage first forks the pre-restore head into a new database id and reports it as `kept`, which the answer carries so the caller can find it. Binding it to a name of the caller's choice (`keep_as`) is not done yet (see the gaps).
 - **Salvage still moves the name.** A declared-loss salvage builds a new database id from the archive because the old log has lost its majority and cannot take an append. It keeps its own minimal state, `Salvaging{from, to, cut, lost}`, and its existing steps: wait for `to`'s log, `End{from}` (best effort), then `Finish::Salvaged` (`Salvaging → Live(to)`). `End{successor}` otherwise remains only for drop and pool moves.
@@ -259,7 +259,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
    **Choice:** the writer stays in the reader set; nothing rebinds it toward `rank[0]`. `candidates::readers(db_id, route, members, now, read_fanout)` returns the writer first, when the route names a member that passes the hard filters, then `rank` without it, `read_fanout` members in all.
    Reasons:
    - The writer is the one reader that never catches up.
-   - A rebind costs a tenure handoff. It would also fight the drain or overload that moved the writer: `rank[0]` may be the node that shed it.
+   - A rebind costs a writer epoch handoff. It would also fight the drain or overload that moved the writer: `rank[0]` may be the node that shed it.
    - A quiet database already returns to `rank[0]` without a new mechanism. It parks after `park_after`, and its next activation walks `rank`.
 
    The writer takes the last rank slot, so the set never exceeds `read_fanout`, and the keepers' bound on reader sessions, tail reads and `Observe` rounds is unchanged. `rank[0]`, the failover candidate, stays in the set whenever `read_fanout` ≥ 2.
@@ -290,7 +290,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
 
 - **Owed items.** `rtdb_directory::Obligation::Owed{pool, reason, through, exact}` is a P4 due item, `due#<domain>#<bucket>#<db_id>#<reason>`.
   - `through` is the log position of the head the obligations were folded at (`rtdb_db::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
-  - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, tenure end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
+  - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, writer epoch end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
   - `OwedReason` mirrors `rtdb_db::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
   - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so a database id holds at most one item per reason. Storage reports at most one obligation per reason.
@@ -306,21 +306,21 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
     2. The agent folds the obligations from the closed database (`MultiDatabase::obligations`). If that fails, it uses `DomainStorage::obligations(db_id, log)`.
     3. It arms them at their exact times, then releases.
 
-    If an arm fails, no release is sent. The tenure then fails over after `q_W`, and the items the writer armed while it served stand.
+    If an arm fails, no release is sent. The writer epoch then fails over after `q_W`, and the items the writer armed while it served stand.
   - *Pool move* (`Agent::extend_log`): the same, with `Activate` aimed at the new pool once `extend` succeeds, and at this pool otherwise.
   - *End* (`Agent::end_log`): arms nothing. An ended log is disposed of, and its keys go with its files.
-  - *Fenced holding*: arms nothing. The new tenure's writer owns the items.
+  - *Fenced holding*: arms nothing. The new writer epoch's writer owns the items.
   - *Crash*: there is no RTDB route. The writer's process is gone, and Logkeeper's steward takes custody without telling RTDB. The RT reconciler observes only due items and drill names, never an idle database id, so it never sees one to arm for.
     So a writer keeps its items armed while it serves:
     - `Agent::run_owed` runs every `TEND_EVERY` (60 seconds) and calls `Agent::tend` for each holding.
     - An obligation due within `COVER` (5 minutes) is armed `COVER` ahead. The serving writer does that work itself, so the item only covers its crash.
-    - A crash leaves the items armed. They fire `Activate`, the activation fails the tenure over, and the new writer settles them.
+    - A crash leaves the items armed. They fire `Activate`, the activation fails the writer epoch over, and the new writer settles them.
     - A crash delays an obligation by at most `COVER` plus `q_W`. δ_e is measured in days.
   - *Commit-time arm* (`agent::OwedSink`, storage's `ObligationSink` from `e74949f6cb`): a writer's `DomainStorage` carries the sink (`with_obligation_sink`, next to `with_waker` in `databases::writer_databases`). Scratch databases and worker jobs get none.
     - Storage calls it with the database's full obligations once a commit that changes them is durable and before its reply: an erase, a rotation's start, a `KeyRetirement`, the end of `reclaim_keys`, and a custody revocation.
-    - `Agent::arm_at_commit` arms them as `tend` does (`awake`, the holding's pool). A database this agent does not hold is left alone: the tenure's writer owns its items.
+    - `Agent::arm_at_commit` arms them as `tend` does (`awake`, the holding's pool). A database this agent does not hold is left alone: the writer epoch's writer owns its items.
     - The databases are built before the agent, so `start_node` binds the sink to the agent once it exists. Until then every arm fails.
-    - It cannot serialize with `tend` under the holding's turn: it runs inside the commit, and the turn's writers wait on commits (`park`, `owes_notices`, `tend`'s reclaim pass). It needs no serialization: every arm (commit-time, `tend`, park, tenure end, pool move) writes each reason from its full set under the set's `through`, so whatever order racing writes land in, the table holds the newest fold. There is no cache of what was armed, no ticket and no retry.
+    - It cannot serialize with `tend` under the holding's turn: it runs inside the commit, and the turn's writers wait on commits (`park`, `owes_notices`, `tend`'s reclaim pass). It needs no serialization: every arm (commit-time, `tend`, park, writer epoch end, pool move) writes each reason from its full set under the set's `through`, so whatever order racing writes land in, the table holds the newest fold. There is no cache of what was armed, no ticket and no retry.
     - Exact beats cover at an equal position. Two sets at one `through` differ only in `WakeLaggards` times and in exact versus covering times. A `tend` re-arming a cover at the same position moves the cover on, as intended (equal rank). A commit-time cover or awake clear landing after a park's exact times at the same position cannot displace them (lower rank), so a parked database's deadline never fires late. Exact times are never later than covers, so the ordering can only make an item fire sooner: a park whose arm failed partway keeps serving with some exact items, which may fire at the writer (an `Accept`) until its next commit raises `through`.
     - A clear deletes the item, so a stale arm landing after a newer clear can re-create it. That item is only spurious: it wakes a database that owes nothing for it, and the writer clears it (EA15). A stale write never moves or removes a newer fold's item, so no obligation is lost.
     - If the arm fails, the reply still goes out, storage logs `rtdb_obligation_arm_failed`, and the next `tend` (or `reclaim_keys`) arms the items.
@@ -480,7 +480,7 @@ process writes.
 - A route repair (`route`) and a pool move keep the tier the route has.
 
 **Deleted in this phase.**
-- The agent's claim and release, its tenancy epochs, the serving watchdog (`w_serve`, `--w-serve`), tenure
+- The agent's claim and release, its tenancy epochs, the serving watchdog (`w_serve`, `--w-serve`), writer epoch
   confirmation and the agent's `ReadFence`. The node now runs with `read_fence: None`.
 - Route hints, forged-route repair and route quarantine.
 - The old obligation machinery: `agent/owed.rs` (`OwedSink`, owed items, `owed_rank`, `tend`).
@@ -508,7 +508,7 @@ process writes.
   `multi` with storage's `d290ce43b8` (a storage domain decides timed writes on its own clock); the `WitnessSource`
   trait stays for flight-sql.
 
-**Closed by Logkeeper phase 2** (Logkeeper `b14c9c1d` deleted the rev-3 kernel, claims, tenures, steward, custody,
+**Closed by Logkeeper phase 2** (Logkeeper `b14c9c1d` deleted the rev-3 kernel, claims, writer epochs, steward, custody,
 stamps, archive and log contract): `Keepers`, `Keepers::stamp`, `HeadLin`, `confirm_serving`, `CellLimits`,
 `LogSpec`, the history proofs (`proof.rs`), the stream and genesis text forms, the system trace with its fixture and
 scenarios, the W9 `gate.sh` and the legacy `60294046` pin.
@@ -629,7 +629,7 @@ The control role already reads `name/` and `member/` and writes `route/`. Nodes 
 | `rtdb-identity` | P6: node key, certificate, trust, renewal standing, issuance | none |
 | `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
 | `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) on a `ConditionalStore` | none |
-| `rtdb-tenure` | The writer session Kafka replication's writer driver runs | none |
+| the writer-session crate (since removed) | The writer session Kafka replication's writer driver runs | none |
 | `rtdb-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
 | `rtdb-lineage` | `LineageDbId`, `Digest`, `validate_deployment_name` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
@@ -691,7 +691,7 @@ The agent also relies on these existing `rtdb_node` and `rtdb_server` items:
 - `MultiServing::new`, `MultiServing::confirm_linearizable`, `NOT_HELD` and `WORKER_STACK_BYTES`;
 - `rtdb_server::{PlacedOptions, ServerDriver::open_placed_application, NodeConfiguration::from_hosted_yaml}`.
 
-`ApplicationPlacement.directory_epoch` now carries the tenure epoch, so storage may rename it.
+`ApplicationPlacement.directory_epoch` now carries the writer epoch, so storage may rename it.
 
 ### Deleted names that survive in storage crates
 
@@ -707,7 +707,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **rtdb-node:** `multi_serving.rs` `tick`, `tick_starting_writer` and `next_deadline` over `&dyn rtdb_db::WriterAssignment`.
 - **rtdb-replication:**
   - `driver/kafka_fold.rs` tests use `Guard::None`, `Plan::Claim{guard, expect}` and `Effect::Claim{epoch, guard}`. They should become `Plan::Claim` and `Effect::Claim{epoch}`.
-  - `driver/writer_session.rs` must adopt the tenure port: `release(epoch, to)`, `head_lin -> HeadView`, and `Plan::{Claim, Release{to, retire}}`.
+  - `driver/writer_session.rs` must adopt the writer epoch port: `release(epoch, to)`, `head_lin -> HeadView`, and `Plan::{Claim, Release{to, retire}}`.
 - **rtdb-server (storage paths):**
   - `multi.rs`: the development Multi runtime, which still uses `WriterAssignment`, `FileKms`, `rtdb_stream_log::{Identity, reference}` and `admin_client`;
   - `config/log.rs`: `LogBinding`, `LogTrustAnchor` and the root-stream text;
@@ -737,7 +737,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
    Storage is also expected to change `DomainStorage::writer_database(db_id, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
 4. **Storage crates.** The storage crates listed above do not compile until rtdb-3c finishes. This includes `server/src/multi.rs`, which `rtdb-multi` links through `rtdb-server`.
 5. **Cargo.lock.** It must be regenerated: it lacks `rtdb-identity-issuer`, `rtdb-identity`, `aws-sdk-kms` and `aws-sdk-acmpca`, and still lists `rtdb-keystore-file` and the removed dependencies. `aws-sdk-acmpca` is not in the local cache, so the `aws` feature needs network access on its first build.
-6. **Verus.** Areas in `verification/verus` name deleted tenure functions: `takeover_policy` (`choose`), `activation` (`fresh`, `drained`, `at_inspected_head`) and `writer_session` (`accepts_committed`). This change does not touch `verification/`.
+6. **Verus.** Areas in `verification/verus` name deleted writer epoch functions: `takeover_policy` (`choose`), `activation` (`fresh`, `drained`, `at_inspected_head`) and `writer_session` (`accepts_committed`). This change does not touch `verification/`.
 7. **Unchecked code.** Peer frames nest an internally tagged `application::Request` inside the externally tagged `peer::Request`. `tokio` is assumed to have the `net`, `signal` and `macros` features through the workspace.
 
 ## Known functional gaps

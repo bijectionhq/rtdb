@@ -663,7 +663,7 @@ message Refusal {
     GoneCause cause = 1;
     Rescope rescope = 2;
   }
-  // Another node holds the writer tenure: send the request there. Without a
+  // Another node holds the writer epoch: send the request there. Without a
   // node, resolve the writer again. Nothing was applied.
   message Redirect {
     optional string node = 1;
@@ -713,7 +713,7 @@ message Refusal {
     // (SPEC §9.2). An in-place restore is never Gone. Flight status detail
     // `rtdb/gone`. Ends a Submit session.
     Gone gone = 28;
-    // This node holds no writer tenure for the database. Nothing was applied;
+    // This node holds no writer epoch for the database. Nothing was applied;
     // the caller resolves the writer and retries. Ends a Submit session.
     Empty not_writer = 29;
     Redirect redirect = 30;

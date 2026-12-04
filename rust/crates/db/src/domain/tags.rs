@@ -1,4 +1,4 @@
-//! Tenure tags (SPEC r4 §6.3): before a writer of database `D` under tenure `S`, or a worker on its behalf, uploads a
+//! Upload tags (SPEC r4 §6.3): before a writer of database `D` under writer epoch `S`, or a worker on its behalf, uploads a
 //! published object or a catalog page sealed under the publication keyring `K` of the fork family `L`, it writes
 //! `tags/<D>/<S>/<L>.<K>/<key>`; an object sealed under no keyring, such as a root object, is tagged `tags/<D>/<S>/-/<key>`.
 //!
@@ -7,7 +7,7 @@
 //! A tag names its keyring so that collection can retire the keyring of a publication abandoned before it was published,
 //! whose objects no root ever reaches.
 //!
-//! An erase job of `D` tags its uploads `tags/<D>/erase-pending/...` instead, whatever `D`'s tenure: collection never
+//! An erase job of `D` tags its uploads `tags/<D>/erase-pending/...` instead, whatever `D`'s writer epoch: collection never
 //! deletes one until the job's keyring compare-and-swap has named it and the job has re-tagged it
 //! `tags/<D>/erase-named/...`, or until `D` is disposed.
 
@@ -22,20 +22,20 @@ use uuid::Uuid;
 
 pub(crate) const TAGS: &str = "tags";
 
-/// The tag every upload for `database` under tenure `epoch` carries; with no tenure, every upload is refused.
-pub(crate) struct TenureTag {
+/// The tag every upload for `database` under writer epoch `epoch` carries; with no writer epoch, every upload is refused.
+pub(crate) struct WriterUploadTag {
     store: Arc<dyn ObjectStore>,
     database: Uuid,
     epoch: Option<u64>,
 }
 
-impl TenureTag {
+impl WriterUploadTag {
     pub(crate) fn new(store: Arc<dyn ObjectStore>, database: Uuid, epoch: Option<u64>) -> Arc<Self> {
         Arc::new(Self { store, database, epoch })
     }
 }
 
-/// The prefix of `database`'s tags, which its disposal sweeps: a disposed database's tenures have all ended.
+/// The prefix of `database`'s tags, which its disposal sweeps: a disposed database's writer epochs have all ended.
 pub(crate) fn prefix(database: Uuid) -> String {
     format!("{TAGS}/{}", database.simple())
 }
@@ -58,8 +58,8 @@ const ERASE_NAMED: &str = "erase-named";
 /// What keeps a tagged object from collection while no root reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TagWriter {
-    /// A writer's tenure, or a worker's on its behalf: kept while that tenure may still be the database's writer.
-    Tenure(u64),
+    /// A writer's epoch, or a worker's on its behalf: kept while that writer epoch may still be the database's writer.
+    Epoch(u64),
     /// An erase job's upload that no keyring successor names yet: kept until one does, or until the issuer is disposed.
     ErasePending,
     /// An erase job's upload that a keyring successor names: reachability through that successor governs it.
@@ -69,7 +69,7 @@ pub(crate) enum TagWriter {
 impl TagWriter {
     fn segment(self) -> String {
         match self {
-            Self::Tenure(epoch) => format!("{epoch:020}"),
+            Self::Epoch(epoch) => format!("{epoch:020}"),
             Self::ErasePending => ERASE_PENDING.to_owned(),
             Self::EraseNamed => ERASE_NAMED.to_owned(),
         }
@@ -79,7 +79,7 @@ impl TagWriter {
         match text {
             ERASE_PENDING => Some(Self::ErasePending),
             ERASE_NAMED => Some(Self::EraseNamed),
-            epoch => epoch.parse().ok().map(Self::Tenure),
+            epoch => epoch.parse().ok().map(Self::Epoch),
         }
     }
 }
@@ -104,10 +104,10 @@ fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
 }
 
 #[async_trait]
-impl UploadTag for TenureTag {
+impl UploadTag for WriterUploadTag {
     async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_storage::Result<()> {
-        let epoch = self.epoch.ok_or_else(|| StorageError::Task(format!("{key} is uploaded only under a writer's tenure")))?;
-        put_tag(self.store.as_ref(), &tag_key(self.database, TagWriter::Tenure(epoch), Some(ring), key)?).await
+        let epoch = self.epoch.ok_or_else(|| StorageError::Task(format!("{key} is uploaded only under a writer's epoch")))?;
+        put_tag(self.store.as_ref(), &tag_key(self.database, TagWriter::Epoch(epoch), Some(ring), key)?).await
     }
 }
 
@@ -155,9 +155,9 @@ pub(crate) struct Tag {
     pub(crate) key: ObjectKey,
 }
 
-/// Writes `database`'s tag for `key`, an object sealed under no keyring, under tenure `epoch`, before `key` is uploaded.
+/// Writes `database`'s tag for `key`, an object sealed under no keyring, under writer epoch `epoch`, before `key` is uploaded.
 pub(crate) async fn tag(store: &dyn ObjectStore, database: Uuid, epoch: u64, key: &ObjectKey) -> Result<()> {
-    Ok(put_tag(store, &tag_key(database, TagWriter::Tenure(epoch), None, key)?).await?)
+    Ok(put_tag(store, &tag_key(database, TagWriter::Epoch(epoch), None, key)?).await?)
 }
 
 /// Every object `database` tagged, with its tags: one listing of its own prefix.
@@ -174,9 +174,9 @@ pub(crate) async fn of(store: &dyn ObjectStore, database: Uuid) -> Result<BTreeM
     Ok(tagged)
 }
 
-/// Whether `database` holds a tag of a tenure before `epoch`: one listing of its own prefix.
+/// Whether `database` holds a tag of a writer epoch before `epoch`: one listing of its own prefix.
 pub(crate) async fn any_before(store: &dyn ObjectStore, database: Uuid, epoch: u64) -> Result<bool> {
-    Ok(of(store, database).await?.values().flatten().any(|tag| matches!(tag.db_writer, TagWriter::Tenure(tagged) if tagged < epoch)))
+    Ok(of(store, database).await?.values().flatten().any(|tag| matches!(tag.db_writer, TagWriter::Epoch(tagged) if tagged < epoch)))
 }
 
 /// Removes `tags`, once a root reaches their object or the object is gone.
@@ -196,10 +196,10 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
         let (database, ring) = (Uuid::from_bytes([1; 16]), KeyringId { lineage: LineageId([2; 16]), keyring: [3; 16] });
         let object = ObjectKey::new("~objects/ab/0000000000000001").unwrap();
-        TenureTag::new(Arc::clone(&store), database, Some(7)).tag(&object, ring).await.unwrap();
+        WriterUploadTag::new(Arc::clone(&store), database, Some(7)).tag(&object, ring).await.unwrap();
 
         let tags = &of(store.as_ref(), database).await.unwrap()[&object];
-        assert_eq!((tags.len(), tags[0].database, tags[0].db_writer, tags[0].ring), (1, database, TagWriter::Tenure(7), Some(ring)));
+        assert_eq!((tags.len(), tags[0].database, tags[0].db_writer, tags[0].ring), (1, database, TagWriter::Epoch(7), Some(ring)));
 
         let root = ObjectKey::new(format!("db/{database}/roots/00000000000000000001")).unwrap();
         tag(store.as_ref(), database, 8, &root).await.unwrap();
@@ -215,7 +215,7 @@ mod tests {
         uploads.tag(&object, ring).await.unwrap();
         let db_writers = |tags: BTreeMap<ObjectKey, Vec<Tag>>| tags[&object].iter().map(|tag| tag.db_writer).collect::<Vec<_>>();
         assert_eq!(db_writers(of(store.as_ref(), issuer).await.unwrap()), [TagWriter::ErasePending]);
-        assert!(!any_before(store.as_ref(), issuer, u64::MAX).await.unwrap(), "an erase upload belongs to no tenure");
+        assert!(!any_before(store.as_ref(), issuer, u64::MAX).await.unwrap(), "an erase upload belongs to no writer epoch");
 
         uploads.name_all().await.unwrap();
         assert_eq!(db_writers(of(store.as_ref(), issuer).await.unwrap()), [TagWriter::EraseNamed]);

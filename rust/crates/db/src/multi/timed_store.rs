@@ -84,7 +84,7 @@ impl MultiDatabase {
         claims: &rtdb_crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
         admission: &mut rtdb_index::catalog::pressure::Admission,
     ) -> Result<(Append, Append)> {
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         let coordinates = self.state().coordinates;
         let features = self.write_features();
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
@@ -97,8 +97,8 @@ impl MultiDatabase {
                     reads.merge(prefetch(&head, &self.buffers, &more, cut, admission).await?)?;
                 }
                 (companion, candidate) => {
-                    let companion = append(plan(companion, tenure, coordinates)?)?;
-                    let candidate = append(plan(candidate, tenure, coordinates)?)?;
+                    let companion = append(plan(companion, writer_epoch, coordinates)?)?;
+                    let candidate = append(plan(candidate, writer_epoch, coordinates)?)?;
                     if candidate.at != next(companion.at)? {
                         return Err(invalid("The timed effect must immediately follow its authorization"));
                     }
@@ -119,7 +119,7 @@ impl MultiDatabase {
         }
         self.refresh().await?;
         self.require_armed_erasure()?;
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         let admitted = self.admit_timed(decision_before, log_cutoff).await?;
         let remaining = decision_before.0.saturating_sub(admitted.lower.0).max(0) as u64;
         let local_deadline = tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
@@ -159,13 +159,13 @@ impl MultiDatabase {
         let frame = writer.frame(coordinates, confirmed.takes_terminal(None))?;
         let decision = writer.pipeline.decide(frame, &confirmed, &reads, now, features, &claims)?;
         writer.took(coordinates, frame, &decision)?;
-        let mut write = plan(decision, tenure, coordinates).and_then(append)
+        let mut write = plan(decision, writer_epoch, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&confirmed_companion, &write)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let companion_position = coordinates.position(write.at)?;
         write.admit_before = Some(decision_before);
-        let (_, receipts) = self.commit_one(tenure, write).await?;
+        let (_, receipts) = self.commit_one(writer_epoch, write).await?;
         let authorized = receipt_for(receipts, companion_position, &confirmed.key)?;
         if !matches!(authorized.outcome, Outcome::Then) {
             return Err(invalid("The Kernel's authorization did not apply"));
@@ -178,20 +178,20 @@ impl MultiDatabase {
         let frame = writer.frame(coordinates, true)?;
         let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, log_cutoff)?;
         writer.took(coordinates, frame, &decision)?;
-        let mut write = plan(decision, tenure, coordinates).and_then(append)
+        let mut write = plan(decision, writer_epoch, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&candidate, &write)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let effect_at = write.at;
         write.admit_before = Some(decision_before);
-        let (witnessed, _) = self.commit_one(tenure, write).await?;
+        let (witnessed, _) = self.commit_one(writer_epoch, write).await?;
         // The effect's own witnessed `hi` is its verdict. Its terminal folds that witness, and the acknowledgement
         // waits for the terminal, so the fold never contradicts it.
-        let (terminal, _) = self.decide_terminal(tenure, effect_at, witnessed)
+        let (terminal, _) = self.decide_terminal(writer_epoch, effect_at, witnessed)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let settled = matches!(terminal.entry.record, Record::Settle { .. });
         let terminal_at = terminal.at;
-        let (_, receipts) = self.commit_one(tenure, terminal).await?;
+        let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
         if !settled {
             return Err(late());
         }

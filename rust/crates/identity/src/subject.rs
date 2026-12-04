@@ -26,7 +26,7 @@ pub const CONTROL_POOL: &str = "control";
 pub const KEEPERS_POOL: &str = "keepers";
 
 /// SHA-256 of a certificate's SubjectPublicKeyInfo DER. Keepers record it as
-/// the tenure key (OD-SP1).
+/// the identity key (OD-SP1).
 pub type KeyDigest = [u8; 32];
 
 /// One process for its life. ECS task ids become node ids, so the caller
@@ -149,7 +149,7 @@ pub struct Certified {
     pub node: NodeId,
     pub scope: Scope,
     pub not_after: SystemTime,
-    /// The peer's key digest: the tenure key keepers record.
+    /// The peer's key digest: the identity key keepers record.
     pub key: KeyDigest,
 }
 

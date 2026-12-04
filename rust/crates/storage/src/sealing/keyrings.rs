@@ -328,7 +328,7 @@ struct Objects {
 ///
 /// The keyring is created, create-only, at the first upload; ordinals are assigned in upload order and travel in each
 /// unit's header; the ordinal -> name map is written into the keyring by one update when the publication is published
-/// ([`Self::publish`]). An object uploaded and never published is never named: GC finds it by its tenure tag.
+/// ([`Self::publish`]). An object uploaded and never published is never named: GC finds it by its upload tag.
 pub struct PublicationKeys {
     keyrings: Arc<UnitKeyrings>,
     lineage: LineageId,
@@ -350,7 +350,7 @@ impl PublicationKeys {
         self.id
     }
 
-    /// This publication's keyring, which a tenure tag names before the keyring exists.
+    /// This publication's keyring, which an upload tag names before the keyring exists.
     pub fn ring(&self) -> KeyringId {
         KeyringId { lineage: self.lineage, keyring: self.id }
     }

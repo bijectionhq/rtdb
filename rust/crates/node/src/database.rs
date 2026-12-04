@@ -182,7 +182,7 @@ impl Database {
         driver.adapter_submit(epoch, principal, submit, cancellation).await
     }
 
-    /// The adapter's handoff of this attachment's writer tenure.
+    /// The adapter's handoff of this attachment's writer epoch.
     #[cfg(feature = "multi")]
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
         let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))?;

@@ -296,10 +296,10 @@ pub enum Role {
     Writer(Epoch),
 }
 
-/// The Writer tenure this database appends under: the epoch the control plane claimed before handing over the log.
+/// The Writer epoch this database appends under: the epoch the control plane claimed before handing over the log.
 /// The keepers fence it; nothing here can extend or renew it.
 #[derive(Clone, Copy)]
-struct Tenure {
+struct WriterEpoch {
     epoch: Epoch,
 }
 
@@ -347,7 +347,7 @@ impl LogBudget {
 }
 
 struct Writer {
-    tenure: Tenure,
+    writer_epoch: WriterEpoch,
     pipeline: TransactPipeline,
     /// The writer is its log's sequencer: every record it appends reserves its `Lsn` here.
     next: Lsn,
@@ -384,7 +384,7 @@ impl Writer {
     }
 }
 
-/// One serialized database: a writer when it was given a tenure, else a scratch reader.
+/// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
 pub struct MultiDatabase {
     options: MultiOptions,
     stream: DbLog,
@@ -393,8 +393,8 @@ pub struct MultiDatabase {
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_storage::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    /// The tenure this database was opened under; `None` for a scratch database, which never appends.
-    tenure: Option<Tenure>,
+    /// The writer epoch this database was opened under; `None` for a scratch database, which never appends.
+    writer_epoch: Option<WriterEpoch>,
     /// The head this database writes under, once `open_writer` installed it.
     seat: seat::Seating,
     /// The head register a reader's fresh reads query, once the control plane handed it over.
@@ -480,7 +480,7 @@ impl MultiDatabase {
             store,
             buffers,
             clock,
-            tenure: None,
+            writer_epoch: None,
             seat: seat::Seating::Unseated,
             fresh: None,
             token_keys,
@@ -528,11 +528,11 @@ impl MultiDatabase {
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
     /// current files, from the record this appends on; refuses a window past [`MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let effect = FoldMetaEffect::SetHistoryWindow { micros };
         self.state().transactions.head().meta.apply(effect)?;
-        self.append_control(tenure, Record::HistoryWindow { micros }).await
+        self.append_control(writer_epoch, Record::HistoryWindow { micros }).await
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
@@ -565,12 +565,12 @@ impl MultiDatabase {
         self.writer
             .as_ref()
             .filter(|writer| !writer.recovering)
-            .map_or(Role::Follower, |writer| Role::Writer(writer.tenure.epoch))
+            .map_or(Role::Follower, |writer| Role::Writer(writer.writer_epoch.epoch))
     }
 
-    fn install_writer(&mut self, tenure: Tenure) -> Result<()> {
+    fn install_writer(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         self.writer = Some(Writer {
-            tenure,
+            writer_epoch,
             pipeline: self.new_pipeline()?,
             next: next(self.state().head)?,
             acknowledged: self.state().head,
@@ -580,17 +580,17 @@ impl MultiDatabase {
         Ok(())
     }
 
-    async fn refuse_pending(&mut self, tenure: Tenure) -> Result<()> {
+    async fn refuse_pending(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         if let Some(terminal) = self.state().transactions.recover_pending() {
             if self.writer.is_some() {
                 self.withdraw_writer();
                 return Err(no_writer());
             }
-            // No writer is installed yet: the tenure this database was opened under is what authorises the terminal.
-            if self.tenure.is_none_or(|opened| opened.epoch != tenure.epoch) {
+            // No writer is installed yet: the writer epoch this database was opened under is what authorises the terminal.
+            if self.writer_epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
                 return Err(no_writer());
             }
-            self.append_under(tenure, envelope(terminal, self.state().coordinates)?).await?;
+            self.append_under(writer_epoch, envelope(terminal, self.state().coordinates)?).await?;
         }
         Ok(())
     }
@@ -651,9 +651,9 @@ impl MultiDatabase {
             Planned::Answer(receipt) => return self.complete_erase_receipt(receipt, scope).await,
             Planned::Append(write) => write,
         };
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         let original = write.at;
-        let (upper, receipts) = self.commit_one(tenure, write).await?;
+        let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
         // Before `complete_erase_receipt` arms the receipt.
         if request.uses_erasure() {
             self.write_owed_ledger_entry(self.state().coordinates.position(original)?).await?;
@@ -667,10 +667,10 @@ impl MultiDatabase {
             return self.complete_erase_receipt(receipt, scope).await;
         }
         let (terminal, _) = self
-            .decide_terminal(tenure, original, upper)
+            .decide_terminal(writer_epoch, original, upper)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let position = terminal.at;
-        let (_, receipts) = self.commit_one(tenure, terminal).await?;
+        let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
         let receipt = receipt_for(receipts, self.state().coordinates.position(position)?, &request.key)?;
         self.complete_erase_receipt(receipt, scope).await
     }
@@ -870,20 +870,20 @@ impl MultiDatabase {
 
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first`
     /// as its first record, then raises the format floor, finishes a pending erasure and destroys revoked custody keys.
-    /// Registering under the new tenure ends every earlier one, so it collects what an earlier tenure uploaded and left
+    /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
-    async fn start_writer(&mut self, tenure: Tenure, first: Option<Record>) -> Result<()> {
-        self.refuse_pending(tenure).await?;
-        self.install_writer(tenure)?;
+    async fn start_writer(&mut self, writer_epoch: WriterEpoch, first: Option<Record>) -> Result<()> {
+        self.refuse_pending(writer_epoch).await?;
+        self.install_writer(writer_epoch)?;
         let started = async {
             if let Some(first) = first {
-                self.append_control(tenure, first).await?;
+                self.append_control(writer_epoch, first).await?;
             }
-            self.register_roots(tenure, None).await?;
-            if crate::domain::tags::any_before(self.store.as_ref(), self.options.database, tenure.epoch.0).await? {
+            self.register_roots(writer_epoch, None).await?;
+            if crate::domain::tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {
                 self.collect_or_warn().await;
             }
-            self.raise_format_floor(tenure).await?;
+            self.raise_format_floor(writer_epoch).await?;
             self.finish_pending_erasure().await?;
             self.revoke_custody_keys().await.map(drop)
         }.await;
@@ -893,7 +893,7 @@ impl MultiDatabase {
         started
     }
 
-    /// A lock-free mirror of the committed head, for reads that need not confirm the writer's tenure.
+    /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror {
             fresh: self.fresh.clone(),
@@ -922,7 +922,7 @@ impl MultiDatabase {
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
-        if self.writer.is_some() || self.tenure.is_some() || self.assigned_follower.strong_count() != 0 {
+        if self.writer.is_some() || self.writer_epoch.is_some() || self.assigned_follower.strong_count() != 0 {
             return Err(follower_unavailable());
         }
         self.refresh().await?;
@@ -1019,11 +1019,11 @@ impl MultiDatabase {
         self.committed.as_ref().map(|state| state.floor)
     }
 
-    /// Appends `record` under `tenure`, without checking that `tenure`'s writer is installed.
-    async fn append_under(&mut self, tenure: Tenure, record: Record) -> Result<Option<Receipt>> {
+    /// Appends `record` under `writer_epoch`, without checking that `writer_epoch`'s writer is installed.
+    async fn append_under(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Option<Receipt>> {
         let at = next(self.state().head)?;
         let mut entry = Entry {
-            epoch: tenure.epoch,
+            epoch: writer_epoch.epoch,
             record,
             witnessed: Vec::new(),
         };
@@ -1048,7 +1048,7 @@ impl MultiDatabase {
             && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
         {
             rtdb_types::dst_trace::record("log_terminal", || serde_json::json!({
-                "stream_id": format!("{:032x}", self.log_number()), "epoch": tenure.epoch.0,
+                "stream_id": format!("{:032x}", self.log_number()), "epoch": writer_epoch.epoch.0,
                 "position": at.0, "payload_sha256": rtdb_types::dst_trace::hex(&tail),
                 "original_position": original_position, "outcome": outcome,
             }));
@@ -1069,15 +1069,15 @@ impl MultiDatabase {
         Ok(receipt)
     }
 
-    /// Settles what the writer left pending and withdraws it. The control plane releases the tenure afterwards; this
+    /// Settles what the writer left pending and withdraws it. The control plane releases the writer epoch afterwards; this
     /// database appends nothing more under it.
     pub async fn shutdown_writer(&mut self) -> Result<()> {
         let result = async {
-            let Ok(tenure) = self.authority() else { return Ok(()) };
-            self.refuse_pending(tenure).await?;
+            let Ok(writer_epoch) = self.authority() else { return Ok(()) };
+            self.refuse_pending(writer_epoch).await?;
             self.finish_pending_erasure().await
         }.await;
-        self.tenure = None;
+        self.writer_epoch = None;
         self.withdraw_writer();
         result
     }
@@ -1090,19 +1090,19 @@ impl MultiDatabase {
     /// Appends a `Beacon`, whose signed header folds the witness of this writer's newest append, so an "after T" action
     /// does not wait on the next write for its interval to be in the log.
     pub async fn witness_beacon(&mut self) -> Result<()> {
-        let tenure = self.authority()?;
-        self.append_control(tenure, Record::Beacon).await
+        let writer_epoch = self.authority()?;
+        self.append_control(writer_epoch, Record::Beacon).await
     }
 
-    async fn append_control(&mut self, tenure: Tenure, record: Record) -> Result<()> {
+    async fn append_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<()> {
         Box::pin(async move {
-        let write = self.reserve_control(tenure, record)?;
-        self.commit_one(tenure, write).await?;
+        let write = self.reserve_control(writer_epoch, record)?;
+        self.commit_one(writer_epoch, write).await?;
         Ok(())
         }).await
     }
 
-    fn reserve_control(&mut self, tenure: Tenure, record: Record) -> Result<Append> {
+    fn reserve_control(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Append> {
         self.authority()?;
         let at = self.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
         Ok(Append {
@@ -1111,7 +1111,7 @@ impl MultiDatabase {
             _admission: None,
             settled: None,
             entry: Entry {
-                epoch: tenure.epoch,
+                epoch: writer_epoch.epoch,
                 record,
                 witnessed: Vec::new(),
             },
@@ -1120,7 +1120,7 @@ impl MultiDatabase {
 
     fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
         if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
-            self.tenure = None;
+            self.writer_epoch = None;
         }
         if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }
             | DbLogError::Conflict { .. } | DbLogError::Unavailable)
@@ -1139,14 +1139,14 @@ impl MultiDatabase {
         match self.replay(None).await {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
             Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
-                self.tenure = None;
+                self.writer_epoch = None;
                 self.withdraw_writer();
             }
             replayed => replayed?,
         }
         self.refresh_ledgers().await?;
-        if self.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.tenure.epoch) {
-            self.tenure = None;
+        if self.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
+            self.writer_epoch = None;
             self.withdraw_writer();
         }
         Ok(())
@@ -1243,20 +1243,20 @@ impl MultiDatabase {
     }
 
     #[track_caller]
-    fn authority(&self) -> Result<Tenure> {
+    fn authority(&self) -> Result<WriterEpoch> {
         if let Some(writer) = self.writer.as_ref().filter(|writer| !writer.recovering) {
-            return Ok(writer.tenure);
+            return Ok(writer.writer_epoch);
         }
         tracing::debug!(database = %self.options.database, caller = %std::panic::Location::caller(),
-            local_epoch = ?self.writer.as_ref().map(|writer| writer.tenure.epoch),
+            local_epoch = ?self.writer.as_ref().map(|writer| writer.writer_epoch.epoch),
             log_epoch = ?self.committed.as_ref().map(|state| state.epoch),
             recovering = self.writer.as_ref().is_some_and(|writer| writer.recovering), "Log writer refused authority");
         Err(no_writer())
     }
 
     /// An admitted operation continues only while the writer it was admitted under is still this database's writer.
-    fn require_authority(&mut self, tenure: Tenure) -> Result<()> {
-        if self.writer.as_ref().is_none_or(|writer| writer.tenure.epoch != tenure.epoch) {
+    fn require_authority(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+        if self.writer.as_ref().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {
             return Err(no_writer());
         }
         Ok(())
@@ -1294,7 +1294,7 @@ fn no_writer() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Unavailable,
         "rtdb/no-writer",
-        "This node has no active writer tenure",
+        "This node has no active writer epoch",
     ).with_kind(rtdb_types::AnomalyKind::NoWriter)
 }
 

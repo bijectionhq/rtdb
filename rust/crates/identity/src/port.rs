@@ -15,7 +15,7 @@ pub trait IdentityPort: Send + Sync {
     /// A first certificate over `key`. The names come from the caller's task
     /// role, never from the request.
     async fn obtain(&self, key: &NodeKey) -> Result<Certificate>;
-    /// A fresh certificate over the same key, so the tenure key never changes.
+    /// A fresh certificate over the same key, so the identity key never changes.
     async fn renew(&self, key: &NodeKey) -> Result<Certificate>;
     /// `{node, cell, pool, not_after}` of an unexpired chain under the
     /// regional root.

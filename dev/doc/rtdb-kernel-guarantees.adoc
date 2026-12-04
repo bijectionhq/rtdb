@@ -315,7 +315,7 @@ Every Bijection writer for a database authenticates to RTDB as that database's o
 === Adapter handoff and key ranges
 
 After a handoff replies with epoch `e` and cut `c`, no batch from a submit session opened before the handoff can apply above `c`.
-The tenure and agreement proofs carry that guarantee into the original Bijection handoff law.
+The writer epoch and agreement proofs carry that guarantee into the original Bijection handoff law.
 The Flight handoff reports the departing writer's key and the successor epoch that the planned-move seal installs from the held head version.
 The successor checks the departing key and expected version before its seal, then follows the observed head if another transition wins.
 Logkeeper's later register contract continues the previous version sequence when the same database moves between pools.
@@ -336,5 +336,5 @@ See link:../../verification/kernel/DECISIONS.md[the joint decisions].
 === Adapter refusals
 
 `Overloaded{dimension}` names the exhausted resource, refuses before effects or charge, and leaves the Submit session available for retry.
-`Gone` asks the client to resolve the database again, and `NotWriter` reports a route without the writer tenure.
+`Gone` asks the client to resolve the database again, and `NotWriter` reports a route without the writer epoch.
 Either refusal ends the active Submit session. link:../../verification/kernel/DECISIONS.md#adapter-refusal-vocabulary-owner-2026-12-03[OD-AR1], link:../../rust/proto/rtdb.adapter.v1.proto[Adapter protocol].

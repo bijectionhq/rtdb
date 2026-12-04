@@ -21,7 +21,7 @@ use rtdb_types::{Result, Timestamp};
 use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
-use super::{Lsn, MultiDatabase, Tenure, no_writer};
+use super::{Lsn, MultiDatabase, WriterEpoch, no_writer};
 use crate::replay::LogCoordinates;
 
 pub(super) enum Ordered {
@@ -33,7 +33,7 @@ pub(super) enum Ordered {
 /// accepted, rather than one it refused.
 pub(super) struct PendingOriginal {
     at: Lsn,
-    tenure: Tenure,
+    writer_epoch: WriterEpoch,
     coordinates: LogCoordinates,
     guarded: bool,
     /// The `hi` the keepers witnessed at the original's own append, which decides its terminal.
@@ -58,8 +58,8 @@ impl MultiDatabase {
 
     pub async fn managed_appointment_ready(&mut self, appointment: &workload::ManagedAppointment) -> Result<bool> {
         self.refresh().await?;
-        let tenure = self.authority()?;
-        self.check_managed_appointment(tenure.epoch, appointment, Timestamp::MIN).await?;
+        let writer_epoch = self.authority()?;
+        self.check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
         Ok(self.supports_funded_appointment())
     }
 
@@ -91,11 +91,11 @@ impl MultiDatabase {
         let mut held = self.admit(request)?;
         let buffers = Arc::clone(&self.buffers);
         let record_limit = limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES);
-        let tenure = self.authority()?;
+        let writer_epoch = self.authority()?;
         let (mut funding, claims) = match managed {
             Some(appointment) => {
                 let FundingCommand::Appointment(command) = command else { return Err(workload::denied()) };
-                self.check_managed_appointment(tenure.epoch, appointment, Timestamp::MIN).await?;
+                self.check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
                 appointment.check_request(self.durable_transactions(), request, command)?;
                 (FundingInput::managed_appointment(command, appointment),
                     self.tokens.verify_workload_claims(request.claims(), appointment.claim_binding()?).await)
@@ -110,7 +110,7 @@ impl MultiDatabase {
         funding.verify(request, &durable, &evidence, scope, clock.as_ref()).await;
         let observed = funding.appointment_observed_at().unwrap_or(Timestamp::MIN);
         if let Some(appointment) = managed {
-            self.check_managed_appointment(tenure.epoch, appointment, observed).await?;
+            self.check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
         }
         let coordinates = self.state().coordinates;
         let now = (self.clock)();
@@ -122,7 +122,7 @@ impl MultiDatabase {
             pipeline.decide_funded(frame, request, reads, now, features, &claims, scope, funding, record_limit);
         let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
             .await?;
-        let mut write = match plan(decision, tenure, coordinates)?.holding(held) {
+        let mut write = match plan(decision, writer_epoch, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return self.project_receipt(receipt, scope).await.map(|receipt| Ordered::Published(Box::new(receipt))),
             Planned::Append(write) => write,
         };
@@ -138,33 +138,33 @@ impl MultiDatabase {
         if let Some((_, decision_before, cutoff)) = guard {
             let admit_before = managed.map_or(decision_before, |appointment| decision_before.min(appointment.expires_at()));
             if let Some(appointment) = managed {
-                self.check_managed_appointment(tenure.epoch, appointment, observed).await?;
+                self.check_managed_appointment(writer_epoch.epoch, appointment, observed).await?;
             }
             self.admit_timed(admit_before, cutoff).await?;
             write.admit_before = Some(admit_before);
         }
-        let (witnessed, receipts) = self.commit_one(tenure, write).await?;
+        let (witnessed, receipts) = self.commit_one(writer_epoch, write).await?;
         if !original.needs_terminal() {
             return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope).await
                 .map(|receipt| Ordered::Published(Box::new(receipt)));
         }
-        Ok(Ordered::Pending(PendingOriginal { at, tenure, coordinates, guarded: guard.is_some(), witnessed }))
+        Ok(Ordered::Pending(PendingOriginal { at, writer_epoch, coordinates, guarded: guard.is_some(), witnessed }))
     }
 
     /// Appends the pending original's terminal at its reserved slot.
     async fn settle_funded(
         &mut self, original: PendingOriginal, request: &Transact, scope: Option<ScopedTransact<'_>>,
     ) -> Result<Receipt> {
-        let PendingOriginal { at, tenure, coordinates, guarded, witnessed } = original;
+        let PendingOriginal { at, writer_epoch, coordinates, guarded, witnessed } = original;
         // The terminal folds the original's witness, so replay settles or voids it on the same `hi`.
         let upper = match guarded {
             true => witnessed,
             false => Timestamp::MAX,
         };
-        let (terminal, _) = self.decide_terminal(tenure, at, upper)
+        let (terminal, _) = self.decide_terminal(writer_epoch, at, upper)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let terminal_at = terminal.at;
-        let (_, receipts) = self.commit_one(tenure, terminal).await?;
+        let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
         self.project_receipt(receipt_for(receipts, coordinates.position(terminal_at)?, &request.key)?, scope).await
     }
 }

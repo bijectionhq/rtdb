@@ -30,7 +30,7 @@ impl From<OverloadCause> for OverloadDimension {
 
 /// The typed refusal for an anomaly a route raised before any effect: `Overloaded{dimension}` for
 /// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotWriter` for a node without the writer
-/// tenure, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
+/// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
 /// and `Fenced` for a superseded writer binding.
 /// Routes also distinguish conflicting retry keys, missing cut evidence and erase and pin refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {

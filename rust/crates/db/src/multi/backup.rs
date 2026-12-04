@@ -53,7 +53,7 @@ impl MultiDatabase {
     async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HeldPin> {
         Box::pin(async move {
             self.refresh().await?;
-            let tenure = self.authority()?;
+            let writer_epoch = self.authority()?;
             let range = self.restorable_range().await?;
             if time < range.from || time > range.through {
                 return Err(basis_retired());
@@ -61,7 +61,7 @@ impl MultiDatabase {
             let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
             let pinned = self.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
-            self.append_control(tenure, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
+            self.append_control(writer_epoch, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
             Ok(held)
         }).await
     }
@@ -74,8 +74,8 @@ impl MultiDatabase {
             if self.live_pin(&self.state().transactions.head().meta, name).is_none() {
                 return Ok(());
             }
-            let tenure = self.authority()?;
-            self.append_control(tenure, Record::HistoryPinReleased { name: name.to_owned() }).await
+            let writer_epoch = self.authority()?;
+            self.append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await
         }).await
     }
 

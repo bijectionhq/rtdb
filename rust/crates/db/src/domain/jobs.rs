@@ -5,7 +5,7 @@
 //! domain's registered kinds, that a writer would run.
 //!
 //! A job whose root is collected while it reads fails on the missing file, and the writer plans it again at a newer
-//! root; outputs it uploaded are reached by no root, and collection takes them once their tenure ends.
+//! root; outputs it uploaded are reached by no root, and collection takes them once their writer epoch ends.
 //!
 //! Each job's output is a publication of its own, sealed under a new keyring of the root's fork family; the worker
 //! records the output's object names in that keyring before it hands the `Publish` to the writer.
@@ -32,7 +32,7 @@ use uuid::Uuid;
 
 use super::{DomainStorage, disposed, registered_root};
 
-/// One job output's publication: its keyring, and the store that seals the output under it, tagged with the tenure the
+/// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
 /// job was planned under.
 struct JobPublication {
     keys: Arc<PublicationKeys>,
@@ -213,7 +213,7 @@ impl DomainStorage {
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
     fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId) -> JobPublication {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-        let tag = super::tags::TenureTag::new(Arc::clone(&self.store), db_id, Some(root.epoch));
+        let tag = super::tags::WriterUploadTag::new(Arc::clone(&self.store), db_id, Some(root.epoch));
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 

@@ -11,7 +11,7 @@ impl MultiServing {
     /// Builds every derived file `builders` lack over the writer's confirmed head and publishes each through its write
     /// pipeline, ordered between writes like a flush cut.
     /// A publication the catalog does not apply, as when compaction superseded the trie meanwhile, leaves an orphan for
-    /// collection rather than failing the pass. Without a writer tenure, as over a scratch database, the pass is idle.
+    /// collection rather than failing the pass. Without a writer epoch, as over a scratch database, the pass is idle.
     pub async fn build_derived(&self, builders: &[Arc<dyn ArtefactBuilder>], cancellation: &CancellationToken) -> Result<()> {
         if !self.is_writer().await { return Ok(()); }
         let head = self.writes.confirmed_head().await?;

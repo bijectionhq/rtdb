@@ -174,7 +174,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | A4. Timed originals without sessions | section 6.3 (D11) | section 4.9 |
 | A5. Create-once | amended: content-addressed `StreamId = H(genesis)`, idempotent `create(genesis)`, no registry. A deleted stream stays `Deleted`. | Record-then-create through root-stream bindings (section 3). |
 | A6. One opaque anchor | sections 4.1, 4.11, 10.2 | `LogTrustAnchor` wraps `Anchor`. No key or trust files. |
-| A7. Seal identity and keeper movement | Logkeeper takeover contract | Live reconfiguration preserves the Writer epoch. The preferred candidate seeds from `View.epoch` and can claim immediately from a Custody tenure. |
+| A7. Seal identity and keeper movement | Logkeeper takeover contract | Live reconfiguration preserves the Writer epoch. The preferred candidate seeds from `View.epoch` and can claim immediately from a Custody writer epoch. |
 | A8. Survivor-certified heads | sections 4.4, 9 | `survivors`, `salvage_read`, `salvage_archive`. Certification cadence describes a caught-up keeper (section 4.8). |
 | A9. Client-computable IDs | amended: `journal_history::stream_id(&genesis)`, idempotent `create(genesis)` | No orphan streams and no reclamation timer (section 3). |
 | H1–H9 | section 13 | section 4.14 |
@@ -535,7 +535,7 @@ The following claim-and-release sequence describes the original writer-driven ad
 The [kernel rollout](#kernel-rollout) describes the versioned head-register path.
 A live writer reconfigures its keeper ensemble under the same epoch.
 For a competing Writer claim, the keeper checks the quiet guard atomically with its promise.
-On `Fenced { current, tenure }`, the candidate withdraws and takes its next epoch from the returned observation.
+On `Fenced { current, writer_epoch }`, the candidate withdraws and takes its next epoch from the returned observation.
 A candidate that observes Custody through the view or refusal can claim immediately and apply through the sealed head.
 Progress follows G14.2, and the unchanged acknowledged prefix during a move follows G17.
 
@@ -1650,7 +1650,7 @@ The runner keeps the private provider's compiler diagnostics out of the public j
 ## 5. Guarantee matrix
 
 The kernel R-G2 contract measures a lost Writer's replacement from the last committed activity, with the rate-adjusted quiet bound, seal and catch-up under G14.2.
-A Custody tenure permits the immediate claim in the takeover scenario above.
+A Custody writer epoch permits the immediate claim in the takeover scenario above.
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

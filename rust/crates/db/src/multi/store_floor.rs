@@ -3,7 +3,7 @@ use rtdb_index::{catalog::pressure::Admission, store::{KeyRange, StoreView, Stor
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
-use super::{Tenure, Lsn, MultiDatabase, db_log_error, next, no_writer};
+use super::{WriterEpoch, Lsn, MultiDatabase, db_log_error, next, no_writer};
 
 impl MultiDatabase {
     /// Advisory preflight at the settled Multi writer prefix. Durable
@@ -19,17 +19,17 @@ impl MultiDatabase {
     pub async fn publish_store_purge_floor(
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
     ) -> Result<()> {
-        if let Some((tenure, clock)) = self.admit_store_purge_floor(since, keep_from, retention_micros, reads, writer).await? {
-            self.append_control(tenure, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
+        if let Some((writer_epoch, clock)) = self.admit_store_purge_floor(since, keep_from, retention_micros, reads, writer).await? {
+            self.append_control(writer_epoch, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
         }
         Ok(())
     }
 
     async fn admit_store_purge_floor(
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
-    ) -> Result<Option<(Tenure, StorePurgeClock)>> {
+    ) -> Result<Option<(WriterEpoch, StorePurgeClock)>> {
         self.refresh().await?;
-        let tenure = self.settled_store_writer()?;
+        let writer_epoch = self.settled_store_writer()?;
         let state = self.state();
         let head = state.head;
         let log_floor = state.floor;
@@ -57,19 +57,19 @@ impl MultiDatabase {
                 "The writer's lower clock bound has not certified the retention census"));
         }
         if keep_from <= state.store_purge_floor && keep_from <= meta.store_history_floor() {
-            self.require_store_writer_prefix(tenure, head).await?;
+            self.require_store_writer_prefix(writer_epoch, head).await?;
             return Ok(None);
         }
         self.refresh().await?;
-        if self.authority()?.epoch != tenure.epoch || self.state().head != head || self.state().floor != log_floor {
+        if self.authority()?.epoch != writer_epoch.epoch || self.state().head != head || self.state().floor != log_floor {
             return Err(prefix_unsettled("The writer epoch, log head, or retention floor changed during purge admission"));
         }
-        self.require_store_writer_prefix(tenure, head).await?;
+        self.require_store_writer_prefix(writer_epoch, head).await?;
         self.store_reads.check_floor(keep_from)?;
         self.state().store_holds().check_floor(keep_from, clock.lower_bound_micros)?;
         self.check_pinned_store_floor(keep_from).await?;
         // The log compares the next slot and writer fence when the caller appends.
-        Ok(Some((tenure, clock)))
+        Ok(Some((writer_epoch, clock)))
     }
 
     /// A pin keeps the Store's history from its time, so that a fork at the pin's time is always restorable: the floor
@@ -83,23 +83,23 @@ impl MultiDatabase {
         Ok(())
     }
 
-    pub(super) async fn require_store_writer_prefix(&mut self, tenure: Tenure, head: Lsn) -> Result<()> {
+    pub(super) async fn require_store_writer_prefix(&mut self, writer_epoch: WriterEpoch, head: Lsn) -> Result<()> {
         // A successor can fence the writer without adding any log record.
-        let Some(confirmed) = self.stream.fresh_head().await.and_then(|head| head.held_at(tenure.epoch)).map_err(db_log_error)? else {
-            self.tenure = None;
+        let Some(confirmed) = self.stream.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(db_log_error)? else {
+            self.writer_epoch = None;
             self.withdraw_writer();
             return Err(no_writer());
         };
         if confirmed != head {
-            tracing::debug!(database = %self.options.database, epoch = ?tenure.epoch, applied = ?head, ?confirmed,
+            tracing::debug!(database = %self.options.database, epoch = ?writer_epoch.epoch, applied = ?head, ?confirmed,
                 "The quorum-confirmed log head differs from the writer's applied head");
             return Err(prefix_unsettled("The quorum-confirmed log head differs from the writer's applied head"));
         }
-        self.require_authority(tenure)
+        self.require_authority(writer_epoch)
     }
 
-    pub(super) fn settled_store_writer(&self) -> Result<Tenure> {
-        let tenure = self.authority()?;
+    pub(super) fn settled_store_writer(&self) -> Result<WriterEpoch> {
+        let writer_epoch = self.authority()?;
         self.require_armed_erasure()?;
         let state = self.state();
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
@@ -112,7 +112,7 @@ impl MultiDatabase {
         if state.transactions.recover_pending().is_some() {
             return Err(prefix_unsettled("A transaction on the applied log prefix is awaiting settlement"));
         }
-        Ok(tenure)
+        Ok(writer_epoch)
     }
 }
 
