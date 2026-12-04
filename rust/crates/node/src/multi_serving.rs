@@ -25,12 +25,12 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    CustodyScan, QueryHead, QueryView, ROW_VISIBILITY,
-    Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
+    CustodyScan, QueryHead, QueryView,
+    Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
     claim_scope,
 };
-use rtdb_session::{cut::{self, QuerySource}, require_unlabelled_store};
+use rtdb_session::{ServingScope, cut::{self, QuerySource}, require_unlabelled_store};
 
 use crate::{Database, DatabaseCatalog};
 
@@ -1376,11 +1376,18 @@ impl RowVisibility for MultiServing {
                     applied.mark_seen();
                     let head = self.current_head().await?;
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
-                        Ok((mut view, raw)) => {
-                            if track {
-                                view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
-                            }
-                            return Ok(view);
+                        Ok((view, raw)) => {
+                            let claim = if track {
+                                Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?)
+                            } else {
+                                None
+                            };
+                            return Ok(QueryView {
+                                snapshot: view.snapshot, cut: view.cut, claim,
+                                custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
+                                scoped_source_basis: Some(raw), label_filter: Some(view.labels),
+                                custody_scan: None, key_generation: None,
+                            });
                         }
                         Err(error) if error.is(AnomalyKind::BasisAhead) && self.runtime_now() < deadline => {
                             drop(head);
@@ -3054,7 +3061,7 @@ mod tests {
             let source = QuerySource::new(At::Latest, Reads::Unknown);
             let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, source, Timestamp(11)).await.unwrap();
             assert_eq!(basis, raw.basis);
-            filters.push(format!("{:?}", view.label_filter.expect("a scoped read is label-filtered")));
+            filters.push(format!("{:?}", view.labels));
         }
         assert_eq!(filters[0], filters[1]);
     }

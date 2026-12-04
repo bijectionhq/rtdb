@@ -95,7 +95,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
-        use crate::serving::ServingScope;
+        use rtdb_session::ServingScope;
         use rtdb_index_reader::projected;
         use rtdb_session::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;

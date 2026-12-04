@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod visibility;
+pub use visibility::{ROW_VISIBILITY, ScopedLabels, ScopedQuery, ServingScope};
+
 #[cfg(test)]
 mod sql_snapshots;
 

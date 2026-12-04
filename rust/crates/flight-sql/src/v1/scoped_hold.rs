@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_node::{Database, serving::{ServingDriver, ServingScope}};
+use rtdb_node::{Database, serving::ServingDriver};
+use rtdb_session::ServingScope;
 use rtdb_session::auth::DatabaseAccess;
 use rtdb_tx::transact::{Outcome, Transact};
 use rtdb_index_meta::{HoldRequest, PublicationRow, ScopedHoldCommand};

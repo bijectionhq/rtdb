@@ -28,10 +28,8 @@ pub mod custody_release;
 #[cfg(test)]
 mod reads;
 pub mod ranked_ivf;
-mod visibility;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory, CustodyScan};
-pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
-pub(crate) use rtdb_index_meta::ScopedHold;
+use rtdb_session::{ScopedLabels, ServingScope};
 
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
 /// resident against the head.
@@ -53,7 +51,7 @@ pub struct QueryView {
     pub custody_contributors: Option<CustodyContributors>,
     pub scoped_source_basis: Option<Basis>,
     /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
-    pub label_filter: Option<visibility::ScopedLabels>,
+    pub label_filter: Option<ScopedLabels>,
     /// Set where the cut may hold custody-sealed rows: the query context opens them as it scans.
     pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,

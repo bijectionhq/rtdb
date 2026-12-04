@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): session owns label-scoped held reads` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests`, `cargo test --locked -p rtdb-session --lib visibility` and `cargo test --locked -p rtdb-node --lib scoped`.
+
 - `fix(lint): follow the relocated key and temporal source` (codex-nodeslim): built: no. No Cargo filters for the lint path update. Run `dev/lint-vocabulary.sh`.
 
 - `refactor(pg-source): PostgreSQL ingestion owns its source factory` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-pg-source -p rtdb-host --all-features --tests`, `cargo check --locked -p rtdb-pg-source --no-default-features --lib` and `cargo test --locked -p rtdb-host --features pg-source --test postgres_source`.

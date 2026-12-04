@@ -1,18 +1,16 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::head::HeadState;
+use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_meta::store_rows::StoreReads;
-use rtdb_index_meta::{ScopedHold, Visibility, Cut};
-use rtdb_query::LabelFilter;
-use rtdb_keys::storage::cache::BufferPool;
-use rtdb_tx::transact::ScopedTransact;
-use rtdb_types::{Anomaly, MemoryBudget, TableRef, rtdb_v1::LabelScope};
-
+use rtdb_index_meta::{Cut, ScopedHold, Visibility};
 use rtdb_index_reader::{projected, source_cut, visible_to_labels};
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_query::LabelFilter;
+use rtdb_tx::transact::ScopedTransact;
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
 
-use super::*;
-use rtdb_session::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangeSource, append_change_rows, cut::QuerySource, point_histories};
+use crate::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cut::{self, QuerySource}, point_histories};
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
@@ -27,6 +25,13 @@ impl ScopedLabels {
     pub fn filter(&self, database: impl Into<String>) -> LabelFilter {
         LabelFilter::new(database, &self.scope, self.governed.iter().cloned())
     }
+}
+
+/// A scoped snapshot and the projected cut and labels it holds.
+pub struct ScopedQuery {
+    pub snapshot: Read,
+    pub cut: Cut,
+    pub labels: ScopedLabels,
 }
 
 #[derive(Clone)]
@@ -48,7 +53,7 @@ impl ServingScope {
         let held = head.meta.retention().scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
         })?;
-        let at = rtdb_session::cut::exact(head, storage, held.basis).await?;
+        let at = cut::exact(head, storage, held.basis).await?;
         let publication = scoped_hold_publication(head, storage, held, at, &self.labels).await?;
         head.meta.open_scoped_hold(id, self.receipt_namespace, now(), publication.as_ref()).cloned()
     }
@@ -57,7 +62,7 @@ impl ServingScope {
     /// Returns the view, whose cut is projected, and the raw basis it reads.
     pub async fn query(
         &self, head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
-    ) -> Result<(QueryView, Basis)> {
+    ) -> Result<(ScopedQuery, Basis)> {
         if head.meta.custody().has_groups() && !self.custody_evidence {
             return Err(protected_read_required());
         }
@@ -68,7 +73,7 @@ impl ServingScope {
                 head.cut()
             }
             At::Exactly(projected) => source_cut(head, storage, memory, &self.labels, projected).await?,
-            At::AsOf(_) => rtdb_session::cut::resolve(head, storage, source.at).await?,
+            At::AsOf(_) => cut::resolve(head, storage, source.at).await?,
         };
         let basis = projected(head, storage, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {
@@ -81,21 +86,18 @@ impl ServingScope {
         let governed = head.meta.definitions().tables_at(raw.system_time)
             .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
             .collect();
-        let view = QueryView {
-            snapshot: rtdb_session::cut::read(head, raw, &source.reads).await?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
-            custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
-            scoped_source_basis: Some(raw.basis),
-            label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), custody_scan: None, key_generation: None,
+        let view = ScopedQuery {
+            snapshot: cut::read(head, raw, &source.reads).await?,
+            cut: Cut { basis, system_time: raw.system_time },
+            labels: ScopedLabels { scope: self.labels.clone(), governed },
         };
         Ok((view, raw.basis))
     }
 
     /// The change page in projected coordinates: only batches with a row visible to the scope count,
     /// and a row whose label leaves the scope closes its last visible image.
-    pub(crate) async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
-        if request.limit == 0 {
-            return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
-        }
+    pub async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
+        request.require_limit()?;
         let (head, storage, memory) = (source.head, source.storage, source.memory);
         let projected_head = projected(head, storage, memory, &self.labels, head.cut()).await?;
         let position = |basis: Basis| {
