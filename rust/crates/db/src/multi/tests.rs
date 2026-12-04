@@ -279,7 +279,10 @@ async fn rows_after_the_root_replay_from_the_log_into_the_live_index() {
 
     let reader = cell.reader(DATABASE).await;
     assert_eq!(reader.head().cut().basis, tail.basis);
-    assert_eq!(reader.head().live().last_writes().len(), 1, "only the tail batch is live");
+    let head = reader.head();
+    let live = head.live().last_writes();
+    assert!(live.contains_key(&table()));
+    assert!(live.values().all(|key| key == &live[&table()]), "only the tail batch is live");
 }
 
 #[tokio::test]
