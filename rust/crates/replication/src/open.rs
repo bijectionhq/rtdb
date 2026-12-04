@@ -180,6 +180,16 @@ pub async fn open_from_root(
         let refuse = |error| match published_at { Some(at) => crate::quarantine::install_refused(at.0, error), None => error };
         let catalog = Arc::new(match &root_published {
             Some(root_published) => {
+                let retained_through = kernel_prefix(after, logs)?;
+                let through = root_published.root_publish.through;
+                if through < retained_through {
+                    return Err(Anomaly::fault(
+                        "rtdb/log-regressed",
+                        "The published root does not cover the retained log floor",
+                    )
+                    .with_context("published-through", through.0.into())
+                    .with_context("retained-through", retained_through.0.into()));
+                }
                 require_catalog_codec(root_published.root_publish.codec)?;
                 let root = root_of(kernel, &root_published.root_publish);
                 let catalog = BoundedCatalog::install(root, logs.store(), lineage_keys.object_names().clone(), cache).await.map_err(refuse)?;
@@ -632,6 +642,85 @@ mod tests {
             error.message.as_deref(),
             Some("The retained replica log has no recovery publication at its floor")
         );
+    }
+
+    #[tokio::test]
+    async fn recovery_open_rejects_a_root_below_the_retained_prefix() {
+        use bytes::Bytes;
+        use rtdb_storage::{
+            cache::BufferPool,
+            log::{Log, LogOffset, MemoryLog},
+        };
+        use rtdb_types::StorageEpoch;
+
+        let replica = Arc::new(MemoryLog::new(1 << 20));
+        for _ in 0..2 {
+            replica
+                .enqueue(Bytes::from_static(b"trimmed"), Timestamp(41))
+                .await
+                .unwrap()
+                .durable()
+                .await
+                .unwrap();
+        }
+        let publication = ChainedReplicaFrame {
+            header: Header {
+                prev: [3; 32],
+                replay_from: None,
+            },
+            term: Term(2),
+            sequence: TermSequence(3),
+            body: ChainedBody::RootPublish(RootPublish {
+                through: Pos(1),
+                root: [1; 32],
+                codec: CATALOG_CODEC,
+                chain: [2; 32],
+                fold: [3; 32],
+                t_through: Timestamp(41),
+            }),
+        }
+        .encode()
+        .unwrap();
+        replica
+            .enqueue(publication.into(), Timestamp(42))
+            .await
+            .unwrap()
+            .durable()
+            .await
+            .unwrap();
+        replica.trim_before(LogOffset(2)).await.unwrap();
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
+        let memory = MemoryBudget::new(1 << 20);
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)),
+            replica,
+            StorageEpoch(0),
+            StorageEpoch(0),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            store,
+            buffers,
+            Arc::clone(&memory),
+        )
+        .unwrap();
+        let refused = open_from_root(
+            &logs,
+            [3; 16],
+            PageCache::new(memory),
+            TrieConfig::default(),
+            FoldMetaLimits::default(),
+            LineageKeys::for_tests(),
+            Replay::All,
+            &CancellationToken::new(),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(refused.code, "rtdb/log-regressed");
+        assert_eq!(refused.context["published-through"].as_i64(), Some(1));
+        assert_eq!(refused.context["retained-through"].as_i64(), Some(2));
     }
 
     #[tokio::test]
