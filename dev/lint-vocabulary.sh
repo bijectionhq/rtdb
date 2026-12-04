@@ -115,14 +115,14 @@ fi
 # node's clock. In the erasure, collection and hold code, any read of the node's clock must be one of the reads below,
 # each of which only orders or paces work, so a new read anywhere fails.
 clock_files=(
-  rust/crates/db/src/domain/erasure.rs rust/crates/db/src/domain/collection.rs rust/crates/db/src/domain/collector.rs rust/crates/db/src/domain/erase_ledger.rs
-  rust/crates/db/src/domain/erase_progress.rs rust/crates/db/src/domain/erasure/*.rs
+  rust/crates/erasure/src/passes/erasure.rs rust/crates/erasure/src/passes/collection.rs rust/crates/erasure/src/passes/collector.rs rust/crates/db/src/domain/erase_ledger.rs
+  rust/crates/erasure/src/passes/erase_progress.rs rust/crates/erasure/src/passes/erasure/*.rs
   rust/crates/db/src/multi/reclaim.rs rust/crates/db/src/multi/obligations.rs
   rust/crates/db/src/multi/store_hold.rs rust/crates/db/src/multi/park.rs rust/crates/db/src/multi/erasure.rs
 )
 clock_reads=(
   # When the next disposal pass runs.
-  'rust/crates/db/src/domain/collection.rs:Timestamp((self.storage.options.clock)().0.saturating_add(micros(self.storage.options.disposal_pace)))'
+  'rust/crates/erasure/src/passes/collection.rs:Timestamp((self.storage.options().clock)().0.saturating_add(micros(self.storage.options().disposal_pace)))'
   # What the parked database's timers are ordered from, and when the weekly sampled sweep is due.
   'rust/crates/db/src/multi/obligations.rs:let now = (self.database.clock)();'
   # A failed custody key destroy's due item, due at once.
@@ -132,7 +132,7 @@ clock_reads=(
   # The transport's local sample of a Store hold's remaining allowance, which the keepers' upper bound decided.
   'rust/crates/db/src/multi/store_hold.rs:let wall = SystemTime::now();'
 )
-clock_raw=$(rg --no-heading --line-number -e 'options\.clock\)\(\)|\(self\.(database\.)?clock\)\(\)|SystemTime::now\(\)' "${clock_files[@]}")
+clock_raw=$(rg --no-heading --line-number -e 'options(\(\))?\.clock\)\(\)|\(self\.(database\.)?clock\)\(\)|SystemTime::now\(\)' "${clock_files[@]}")
 status=$?
 if ((status > 1)); then
   echo "lint-vocabulary: rg failed with status $status for the node's clock" >&2

@@ -7,15 +7,15 @@ use rtdb_storage::{Error as StorageError, sealing::{Passthrough, Register}};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 
-pub(crate) struct Versioned {
+pub struct Versioned {
     register: Register,
     name: String,
 }
 
 /// One read of a versioned value; only it can be replaced.
-pub(crate) struct Observed {
+pub struct Observed {
     pub(crate) revision: u64,
-    pub(crate) bytes: Option<Bytes>,
+    pub bytes: Option<Bytes>,
 }
 
 impl Versioned {
@@ -40,7 +40,7 @@ impl Versioned {
         Ok(revisions)
     }
 
-    pub(crate) async fn read(&self, store: &dyn ObjectStore) -> Result<Observed> {
+    pub async fn read(&self, store: &dyn ObjectStore) -> Result<Observed> {
         // A newer revision can replace the newest listed one, and pruning can delete it, between the list and the
         // read; the next newest is then read instead, and its swap conflicts.
         for revision in self.revisions(store).await?.into_iter().rev() {
@@ -56,7 +56,7 @@ impl Versioned {
     /// Replaces `observed` with `bytes`; false if another writer replaced it first with other bytes.
     /// A writer that replaced it with the same bytes wrote the same value, so it sees true, as a retry of its own write
     /// does: a caller that acts on true as a claim only one writer may hold puts its own identity in `bytes`.
-    pub(crate) async fn swap(&self, store: &dyn ObjectStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
+    pub async fn swap(&self, store: &dyn ObjectStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
         let revision = observed.revision.checked_add(1)
             .ok_or_else(|| Anomaly::fault("rtdb/versioned-object", "A versioned object exhausted its revisions"))?;
         match self.revision(revision)?.write(store, bytes).await {
@@ -70,7 +70,7 @@ impl Versioned {
         Ok(true)
     }
 
-    pub(crate) async fn remove(&self, store: &dyn ObjectStore) -> Result<()> {
+    pub async fn remove(&self, store: &dyn ObjectStore) -> Result<()> {
         for revision in self.revisions(store).await? {
             delete_missing_ok(store, &self.key(revision)?).await?;
         }
@@ -78,7 +78,7 @@ impl Versioned {
     }
 }
 
-pub(crate) async fn delete_missing_ok(store: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
+pub async fn delete_missing_ok(store: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
     match store.delete(key).await {
         Ok(()) | Err(StorageError::MissingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),

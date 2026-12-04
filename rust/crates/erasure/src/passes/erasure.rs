@@ -41,7 +41,8 @@ use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
 use self::patch::{PatchKind, read_metadata_patch};
 use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
-use super::{collector::Collector, erase_ledger, erase_progress};
+use super::{collector::Collector, erase_progress};
+use crate::erasure_writer::domain::erase_ledger;
 
 /// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
 const SUCCESSOR_CHAIN: usize = 64;
@@ -137,8 +138,8 @@ impl LineageSuccessors {
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
         self.lineage.get_or_try_init(|| async {
             let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
-            let lost = super::loss_links(self.store.as_ref(), seeds).await?;
-            let chain = super::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
+            let lost = crate::erasure_writer::domain::loss_links(self.store.as_ref(), seeds).await?;
+            let chain = crate::erasure_writer::domain::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
     }
@@ -219,7 +220,7 @@ impl LineageScope {
     }
 }
 
-impl crate::head::FollowedSuccessors for LineageScope {
+impl crate::erasure_writer::FollowedSuccessors for LineageScope {
     fn of(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, meta))
     }
@@ -470,10 +471,10 @@ fn still_owed(settled: &[(u64, Timestamp)], rest: &[u64]) -> Vec<(u64, Option<Ti
 /// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a keeper-witnessed bound on now, reused
 /// within Logkeeper's `witness_reuse`. Unwitnessed, it cannot tell it is clear of the margin, so it pages rather than
 /// wait silently.
-pub(super) async fn within_margin(storage: &super::DomainStorage, erase_by: Timestamp) -> bool {
+pub(super) async fn within_margin(storage: &crate::erasure_writer::domain::DomainStorage, erase_by: Timestamp) -> bool {
     let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
     let paging_from = Timestamp(erase_by.0.saturating_sub(margin));
-    match storage.collection_witnesses.as_ref().or(storage.time_witnesses.as_ref()) {
+    match storage.collection_clock() {
         Some(witnesses) => witnesses.bounded_time().await.map_or(true, |now| now.upper >= paging_from),
         None => true,
     }
@@ -482,7 +483,7 @@ pub(super) async fn within_margin(storage: &super::DomainStorage, erase_by: Time
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
 /// unread and so undropped, waits within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds
 /// open: its drop, which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
-pub async fn raise_if_suspended_segment_late(storage: &super::DomainStorage, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
+pub async fn raise_if_suspended_segment_late(storage: &crate::erasure_writer::domain::DomainStorage, database: Uuid, end: u64, erase_by: Timestamp) -> bool {
     if !within_margin(storage, erase_by).await { return false; }
     ErasureIncident::SuspendedSegmentUnread { database, end, erase_by }.raise();
     true
@@ -493,7 +494,7 @@ impl Collector {
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
     ///
-    /// Its uploads are tagged pending ([`super::tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
+    /// Its uploads are tagged pending ([`crate::erasure_writer::domain::tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swaps leaves its uploads to the issuer's disposal.
     ///
@@ -506,8 +507,8 @@ impl Collector {
     /// one it was on and every later one; an erase whose ledger entry it cannot read pages whatever its deadline. A
     /// failure that already carries an incident raises nothing more.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
-        let domain = self.storage.domain.as_str();
-        let positions = erase_ledger::listed(self.storage.store.as_ref(), domain, issuer).await?;
+        let domain = self.storage.domain_name();
+        let positions = erase_ledger::listed(self.storage.store().as_ref(), domain, issuer).await?;
         if positions.is_empty() {
             return Ok(BTreeMap::new());
         }
@@ -520,7 +521,7 @@ impl Collector {
         for (position, erase_by) in owed {
             let erase_by = match erase_by {
                 Some(erase_by) => Some(erase_by),
-                None => erase_ledger::entry(self.storage.store.as_ref(), domain, issuer, position).await.ok().map(|entry| entry.erase_by),
+                None => erase_ledger::entry(self.storage.store().as_ref(), domain, issuer, position).await.ok().map(|entry| entry.erase_by),
             };
             let paged = match erase_by {
                 Some(erase_by) => within_margin(&self.storage, erase_by).await,
@@ -547,10 +548,10 @@ impl Collector {
         let plan = ErasePlan::over(&self.storage);
         let auditor = ErasureAudit::over(&self.storage);
         let swap = EraseSwap::over(&self.storage);
-        let domain = self.storage.domain.as_str().to_owned();
+        let domain = self.storage.domain_name().to_owned();
         let mut outcomes = BTreeMap::new();
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
-        let writer_epoch = super::registered_epoch(self.storage.store.as_ref(), issuer).await?;
+        let writer_epoch = crate::erasure_writer::domain::registered_epoch(self.storage.store().as_ref(), issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
             Some(own) => own.catalog.fold_meta()?.map(|meta| (own, meta)),
@@ -560,26 +561,26 @@ impl Collector {
             return plan.unresolved_issuer(issuer, positions).await.map(|()| outcomes);
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage().id()));
-        let marking = self.storage.units.sealing(Arc::clone(&marks),
-            super::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
+        let marking = self.storage.units().sealing(Arc::clone(&marks),
+            crate::erasure_writer::domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
-        let lost = super::loss_links(self.storage.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = crate::erasure_writer::domain::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
             let settled = [failed.as_slice(), unfinished.as_slice()].concat();
             *owed = Some(still_owed(&settled, &positions[index..]));
-            let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
-            let covered = erase_progress::covered(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let covered = erase_progress::covered(self.storage.store().as_ref(), &domain, issuer, position).await?;
             if let Some(request) = entry.predicate
                 && plan.resolve_predicate_roots(issuer, position, &entry, request, &members, marking.as_ref()).await?
             {
-                (entry, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
+                (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             }
-            let clean = erase_progress::audited(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let clean = erase_progress::audited(self.storage.store().as_ref(), &domain, issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
@@ -599,7 +600,7 @@ impl Collector {
                 incidents.push(incident);
             }
             if !outcome.reached.is_empty() {
-                content.after_swap(self.storage.unshared_buffers(self.storage.options.buffer_bytes));
+                content.after_swap(self.storage.unshared_buffers(self.storage.options().buffer_bytes));
                 let audit = auditor.audit_erased_content(&erased, &family, &mut content).await?;
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,

@@ -7,9 +7,10 @@
 
 use std::sync::Arc;
 
-use rtdb_db::{ColdImage, Collector, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
+use rtdb_db::{ColdImage, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_erasure::Collector;
 use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;

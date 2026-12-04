@@ -20,25 +20,21 @@ use rtdb_log::db_log::DbLog;
 use crate::{MultiDatabase, MultiOptions, head::FollowedSuccessors};
 use rtdb_index::catalog::Successors;
 
-pub(crate) mod collection;
-pub(crate) mod collector;
-pub(crate) mod custody_due;
+pub mod custody_due;
 mod dispatch;
-pub(crate) mod erase_ledger;
-pub(crate) mod erase_predicate;
-pub(crate) mod erase_progress;
-pub(crate) mod erasure;
+pub mod erase_ledger;
+pub mod erase_predicate;
 mod jobs;
-pub(crate) mod lineage;
-mod lineage_secrets;
-mod retirements;
-mod root_registry;
+pub mod lineage;
+pub mod lineage_secrets;
+pub mod retirements;
+pub mod root_registry;
 mod source_credentials;
-mod unrooted;
-pub(crate) mod receipt_seals;
-pub(crate) mod tags;
+pub mod unrooted;
+pub mod receipt_seals;
+pub mod tags;
 pub(crate) use tags::WriterUploadTag;
-mod versioned;
+pub mod versioned;
 
 pub use lineage::{ChildBirth, MAX_FORK_FANOUT, child_birth};
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
@@ -49,7 +45,8 @@ pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_ed
 pub(crate) use lineage::{edge_key, edges as fork_edges};
 pub(crate) use unrooted::record as record_unrooted;
 pub(crate) use retirements::{Retirement, record as record_retirement};
-pub(crate) use root_registry::{RegisteredPin, has_registered_root, named_roots, registered_epoch, register_roots, registered_root};
+pub(crate) use root_registry::{RegisteredPin, has_registered_root, register_roots, registered_root};
+pub use root_registry::{named_roots, registered_epoch};
 #[cfg(test)]
 pub(crate) use root_registry::{RegisteredRoot, forget_roots};
 pub(crate) use jobs::DomainJobs;
@@ -128,8 +125,7 @@ pub struct DomainStorage {
     collection: Arc<dyn Collection>,
 }
 
-/// The domain's collection and erase passes, as its writers ask for them; the erasure band answers ([`collection::ByReachability`]).
-/// A writer reaches the passes only through this, so the writer band never depends on the erasure band.
+/// The domain's collection and erase passes, as its writers ask for them.
 #[async_trait::async_trait]
 pub trait Collection: Send + Sync {
     /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
@@ -262,18 +258,41 @@ impl DomainStorage {
     }
 
 
+    pub fn domain_name(&self) -> &str {
+        self.domain.as_str()
+    }
+
+    pub fn store(&self) -> &Arc<dyn ObjectStore> {
+        &self.store
+    }
+
+    pub fn units(&self) -> &UnitStore {
+        &self.units
+    }
+
+    pub fn options(&self) -> &DomainOptions {
+        &self.options
+    }
+
+    pub fn collection_clock(&self) -> Option<&Arc<dyn rtdb_log::WitnessSource>> {
+        self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref())
+    }
+
+    pub fn collection_masking_marks(&self) -> Option<&erase_ledger::MaskingMarks> {
+        self.masking_marks.as_ref()
+    }
+
     /// The key every iid of `db_id` is derived under, from its lineage secret.
-    pub(crate) async fn lineage_keys(&self, db_id: Uuid) -> Result<rtdb_types::LineageKeys> {
+    pub async fn lineage_keys(&self, db_id: Uuid) -> Result<rtdb_types::LineageKeys> {
         rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await
     }
 
     /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
-    pub(crate) async fn object_names(&self, db_id: Uuid) -> Result<rtdb_types::ObjectNameKey> {
+    pub async fn object_names(&self, db_id: Uuid) -> Result<rtdb_types::ObjectNameKey> {
         Ok(rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await?.object_names().clone())
     }
 
-    #[cfg(test)]
-    pub(crate) fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
+    pub fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
 
     async fn open(&self, db_id: Uuid) -> Result<MultiDatabase> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
@@ -407,7 +426,7 @@ impl DomainStorage {
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
-pub(crate) type LossLinks = std::collections::BTreeSet<(Uuid, Uuid)>;
+pub type LossLinks = std::collections::BTreeSet<(Uuid, Uuid)>;
 
 /// The declared losses along a lineage: for each of `seeds`, and each successor found transitively, the fork children
 /// its lineage manifest lists whose own manifest records them born of it as `DeclaredLoss`. Both manifests are written
@@ -415,7 +434,7 @@ pub(crate) type LossLinks = std::collections::BTreeSet<(Uuid, Uuid)>;
 /// and both stay for as long as the successor does.
 /// A loss's successor is a fork of the lost database id, so the predecessor of any database in a chain is already one
 /// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
-pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
+pub async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
     let mut links = LossLinks::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut pending: Vec<Uuid> = seeds.into_iter().collect();
@@ -432,11 +451,11 @@ pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator
     Ok(links)
 }
 
-fn tombstone(db_id: Uuid) -> Result<Passthrough> {
+pub fn tombstone(db_id: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::tombstone(db_id)?)
 }
 
-pub(crate) async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
+pub async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
     match store.read_object(tombstone(db_id)?.key(), ObjectRead::Fresh).await {
         Ok(_) => Ok(true),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
@@ -448,7 +467,7 @@ pub(crate) async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<boo
 /// it: nothing reads it any more, and its `End` head answers every later claim of its id.
 /// A tombstone a pin still needs stays, and the release of that pin, by the parent's writer or by the parent's own
 /// disposal, comes back for it.
-pub(crate) async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+pub async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
     if !disposed(store, child).await? || lineage::lineage(store, parent).await?.children.contains(&child) {
         return Ok(());
     }
@@ -459,6 +478,6 @@ pub(crate) async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, chi
 }
 
 /// Deletes `db_id`'s tombstone, the last record of its disposal in the domain's store.
-pub(crate) async fn forget_tombstone(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
+pub async fn forget_tombstone(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
     versioned::delete_missing_ok(store, tombstone(db_id)?.key()).await
 }

@@ -5,7 +5,7 @@ The specs state it (`rtdb-multi.allium` `EraseCoversTheIssuerAndItsDescendants`,
 
 ## What the erase job does
 
-The job lives in `rust/crates/db/src/domain/erasure.rs`.
+The job lives in `rust/crates/erasure/src/passes/erasure.rs`.
 For each file a footprint reaches, as each member of the issuer's subtree reads it, it re-encodes the reached data pages into one page patch, rebuilds the file's metadata over them, and records the successors, scoped to the issuer, in one keyring swap with the punctures.
 It punctures each patched data page, and the file's metadata and derived files whole, wherever no root outside the issuer's subtree reaches the object.
 Every page the erase did not reach stays readable, by everyone, under its original key.

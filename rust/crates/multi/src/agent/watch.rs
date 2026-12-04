@@ -403,7 +403,7 @@ use rtdb_identity::{Clock as _, SystemClock};
                     self.disposed.lock().push(Db(ended.db()));
                     Ok(())
                 } else {
-                    Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy, rtdb_db::DISPOSAL_AWAITS_DESTROY, "a destroy is owed"))
+                    Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy, rtdb_erasure::DISPOSAL_AWAITS_DESTROY, "a destroy is owed"))
                 };
                 let retry = crate::agent::disposal_deferred(disposed, SystemClock.unix_millis());
                 Box::pin(async move { retry })

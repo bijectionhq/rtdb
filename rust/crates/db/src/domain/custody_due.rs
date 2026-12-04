@@ -20,10 +20,10 @@ const FORMAT: u8 = 1;
 
 /// One owed destroy: the key of `group`, created by `origin`, in the fork family `lineage`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct OwedDestroy {
-    pub(crate) lineage: Uuid,
-    pub(crate) origin: Uuid,
-    pub(crate) group: [u8; 16],
+pub struct OwedDestroy {
+    pub lineage: Uuid,
+    pub origin: Uuid,
+    pub group: [u8; 16],
 }
 
 impl OwedDestroy {
@@ -52,10 +52,10 @@ fn lineage_prefix(lineage: Uuid) -> Result<ObjectKey> {
 
 /// What a record holds: the position of the origin's revocation that owes the destroy, and its legal deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Owed {
-    pub(crate) destroy: OwedDestroy,
-    pub(crate) revocation: u64,
-    pub(crate) deadline: Timestamp,
+pub struct Owed {
+    pub destroy: OwedDestroy,
+    pub revocation: u64,
+    pub deadline: Timestamp,
 }
 
 /// Records `owed`. A repeat keeps the first.
@@ -68,7 +68,7 @@ pub(crate) async fn owe(store: &dyn ObjectStore, owed: Owed) -> Result<()> {
 }
 
 /// Every destroy the fork family `lineage` owes.
-pub(crate) async fn owed(store: &dyn ObjectStore, lineage: Uuid) -> Result<Vec<Owed>> {
+pub async fn owed(store: &dyn ObjectStore, lineage: Uuid) -> Result<Vec<Owed>> {
     let mut owed = Vec::new();
     for object in store.list(Some(&lineage_prefix(lineage)?)).await? {
         let destroy = OwedDestroy::parse(lineage, &object.key)?;
@@ -92,7 +92,7 @@ fn body(bytes: &Bytes) -> Result<(u64, Timestamp)> {
 }
 
 /// Deletes the record of `owed` once its key is destroyed.
-pub(crate) async fn discharged(store: &dyn ObjectStore, owed: OwedDestroy) -> Result<()> {
+pub async fn discharged(store: &dyn ObjectStore, owed: OwedDestroy) -> Result<()> {
     delete_missing_ok(store, &owed.key()?).await
 }
 

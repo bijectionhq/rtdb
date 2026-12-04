@@ -20,7 +20,7 @@ use rtdb_lineage::Digest;
 use rtdb_types::ObjectNameKey;
 
 use super::*;
-use crate::multi::roots::{self, ColdRoot};
+use crate::erasure_writer::roots::{self, ColdRoot};
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
@@ -34,7 +34,7 @@ pub(crate) async fn retire_root_objects(
         ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
         _ => None,
     }) else { return Ok(0) };
-    if super::super::disposed(store.as_ref(), db).await? {
+    if crate::erasure_writer::domain::disposed(store.as_ref(), db).await? {
         return Ok(0);
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store, names, cache).await?;
@@ -45,7 +45,7 @@ pub(crate) async fn retire_root_objects(
         meta.as_ref().and_then(|meta| meta.store().live_hold_floor(witnessed)),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
-    let tagged: BTreeSet<ObjectKey> = super::super::tags::of(store.as_ref(), db).await?.into_keys().collect();
+    let tagged: BTreeSet<ObjectKey> = crate::erasure_writer::domain::tags::of(store.as_ref(), db).await?.into_keys().collect();
     let retired = roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
     if retired.is_empty() {
         return Ok(0);
@@ -75,7 +75,7 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 /// roots its fork edges pin, and the roots its fork children not yet rooted on their own are born on.
 async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, Digest)>> {
     let mut protected = BTreeSet::new();
-    let lineage = super::super::lineage::lineage(store, db).await?;
+    let lineage = crate::erasure_writer::domain::lineage::lineage(store, db).await?;
     let mut children = lineage.children.clone();
     if let Some(registry) = read_registry(store, db).await? {
         protected.extend(registry.walked().copied());

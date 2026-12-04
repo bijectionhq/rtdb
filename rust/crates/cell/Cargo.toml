@@ -20,6 +20,7 @@ logkeeper-proto.workspace = true
 logkeeper-testkit = { workspace = true, optional = true }
 rtdb-affinity.workspace = true
 rtdb-db.workspace = true
+rtdb-erasure.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
 rtdb-lineage.workspace = true

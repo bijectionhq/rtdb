@@ -7,7 +7,8 @@ use rtdb_storage::{MemoryStore, sealing::keyrings::{ManualClock, UnitKeyrings}};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use uuid::Uuid;
 
-use crate::{DomainOptions, DomainStorage, ForkCut, MultiDatabase, Reclamation};
+use crate::erasure_test::collection::Reclamation;
+use crate::{DomainOptions, DomainStorage, ForkCut, MultiDatabase};
 
 use super::LogCell;
 
@@ -147,7 +148,7 @@ impl Cell {
         };
         let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default() });
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
+            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::erasure_test::collection::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
             .with_masking_marks(rtdb_directory::Registers::new(marks.clone()));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
@@ -210,8 +211,8 @@ impl Cell {
 }
 
 /// Collects each database the tests name, one at a time, as the events a deployment wires do.
-pub async fn collect_all(cell: &Cell) -> crate::Collected {
-    let mut collected = crate::Collected::default();
+pub async fn collect_all(cell: &Cell) -> crate::erasure_test::collection::Collected {
+    let mut collected = crate::erasure_test::collection::Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
         let pass = Reclamation::over(&cell.storage).collect_db(db).await.unwrap();
         collected.deleted += pass.deleted;

@@ -36,11 +36,11 @@ impl WriterUploadTag {
 }
 
 /// The prefix of `database`'s tags, which its disposal sweeps: a disposed database's writer epochs have all ended.
-pub(crate) fn prefix(database: Uuid) -> String {
+pub fn prefix(database: Uuid) -> String {
     format!("{TAGS}/{}", database.simple())
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+pub fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
 fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     if text.len() != 2 * N { return None; }
@@ -57,7 +57,7 @@ const ERASE_NAMED: &str = "erase-named";
 
 /// What keeps a tagged object from collection while no root reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TagWriter {
+pub enum TagWriter {
     /// A writer's epoch, or a worker's on its behalf: kept while that writer epoch may still be the database's writer.
     Epoch(u64),
     /// An erase job's upload that no keyring successor names yet: kept until one does, or until the issuer is disposed.
@@ -113,20 +113,20 @@ impl UploadTag for WriterUploadTag {
 
 /// Passive: the uploads of one erase job pass of `issuer`, owned by the pass. Each is tagged pending before it is
 /// written, and [`Self::name_all`] re-tags them once the pass's keyring compare-and-swap has named them.
-pub(crate) struct EraseUploads {
+pub struct EraseUploads {
     store: Arc<dyn ObjectStore>,
     issuer: Uuid,
     uploaded: std::sync::Mutex<Vec<(ObjectKey, KeyringId)>>,
 }
 
 impl EraseUploads {
-    pub(crate) fn new(store: Arc<dyn ObjectStore>, issuer: Uuid) -> Arc<Self> {
+    pub fn new(store: Arc<dyn ObjectStore>, issuer: Uuid) -> Arc<Self> {
         Arc::new(Self { store, issuer, uploaded: std::sync::Mutex::new(Vec::new()) })
     }
 
     /// Re-tags every upload of the pass as named: the named tag is written before the pending one goes, so no reading
     /// of the tags finds the object untagged.
-    pub(crate) async fn name_all(&self) -> Result<()> {
+    pub async fn name_all(&self) -> Result<()> {
         let uploaded = std::mem::take(&mut *self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for (key, ring) in uploaded {
             put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::EraseNamed, Some(ring), &key)?).await?;
@@ -148,11 +148,11 @@ impl UploadTag for EraseUploads {
 /// One tag on an object: the database it was uploaded for, what keeps it, the keyring it is sealed under if any, and
 /// the tag's own key.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Tag {
-    pub(crate) database: Uuid,
-    pub(crate) db_writer: TagWriter,
-    pub(crate) ring: Option<KeyringId>,
-    pub(crate) key: ObjectKey,
+pub struct Tag {
+    pub database: Uuid,
+    pub db_writer: TagWriter,
+    pub ring: Option<KeyringId>,
+    pub key: ObjectKey,
 }
 
 /// Writes `database`'s tag for `key`, an object sealed under no keyring, under writer epoch `epoch`, before `key` is uploaded.
@@ -161,7 +161,7 @@ pub(crate) async fn tag(store: &dyn ObjectStore, database: Uuid, epoch: u64, key
 }
 
 /// Every object `database` tagged, with its tags: one listing of its own prefix.
-pub(crate) async fn of(store: &dyn ObjectStore, database: Uuid) -> Result<BTreeMap<ObjectKey, Vec<Tag>>> {
+pub async fn of(store: &dyn ObjectStore, database: Uuid) -> Result<BTreeMap<ObjectKey, Vec<Tag>>> {
     let mut tagged: BTreeMap<ObjectKey, Vec<Tag>> = BTreeMap::new();
     for object in store.list(Some(&ObjectKey::new(prefix(database))?)).await? {
         let mut parts = object.key.as_str().splitn(5, '/');
@@ -180,7 +180,7 @@ pub(crate) async fn any_before(store: &dyn ObjectStore, database: Uuid, epoch: u
 }
 
 /// Removes `tags`, once a root reaches their object or the object is gone.
-pub(crate) async fn untag(store: &dyn ObjectStore, tags: &[Tag]) -> Result<()> {
+pub async fn untag(store: &dyn ObjectStore, tags: &[Tag]) -> Result<()> {
     for tag in tags {
         super::versioned::delete_missing_ok(store, &tag.key).await?;
     }

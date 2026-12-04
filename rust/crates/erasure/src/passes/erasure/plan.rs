@@ -12,10 +12,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key, within_margin};
-use crate::{
-    domain::{self, DomainStorage, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}, erase_progress},
-    multi::roots::{ColdRoot, newest_cold},
+use crate::erasure_writer::{
+    domain::{self, DomainStorage, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}},
+    roots::{ColdRoot, newest_cold},
 };
+use super::super::{collection, erase_progress};
 
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
 pub(super) struct Member {
@@ -45,7 +46,7 @@ impl Erased<'_> {
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in self.subjects.tables.keys() {
-            let site = Site::Catalog { table, catalog, issuer: crate::head::database_id(self.issuer), position: Pos(self.position) };
+            let site = Site::Catalog { table, catalog, issuer: crate::erasure_writer::database_id(self.issuer), position: Pos(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
@@ -149,22 +150,22 @@ impl<'a> ErasePlan<'a> {
     /// its own reads the parent's root it was born on, so that root stands for it. A declared loss's successor is the
     /// lost database id's child, so it and its forks count as the lost database id's descendants.
     pub(super) async fn members(&self, of: Uuid) -> Result<Vec<Member>> {
-        let databases: Vec<Uuid> = domain::lineage::tree(self.storage.store.as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
-        let cache = crate::multi::page_cache(self.storage.options.cache_bytes, &self.storage.options.memory);
+        let databases: Vec<Uuid> = domain::lineage::tree(self.storage.store().as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
+        let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut members = Vec::new();
         for database in databases {
-            let (root, through, born_of) = match newest_cold(self.storage.store.as_ref(), database).await? {
+            let (root, through, born_of) = match newest_cold(self.storage.store().as_ref(), database).await? {
                 Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::catalog::root_name(crate::head::database_id(database), root.root_publish.through),
+                    name: rtdb_index::catalog::root_name(crate::erasure_writer::database_id(database), root.root_publish.through),
                     digest: root.root_publish.root,
                 }, root.root_publish.through.0, None),
                 Some(ColdRoot::Fork(fork)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::catalog::root_name(crate::head::database_id(fork.parent), Pos(fork.at)),
+                    name: rtdb_index::catalog::root_name(crate::erasure_writer::database_id(fork.parent), Pos(fork.at)),
                     digest: fork.root,
                 }, fork.at, Some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,
             };
-            let catalog = BoundedCatalog::install(root, &self.storage.store, self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(root, self.storage.store(), self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
             let recorded: Vec<Uuid> = catalog.fold_meta()?.map(|meta| meta.lineage().ancestors().iter()
                 .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
             // A child born on its parent's root reads the parent's fold, whose ancestors are the parent's.
@@ -172,9 +173,9 @@ impl<'a> ErasePlan<'a> {
                 Some(parent) => std::iter::once(parent).chain(recorded).collect(),
                 None => recorded,
             };
-            let lost = domain::loss_links(self.storage.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
+            let lost = domain::loss_links(self.storage.store().as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = domain::lineage::through_losses(database, ancestors, &lost);
-            let successors = LineageSuccessors::resolved(Arc::clone(&self.storage.store), self.storage.units.clone(), database, &chain);
+            let successors = LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), database, &chain);
             let catalog = catalog.with_successors(Arc::new(successors));
             members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });
         }
@@ -184,12 +185,12 @@ impl<'a> ErasePlan<'a> {
     /// `member`'s newest root and every root its registry names, the roots its fork children pin included, each read
     /// through its own successors.
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
-        let cache = crate::multi::page_cache(self.storage.options.cache_bytes, &self.storage.options.memory);
+        let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
-        for root in domain::named_roots(self.storage.store.as_ref(), member.database).await? {
+        for root in domain::named_roots(self.storage.store().as_ref(), member.database).await? {
             if root == member.root { continue; }
-            let installed = BoundedCatalog::install(root, &self.storage.store, self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
-            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.storage.store), self.storage.units.clone(), member.database, &member.chain));
+            let installed = BoundedCatalog::install(root, self.storage.store(), self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
+            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
         Ok(catalogs)
@@ -205,7 +206,7 @@ impl<'a> ErasePlan<'a> {
         let mut inside = subtree.clone();
         if let Some(own) = members.iter().find(|member| member.database == issuer) {
             for ancestor in &own.chain {
-                if domain::disposed(self.storage.store.as_ref(), *ancestor).await? {
+                if domain::disposed(self.storage.store().as_ref(), *ancestor).await? {
                     inside.insert(*ancestor);
                 }
             }
@@ -237,8 +238,8 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn resolve_predicate_roots(
         &self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member], sealing: &dyn ObjectStore,
     ) -> Result<bool> {
-        let domain = self.storage.domain.as_str();
-        let resolutions = erase_ledger::resolutions(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let domain = self.storage.domain_name();
+        let resolutions = erase_ledger::resolutions(self.storage.store().as_ref(), domain, issuer, position).await?;
         let scope = entry.scope();
         let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
         let due: Vec<&Member> = members.iter().filter(|member| erase.job_resolves(member.database)).collect();
@@ -260,7 +261,7 @@ impl<'a> ErasePlan<'a> {
     async fn predicate_iids(
         &self, member: &Member, table: &rtdb_types::TableRef, predicate: &rtdb_types::ErasePredicate, t_e: Timestamp,
     ) -> Result<BTreeSet<rtdb_types::Iid>> {
-        let buffers = self.storage.unshared_buffers(self.storage.options.buffer_bytes);
+        let buffers = self.storage.unshared_buffers(self.storage.options().buffer_bytes);
         let cancellation = CancellationToken::new();
         let mut iids = BTreeSet::new();
         for catalog in self.retained_catalogs(member).await? {
@@ -268,7 +269,7 @@ impl<'a> ErasePlan<'a> {
             for descriptor in catalog.tries(table).await?.descriptors() {
                 if descriptor.data.is_none() { continue; }
                 let trie = CatalogTrie::published(descriptor)?;
-                match rtdb_index::page_reader::predicate_iids_of(&buffers, &self.storage.options.memory, &cancellation, &slug, &trie, predicate, t_e).await {
+                match rtdb_index::page_reader::predicate_iids_of(&buffers, &self.storage.options().memory, &cancellation, &slug, &trie, predicate, t_e).await {
                     Ok(found) => iids.extend(found),
                     // A punctured page holds only what an erase already names.
                     Err(error) if error.code == "rtdb/unit-unreadable" => {}
@@ -285,10 +286,10 @@ impl<'a> ErasePlan<'a> {
     /// ever hold, and a resolution from it is complete; with no root it holds nothing. Refuses
     /// [`DISPOSAL_AWAITS_RESOLUTION`] while one cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
     /// [`DEADLINE_MARGIN`](super::DEADLINE_MARGIN).
-    pub(crate) async fn resolve_before_disposal(&self, ended: crate::Ended) -> Result<()> {
+    pub(crate) async fn resolve_before_disposal(&self, ended: crate::erasure_writer::Ended) -> Result<()> {
         let database = ended.db();
-        let store = self.storage.store.as_ref();
-        let domain = self.storage.domain.as_str();
+        let store = self.storage.store().as_ref();
+        let domain = self.storage.domain_name();
         let mut issuer = database;
         while let Some(parent) = domain::lineage::lineage(store, issuer).await?.born_of {
             issuer = parent.database;
@@ -318,15 +319,15 @@ impl<'a> ErasePlan<'a> {
         let own_meta = members.iter().find(|member| member.database == issuer)
             .and_then(|own| own.catalog.fold_meta().transpose())
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage().id()));
-        let sealing = self.storage.units.sealing(Arc::clone(&marks),
-            domain::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
+        let sealing = self.storage.units().sealing(Arc::clone(&marks),
+            domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
         let predicate = self.open_predicate(issuer, position, request).await?;
         let iids = match members.iter().find(|member| member.database == database) {
             Some(member) => self.predicate_iids(member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,
             None => BTreeSet::new(),
         };
-        let domain = self.storage.domain.as_str();
+        let domain = self.storage.domain_name();
         erase_ledger::record_resolution(sealing.as_ref(), domain, issuer, position, database, Resolver::Writer, &iids).await?;
         marks.publish().await?;
         Ok(())
@@ -335,7 +336,7 @@ impl<'a> ErasePlan<'a> {
     /// `issuer`'s predicate of its erase under `request`, opened under its predicate key; a fault once the key is gone,
     /// since the job only opens it for a member that still has to resolve it.
     async fn open_predicate(&self, issuer: Uuid, position: u64, request: [u8; 32]) -> Result<rtdb_types::ErasePredicate> {
-        let sealed = erase_ledger::sealed_predicate(self.storage.store.as_ref(), self.storage.domain.as_str(), issuer, request).await?
+        let sealed = erase_ledger::sealed_predicate(self.storage.store().as_ref(), self.storage.domain_name(), issuer, request).await?
             .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
         let (vault, group) = (self.predicate_vault(issuer), key_id(issuer, request));
         if vault.destroyed(group).await? {
@@ -346,7 +347,7 @@ impl<'a> ErasePlan<'a> {
     }
 
     pub(crate) fn predicate_vault(&self, issuer: Uuid) -> rtdb_crypt::CustodyVault {
-        rtdb_crypt::CustodyVault::in_home(issuer, self.storage.families.custody_keys(issuer))
+        rtdb_crypt::CustodyVault::in_home(issuer, self.storage.families().custody_keys(issuer))
     }
 
     /// Destroys the predicate key of `issuer`'s erase at `position` once it is spent: every rooted member of its scope
@@ -354,13 +355,13 @@ impl<'a> ErasePlan<'a> {
     /// with a complete resolution recorded. A complete resolution reads every root a fork can still be cut from, so after
     /// it the keyed iids it recorded stand in for the predicate. Repeatable.
     pub(super) async fn spend_predicate_key(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member]) -> Result<()> {
-        let domain = self.storage.domain.as_str();
-        let recorded = erase_progress::covered(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let domain = self.storage.domain_name();
+        let recorded = erase_progress::covered(self.storage.store().as_ref(), domain, issuer, position).await?;
         let covered: BTreeSet<Uuid> = members.iter()
             .filter(|member| recorded.get(&member.database).is_some_and(|through| *through >= member.through))
             .map(|member| member.database).collect();
         let rooted: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
-        let resolutions = erase_ledger::resolutions(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let resolutions = erase_ledger::resolutions(self.storage.store().as_ref(), domain, issuer, position).await?;
         let scope = entry.scope();
         let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
         if !erase.key_spent(&rooted, &covered) { return Ok(()); }
@@ -372,12 +373,12 @@ impl<'a> ErasePlan<'a> {
     /// still to cut its first root is retried; a disposed one a fork child or an open fork edge still reads raises
     /// [`ErasureIncident::IssuerUnresolved`]. Either error leaves the Erasure timer armed.
     pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>) -> Result<()> {
-        let store = self.storage.store.as_ref();
-        match domain::collection::disposal(store, issuer).await? {
-            domain::collection::Disposal::Undisposed => return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
+        let store = self.storage.store().as_ref();
+        match collection::disposal(store, issuer).await? {
+            collection::Disposal::Undisposed => return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
                 format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet"))),
-            domain::collection::Disposal::Absent => return Ok(()),
-            domain::collection::Disposal::Disposing => {}
+            collection::Disposal::Absent => return Ok(()),
+            collection::Disposal::Disposing => {}
         }
         let lineage = domain::lineage::lineage(store, issuer).await?;
         if lineage.children.is_empty() && lineage.edges.is_empty() {
@@ -395,7 +396,7 @@ impl<'a> ErasePlan<'a> {
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
         let index = RootPages {
-            catalog, units: &self.storage.units, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes), memory: Arc::clone(&self.storage.options.memory),
+            catalog, units: self.storage.units(), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
         };
         index.data_pages(table, file, subjects).await
     }

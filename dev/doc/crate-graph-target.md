@@ -40,7 +40,7 @@ flowchart TB
     direction TB
     EDGE["8 · edge<br/>routing · SNI splice · certs"]
     CELL["7 · cell<br/>names · routes · members · timers · lifecycle"]
-    ERA["6 · erasure<br/>ledger · footprint · patch · puncture · audit"]
+    ERA["6 · erasure · rtdb-erasure<br/>ledger · footprint · patch · puncture · audit"]
     WR["5 · writer<br/>admit · sequence · append · flush · compact · GC"]
     RESOLVE["rtdb-resolve · pure<br/>submission checks · transaction resolution"]
     FOLD["4 · fold · pure<br/>catalog · read law · locators · rank · admit"]
@@ -208,7 +208,7 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 - the writer, an Active Object owning the seat, the epoch, append and flush;
 - the fold state, passive, the FoldMeta above;
   it is already one value, the replayed `Committed`, set and cleared whole; the erase-ledger reads outlive it and the unrooted mark lasts one root, so neither joins it;
-- custody and erasure, a passive service over the fold;
+- custody and erasure, a passive service over the fold, with collection and erase passes in `rtdb-erasure`;
 - the park lifecycle, a sealed `Seated | Parking | Parked` replacing the `parking`, `seat` and `assigned` fields.
 
 ### Thin protocol services and transaction resolution

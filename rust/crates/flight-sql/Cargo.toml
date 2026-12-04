@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-multi = ["dep:rtdb-adapter", "tonic/tls-ring", "tonic/tls-native-roots"]
+multi = ["dep:rtdb-adapter", "dep:rtdb-erasure", "tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-session.workspace = true
@@ -26,6 +26,7 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-expr.workspace = true
 rtdb-sql.workspace = true
+rtdb-erasure = { workspace = true, optional = true }
 rtdb-log.workspace = true
 rtdb-node.workspace = true
 rtdb-storage.workspace = true

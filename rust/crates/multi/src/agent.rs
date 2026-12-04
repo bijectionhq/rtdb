@@ -25,11 +25,12 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ChildBirth, ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, Reclamation, ResealRefused,
+    ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, ResealRefused,
     Roll, SourceBinding, SourceCursor, SourceFactories, SourceStart, Withdrawn, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
+use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::ring_position;
@@ -774,7 +775,7 @@ impl Agent {
         match Reclamation::over(&self.databases.storage()).collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(SystemClock.unix_millis() + 1_000))),
-            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => Ok(Some(SystemClock.unix_millis() + DISPOSAL_RETRY_MS)),
+            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_erasure::DISPOSAL_AWAITS_DESTROY => Ok(Some(SystemClock.unix_millis() + DISPOSAL_RETRY_MS)),
             Err(error) => Err(error),
         }
     }
@@ -842,7 +843,7 @@ pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
 pub(crate) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Option<Millis>> {
     match disposed {
         Ok(()) => Ok(None),
-        Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => {
+        Err(error) if error.code == rtdb_erasure::DISPOSAL_AWAITS_RESOLUTION || error.code == rtdb_erasure::DISPOSAL_AWAITS_DESTROY => {
             Ok(Some(now + DISPOSAL_RETRY_MS))
         }
         Err(error) => Err(error),
@@ -1042,7 +1043,7 @@ impl Storage for NodeStorage {
             let Some(ended) = agent.lost_end(lost).await? else { return Ok(()) };
             match reclamation.release_lost(ended).await {
                 Ok(_) => Ok(()),
-                Err(error) if error.code == rtdb_db::LOSS_SUCCESSOR_UNROOTED => Ok(()),
+                Err(error) if error.code == rtdb_erasure::LOSS_SUCCESSOR_UNROOTED => Ok(()),
                 Err(error) => Err(error),
             }
         })
@@ -1252,7 +1253,7 @@ impl Writer for NodeWriter {
             let reading = self.serving.database().lock().await.write_view().read_suspended(to).await?;
             if let Some(rtdb_db::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
                 let agent = self.agent()?;
-                rtdb_db::raise_if_suspended_segment_late(agent.databases.storage(), self.db_id.0, end, erase_by).await;
+                rtdb_erasure::raise_if_suspended_segment_late(agent.databases.storage(), self.db_id.0, end, erase_by).await;
             }
             Ok(reading)
         })

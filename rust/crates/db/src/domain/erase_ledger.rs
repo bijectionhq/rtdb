@@ -51,13 +51,13 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
 /// the issuer and every descendant its lineage manifests named when the entry was written. An erase by predicate that
 /// removed no row of the issuer names its table with no pages.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Entry {
+pub struct Entry {
     pub(crate) tables: Vec<(TableRef, u32)>,
-    pub(crate) t_e: Timestamp,
-    pub(crate) erase_by: Timestamp,
+    pub t_e: Timestamp,
+    pub erase_by: Timestamp,
     pub(crate) scope: Vec<[u8; 16]>,
     /// For an erase by predicate, the digest of the request's key, which names its sealed predicate.
-    pub(crate) predicate: Option<[u8; 32]>,
+    pub predicate: Option<[u8; 32]>,
     /// The issuer's external source cursor at the erase: an ingest that reads a row below it again drops the row the
     /// erase matched, so a replay resurrects nothing the erase removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,11 +68,11 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-    pub(crate) fn scope(&self) -> Vec<Uuid> {
+    pub fn scope(&self) -> Vec<Uuid> {
         self.scope.iter().copied().map(Uuid::from_bytes).collect()
     }
 
-    pub(crate) fn inflight(&self) -> Result<EraseInflight> {
+    pub fn inflight(&self) -> Result<EraseInflight> {
         EraseInflight::recorded(Duration::from_micros(self.inflight_micros))
     }
 }
@@ -92,7 +92,7 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 
 /// Every prefix `issuer`'s ledger lives under in `domain`: its entries and their pages, its revocation, predicate,
 /// resolution and puncture records.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 6] {
+pub fn prefixes(domain: &str, issuer: Uuid) -> [String; 6] {
     [entries(domain, issuer), revocations(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         predicates(domain, issuer), resolved(domain, issuer), punctured_prefix(domain, issuer)]
 }
@@ -189,7 +189,7 @@ pub(crate) enum AncestorMarks {
 /// Proof that `origin`'s custody revocations through `revocation` are recorded and visible to every reader: made only
 /// from a fresh read of `origin`'s masking mark, or, in a domain without marks, from its revocation records as listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct MaskedThrough {
+pub struct MaskedThrough {
     origin: Uuid,
     revocation: Option<u64>,
 }
@@ -198,13 +198,13 @@ impl MaskedThrough {
     pub(crate) fn origin(&self) -> Uuid { self.origin }
 
     /// Whether a reader that meets a key `origin`'s revocation at `position` destroyed finds the revocation explaining it.
-    pub(crate) fn covers(&self, origin: Uuid, position: u64) -> bool {
+    pub fn covers(&self, origin: Uuid, position: u64) -> bool {
         self.origin == origin && self.revocation.is_some_and(|through| through >= position)
     }
 
     /// `origin`'s revocations as its masking mark names them, read afresh, or as its records list them where `marks` is
     /// `None`.
-    pub(crate) async fn of(marks: Option<&MaskingMarks>, store: &dyn ObjectStore, domain: &str, origin: Uuid) -> Result<Self> {
+    pub async fn of(marks: Option<&MaskingMarks>, store: &dyn ObjectStore, domain: &str, origin: Uuid) -> Result<Self> {
         let revocation = match marks {
             Some(marks) => marks.fresh(origin).await?.revocation,
             None => revocations_listed(store, domain, origin).await?.into_iter().max(),
@@ -216,7 +216,7 @@ impl MaskedThrough {
 /// Passive: the masking marks of one domain's databases, in the directory's registers, each ancestor's held by this
 /// node for at most [`L_KEY`] on its lease clock. Its clones share what they hold, and nobody waits on it.
 #[derive(Clone)]
-pub(crate) struct MaskingMarks {
+pub struct MaskingMarks {
     registers: Registers,
     domain: String,
     clock: Arc<dyn LeaseClock>,
@@ -307,7 +307,7 @@ fn punctured_prefix(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Records that the erase job's swap for `issuer`'s erase at `position` punctured; create-only.
-pub(crate) async fn record_punctured(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<()> {
+pub async fn record_punctured(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<()> {
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}", punctured_prefix(domain, issuer)))?).await
 }
 
@@ -333,7 +333,7 @@ pub(crate) async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, is
     Ok(punctured.difference(&logged).copied().collect())
 }
 
-pub(crate) async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
+pub async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
     match put_unit(sealing, key.clone(), Bytes::new()).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
@@ -341,7 +341,7 @@ pub(crate) async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Resu
 }
 
 /// Seals `bytes` through `sealing` as the unit at `key`; a retry of the same bytes is a completed write.
-pub(crate) async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
+pub async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
     sealing.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await.map(drop)
 }
 
@@ -364,7 +364,7 @@ pub(crate) async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, is
 }
 
 /// The sealed predicate of `issuer`'s erase request `request`, or `None` for a request that named none.
-pub(crate) async fn sealed_predicate(store: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Option<Bytes>> {
+pub async fn sealed_predicate(store: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Option<Bytes>> {
     match store.read_object(&predicate_key(domain, issuer, request)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
@@ -395,7 +395,7 @@ struct Resolution {
 
 /// Records, through `sealing`, what `resolver` resolved `issuer`'s predicate erase at `position` to for `database`;
 /// create-only, so the first resolution recorded under a name is the one every reader applies.
-pub(crate) async fn record_resolution(
+pub async fn record_resolution(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, resolver: Resolver, iids: &BTreeSet<Iid>,
 ) -> Result<()> {
     let cut = match resolver {
@@ -411,7 +411,7 @@ pub(crate) async fn record_resolution(
 }
 
 /// Every resolution recorded for `issuer`'s predicate erase at `position`.
-pub(crate) async fn resolutions(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Resolutions> {
+pub async fn resolutions(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Resolutions> {
     let prefix = format!("{}/{position:016x}", resolved(domain, issuer));
     let mut resolutions = Resolutions::default();
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
@@ -448,7 +448,7 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 }
 
 /// The positions of `issuer`'s entries in `domain`, ascending.
-pub(crate) async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+pub async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
     rtdb_maintenance::storage_requests::record_ledger_list();
     #[cfg(test)]
     counted(&LEDGER_LISTS);
@@ -459,7 +459,7 @@ pub(crate) async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) 
     Ok(listed)
 }
 
-pub(crate) async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
+pub async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
     let bytes = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await?;
     ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
 }
@@ -487,7 +487,7 @@ const RESOLVED_ORDINAL: u64 = u64::MAX;
 /// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names, each with its
 /// erase's ordinal, and, for an erase by predicate, those of every resolution recorded for it, each of which names an
 /// entity the predicate holds.
-pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
+pub async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
     let entry = entry(store, domain, issuer, position).await?;
     let mut tables: BTreeMap<TableRef, BTreeMap<Iid, u64>> = BTreeMap::new();
     for (index, (table, pages)) in entry.tables.iter().enumerate() {
@@ -507,7 +507,7 @@ pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid
 }
 
 /// The one table an erase by predicate names.
-pub(crate) fn predicate_table(entry: &Entry) -> Result<&TableRef> {
+pub fn predicate_table(entry: &Entry) -> Result<&TableRef> {
     match entry.tables.as_slice() {
         [(table, _)] => Ok(table),
         _ => Err(corrupt("An erase by predicate names other than one table")),
@@ -715,7 +715,7 @@ async fn resolve_predicate(
 }
 
 /// The fault of a database that has to resolve a predicate whose key is already destroyed.
-pub(crate) const PREDICATE_SPENT: &str = "rtdb.multi/erase-predicate-spent";
+pub const PREDICATE_SPENT: &str = "rtdb.multi/erase-predicate-spent";
 
 /// The newest custody revocation record of each ancestor of a chain, apart from [`LedgerMark`], which marks erase
 /// entries for the jobs planned against them.

@@ -75,7 +75,7 @@ pub enum SegmentReading {
     /// The record at `position` is not erasure, an incident raised; its segments still drop once a root covers them.
     NonErase { from: u64, end: u64, position: u64 },
     /// The reading failed: the segment stays until a later one succeeds. `erase_by` is the earliest deadline of the
-    /// erases the database holds open, which its drop serves ([`crate::raise_if_suspended_segment_late`]).
+    /// erases the database holds open, which its drop serves.
     Unread { from: u64, end: u64, erase_by: Option<rtdb_types::Timestamp> },
 }
 

@@ -97,13 +97,13 @@ impl LostEnd {
 
 /// Either witness that a database's log ended for good, on which the erase resolutions it owes are recorded.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Ended {
+pub enum Ended {
     Dropped(LogEnded),
     Lost(LostEnd),
 }
 
 impl Ended {
-    pub(crate) fn db(self) -> Uuid {
+    pub fn db(self) -> Uuid {
         match self {
             Self::Dropped(ended) => ended.db(),
             Self::Lost(lost) => lost.db(),

@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/collector.rs"
+        "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
         "the disposal collector pages within the margin or with an unreadable deadline": "let\\s+late\\s+=\\s+match\\s+unreadable_by\\s+\\{\\s*Some\\(unreadable_by\\)\\s+=>\\s+super::erasure::within_margin\\(\\&self\\.storage,\\s*unreadable_by\\)\\.await,\\s*None\\s+=>\\s+true,\\s*\\};\\s*if\\s+late\\s+\\{\\s*super::erasure::ErasureIncident::DropUnreadableLate\\s+\\{\\s*database,\\s*unreadable_by\\s*\\}\\.raise\\(\\);\\s*\\}\\s*late"
@@ -65,10 +65,10 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erasure.rs"
+        "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the paging margin uses the widened upper bound and pages without a witness": "let\\s+margin\\s+=\\s+i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+match\\s+storage\\.collection_witnesses\\.as_ref\\(\\)\\.or\\(storage\\.time_witnesses\\.as_ref\\(\\)\\)\\s+\\{\\s+Some\\(witnesses\\)\\s+=>\\s+witnesses\\.bounded_time\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\s+>=\\s+paging_from\\),\\s+None\\s+=>\\s+true,\\s+\\}"
+        "the paging margin uses the widened upper bound and pages without a witness": "let\\s+margin\\s+=\\s+i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+match\\s+storage\\.collection_clock\\(\\)\\s+\\{\\s+Some\\(witnesses\\)\\s+=>\\s+witnesses\\.bounded_time\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\s+>=\\s+paging_from\\),\\s+None\\s+=>\\s+true,\\s+\\}"
       }
     }
   ]

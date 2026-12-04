@@ -18,28 +18,28 @@ use super::versioned::{Versioned, framed, unframed};
 const REGISTRY_FORMAT: u8 = 1;
 
 /// A registered root: the position it covers and its top digest.
-pub(crate) type RegisteredRoot = (u64, [u8; 32]);
+pub type RegisteredRoot = (u64, [u8; 32]);
 
 /// A root of this database id that the fork child `child` starts from, registered by the parent's writer while its fold
 /// pins it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct RegisteredPin {
-    pub(crate) child: Uuid,
-    pub(crate) root: RegisteredRoot,
+pub struct RegisteredPin {
+    pub child: Uuid,
+    pub root: RegisteredRoot,
 }
 
 /// One database id's registry: the writer epoch that wrote it, its registered roots and the roots its fork children pin.
 /// `pending` names the registered root, if any, whose `RootPublish` was not yet appended when it was registered; every
 /// other root in `live` is published.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Registry {
-    pub(crate) epoch: u64,
-    pub(crate) live: Vec<RegisteredRoot>,
-    pub(crate) pins: Vec<RegisteredPin>,
+pub struct Registry {
+    pub epoch: u64,
+    pub live: Vec<RegisteredRoot>,
+    pub pins: Vec<RegisteredPin>,
     pub(crate) pending: Vec<(u64, [u8; 32])>,
 }
 
-pub(crate) fn registry(db_id: Uuid) -> Versioned {
+pub fn registry(db_id: Uuid) -> Versioned {
     Versioned::new(Register::Roots, db_id.simple().to_string())
 }
 
@@ -73,24 +73,24 @@ pub(crate) async fn register_roots(
 
 impl Registry {
     /// The roots collection walks: every registered and pinned one.
-    pub(crate) fn walked(&self) -> impl Iterator<Item = &RegisteredRoot> {
+    pub fn walked(&self) -> impl Iterator<Item = &RegisteredRoot> {
         self.live.iter().chain(self.pins.iter().map(|pin| &pin.root))
     }
 
     /// The registered roots whose `RootPublish` was appended before they were registered.
-    pub(crate) fn root_published(&self) -> impl Iterator<Item = (u64, [u8; 32])> + '_ {
+    pub fn root_published(&self) -> impl Iterator<Item = (u64, [u8; 32])> + '_ {
         self.live.iter().copied().filter(|root| !self.pending.contains(root))
     }
 }
 
 /// The writer epoch `db_id`'s registry was last written under, zero for one with no registry.
-pub(crate) async fn registered_epoch(store: &dyn ObjectStore, db_id: Uuid) -> Result<u64> {
+pub async fn registered_epoch(store: &dyn ObjectStore, db_id: Uuid) -> Result<u64> {
     Ok(read_registry(store, db_id).await?.map_or(0, |registry| registry.epoch))
 }
 
 /// Every root `db_id`'s registry names, registered or pinned, and every root its open fork edges pin for a child not
 /// yet born; read only.
-pub(crate) async fn named_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<Vec<ObjectRef>> {
+pub async fn named_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<Vec<ObjectRef>> {
     let mut named: BTreeSet<(u64, [u8; 32])> = super::lineage::lineage(store, db_id).await?.edges.values()
         .flat_map(|edge| edge.pinned().copied()).collect();
     if let Some(registry) = read_registry(store, db_id).await? {
@@ -100,19 +100,19 @@ pub(crate) async fn named_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<
 }
 
 /// `db_id`'s registry, if it has one.
-pub(crate) async fn read_registry(store: &dyn ObjectStore, db_id: Uuid) -> Result<Option<Registry>> {
+pub async fn read_registry(store: &dyn ObjectStore, db_id: Uuid) -> Result<Option<Registry>> {
     registry(db_id).read(store).await?.bytes.map(|bytes| decode_registry(&bytes)).transpose()
 }
 
 
 /// Whether `db_id`'s root through `through` with top digest `digest` is registered.
-pub(crate) async fn registered_root(store: &dyn ObjectStore, db_id: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
+pub async fn registered_root(store: &dyn ObjectStore, db_id: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
     let Some(bytes) = registry(db_id).read(store).await?.bytes else { return Ok(false) };
     Ok(decode_registry(&bytes)?.live.contains(&(through, digest)))
 }
 
 /// Deregisters every root of the disposed `db_id` but the pins in `kept`.
-pub(crate) async fn deregister_roots(store: &dyn ObjectStore, db_id: Uuid, kept: &[RegisteredPin]) -> Result<()> {
+pub async fn deregister_roots(store: &dyn ObjectStore, db_id: Uuid, kept: &[RegisteredPin]) -> Result<()> {
     let registry = registry(db_id);
     loop {
         let observed = registry.read(store).await?;
@@ -129,7 +129,7 @@ pub(crate) async fn deregister_roots(store: &dyn ObjectStore, db_id: Uuid, kept:
 }
 
 /// Whether `db_id` has registered at least one root of its own.
-pub(crate) async fn has_registered_root(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
+pub async fn has_registered_root(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
     let Some(bytes) = registry(db_id).read(store).await?.bytes else { return Ok(false) };
     Ok(!decode_registry(&bytes)?.live.is_empty())
 }
@@ -208,7 +208,7 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
     Ok(((u64::from_be_bytes(*through), *digest), tail))
 }
 
-pub(crate) fn root_ref(db_id: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
+pub fn root_ref(db_id: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
     ObjectRef { name: root_name(crate::head::database_id(db_id), Pos(through)), digest }
 }
 

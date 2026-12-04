@@ -16,23 +16,23 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erasure/plan.rs"
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+for\\s+root\\s+in\\s+domain::named_roots\\(self\\.storage\\.store\\.as_ref\\(\\),\\s+member\\.database\\)\\.await\\?\\s+\\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}",
-        "root resolution uses retained catalogs and the entry admission time": "for\\s+catalog\\s+in\\s+self\\.retained_catalogs\\(member\\)\\.await\\?\\s+\\{\\s+let\\s+Some\\(slug\\)\\s+=\\s+catalog\\.table_catalog\\(\\)\\.entry\\(table\\)\\.map\\(\\|entry\\|\\s+entry\\.slug\\.clone\\(\\)\\)\\s+else\\s+\\{\\s+continue\\s+\\};\\s+for\\s+descriptor\\s+in\\s+catalog\\.tries\\(table\\)\\.await\\?\\.descriptors\\(\\)\\s+\\{\\s+if\\s+descriptor\\.data\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+trie\\s+=\\s+CatalogTrie::published\\(descriptor\\)\\?;\\s+match\\s+rtdb_index::page_reader::predicate_iids_of\\(\\&buffers,\\s+\\&self\\.storage\\.options\\.memory,\\s+\\&cancellation,\\s+\\&slug,\\s+\\&trie,\\s+predicate,\\s+t_e\\)\\.await\\s+\\{\\s+Ok\\(found\\)\\s+=>\\s+iids\\.extend\\(found\\),",
+        "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+for\\s+root\\s+in\\s+domain::named_roots\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+member\\.database\\)\\.await\\?\\s+\\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}",
+        "root resolution uses retained catalogs and the entry admission time": "for\\s+catalog\\s+in\\s+self\\.retained_catalogs\\(member\\)\\.await\\?\\s+\\{\\s+let\\s+Some\\(slug\\)\\s+=\\s+catalog\\.table_catalog\\(\\)\\.entry\\(table\\)\\.map\\(\\|entry\\|\\s+entry\\.slug\\.clone\\(\\)\\)\\s+else\\s+\\{\\s+continue\\s+\\};\\s+for\\s+descriptor\\s+in\\s+catalog\\.tries\\(table\\)\\.await\\?\\.descriptors\\(\\)\\s+\\{\\s+if\\s+descriptor\\.data\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+trie\\s+=\\s+CatalogTrie::published\\(descriptor\\)\\?;\\s+match\\s+rtdb_index::page_reader::predicate_iids_of\\(\\&buffers,\\s+\\&self\\.storage\\.options\\(\\)\\.memory,\\s+\\&cancellation,\\s+\\&slug,\\s+\\&trie,\\s+predicate,\\s+t_e\\)\\.await\\s+\\{\\s+Ok\\(found\\)\\s+=>\\s+iids\\.extend\\(found\\),",
         "job records the scanned root cut and the matched IIDs": "let\\s+iids\\s+=\\s+self\\.predicate_iids\\(member,\\s+table,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?;\\s+let\\s+resolver\\s+=\\s+Resolver::Root\\s+\\{\\s+through:\\s+member\\.through,\\s+cut\\s+\\};\\s+erase_ledger::record_resolution\\(sealing,\\s+domain,\\s+issuer,\\s+position,\\s+member\\.database,\\s+resolver,\\s+\\&iids\\)\\.await\\?;",
-        "key spend checks the entire scope before revoking the predicate key": "let\\s+covered:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\s+\\.filter\\(\\|member\\|\\s+recorded\\.get\\(\\&member\\.database\\)\\.is_some_and\\(\\|through\\|\\s+\\*through\\s+>=\\s+member\\.through\\)\\)\\s+\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+rooted:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+resolutions\\s+=\\s+erase_ledger::resolutions\\(self\\.storage\\.store\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?;\\s+let\\s+scope\\s+=\\s+entry\\.scope\\(\\);\\s+let\\s+erase\\s+=\\s+PredicateErase\\s+\\{\\s+issuer,\\s+t_e:\\s+entry\\.t_e,\\s+scope:\\s+\\&scope,\\s+resolutions:\\s+\\&resolutions\\s+\\};\\s+if\\s+!erase\\.key_spent\\(\\&rooted,\\s+\\&covered\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.predicate_vault\\(issuer\\)\\.revoke\\(key_id\\(issuer,\\s+request\\)\\)\\.await",
+        "key spend checks the entire scope before revoking the predicate key": "let\\s+covered:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\s+\\.filter\\(\\|member\\|\\s+recorded\\.get\\(\\&member\\.database\\)\\.is_some_and\\(\\|through\\|\\s+\\*through\\s+>=\\s+member\\.through\\)\\)\\s+\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+rooted:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+resolutions\\s+=\\s+erase_ledger::resolutions\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?;\\s+let\\s+scope\\s+=\\s+entry\\.scope\\(\\);\\s+let\\s+erase\\s+=\\s+PredicateErase\\s+\\{\\s+issuer,\\s+t_e:\\s+entry\\.t_e,\\s+scope:\\s+\\&scope,\\s+resolutions:\\s+\\&resolutions\\s+\\};\\s+if\\s+!erase\\.key_spent\\(\\&rooted,\\s+\\&covered\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.predicate_vault\\(issuer\\)\\.revoke\\(key_id\\(issuer,\\s+request\\)\\)\\.await",
         "deferred resolution near the deadline raises the incident before refusing": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.resolve_ended\\(issuer,\\s+position,\\s+\\&entry,\\s+request,\\s+database\\)\\.await\\s+\\{\\s+if\\s+within_margin\\(self\\.storage,\\s+entry\\.erase_by\\)\\.await\\s+\\{\\s+ErasureIncident::DisposalUnresolved\\s+\\{\\s+database,\\s+issuer,\\s+position,\\s+erase_by:\\s+entry\\.erase_by\\s+\\}\\.raise\\(\\);\\s+\\}\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+DISPOSAL_AWAITS_RESOLUTION,",
-        "disposal publishes a writer resolution even for an empty root inventory": "let\\s+iids\\s+=\\s+match\\s+members\\.iter\\(\\)\\.find\\(\\|member\\|\\s+member\\.database\\s+==\\s+database\\)\\s+\\{\\s+Some\\(member\\)\\s+=>\\s+self\\.predicate_iids\\(member,\\s+erase_ledger::predicate_table\\(entry\\)\\?,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?,\\s+None\\s+=>\\s+BTreeSet::new\\(\\),\\s+\\};\\s+let\\s+domain\\s+=\\s+self\\.storage\\.domain\\.as_str\\(\\);\\s+erase_ledger::record_resolution\\(sealing\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position,\\s+database,\\s+Resolver::Writer,\\s+\\&iids\\)\\.await\\?;\\s+marks\\.publish\\(\\)\\.await\\?;"
+        "disposal publishes a writer resolution even for an empty root inventory": "let\\s+iids\\s+=\\s+match\\s+members\\.iter\\(\\)\\.find\\(\\|member\\|\\s+member\\.database\\s+==\\s+database\\)\\s+\\{\\s+Some\\(member\\)\\s+=>\\s+self\\.predicate_iids\\(member,\\s+erase_ledger::predicate_table\\(entry\\)\\?,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?,\\s+None\\s+=>\\s+BTreeSet::new\\(\\),\\s+\\};\\s+let\\s+domain\\s+=\\s+self\\.storage\\.domain_name\\(\\);\\s+erase_ledger::record_resolution\\(sealing\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position,\\s+database,\\s+Resolver::Writer,\\s+\\&iids\\)\\.await\\?;\\s+marks\\.publish\\(\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/collector.rs"
+        "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "disposal resolves predicates before the tombstone": "super::collection::Disposal::Undisposed\\s+=>\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s+reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s+super::tombstone\\(db_id\\)\\?\\.write\\(store,\\s+bytes::Bytes::new\\(\\)\\)\\.await\\?;"
+        "disposal resolves predicates before the tombstone": "super::collection::Disposal::Undisposed\\s+=>\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s+reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s+crate::erasure_writer::domain::tombstone\\(db_id\\)\\?\\.write\\(store,\\s+bytes::Bytes::new\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/adapter_erase.rs"
+        "rust/crates/erasure/src/passes/adapter_erase.rs"
       ],
       "require": {
         "an empty predicate skips the transaction only without a child": "if\\s+scope_only\\s+\\&\\&\\s+!self\\.has_fork_child\\(\\)\\.await\\?\\s+\\{",
@@ -188,10 +188,10 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erasure.rs"
+        "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+match\\s+storage\\.collection_witnesses\\.as_ref\\(\\)\\.or\\(storage\\.time_witnesses\\.as_ref\\(\\)\\)\\s+\\{\\s+Some\\(witnesses\\)\\s+=>\\s+witnesses\\.bounded_time\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\s+>=\\s+paging_from\\),\\s+None\\s+=>\\s+true,\\s+\\}"
+        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+match\\s+storage\\.collection_clock\\(\\)\\s+\\{\\s+Some\\(witnesses\\)\\s+=>\\s+witnesses\\.bounded_time\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\s+>=\\s+paging_from\\),\\s+None\\s+=>\\s+true,\\s+\\}"
       }
     },
     {

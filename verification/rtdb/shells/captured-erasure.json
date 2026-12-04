@@ -49,7 +49,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erasure/patch.rs"
+        "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
         "the erase pass slots a version only through its subject's erase ordinal": "let\\s+hides\\s+=\\s+\\|iid:\\s+rtdb_types::Iid,\\s+system_from:\\s+Timestamp,\\s+ordinal:\\s+u64\\|\\s+\\{\\s+iids\\.get\\(\\&iid\\)\\.is_some_and\\(\\|erased\\|\\s+\\(system_from,\\s+ordinal\\)\\s+<=\\s+\\(t_e,\\s+\\*erased\\)\\)\\s+\\};"

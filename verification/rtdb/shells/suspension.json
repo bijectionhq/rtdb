@@ -143,7 +143,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erasure.rs"
+        "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
         "the unread segment incident checks the keeper deadline margin": "if\\s+!within_margin\\(storage,\\s+erase_by\\)\\.await\\s+\\{\\s+return\\s+false;\\s+\\}\\s+ErasureIncident::SuspendedSegmentUnread\\s+\\{\\s+database,\\s+end,\\s+erase_by\\s+\\}\\.raise\\(\\);"

@@ -19,9 +19,9 @@ const FORMAT: u8 = 1;
 
 /// One publication's objects and the position its record takes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Unrooted {
-    pub(crate) at: u64,
-    pub(crate) objects: Vec<String>,
+pub struct Unrooted {
+    pub at: u64,
+    pub objects: Vec<String>,
 }
 
 fn manifest(database: Uuid) -> Versioned {
@@ -29,7 +29,7 @@ fn manifest(database: Uuid) -> Versioned {
 }
 
 /// The object prefix `database`'s unrooted publications live under, which its disposal sweeps.
-pub(crate) fn manifest_prefix(database: Uuid) -> String {
+pub fn manifest_prefix(database: Uuid) -> String {
     format!("{}/{}", Register::Unrooted.root(), database.simple())
 }
 
@@ -64,7 +64,7 @@ pub(crate) async fn record(store: &dyn ObjectStore, database: Uuid, at: u64, obj
 }
 
 /// Drops every entry a root of `database` through `through` reaches.
-pub(crate) async fn settle(store: &dyn ObjectStore, database: Uuid, through: u64) -> Result<()> {
+pub async fn settle(store: &dyn ObjectStore, database: Uuid, through: u64) -> Result<()> {
     edit(store, database, |entries| {
         let before = entries.len();
         entries.retain(|entry| entry.at > through);
@@ -73,7 +73,7 @@ pub(crate) async fn settle(store: &dyn ObjectStore, database: Uuid, through: u64
 }
 
 /// `database`'s unrooted publications.
-pub(crate) async fn entries(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Unrooted>> {
+pub async fn entries(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Unrooted>> {
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 

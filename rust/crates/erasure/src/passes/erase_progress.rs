@@ -12,7 +12,7 @@ use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::erase_ledger;
+use crate::erasure_writer::domain::erase_ledger;
 
 /// Every prefix `issuer`'s ledger and the progress recorded beside it live under in `domain`, which its disposal sweeps
 /// once no descendant reads it.
@@ -57,7 +57,7 @@ fn selectors(domain: &str, issuer: Uuid) -> String {
 /// key, named by the key's digest so that no name holds the key, and holding the selector's digest.
 fn selector_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", selectors(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", selectors(domain, issuer), crate::erasure_writer::domain::tags::hex(&Sha256::digest(key))))?)
 }
 
 /// Claims `key` for the erase request whose selector digest is `digest`, create-only: of two requests racing under
@@ -76,7 +76,7 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
 /// Where `issuer` records what the erase request under `key` resolved to, beside its selector claim.
 pub(crate) fn selection_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", selections(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", selections(domain, issuer), crate::erasure_writer::domain::tags::hex(&Sha256::digest(key))))?)
 }
 
 fn selections(domain: &str, issuer: Uuid) -> String {
@@ -107,7 +107,7 @@ fn attempts(domain: &str, issuer: Uuid) -> String {
 
 fn attempt_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", attempts(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", attempts(domain, issuer), crate::erasure_writer::domain::tags::hex(&Sha256::digest(key))))?)
 }
 
 /// Records, through `sealing` and before the erase request under `key` transacts, the head position `from` it commits
@@ -136,7 +136,7 @@ fn frames(domain: &str, issuer: Uuid) -> String {
 /// Where `issuer` records the frame digest of the cut the erase request under `key` answered, beside its selection.
 fn frame_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", frames(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", frames(domain, issuer), crate::erasure_writer::domain::tags::hex(&Sha256::digest(key))))?)
 }
 
 /// Records `frame`, the digest of the frame at the cut the erase request under `key` answered (empty at position zero),
@@ -163,7 +163,7 @@ fn seals(domain: &str, issuer: Uuid) -> String {
 
 fn seal_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{}", seals(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{}", seals(domain, issuer), crate::erasure_writer::domain::tags::hex(&Sha256::digest(key))))?)
 }
 
 /// Records `seal`, the writer's exact seal of the batch ending at the cut the erase request under `key` answered, with
@@ -223,7 +223,7 @@ fn audited_prefix(domain: &str, issuer: Uuid, position: u64) -> String {
 /// The name an audited object is recorded under: its key's digest, so that no record name holds an object key.
 pub(crate) fn audited_name(object: &ObjectKey) -> String {
     use sha2::{Digest as _, Sha256};
-    super::tags::hex(&Sha256::digest(object.as_str().as_bytes()))
+    crate::erasure_writer::domain::tags::hex(&Sha256::digest(object.as_str().as_bytes()))
 }
 
 /// Every object the audit of `issuer`'s erase at `position` has read clean, by [`audited_name`].

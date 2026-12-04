@@ -38,12 +38,12 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
 
 #[tokio::test]
 async fn an_erase_while_suspended_is_admitted_sealed_and_moves_the_head_past_the_fence() {
-    use crate::EraseReach::IssuerAndDescendants;
+    use crate::erasure_test::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
-    let erased = crate::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let erased = crate::erasure_test::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     assert!(erased.basis.position() > fence, "the erase committed above the fence");
-    assert!(matches!(erased.seal, crate::EraseSeal::Exact(_)), "{:?}", erased.seal);
+    assert!(matches!(erased.seal, crate::erasure_test::adapter_erase::EraseSeal::Exact(_)), "{:?}", erased.seal);
     assert_eq!(visible_adapter_rows(&writer).await, 0, "the erased key no longer reads");
     assert!(writer.write_view().erasures_only_since(fence).await.unwrap().is_some(), "every record since the fence is the erase's");
 }
@@ -88,13 +88,13 @@ async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_inc
 
 #[tokio::test]
 async fn an_erase_owed_while_suspended_completes_with_its_pass_audit_and_seal_before_its_deadline() {
-    use crate::EraseReach::IssuerAndDescendants;
-    use crate::domain::erasure::audit::EraseAudit;
+    use crate::erasure_test::adapter_erase::EraseReach::IssuerAndDescendants;
+    use crate::erasure_test::erasure::audit::EraseAudit;
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
     writer.forks().retained_root(None).await.unwrap();
-    let erased = crate::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
-    assert!(matches!(erased.seal, crate::EraseSeal::Exact(_)), "{:?}", erased.seal);
+    let erased = crate::erasure_test::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    assert!(matches!(erased.seal, crate::erasure_test::adapter_erase::EraseSeal::Exact(_)), "{:?}", erased.seal);
     assert!(erased.basis.position() > fence);
     writer.forks().retained_root(None).await.unwrap();
     writer.erasure_work().reclaim_keys().await.unwrap();
@@ -113,7 +113,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
     assert!(writer.drop_limit().0 < fence, "nothing past the floor is released before it is read");
-    let erased = crate::erase_rows(&mut writer, adapter_erase(9, crate::EraseReach::IssuerAndDescendants)).await.unwrap();
+    let erased = crate::erasure_test::adapter_erase::erase_rows(&mut writer, adapter_erase(9, crate::erasure_test::adapter_erase::EraseReach::IssuerAndDescendants)).await.unwrap();
     let Some(SegmentReading::Erasure { end, .. }) = writer.write_view().read_suspended(ReadTo::Head).await.unwrap() else {
         panic!("an erase and its maintenance are erasure")
     };

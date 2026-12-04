@@ -52,7 +52,7 @@ pub(crate) async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent:
 
 /// Removes the disposed `database`'s birth record, once no descendant walks through it. A missing record is a completed
 /// retry.
-pub(crate) async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
+pub async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
     super::versioned::delete_missing_ok(store, &record_key(database)?).await
 }
 
@@ -100,7 +100,7 @@ impl KeyHomeLineageSecrets {
 impl KeyHomeLineageSecrets {
     /// Destroys the lineage key of the fork family `founder` founded, once its last member is disposed and every birth
     /// record of the family is gone: every keyring and keyed iid of the family becomes underivable.
-    pub(crate) async fn destroy(&self, founder: Uuid) -> Result<()> {
+    pub async fn destroy(&self, founder: Uuid) -> Result<()> {
         self.0.founders.lock().expect("no founder lookup panics").retain(|_, known| *known != founder);
         self.0.keys.delete(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
@@ -108,7 +108,7 @@ impl KeyHomeLineageSecrets {
     /// Destroys the key `owed` names, for every member of its family, once `masked` shows its origin's masking mark
     /// names the revocation that owes it; refuses before that, since a reader meeting the missing key would find nothing
     /// explaining it. Repeatable.
-    pub(crate) async fn destroy_custody(&self, owed: &super::custody_due::Owed, masked: &super::erase_ledger::MaskedThrough) -> Result<()> {
+    pub async fn destroy_custody(&self, owed: &super::custody_due::Owed, masked: &super::erase_ledger::MaskedThrough) -> Result<()> {
         let destroy = owed.destroy;
         if !masked.covers(destroy.origin, owed.revocation) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/custody-destroy-unmasked", format!(
@@ -129,7 +129,7 @@ impl KeyHomeLineageSecrets {
 impl KeyHomeLineageSecrets {
     /// `database`'s custody group keys, held in the key home under its fork family's lineage, so every fork of the
     /// family reads the groups it inherits through the one key.
-    pub(crate) fn custody_keys(&self, database: Uuid) -> Arc<dyn rtdb_crypt::CustodyKeys> {
+    pub fn custody_keys(&self, database: Uuid) -> Arc<dyn rtdb_crypt::CustodyKeys> {
         Arc::new(FamilyCustody { families: Arc::clone(&self.0), database })
     }
 }

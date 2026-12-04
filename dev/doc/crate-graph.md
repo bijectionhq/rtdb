@@ -119,7 +119,7 @@ This is the whole-crate mapping that `ideal.py` measures; §7 refines it to modu
 | keys | 3,759 | `crypt.0` |
 | fold | 242,767 | `fold.0`, `trie.0`, `format.1`, `index.2`, `plan.2`, `xtql.3`, `expr.4`, `sql.4`, `query.5`, `search.6`, `spatial.6`, `vector.6` |
 | writer | 71,029 | `maintenance.0`, `tx.1`, `replication.2`, `db.3` |
-| erasure | 4,661 | `reclaim.0` |
+| erasure | 4,661 | `reclaim.0` (measured), `erasure.1` (landed) |
 | cell | 8,386 | `multi.0` |
 | edge | 0 | (lived inside `rtdb-multi` when measured; now `rtdb-edge`) |
 | serve | 62,460 | `adapter.0`, `auth.0`, `pg-codec.0`, `pg-source.0`, `node.1`, `flight-sql.2`, `pgwire.2` |
@@ -464,7 +464,7 @@ Module-level targets for every crate that must split; a crate not listed moves w
 | keys | `crypt` (less `key_table`, `framed_key`, `receiver_clock` → dead), `storage::sealing` (less `LocalErasureCustody`, still named by `ObjectStore`), `store::{keys, token_keys}`, `format::{page_layout, envelope::seal_header}` (fix 10) |
 | fold | `fold` (less `cover` → dead), `trie`, `format` (less the store and keys parts), `index` (less `footprint`, `lineage_erasures`), `plan`, `expr`, `sql`, `xtql`, `query`, `search`, `vector`, `spatial`, `ordered-index` (landed), `types::{owned_world, owned_schema, owned_changes, fixed_range}`, `index::{cow_pages, input}` (landed, fix 12), `query::read_set` (fix 11) |
 | writer | `tx`, `replication`, `maintenance` (less the artefact contract and `erase_mask`), `db` (less the erasure and test modules below: `MultiDatabase`, `DomainStorage`, `replay`, `acknowledged`, `head`, `log_entry`, and every `domain` and `multi` module, `multi::reclaim` included), `types::{placed_attempt, assertion}` |
-| erasure | `reclaim`, `storage::{reclaim, allocation}` (`reclaim::names` included, fix 10), `db::domain::{erasure, erase_progress, collection, collector}` (with `Reclamation`, `ByReachability` and `Collector`), `db::multi::adapter_erase`, `index::{footprint, lineage_erasures}`, `maintenance::erase_mask`, `tx::resolver::footprint_grant*` |
+| erasure | `reclaim`, `storage::{reclaim, allocation}` (`reclaim::names` included, fix 10), `rtdb-erasure` (landed from `db::domain::{erasure, erase_progress, collection, collector}` and `db::multi::adapter_erase`), `index::{footprint, lineage_erasures}`, `maintenance::erase_mask`, `tx::resolver::footprint_grant*` |
 | cell | `rtdb-cell` (landed: the lifecycle, `admin`, `databases`, `peer`, `zone_peers`, `format_gate`), `directory`'s route, name, member and due records, `due` (landed: the timers a parked database owes, from the writer's `Owing`), `identity-issuer` (as the cell's issuance function) |
 | edge | `rtdb-edge` (landed: `front`, `ingress`, `relay`) |
 | serve | `node` (less backend wiring), `auth`, `pgwire`, `flight-sql` (less `dst`), `pg-codec` (with the three startup constants, landed), `adapter`, `pg-source`, `kafka-connect` and its native Kafka client stack |
@@ -475,9 +475,6 @@ Open questions this mapping leaves for Phase 3:
 - Whether `rtdb-db` stays one crate (one database's writer, Multi-only today) or dissolves into the writer, log and erasure crates above; and whether the standalone path through `replication` and the Multi path through `db::multi::pipeline` are one writer or two.
 - Whether fork and restore are writer acts on one history (as mapped) or cell lifecycle.
 - Fixes 10 to 12, which decide whether `store` can be a leaf and whether admission is pure.
-- What moving the erasure modules into `rtdb-erasure` still needs, since the writer no longer depends on them and `adapter_erase` runs over the writer's public port (`EraseSite`, `erase_publication`, `committed_since`):
-  The erasure passes read `DomainStorage`'s private fields (`store`, `units`, `domain`, `options`, `families`, the witnesses, `masking_marks`) and some twenty `pub(crate)` writer items (`tags`, `lineage`, `disposed`, `unrooted`, `custody_due`, `root_registry`, `retirements`, `multi::roots`, `page_cache`, `head::database_id`), each of which has to become a public accessor first.
-  The Multi erasure tests share the in-memory `db::test_support::Cell` fixture through `test-util`.
 - Verification and bindings reference crate paths (`db` 554, `tx` 416, `index` 403, `multi` 364, `replication` 233); every move has to update them, and 166 references already name directories that no longer exist.
 
 ---
@@ -544,7 +541,8 @@ Today's crate graph, rebuilt from references, has no cycle.
   The writer asks for collection, erase jobs, custody key destroys and the successors its heads and job roots follow through `Collection`, a trait the writer's `DomainStorage` holds and the erasure band's `domain::collection::ByReachability` implements through `Reclamation`, `domain::collector::Collector` and the lineage successor reader.
   `multi::reclaim` is the writer's: it finishes what the writer committed (a pending erase's ledger entry and receipt, the destroys its custody revocations owe), its callers are the writer's commit, pipeline and timed paths, and it asks the erasure band for the destroys through `Collection`.
   The predicate read bound (`PREDICATE_READ_BYTES`) is `multi::erase_predicate`'s, which resolves an ancestor's predicate at the writer's head, and the adapter erase reads it from below.
-  The `test-util` feature exposes the memory-backed `LogCell` and the Multi test suite's `Cell` fixture through `db::test_support`.
+  The erasure crate reads the writer through the writer's erasure and storage ports.
+  Writer unit tests mount the erasure source under `cfg(test)`, so their white-box assertions and collection passes use the same writer types.
 - Dissolving it into the existing band crates (`logkeeper`, `replication`, `reclaim`, `multi`, `simulation`) closes a 31-crate cycle, because those crates already sit below what `rtdb-db` depends on.
 
 ### 9.3 Stale references

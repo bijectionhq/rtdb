@@ -29,17 +29,14 @@ DEPTH2 = {'rtdb-db': ('multi', 'domain')}
 SCENARIOS = {
     'dissolve rtdb-db into new band crates (crate-graph.md §7)': dict(moves={
         # The writer takes the `multi` and `domain` parents and every module not named below.
-        'w-writer': ['rtdb-db::multi', 'rtdb-db::domain', 'rtdb-db::replay', 'rtdb-db::acknowledged', 'rtdb-db::head',
-                     'rtdb-db::log_entry'],
-        'w-erasure': ['rtdb-db::domain::erasure', 'rtdb-db::domain::erase_progress', 'rtdb-db::domain::collection',
-                      'rtdb-db::domain::collector',
-                      'rtdb-db::multi::adapter_erase'],
+        'w-writer': ['rtdb-db'],
+        'rtdb-erasure': ['rtdb-erasure'],
         'w-test': ['rtdb-db::multi::test_support'],
     }, cut=[]),
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.
 SCENARIOS['dissolve rtdb-db into the existing band crates (crate-graph.md §7)'] = dict(moves={
-    {'w-writer': 'rtdb-tx', 'w-erasure': 'rtdb-reclaim',
+    {'w-writer': 'rtdb-tx', 'rtdb-erasure': 'rtdb-reclaim',
      'w-test': 'rtdb-simulation'}[k]: v
     for k, v in SCENARIOS['dissolve rtdb-db into new band crates (crate-graph.md §7)']['moves'].items()}, cut=[])
 

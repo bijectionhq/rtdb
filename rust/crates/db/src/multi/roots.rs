@@ -415,7 +415,7 @@ fn roots_prefix(db: Uuid) -> String {
 }
 
 /// The prefix every root object of `db` is named under.
-pub(crate) fn roots_prefix_key(db: Uuid) -> Result<ObjectKey> {
+pub fn roots_prefix_key(db: Uuid) -> Result<ObjectKey> {
     Ok(ObjectKey::new(roots_prefix(db))?)
 }
 
@@ -605,7 +605,7 @@ pub(crate) async fn root_images(store: &dyn ObjectStore, db: Uuid) -> Result<Vec
 }
 
 /// Every root object of `db`, oldest first, decoded.
-pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
+pub async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
     root_images(store, db).await?.into_iter().map(|(key, image)| Ok((key, image.decode()?))).collect()
 }
 
@@ -620,7 +620,7 @@ pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Ve
 ///   root at or below it, from which a restore to the floor reads. Below the oldest root the registry records, a root
 ///   object counts as published once its tag is gone, which happens only once its root has landed.
 ///   A `ForkRoot` stands at or below every floor.
-pub(crate) fn retired(
+pub fn retired(
     objects: &[(ObjectKey, ColdRoot)], root_published: &BTreeSet<(u64, Digest)>, protected: &BTreeSet<(u64, Digest)>,
     tagged: &BTreeSet<ObjectKey>, floor: Timestamp,
 ) -> Vec<ObjectKey> {

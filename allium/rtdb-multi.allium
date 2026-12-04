@@ -1436,7 +1436,7 @@ rule DroppedDatabaseIsPagedBeforeItsDeadline {
     -- The first recorded drop is the earliest and stands; the `named/` hint carries none.
     -- Every pass a `dispose` timer runs that leaves the database's disposal unfinished, whether deferred on a resolution or a destroy, kept by a live reader, or failed, judges that deadline: within `DEADLINE_MARGIN` of it by the upper bound of a fresh keeper witness, with no witness to judge, or with the register unreadable, it raises `rtdb_erasure_drop_unreadable_late_total` and pages.
     -- The timer fires in the database's pool whether or not the database is ever woken, and the judgement wakes nothing and changes nothing the pass does.
-    -- See: cell/src/lifecycle/drop.rs (record_drop), directory/src/registers/dropped.rs, multi/src/agent.rs (dispose_until), db/src/domain/collector.rs (page_unfinished_drop)
+    -- See: cell/src/lifecycle/drop.rs (record_drop), directory/src/registers/dropped.rs, multi/src/agent.rs (dispose_until), erasure/src/passes/collector.rs (page_unfinished_drop)
     when: DisposalPassLeftUnfinished(database)
 
     requires: DropDeadlineRecorded(database)

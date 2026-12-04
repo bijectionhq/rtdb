@@ -49,7 +49,7 @@ pub type ForkEdges = BTreeMap<String, ForkEdge>;
 
 /// How a database was born of its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Birth {
+pub enum Birth {
     /// A fork of the parent's publication at position `at`, read as of `as_of` when its cut was a time.
     Fork { at: u64, as_of: Option<i64> },
     /// The parent's declared-loss successor.
@@ -59,25 +59,25 @@ pub(crate) enum Birth {
 /// The database one was born of, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Parent {
-    pub(crate) database: Uuid,
-    pub(crate) birth: Birth,
+pub struct Parent {
+    pub database: Uuid,
+    pub birth: Birth,
 }
 
 /// One database's manifest.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Lineage {
+pub struct Lineage {
     /// The database this one was forked from, and how.
-    pub(crate) born_of: Option<Parent>,
+    pub born_of: Option<Parent>,
     /// Every fork child born of this database, until its disposal has finished.
-    pub(crate) children: BTreeSet<Uuid>,
-    pub(crate) edges: ForkEdges,
+    pub children: BTreeSet<Uuid>,
+    pub edges: ForkEdges,
 }
 
 impl Lineage {
     /// The database this one was forked from.
-    pub(crate) fn parent(&self) -> Option<Uuid> { self.born_of.map(|parent| parent.database) }
+    pub fn parent(&self) -> Option<Uuid> { self.born_of.map(|parent| parent.database) }
 }
 
 fn manifest(database: Uuid) -> Versioned {
@@ -167,7 +167,7 @@ pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: U
 }
 
 /// Forgets `child` as `parent`'s fork child, once the child's disposal has left nothing a descendant could reach.
-pub(crate) async fn forget_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+pub async fn forget_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
     edit(store, parent, |lineage| lineage.children.remove(&child)).await
 }
 
@@ -206,7 +206,7 @@ pub async fn child_birth(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> 
 }
 
 /// `database`'s manifest: its parent, its children and its open edges.
-pub(crate) async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage> {
+pub async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage> {
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
@@ -214,7 +214,7 @@ pub(crate) async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<L
 /// descendant of the top, ended ones included, read through the manifests' links and never by listing the domain.
 /// Refuses a tree deeper than [`MAX_FORK_DEPTH`] or a member with more than [`MAX_FORK_FANOUT`] children, so one walk
 /// reads a bounded number of manifests (L9).
-pub(crate) async fn tree(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<(Uuid, Lineage)>> {
+pub async fn tree(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<(Uuid, Lineage)>> {
     let mut top = database;
     for depth in 0.. {
         let Some(parent) = lineage(store, top).await?.parent() else { break };
@@ -260,7 +260,7 @@ pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkE
 }
 
 /// Removes `database`'s manifest.
-pub(crate) async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
+pub async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await
 }
 
@@ -268,7 +268,7 @@ pub(crate) async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()
 /// The lineage chain of `database` whose fold records `ancestors`: the ancestors nearest first, each followed by the
 /// lost database ids whose declared successor it is and by the successors of any it lost, transitively, so that a
 /// declared loss's successor and the forks taken of the lost database before the loss read each other's erases.
-pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super::LossLinks) -> Vec<Uuid> {
+pub fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super::LossLinks) -> Vec<Uuid> {
     let mut chain: Vec<Uuid> = Vec::new();
     let mut pending: Vec<Uuid> = std::iter::once(database).chain(ancestors).collect();
     pending.reverse();

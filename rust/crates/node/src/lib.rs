@@ -30,7 +30,7 @@ pub mod serving;
 mod multi_serving;
 mod sql_write;
 pub use rtdb_db::ReclaimedKeys;
-pub use rtdb_db::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows, WriterSeal};
+pub use rtdb_db::WriterSeal;
 pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
 #[cfg(any(test, feature = "testing"))]
 pub use multi_serving::cell::TestCell;

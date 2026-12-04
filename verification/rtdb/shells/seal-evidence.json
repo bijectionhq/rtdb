@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erase_progress.rs"
+        "rust/crates/erasure/src/passes/erase_progress.rs"
       ],
       "require": {
         "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_storage::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
@@ -69,11 +69,11 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/adapter_erase.rs"
+        "rust/crates/erasure/src/passes/adapter_erase.rs"
       ],
       "require": {
         "a fresh erase faults rather than replying without evidence": "if\\s+fresh\\s+\\&\\&\\s+seal\\s+==\\s+EraseSeal::Unavailable\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/erase\\-unsealed\",",
-        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+crate::domain::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+crate::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.db\\.write_view\\(\\)\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?crate::domain::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+crate::domain::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
+        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+crate::erasure_writer::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.db\\.write_view\\(\\)\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?super::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
       }
     },
     {
@@ -119,10 +119,10 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/collection.rs"
+        "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal sweeps the database kept seal prefix": "super::receipt_seals::prefix\\(self\\.storage\\.domain\\.as_str\\(\\),\\s+db_id\\),"
+        "disposal sweeps the database kept seal prefix": "crate::erasure_writer::domain::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\),\\s+db_id\\),"
       }
     }
   ]

@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 default = []
 checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
-multi = ["rtdb-flight-sql/multi", "dep:rtdb-db", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
+multi = ["rtdb-flight-sql/multi", "dep:rtdb-db", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka = ["dep:rtdb-kafka"]
 kafka-connect = ["multi", "kafka", "rtdb-node/kafka-connect", "dep:rtdb-kafka-connect"]
@@ -38,6 +38,7 @@ serde.workspace = true
 rtdb-node.workspace = true
 rtdb-crypt.workspace = true
 rtdb-db = { path = "../db", optional = true }
+rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
 rtdb-index = { workspace = true, optional = true }
 rtdb-search = { workspace = true, optional = true }

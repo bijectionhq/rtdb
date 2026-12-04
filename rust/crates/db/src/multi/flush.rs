@@ -885,7 +885,7 @@ impl FlushRead<'_> {
 
 /// The page cache the catalog of one database reads through, sized from its share of node `cache_bytes` and charged
 /// to the database's memory budget.
-pub(crate) fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
+pub fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
     PageCache::funding_reads_from(memory.scope_with_limit(usize::try_from(bytes).unwrap_or(usize::MAX)), Arc::clone(memory))
 }
 

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
-use crate::domain::{DomainStorage, erase_ledger};
+use crate::erasure_writer::domain::{DomainStorage, erase_ledger};
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
 /// replace the metadata a successor names it on, and that of a file holding only the derived files of the view the
@@ -178,8 +178,8 @@ impl<'a> Patcher<'a> {
         &self, site: &FileView<'_>, subjects: &ErasedSubjects, sealing: &dyn ObjectStore, (issuer, position): (Uuid, u64),
         leaves: &mut BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])>,
     ) -> Result<WrittenPatch> {
-        let store = self.storage.store.as_ref();
-        let memory = &self.storage.options.memory;
+        let store = self.storage.store().as_ref();
+        let memory = &self.storage.options().memory;
         let iids = subjects.of(site.table).cloned().unwrap_or_default();
         let t_e = subjects.t_e;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
@@ -207,8 +207,8 @@ impl<'a> Patcher<'a> {
                 iids.get(&iid).is_some_and(|erased| (system_from, ordinal) <= (t_e, *erased))
             };
             let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed)? else { continue };
-            let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units.seal_of(&leaf.0).await? };
-            let over = successors_over(&self.storage.units, &leaf.0, seal, leaf.1, site.follows).await?;
+            let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
+            let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
             blocks.insert(block.block, (block.leaf.clone(), block.digest));
             leaves.insert(leaf.clone(), (block.leaf.clone(), block.digest));
             patched.push((leaf, seal, over, block));
@@ -218,7 +218,7 @@ impl<'a> Patcher<'a> {
             let (leaves_of, prepared): (Vec<_>, Vec<_>) = patched.into_iter()
                 .map(|(leaf, seal, over, block)| ((leaf, seal, over), (block.bytes, block.metadata_length, block.body_length))).unzip();
             let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
-            let patch = patch_key(self.storage.domain.as_str(), issuer, position, PatchKind::Pages)?;
+            let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
             sealing.put_unit(&UnitName::new(patch.clone())?, ObjectForm::ArrowIpc, Bytes::from(bytes)).await?;
             for (((object, page), seal, over), patch_page) in leaves_of.into_iter().zip(patch_pages) {
                 pages.push(PatchedLeaf { object, seal, page, over, patch: patch.clone(), patch_page });
@@ -239,12 +239,12 @@ impl<'a> Patcher<'a> {
             ..publication::File::default()
         };
         let record = Replacement { file: replacement, dropped: site.descriptor.artefacts.clone() }.encode()?;
-        let record_key = patch_key(self.storage.domain.as_str(), issuer, position, PatchKind::Metadata)?;
+        let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
         let derived = derived_objects(site.descriptor)?.into_iter().filter(|(object, _)| object != site.metadata).collect();
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
-        let over = successors_over(&self.storage.units, site.metadata, metadata_seal, 0, site.follows).await?;
+        let over = successors_over(self.storage.units(), site.metadata, metadata_seal, 0, site.follows).await?;
         Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, derived })
     }
 }

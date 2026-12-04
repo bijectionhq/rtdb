@@ -1226,8 +1226,8 @@ impl Lifecycle for MultiServing {
         self.serve(async { self.database.lock().await.forks().hold_feed(&name, after, until).await }).await
     }
 
-    async fn erase_rows(&self, request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
-        self.serve(async { rtdb_db::erase_rows(&mut *self.database.lock().await, request).await }).await
+    async fn erase_rows(&self, request: rtdb_erasure::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_erasure::ErasedRows> {
+        self.serve(async { rtdb_erasure::erase_rows(&mut *self.database.lock().await, request).await }).await
     }
 
     async fn orders_writes(&self) -> bool {

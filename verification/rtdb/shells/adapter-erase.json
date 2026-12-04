@@ -2,11 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/db/src/multi/adapter_erase.rs"
+        "rust/crates/erasure/src/passes/adapter_erase.rs"
       ],
       "require": {
         "the adapter takes its erase site from the writer it uses": "let site = db\\.erasure\\(\\)\\.erase_site\\(\\);\\s*AdapterErase \\{ db, site \\}\\.erase_rows\\(request\\)\\.await",
-        "a recorded retry denies a frame and needs a clear scan from its stored attempt": "async fn never_committed\\(&self, key: &\\[u8\\]\\) -> Result<bool> \\{\\s*if self\\.recorded_frame\\(key\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(from\\) = crate::domain::erase_progress::attempt\\(self\\.site\\.store\\.as_ref\\(\\), &self\\.site\\.domain, self\\.site\\.database, key\\)\\.await\\?\\s*else \\{ return Ok\\(true\\) \\};\\s*Ok\\(self\\.db\\.erasure\\(\\)\\.committed_since\\(key, from\\)\\.await\\? == Some\\(false\\)\\)",
+        "a recorded retry denies a frame and needs a clear scan from its stored attempt": "async fn never_committed\\(&self, key: &\\[u8\\]\\) -> Result<bool> \\{\\s*if self\\.recorded_frame\\(key\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(from\\) = super::erase_progress::attempt\\(self\\.site\\.store\\.as_ref\\(\\), &self\\.site\\.domain, self\\.site\\.database, key\\)\\.await\\?\\s*else \\{ return Ok\\(true\\) \\};\\s*Ok\\(self\\.db\\.erasure\\(\\)\\.committed_since\\(key, from\\)\\.await\\? == Some\\(false\\)\\)",
         "the receipt-missing path checks the retry and records the attempt before transacting": "None => \\{\\s*if !self\\.never_committed\\(&key\\)\\.await\\? \\{[^}]*KEY_EXPIRED[^}]*\\}\\s*self\\.record_attempt\\(&key\\)\\.await\\?;(?s:.*?)self\\.db\\.writes\\(\\)\\.transact\\(&Transact"
       }
     },

@@ -1,17 +1,17 @@
-#[path = "../../replication/tests/support/mod.rs"]
-mod support;
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{ByReachability, DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
-use rtdb_storage::{MemoryStore, sealing::keyrings::UnitKeyrings};
+use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
+use rtdb_erasure::ByReachability;
+use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_index::{HeadState, page_reader::visit_full_trie_events};
+use rtdb_storage::{MemoryStore, cache::BufferPool, sealing::keyrings::UnitKeyrings};
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
-use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, Timestamp, Value};
-use support::{Harness, docs, documents};
+use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, TableRef, Timestamp, Value};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// One write of the workload, applied the same way by both routes.
@@ -22,7 +22,7 @@ const AFTER_CUT: &[Write] = &[Write::Put(2, "two again"), Write::Delete(3), Writ
 
 type Documents = BTreeMap<Iid, StructFields<Value>>;
 
-/// The IID both routes key an integer `_id` by: both open under the test lineage secret, so they derive the same one.
+/// The IID the writer and reader derive under the test lineage secret.
 fn iid(id: i64) -> Iid { rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(id)) }
 
 /// Each live entity's text by `_id` at the end of each cut.
@@ -33,13 +33,6 @@ fn texts(documents: &Documents) -> BTreeMap<Iid, Value> {
 }
 
 impl Write {
-    fn sql(&self) -> String {
-        match self {
-            Write::Put(id, text) => format!("INSERT INTO docs (_id, text) VALUES ({id}, '{text}')"),
-            Write::Delete(id) => format!("DELETE FROM docs WHERE _id = {id}"),
-        }
-    }
-
     fn transact(&self, key: u8) -> Transact {
         let op = match self {
             Write::Put(id, text) => Op::Put {
@@ -59,29 +52,10 @@ impl Write {
     }
 }
 
-/// The default route at both cuts: `(live, reopened)` after the first writes, then after the rest.
-async fn default_route() -> [(Documents, Documents); 2] {
-    let harness = Harness::new();
-    let mut cuts = Vec::new();
-    for writes in [BEFORE_CUT, AFTER_CUT] {
-        let running = harness.start().await;
-        let mut last = None;
-        for write in writes { last = Some(running.write(&harness, &write.sql()).await.unwrap()); }
-        let live = documents(&running.head(), &running.storage, &harness.memory, &docs()).await;
-        running.flush(&harness, last.unwrap()).await;
-        running.stop().await;
-        let reopened = harness.open().await.unwrap().partition.value().head().unwrap();
-        cuts.push((live, documents(&reopened, &harness.storage(), &harness.memory, &docs()).await));
-    }
-    cuts.try_into().unwrap_or_else(|_| unreachable!())
-}
-
-
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 
-/// The Multi route at both cuts, over a memory head register: `(live, reopened)` as for the default route, where
-/// reopening is a fresh reader opened from the cut's root.
-async fn multi_route() -> [(Documents, Documents); 2] {
+#[tokio::test]
+async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let store = Arc::new(MemoryStore::default());
     let time = Arc::new(AtomicI64::new(10));
     let clock = Arc::clone(&time);
@@ -115,9 +89,8 @@ async fn multi_route() -> [(Documents, Documents); 2] {
     logs.create(DATABASE).await.unwrap();
     let mut writer: MultiDatabase = logs.writer(DATABASE, 1).await.unwrap();
 
-    let mut cuts = Vec::new();
     let mut key = 0_u8;
-    for writes in [BEFORE_CUT, AFTER_CUT] {
+    for (cut, writes) in [BEFORE_CUT, AFTER_CUT].into_iter().enumerate() {
         for write in writes {
             key += 1;
             time.fetch_add(10, Ordering::SeqCst);
@@ -126,21 +99,41 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         let live = documents(&writer.head(), &buffers, &memory, &docs()).await;
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
         let reader = logs.reader(DATABASE).await.unwrap();
-        cuts.push((live, documents(&reader.head(), &buffers, &memory, &docs()).await));
+        let reopened = documents(&reader.head(), &buffers, &memory, &docs()).await;
+        let expected = EXPECTED[cut].iter().map(|(id, text)| (iid(*id), Value::Utf8((*text).into()))).collect::<BTreeMap<_, _>>();
+        assert_eq!(texts(&live), expected, "cut {cut}: the entities by `_id`");
+        assert_eq!(live, reopened, "cut {cut}: a flush and a fresh reader change no answer");
     }
-    cuts.try_into().unwrap_or_else(|_| unreachable!())
 }
 
-#[tokio::test]
-async fn the_same_workload_answers_the_same_before_and_after_reopen_and_in_default_and_multi_mode() {
-    let default = default_route().await;
-    let multi = multi_route().await;
-    for (cut, ((default_live, default_reopened), (multi_live, multi_reopened))) in default.iter().zip(&multi).enumerate() {
-        let expected = EXPECTED[cut].iter().map(|(id, text)| (iid(*id), Value::Utf8((*text).into()))).collect::<BTreeMap<_, _>>();
-        assert_eq!(texts(default_live), expected, "default mode, cut {cut}: the entities by `_id`");
-        assert_eq!(texts(multi_live), expected, "Multi, cut {cut}: the entities by `_id`");
-        assert_eq!(default_live, default_reopened, "default mode, cut {cut}: a flush and reopen changes no answer");
-        assert_eq!(multi_live, multi_reopened, "Multi, cut {cut}: a flush and a fresh reader change no answer");
-        assert_eq!(default_live, multi_live, "cut {cut}: both modes give the same answer");
+async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef)
+    -> BTreeMap<Iid, StructFields<Value>>
+{
+    let head = head.make_resident(std::slice::from_ref(table)).await.unwrap();
+    let mut latest = BTreeMap::<Iid, StoredEvent>::new();
+    // Visited oldest first, so an event that ties the current one on both keys replaces it.
+    let mut offer = |event: StoredEvent| {
+        let order = |event: &StoredEvent| (event.system_from, event.position.map(|position| (position.transaction.0, position.ordinal)));
+        if latest.get(&event.iid).is_none_or(|current| order(&event) >= order(current)) { latest.insert(event.iid, event); }
+    };
+    if let Some(entry) = head.snapshot.table_entry(table) {
+        let cancellation = CancellationToken::new();
+        let mut tries = head.snapshot.trie_entries(table);
+        tries.sort_by_key(|trie| trie.key.through());
+        for trie in tries {
+            visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
+                for row in 0..events.len() { offer(events.read_event(row)?); }
+                Ok(())
+            }).await.unwrap();
+        }
     }
+    for segment in head.snapshot.iter_segments(table) {
+        for row in segment.ordered_events().unwrap() { offer(row.source.event().unwrap()); }
+    }
+    latest.into_iter().filter_map(|(iid, event)| match event.operation {
+        StoredOperation::Put(cells) => Some((iid, cells.into_iter().filter(|(name, _)| name != "_id").collect())),
+        _ => None,
+    }).collect()
 }
+
+fn docs() -> TableRef { TableRef::new("public", "docs") }

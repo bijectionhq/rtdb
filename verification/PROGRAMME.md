@@ -254,7 +254,7 @@ Native qualification still needs to check that collection preserves the dependen
 Uploads carry tenure tags, and the collector checks that the tagged tenures have ended before it rechecks the unrooted publications.
 The ordinary object candidate ledger and its grace have been removed. [Tenure-tag cutover](https://github.com/bijectionhq/rtdb/commit/0ed9cba9c8fdb092baef3ece56d3ab1bbe978c9b)
 The earlier domain-wide collector exposed a race when a root registered after the final reachability walk settled an unrooted entry in the subsequent registry read.
-The per-database gate needs to preserve an equivalent publication when another pass advances retirement beyond the root this pass walked. [Earlier handoff](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
+The per-database gate needs to preserve an equivalent publication when another pass advances retirement beyond the root this pass walked. [Earlier handoff](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/erasure/src/passes/collection.rs)
 The exact walked-root refinement proves the handoff and provides a counterexample for replacing that root with an independently advanced cutoff. [Handoff refinement](rtdb/RTDB/Reclaim/Refines/Multi.lean) · [Clean Lean audit](rtdb/evidence/W3-publication-handoff-landed.md)
 The concurrent-settlement refinement requires the deleting pass to have observed a walked root that covers any cutoff already settled by another collector.
 Its counterexample has one pass settle position one while the deleting pass still sees the position-zero root. [Concurrent settlement refinement and clean audit](rtdb/evidence/W3-concurrent-publication-retirement-landed.md)
@@ -512,7 +512,7 @@ The design doc's *Production boundary and responsibilities* table names one owne
 
 Multi's disposal sweep reports `Gone` when the incarnation's registry and swept namespaces are clear.
 The collector walks the lineage's retained roots and punctures pages of objects it retires.
-It retires a publication's keyring once its covered objects are gone. [Disposal collection](../rust/crates/db/src/domain/collection.rs)
+It retires a publication's keyring once its covered objects are gone. [Disposal collection](../rust/crates/erasure/src/passes/collection.rs)
 The Multi agent clears the due item on `Gone`.
 The G12 completion path still needs to join the exact unit seals, surviving fork roots and confirmed key-home settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
 
@@ -533,9 +533,9 @@ The current Multi cases expect the erased row to be absent in a successful older
 An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erasure laws](kernel/6-erasure.md)
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
-The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/db/src/domain/erase_ledger.rs) · [Scoped replacements](../rust/crates/db/src/domain/erasure.rs)
+The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/db/src/domain/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
 An erase reaches every version at or below its `t_e` in the issuer and its descendants, a descendant's own versions written before it included, and nothing written after it (ER-12).
-The Multi rewrite uses the issuer's admission time, so a child-only write after `t_e` survives and one before it does not. [Scoped rewrite](../rust/crates/db/src/domain/erasure.rs) · [Erasure laws](kernel/6-erasure.md)
+The Multi rewrite uses the issuer's admission time, so a child-only write after `t_e` survives and one before it does not. [Scoped rewrite](../rust/crates/erasure/src/passes/erasure.rs) · [Erasure laws](kernel/6-erasure.md)
 The composed path still needs coverage for that boundary, lateness judged by a keeper witness (ER-11) and preservation of unaffected answers after rewrite. [Erasure laws](kernel/6-erasure.md)
 
 Orphan and disposal sweeps walk current reachability and puncture an unreachable object before deleting it.
@@ -543,7 +543,7 @@ The release case needs an interrupted pass after puncture and before deletion, a
 A disposing database keeps a condemned file while a live database still reaches it.
 The sweep schedules its next pass by the earliest relevant erase deadline.
 Once a surviving reference passes that deadline, it names the reader in an erasure incident and increments `rtdb_erasure_reached_past_deadline_total`. [Disposal deadline and live reader](https://github.com/bijectionhq/rtdb/commit/13a16262c379b4753a393459e1863e702c35eb60)
-The native cases also need a fresh outside-scope reference between the reachability scan and deletion, and a crash between removing the last child's manifest and unlinking it from its parent. [Collection implementation](../rust/crates/db/src/domain/collection.rs) · [Fresh successor walk](https://github.com/bijectionhq/rtdb/commit/7fd0c27590)
+The native cases also need a fresh outside-scope reference between the reachability scan and deletion, and a crash between removing the last child's manifest and unlinking it from its parent. [Collection implementation](../rust/crates/erasure/src/passes/collection.rs) · [Fresh successor walk](https://github.com/bijectionhq/rtdb/commit/7fd0c27590)
 Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
 The ordered descendant sketch drop gives replicas a common replay event when they encounter the original or replacement statistics page.
 Fresh metadata also needs to forget counts that include erased rows.

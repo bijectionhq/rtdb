@@ -25,7 +25,8 @@ use super::{
     patch::{FileView, Patcher, WrittenPatch},
     plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
 };
-use crate::domain::{self, DomainStorage, erase_progress};
+use crate::erasure_writer::domain::{self, DomainStorage};
+use super::super::erase_progress;
 
 /// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the
 /// erase to its next pass.
@@ -102,15 +103,15 @@ impl<'a> EraseSwap<'a> {
         let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
         let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
-        let uploads = domain::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer);
+        let uploads = domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage().id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
-            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), lineage));
-            let sealing = self.storage.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
+            let sealing = self.storage.units().sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
             let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
             let follows = follows(member.database, &member.chain);
             let mut written: Vec<WrittenPatch> = Vec::new();
@@ -123,8 +124,8 @@ impl<'a> EraseSwap<'a> {
                         published.extend(data_object(descriptor)?.map(|(key, _, _)| key));
                     }
                     let index = RootPages {
-                        catalog, units: &self.storage.units, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes),
-                        memory: Arc::clone(&self.storage.options.memory),
+                        catalog, units: self.storage.units(), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes),
+                        memory: Arc::clone(&self.storage.options().memory),
                     };
                     for descriptor in tries.descriptors() {
                         let Some((original, seal, pages)) = data_object(descriptor)? else { continue };
@@ -150,14 +151,14 @@ impl<'a> EraseSwap<'a> {
                             };
                             if skip { continue; }
                         }
-                        let header = self.storage.units.header_of(&original).await?;
+                        let header = self.storage.units().header_of(&original).await?;
                         let reached_pages: BTreeSet<u32> = match reached.iter().find(|object| object.kind == PageKind::Data).map(|object| &object.reach) {
                             Some(Reach::Pages(pages)) => pages.clone(),
                             Some(Reach::Whole) => (0..header.page_count()).collect(),
                             Some(Reach::Untouched) | None => BTreeSet::new(),
                         };
                         let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
-                        let lost: BTreeSet<u32> = self.storage.units.keys().lost_pages(&original, seal, pages).await?.into_iter()
+                        let lost: BTreeSet<u32> = self.storage.units().keys().lost_pages(&original, seal, pages).await?.into_iter()
                             .filter(|page| reached_pages.contains(page) && !overlay.contains_key(page)).collect();
                         if !lost.is_empty() {
                             outcome.lost.insert(original, lost);
@@ -201,7 +202,7 @@ impl<'a> EraseSwap<'a> {
         }
         let mut swapped = Ok(());
         for (ring, edits) in by_ring {
-            swapped = self.storage.units.erase(ring, &edits).await;
+            swapped = self.storage.units().erase(ring, &edits).await;
             if swapped.is_err() { break; }
         }
         // A refused swap wrote nothing, so what it would have named is an orphan for collection to take.
@@ -242,9 +243,9 @@ impl<'a> EraseSwap<'a> {
     pub(super) async fn judge_punctures(
         &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
-        let unjudged = erase_progress::unjudged(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let unjudged = erase_progress::unjudged(self.storage.store().as_ref(), domain, issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
-        let witnessed = match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
+        let witnessed = match self.storage.collection_clock() {
             Some(witnesses) => witnesses.bounded_time().await,
             None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
         };
@@ -287,12 +288,12 @@ impl<'a> EraseSwap<'a> {
         }
         for object in pages {
             if outside.contains(&object) || !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
-            match self.storage.store.read_object(&object, ObjectRead::Whole).await {
+            match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
                 Err(rtdb_storage::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
-            let seal = self.storage.units.seal_of(&object).await?;
+            let seal = self.storage.units().seal_of(&object).await?;
             edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Whole });
             outcome.punctured += 1;
             outcome.sketch_pages += 1;

@@ -36,7 +36,7 @@ Trie object names still contain their existing week-level recency, and system-ti
 Sketch registers and counted-group names use separate keys derived from the lineage secret.
 The shared group count and its journal effect carry a keyed group identifier, which a holder of the lineage secret can still recompute from a proposed group. [Keyed sketch cells](https://github.com/bijectionhq/rtdb/commit/b919db890c62b58bdf0e9310473b2753c2cec5d9) · [Keyed count group names](https://github.com/bijectionhq/rtdb/commit/db14dc385764be3e5b411be9f4ca02861e38cb2f)
 The Multi adapter authorizes family-wide erase at the lineage root or its declared successor.
-The composed gate still needs to enforce the inherited event bound and settle the exact puncture inputs across a failed provider effect or restart. [Erasure scope and physical retirement](../kernel/6-erasure.md) · [Multi erase job](../../rust/crates/db/src/domain/erasure.rs)
+The composed gate still needs to enforce the inherited event bound and settle the exact puncture inputs across a failed provider effect or restart. [Erasure scope and physical retirement](../kernel/6-erasure.md) · [Multi erase job](../../rust/crates/erasure/src/passes/erasure.rs)
 The [Default erasure inventory](../../dev/doc/rtdb-default-erasure-inventory.md#kernel-inventory-and-settlement) states the boundary and records the existing provider routes.
 The [erasure replay fixture](../rtdb/RTDB/Erase/Exec.lean) generates cases for deadline rearming, view refusal, inherited fork bounds, root clipping, disposal receipts and in-domain backup refusal.
 Its output law proves that the generated fixture contains 4,096 tab-separated lines of 19 numeric fields each.

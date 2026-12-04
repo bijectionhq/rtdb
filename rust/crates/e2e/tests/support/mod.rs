@@ -17,7 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_db::{ByReachability, ColdImage, Collector, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase, SourceFactories};
+use rtdb_db::{ColdImage, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase, SourceFactories};
+use rtdb_erasure::{ByReachability, Collector};
 use rtdb_directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock, fake::FakeAuthority};

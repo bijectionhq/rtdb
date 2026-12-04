@@ -6,7 +6,7 @@ use rtdb_types::kernel::LineageId;
 use serde::{Deserialize, Serialize};
 
 use super::*;
-use super::super::retirements::{FORMAT, RETIRED, malformed};
+use crate::erasure_writer::domain::retirements::{FORMAT, RETIRED, malformed};
 
 const PUNCTURES: &str = "collection/punctures";
 

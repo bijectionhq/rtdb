@@ -14,7 +14,7 @@ pub(crate) fn request_digest(key: &[u8]) -> [u8; 32] {
 
 /// The key-home id of the predicate key of `issuer`'s erase under the request whose key digests to `request`: a retry
 /// of the request names the same key.
-pub(crate) fn key_id(issuer: Uuid, request: [u8; 32]) -> [u8; 16] {
+pub fn key_id(issuer: Uuid, request: [u8; 32]) -> [u8; 16] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb/erase-predicate-key/v1\0");
     hash.update(issuer.as_bytes());
@@ -24,7 +24,7 @@ pub(crate) fn key_id(issuer: Uuid, request: [u8; 32]) -> [u8; 16] {
 
 /// Who resolved a predicate for one database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Resolver {
+pub enum Resolver {
     /// At its head: by its writer, or by its disposal from the root its ended head is held at.
     Writer,
     /// The erase job, from the root at `through` whose cut is at `cut`.
@@ -43,7 +43,7 @@ impl Resolver {
 
 /// Every resolution recorded for one predicate erase, by database and resolver.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Resolutions(BTreeMap<Uuid, BTreeMap<Resolver, BTreeSet<Iid>>>);
+pub struct Resolutions(BTreeMap<Uuid, BTreeMap<Resolver, BTreeSet<Iid>>>);
 
 impl Resolutions {
     pub(crate) fn insert(&mut self, database: Uuid, resolver: Resolver, iids: BTreeSet<Iid>) {
@@ -55,7 +55,7 @@ impl Resolutions {
         self.0.get(&database).is_some_and(|by| by.contains_key(&Resolver::Writer))
     }
 
-    pub(crate) fn complete(&self, database: Uuid, t_e: Timestamp) -> bool {
+    pub fn complete(&self, database: Uuid, t_e: Timestamp) -> bool {
         self.0.get(&database).is_some_and(|by| by.keys().any(|resolver| resolver.complete(t_e)))
     }
 
@@ -68,12 +68,12 @@ impl Resolutions {
 
 /// One predicate erase as a read or a pass decides about it: its issuer, its admission time and its scope.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PredicateErase<'a> {
-    pub(crate) issuer: Uuid,
-    pub(crate) t_e: Timestamp,
+pub struct PredicateErase<'a> {
+    pub issuer: Uuid,
+    pub t_e: Timestamp,
     /// The issuer and every descendant its lineage manifests named when the entry was written.
-    pub(crate) scope: &'a [Uuid],
-    pub(crate) resolutions: &'a Resolutions,
+    pub scope: &'a [Uuid],
+    pub resolutions: &'a Resolutions,
 }
 
 /// What a read of one database does about a predicate entry of its chain before it masks with it.
@@ -105,7 +105,7 @@ impl PredicateErase<'_> {
 
     /// Whether the erase job resolves `member` from the root it walks: a database of the scope, other than the
     /// issuer, with no complete resolution.
-    pub(crate) fn job_resolves(&self, member: Uuid) -> bool {
+    pub fn job_resolves(&self, member: Uuid) -> bool {
         member != self.issuer && self.scope.contains(&member) && !self.resolutions.complete(member, self.t_e)
     }
 
@@ -113,7 +113,7 @@ impl PredicateErase<'_> {
     /// scope, rooted, rootless or disposed, has a complete resolution recorded, the issuer's being its entry, and every
     /// one with a root, `rooted`, is `covered` by the job. A disposed database counts only through its recorded
     /// resolution, which its disposal waits for.
-    pub(crate) fn key_spent(&self, rooted: &BTreeSet<Uuid>, covered: &BTreeSet<Uuid>) -> bool {
+    pub fn key_spent(&self, rooted: &BTreeSet<Uuid>, covered: &BTreeSet<Uuid>) -> bool {
         self.scope.iter().all(|database| {
             (!rooted.contains(database) || covered.contains(database))
                 && (*database == self.issuer || self.resolutions.complete(*database, self.t_e))

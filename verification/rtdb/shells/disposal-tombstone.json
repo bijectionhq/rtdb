@@ -2,21 +2,21 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/db/src/domain/collector.rs"
+        "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "the disposal writes the retirement record before its tombstone": "Disposal::Undisposed\\s+=>\\s+\\{\\s*ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s*reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s*super::tombstone\\(db_id\\)\\?\\.write\\(store,\\s*bytes::Bytes::new\\(\\)\\)\\.await\\?;\\s*\\}",
+        "the disposal writes the retirement record before its tombstone": "Disposal::Undisposed\\s+=>\\s+\\{\\s*ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s*reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s*crate::erasure_writer::domain::tombstone\\(db_id\\)\\?\\.write\\(store,\\s*bytes::Bytes::new\\(\\)\\)\\.await\\?;\\s*\\}",
         "an absent disposal returns before creating a record": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s*super::collection::Disposal::Undisposed"
       }
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/collection.rs"
+        "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "absence checks the tombstone root listing and loss release": "if\\s+super::disposed\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*return\\s+Ok\\(Disposal::Disposing\\);\\s*\\}\\s*let\\s+rooted\\s+=\\s+!store\\.list\\(Some\\(\\&crate::multi::roots::roots_prefix_key\\(db_id\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\);\\s*Ok\\(if\\s+rooted\\s+\\|\\|\\s+released\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*Disposal::Undisposed\\s*\\}\\s*else\\s*\\{\\s*Disposal::Absent\\s*\\}\\)",
+        "absence checks the tombstone root listing and loss release": "if\\s+crate::erasure_writer::domain::disposed\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*return\\s+Ok\\(Disposal::Disposing\\);\\s*\\}\\s*let\\s+rooted\\s+=\\s+!store\\.list\\(Some\\(\\&crate::erasure_writer::roots::roots_prefix_key\\(db_id\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\);\\s*Ok\\(if\\s+rooted\\s+\\|\\|\\s+released\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*Disposal::Undisposed\\s*\\}\\s*else\\s*\\{\\s*Disposal::Absent\\s*\\}\\)",
         "collection returns gone or empty for an absent disposal": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(Collected::default\\(\\)\\),[\\s\\S]*?Disposal::Disposing\\s+=>\\s+Ok\\(self\\.dispose_pass\\(db_id\\)\\.await\\?\\.1\\),\\s*Disposal::Absent\\s+=>\\s+Ok\\(DisposalProgress::Gone\\),",
-        "the founder destroys the family before forgetting its tombstone": "super::lineage::remove\\(store,\\s*ended\\)\\.await\\?;\\s*super::lineage_secrets::forget_birth\\(store,\\s*ended\\)\\.await\\?;\\s*let\\s+Some\\(parent\\)\\s+=\\s+lineage\\.parent\\(\\)\\s+else\\s+\\{\\s*self\\.storage\\.families\\.destroy\\(ended\\)\\.await\\?;\\s*return\\s+super::forget_tombstone\\(store,\\s*ended\\)\\.await;\\s*\\};"
+        "the founder destroys the family before forgetting its tombstone": "crate::erasure_writer::domain::lineage::remove\\(store,\\s*ended\\)\\.await\\?;\\s*crate::erasure_writer::domain::lineage_secrets::forget_birth\\(store,\\s*ended\\)\\.await\\?;\\s*let\\s+Some\\(parent\\)\\s+=\\s+lineage\\.parent\\(\\)\\s+else\\s+\\{\\s*self\\.storage\\.families\\(\\)\\.destroy\\(ended\\)\\.await\\?;\\s*return\\s+crate::erasure_writer::domain::forget_tombstone\\(store,\\s*ended\\)\\.await;\\s*\\};"
       }
     },
     {
@@ -29,10 +29,10 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erasure/plan.rs"
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "an absent issuer has nothing left to erase": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s*domain::collection::Disposal::Disposing"
+        "an absent issuer has nothing left to erase": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s*collection::Disposal::Disposing"
       }
     },
     {

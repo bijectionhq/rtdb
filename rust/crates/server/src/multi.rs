@@ -7,7 +7,8 @@ pub use storage::domain_storage;
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_db::{ByReachability, DomainOptions, DomainStorage, KeyHomeLineageSecrets};
+    use rtdb_db::{DomainOptions, DomainStorage, KeyHomeLineageSecrets};
+    use rtdb_erasure::ByReachability;
     use rtdb_index::{catalog::Limits, erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight}, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
         IoRegion, LocalStore, ObjectKey, ObjectStore, disk_cache::DiskCache,

@@ -13,11 +13,12 @@ use super::{
     patch::read_metadata_patch,
     plan::{ErasePlan, Erased, Member, in_subtree},
 };
+use crate::erasure_writer::domain::DomainStorage;
+use super::super::erase_progress;
 #[cfg(test)]
 use super::plan::family;
-use crate::domain::{DomainStorage, erase_progress};
 #[cfg(test)]
-use crate::domain::{self, erase_ledger};
+use crate::erasure_writer::domain::{self, erase_ledger};
 
 /// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
 /// retained root is walked as its database reads it, through its successors, and every file of an erased table it
@@ -228,8 +229,8 @@ impl<'a> ErasureAudit<'a> {
         &self, subjects: &'content ErasedSubjects, clean: BTreeSet<String>, record: Option<AuditRecord<'content>>,
     ) -> ContentAudit<'content> {
         ContentAudit {
-            subjects, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes), memory: Arc::clone(&self.storage.options.memory),
-            search: Arc::clone(&self.storage.options.search_audit), clean, held: BTreeSet::new(), record, remaining: self.storage.options.erase_audit_pages, unfinished: false,
+            subjects, buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
+            search: Arc::clone(&self.storage.options().search_audit), clean, held: BTreeSet::new(), record, remaining: self.storage.options().erase_audit_pages, unfinished: false,
         }
     }
 
@@ -257,15 +258,15 @@ impl<'a> ErasureAudit<'a> {
     /// passes read clean; it records nothing.
     #[cfg(test)]
     pub(crate) async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
-        let domain = self.storage.domain.as_str();
+        let domain = self.storage.domain_name();
         let members = ErasePlan::over(&self.storage).members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
-        let lost = domain::loss_links(self.storage.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = domain::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
-        for position in erase_ledger::listed(self.storage.store.as_ref(), domain, issuer).await? {
-            let (_, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), domain, issuer, position).await?;
-            let clean = erase_progress::audited(self.storage.store.as_ref(), domain, issuer, position).await?;
+        for position in erase_ledger::listed(self.storage.store().as_ref(), domain, issuer).await? {
+            let (_, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
+            let clean = erase_progress::audited(self.storage.store().as_ref(), domain, issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);
             audits.insert(position, self.audit_erased_content(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
         }
@@ -288,7 +289,7 @@ impl<'a> ErasureAudit<'a> {
             for catalog in plan.retained_catalogs(member).await? {
                 for page in erased.sketch_pages(&catalog).await? {
                     if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
-                    match self.storage.store.read_object(&page, ObjectRead::Whole).await {
+                    match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,
                         Err(rtdb_storage::Error::KeyPunctured { .. }) => {}
                         Err(error) => return Err(error.into()),
@@ -318,7 +319,7 @@ impl<'a> ErasureAudit<'a> {
                         }
                         runs.extend(content.holding_runs(table, &slug, descriptor).await?);
                         held.extend(erased.held_artefacts(table, descriptor).await?);
-                        if value_bearing(descriptor, self.storage.options.search_audit.as_ref()) {
+                        if value_bearing(descriptor, self.storage.options().search_audit.as_ref()) {
                             bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
                         }
                     }
@@ -348,8 +349,8 @@ impl<'a> ErasureAudit<'a> {
             if seen.len() > SUCCESSOR_CHAIN * SUCCESSOR_CHAIN {
                 return Err(corrupt(format!("{} links more than {} metadata successors", file.trie_key(), SUCCESSOR_CHAIN * SUCCESSOR_CHAIN)));
             }
-            for successor in self.storage.units.keys().fresh_successors(&metadata, seal, 0).await? {
-                let patch = read_metadata_patch(self.storage.store.as_ref(), &successor).await?;
+            for successor in self.storage.units().keys().fresh_successors(&metadata, seal, 0).await? {
+                let patch = read_metadata_patch(self.storage.store().as_ref(), &successor).await?;
                 if condemned_by(&successor.patch).is_some_and(|(by, _)| by == issuer) {
                     replaced.insert(metadata.clone());
                     replaced.extend(patch.dropped_objects()?);
@@ -363,7 +364,7 @@ impl<'a> ErasureAudit<'a> {
     /// Whether `object` opens to a reader, read from its first byte: a punctured object opens for none, and one that is
     /// absent refuses the audit rather than pass for punctured.
     async fn opens(&self, object: &ObjectKey) -> Result<bool> {
-        match self.storage.store.read_object(object, ObjectRead::Range(0..1)).await {
+        match self.storage.store().read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(true),
             Err(rtdb_storage::Error::KeyPunctured { .. }) => Ok(false),
             Err(error) => Err(error.into()),

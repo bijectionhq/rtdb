@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::Domain;
-use rtdb_db::{Audit, Reclamation};
+use rtdb_erasure::{Audit, Reclamation};
 use tokio_util::sync::CancellationToken;
 
 use super::Agent;

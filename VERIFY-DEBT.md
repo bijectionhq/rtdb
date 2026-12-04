@@ -510,6 +510,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `build(kafka-connect): move storage to dev-dependencies` (codex-deps): built: no. Run `cargo check --locked -p rtdb-kafka-connect --all-features --all-targets`, `cargo check --locked -p rtdb-kafka-connect --no-default-features --lib`, and `cargo test --locked -p rtdb-kafka-connect --lib registry::body::reader::tests`.
 - `fix(crate-graph): measure the node dst feature` (codex-deps): built: no. Cargo check and test filters are unnecessary for this Python report change. Ran `bash tools/crate-graph/run.sh /private/tmp/codex-deps-cg` successfully with offline Cargo metadata and tree.
 
+- `refactor(erasure): move the placed erasure band out of db` (codex-erasure-crate): built: no. Run `cargo check --locked -p rtdb-erasure -p rtdb-db -p rtdb-cell -p rtdb-multi -p rtdb-node -p rtdb-e2e --tests`, `cargo check --locked -p rtdb-flight-sql -p rtdb-server --features multi --tests`, `cargo test --locked -p rtdb-erasure --lib passes::`, `cargo test --locked -p rtdb-db --lib multi::tests::erasure`, `cargo test --locked -p rtdb-db --lib collect`, `cargo test --locked -p rtdb-db --lib multi::tests::suspension`, `cargo test --locked -p rtdb-erasure --test differential` and `cargo test --locked -p rtdb-flight-sql --features multi --test flight adapter_erase`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

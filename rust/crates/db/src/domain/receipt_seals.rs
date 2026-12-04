@@ -12,7 +12,7 @@ use uuid::Uuid;
 const HOUR_MICROS: i64 = 3_600_000_000;
 
 /// Everything `database` keeps here, which its disposal sweeps.
-pub(crate) fn prefix(domain: &str, database: Uuid) -> String {
+pub fn prefix(domain: &str, database: Uuid) -> String {
     format!("data/{domain}/adapter-seals/{}", database.simple())
 }
 

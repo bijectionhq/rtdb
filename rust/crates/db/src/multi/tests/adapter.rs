@@ -284,9 +284,9 @@ async fn an_erased_byte_table_key_reads_absent() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
     submit(&mut writer, epoch, write).await;
     writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-    crate::erase_rows(&mut writer, crate::EraseRows {
+    crate::erasure_test::adapter_erase::erase_rows(&mut writer, crate::erasure_test::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
-        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
+        selector: crate::erasure_test::adapter_erase::EraseSelector::Keys(vec![crate::erasure_test::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::erasure_test::adapter_erase::EraseReach::IssuerAndDescendants,
     }).await.unwrap();
 
     let absent = submission(&cell, &writer, 3, vec![Guard::Absent(key(b"subject"))], vec![put_value(b"other", b"x")]);
@@ -368,19 +368,19 @@ async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_positi
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
     submit(&mut writer, epoch, write).await;
     writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
-    let erased = crate::erase_rows(&mut writer, crate::EraseRows {
+    let erased = crate::erasure_test::adapter_erase::erase_rows(&mut writer, crate::erasure_test::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
-        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
+        selector: crate::erasure_test::adapter_erase::EraseSelector::Keys(vec![crate::erasure_test::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::erasure_test::adapter_erase::EraseReach::IssuerAndDescendants,
     }).await.unwrap();
     let position = erased.basis.position();
-    let crate::EraseSeal::Exact(sealed) = erased.seal.clone() else { panic!("an erase that committed is sealed exactly: {:?}", erased.seal) };
+    let crate::erasure_test::adapter_erase::EraseSeal::Exact(sealed) = erased.seal.clone() else { panic!("an erase that committed is sealed exactly: {:?}", erased.seal) };
     let kept = crate::WriterSeal::decode(&sealed.bytes().unwrap()).unwrap();
     let seal = kept.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&kept.genesis.header()), "the receipt verifies from its own genesis and seal, with nothing else");
     assert_eq!(seal.last.0, position, "of the batch the erase ends");
-    let retried = crate::erase_rows(&mut writer, crate::EraseRows {
+    let retried = crate::erasure_test::adapter_erase::erase_rows(&mut writer, crate::erasure_test::adapter_erase::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
-        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
+        selector: crate::erasure_test::adapter_erase::EraseSelector::Keys(vec![crate::erasure_test::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::erasure_test::adapter_erase::EraseReach::IssuerAndDescendants,
     }).await.unwrap();
     assert_eq!(retried.seal, erased.seal, "a retry answers the seal kept at the first answer");
 }

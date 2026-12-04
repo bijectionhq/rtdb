@@ -98,7 +98,8 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `replay.rs` | `rtdb-writer` | Passive replay, committed generation, pending cut and root coverage. |
 | `terminal.rs` | `rtdb-writer` | Passive terminal order, decision, reply and kept seal. |
 
-`rust/crates/db/tests/differential.rs` follows the writer's public test surface and preserves its differential cases.
+`rust/crates/erasure/tests/differential.rs` exercises both writer cuts before and after reopening through the placed route.
+The writer’s Multi white-box tests mount the erasure pass sources under `cfg(test)`, so the tests and the passes use the same writer types.
 Inline tests and doctests follow their definitions.
 The current crate graph still contains inversions through lower-band storage and crypt dependencies on `rtdb-reclaim`.
 Those existing edges are separate from the requirement that the writer use the new erasure implementation through the writer's ports.

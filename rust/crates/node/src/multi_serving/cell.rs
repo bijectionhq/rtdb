@@ -3,7 +3,8 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{ByReachability, Collector, DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
+use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
+use rtdb_erasure::{ByReachability, Collector};
 use rtdb_index::{artefact::ArtefactKind, catalog::Limits};
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
 use rtdb_storage::{MemoryStore, ObjectStore};

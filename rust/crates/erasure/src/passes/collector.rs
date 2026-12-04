@@ -7,12 +7,12 @@ use super::{collection::Reclamation, erasure::plan::ErasePlan};
 /// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
 #[derive(Clone)]
 pub struct Collector {
-    pub(super) storage: super::DomainStorage,
+    pub(super) storage: crate::erasure_writer::domain::DomainStorage,
 }
 
 impl Collector {
     /// The disposal and erase passes over `storage`'s domain.
-    pub fn over(storage: &super::DomainStorage) -> Self {
+    pub fn over(storage: &crate::erasure_writer::domain::DomainStorage) -> Self {
         Self { storage: storage.clone() }
     }
 
@@ -26,16 +26,16 @@ impl Collector {
     /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
-    pub async fn dispose(&self, ended: crate::LogEnded) -> Result<()> {
+    pub async fn dispose(&self, ended: crate::erasure_writer::LogEnded) -> Result<()> {
         let db_id = ended.db();
-        let store = self.storage.store.as_ref();
+        let store = self.storage.store().as_ref();
         let reclamation = Reclamation::over(&self.storage);
         match super::collection::disposal(store, db_id).await? {
             super::collection::Disposal::Absent => return Ok(()),
             super::collection::Disposal::Undisposed => {
                 ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
                 reclamation.record_disposal(db_id).await?;
-                super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
+                crate::erasure_writer::domain::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
             }
             super::collection::Disposal::Disposing => {}
         }

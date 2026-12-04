@@ -38,7 +38,7 @@ use rtdb_types::{
     UNKNOWN_TABLE, rtdb_v1::Basis,
 };
 
-use super::{MultiDatabase, erase_port::EraseSite, erase_predicate::PREDICATE_READ_BYTES};
+use crate::erasure_writer::{EraseSite, MultiDatabase, PREDICATE_READ_BYTES};
 
 /// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +100,7 @@ pub enum EraseSeal {
     /// The erase transacted nothing: no batch holds a consequence of it.
     NothingCommitted,
     /// The seal of the batch ending at the erase's position, with its segment genesis.
-    Exact(crate::WriterSeal),
+    Exact(crate::erasure_writer::WriterSeal),
     /// A retry whose first answer predates kept seals, and whose batch the writer no longer holds.
     Unavailable,
 }
@@ -120,7 +120,7 @@ struct Selection {
 /// A table dropped since keeps its history readable as of a cut before the drop, so it is erased like any other.
 /// Refuses `UNKNOWN_TABLE` for a table never defined, `NOT_ERASABLE` for one not declared erasable,
 /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
-/// while more than [`MultiOptions::erase_backlog`](crate::MultiOptions) of this database's erases wait for their
+/// while more than [`MultiOptions::erase_backlog`](crate::erasure_writer::MultiOptions) of this database's erases wait for their
 /// erase job, `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than [`PREDICATE_READ_BYTES`],
 /// A predicate that names no row here, from a database with a fork child, still records an erase naming only its
 /// scope, which each descendant resolves against its own rows.
@@ -233,7 +233,7 @@ impl AdapterErase<'_> {
     /// under `key`. A retry that cannot tell is refused [`KEY_EXPIRED`] rather than erasing twice.
     async fn never_committed(&self, key: &[u8]) -> Result<bool> {
         if self.recorded_frame(key).await?.is_some() { return Ok(false); }
-        let Some(from) = crate::domain::erase_progress::attempt(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
+        let Some(from) = super::erase_progress::attempt(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
         else { return Ok(true) };
         Ok(self.db.erasure().committed_since(key, from).await? == Some(false))
     }
@@ -242,7 +242,7 @@ impl AdapterErase<'_> {
     async fn record_attempt(&self, key: &[u8]) -> Result<()> {
         let from = self.db.head().cut().basis.position();
         let publication = self.db.erasure().erase_publication();
-        crate::domain::erase_progress::record_attempt(publication.store.as_ref(), &self.site.domain, self.site.database, key, from)
+        super::erase_progress::record_attempt(publication.store.as_ref(), &self.site.domain, self.site.database, key, from)
             .await?;
         Ok(publication.keys.publish().await?)
     }
@@ -259,7 +259,7 @@ impl AdapterErase<'_> {
             position => Some(self.db.write_view().adapter_frame_digest(position).await?),
         };
         let publication = self.db.erasure().erase_publication();
-        crate::domain::erase_progress::record_frame(
+        super::erase_progress::record_frame(
             publication.store.as_ref(), &self.site.domain, self.site.database, key,
             digest.map_or_else(bytes::Bytes::new, |digest| bytes::Bytes::copy_from_slice(&digest)),
         ).await?;
@@ -270,7 +270,7 @@ impl AdapterErase<'_> {
 
     /// The frame digest the erase request under `key` answered with, where it has answered: `Some(None)` at position zero.
     async fn recorded_frame(&self, key: &[u8]) -> Result<Option<Option<[u8; 32]>>> {
-        let Some(bytes) = crate::domain::erase_progress::frame(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
+        let Some(bytes) = super::erase_progress::frame(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
         else { return Ok(None) };
         if bytes.is_empty() { return Ok(Some(None)); }
         <[u8; 32]>::try_from(bytes.as_ref()).map(|digest| Some(Some(digest)))
@@ -295,7 +295,7 @@ impl AdapterErase<'_> {
         if fresh && seal == EraseSeal::Unavailable {
             return Err(Anomaly::fault("rtdb.adapter/erase-unsealed", "An erase did not end its own batch, so its writer cannot seal it"));
         }
-        let entry = crate::domain::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
+        let entry = crate::erasure_writer::domain::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
             .await?;
         Ok(ErasedRows {
             basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
@@ -308,19 +308,19 @@ impl AdapterErase<'_> {
     async fn erase_seal(&self, key: &[u8], position: u64) -> Result<EraseSeal> {
         let store = self.site.store.as_ref();
         let (domain, database) = (&self.site.domain, self.site.database);
-        if let Some(kept) = crate::domain::erase_progress::seal(store, domain, database, key).await? {
-            return crate::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+        if let Some(kept) = super::erase_progress::seal(store, domain, database, key).await? {
+            return crate::erasure_writer::WriterSeal::decode(&kept).map(EraseSeal::Exact)
                 .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"));
         }
         let Some(bytes) = self.db.write_view().exact_seal(position).await?.and_then(|seal| seal.bytes()) else {
             return Ok(EraseSeal::Unavailable);
         };
         let publication = self.db.erasure().erase_publication();
-        crate::domain::erase_progress::record_seal(publication.store.as_ref(), domain, database, key, bytes::Bytes::from(bytes)).await?;
+        super::erase_progress::record_seal(publication.store.as_ref(), domain, database, key, bytes::Bytes::from(bytes)).await?;
         publication.keys.publish().await?;
-        let kept = crate::domain::erase_progress::seal(store, domain, database, key).await?
+        let kept = super::erase_progress::seal(store, domain, database, key).await?
             .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not read back"))?;
-        crate::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+        crate::erasure_writer::WriterSeal::decode(&kept).map(EraseSeal::Exact)
             .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"))
     }
 }
@@ -333,8 +333,8 @@ impl AdapterErase<'_> {
         let store = self.site.store.as_ref();
         let (domain, database) = (self.site.domain.as_str(), self.site.database);
         let mut waiting = 0;
-        for position in crate::domain::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
-            if crate::domain::erase_progress::covered(store, domain, database, position).await?.contains_key(&database) {
+        for position in crate::erasure_writer::domain::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
+            if super::erase_progress::covered(store, domain, database, position).await?.contains_key(&database) {
                 break;
             }
             waiting += 1;
@@ -349,7 +349,7 @@ impl AdapterErase<'_> {
 
 impl AdapterErase<'_> {
     async fn has_fork_child(&self) -> Result<bool> {
-        Ok(!crate::domain::lineage_manifest(self.site.store.as_ref(), self.site.database).await?.children.is_empty())
+        Ok(!crate::erasure_writer::domain::lineage::lineage(self.site.store.as_ref(), self.site.database).await?.children.is_empty())
     }
 }
 
@@ -359,7 +359,7 @@ impl AdapterErase<'_> {
     async fn is_lineage_root(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<bool> {
         let ancestors: Vec<uuid::Uuid> = meta.lineage().ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if ancestors.is_empty() { return Ok(true); }
-        let lost = crate::domain::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
+        let lost = crate::erasure_writer::domain::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
         let mut successor = self.site.database;
         for ancestor in ancestors {
             if !lost.contains(&(ancestor, successor)) { return Ok(false); }
@@ -372,7 +372,7 @@ impl AdapterErase<'_> {
     /// key already records another: its receipt, or the erase still in flight under it, is another request's.
     async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
         let publication = self.db.erasure().erase_publication();
-        crate::domain::erase_progress::claim_selector(
+        super::erase_progress::claim_selector(
             publication.store.as_ref(), &self.site.domain, self.site.database, key, selector_digest(table, selector),
         ).await?;
         Ok(publication.keys.publish().await?)
@@ -380,7 +380,7 @@ impl AdapterErase<'_> {
 
     /// What the erase request under `key` resolved to, where a first attempt recorded it.
     async fn recorded_selection(&self, key: &[u8]) -> Result<Option<Selection>> {
-        crate::domain::erase_progress::selection(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
+        super::erase_progress::selection(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
             .map(|bytes| ciborium::from_reader(bytes.as_ref()).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string())))
             .transpose()
     }
@@ -390,7 +390,7 @@ impl AdapterErase<'_> {
         let mut bytes = Vec::new();
         ciborium::into_writer(selection, &mut bytes).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string()))?;
         let publication = self.db.erasure().erase_publication();
-        crate::domain::erase_progress::record_selection(publication.store.as_ref(), &self.site.domain, self.site.database, key, bytes.into())
+        super::erase_progress::record_selection(publication.store.as_ref(), &self.site.domain, self.site.database, key, bytes.into())
             .await?;
         publication.keys.publish().await?;
         self.recorded_selection(key).await?
