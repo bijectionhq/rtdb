@@ -323,7 +323,9 @@ Each slice reruns `ideal.py --check` and deletes the allowlist lines it clears.
    `CheckpointKeyRetirement` and the local erasure implementation remain part of the classic log and have no Multi writer caller.
 7. Dropped (2026-12-04): placed databases use the Logkeeper writer after the classic replication writer was deleted in `aaa96b6b2f`.
    The remaining classic Local and Kafka log fixtures and standalone tools still read their original record envelopes.
-8. `refactor(log,storage,kafka,replication,node)`: move the log backends and traits into `rtdb-log`, move `ReadReservation` to base, and switch `rtdb-kafka` to `rtdb-log`.
+8. Dropped (2026-12-04): the placed writer already uses `rtdb-log::db_log` over Logkeeper and the classic replication driver was deleted in `aaa96b6b2f`.
+   The standalone Local, memory and Kafka log consumers retain their own backends.
+   `ReadReservation` stays with storage reads because the placed log carries no dependency on it.
 
 The page projections leave `ObjectStore` with the five-primitive cut, not as a slice of this fix.
 
