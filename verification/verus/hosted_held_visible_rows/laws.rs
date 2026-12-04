@@ -130,9 +130,13 @@ pub(crate) fn original_at_held_cut(
         decreases events@.len() - i,
     {
         let event = &events[i];
-        candidates.push(winner::event_candidate(
+        let candidate = winner::event_candidate(
             event.generation, event.version <= cut.position, event.from, event.to, event,
-        ));
+        );
+        proof {
+            assert(candidate_matches(candidate, events@[i as int], cut));
+        }
+        candidates.push(candidate);
         i += 1;
     }
     let ghost source = candidates@;

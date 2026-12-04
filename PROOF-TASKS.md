@@ -415,7 +415,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Held-row proof candidate configuration
 
-- status: todo
+- status: written
+- claimed: codex-rtdb 2026-12-04T17:27:30+01:00
+- proof: the named baseline requires the ghost-configured constructor and the selector, and the law uses the constructor's field postcondition at each push.
+  A mutation flips the candidate's captured-basis check.
 - files: `rust/crates/index/src/visibility/winner.rs` (`event_candidate`) and `verification/verus/hosted_held_visible_rows/laws.rs`.
 - obligation: Recheck the `hosted_held_visible_rows` Verus area with the constructor compiled only under `verus_keep_ghost`.
   The proof must still see the constructor's postcondition when it builds row candidates before applying `first_at`.

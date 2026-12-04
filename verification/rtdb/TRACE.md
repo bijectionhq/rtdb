@@ -48,6 +48,7 @@
 | P32 durable retirement ordering and finished disposal | `db/src/domain{.rs,/collector.rs,/collection.rs,/erasure/plan.rs}` and `cell/src/{lifecycle/create,decide}.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
 | P33 Store apply input and effect selection | `tx/src/transact/{store_apply,store_resolve}.rs` `StoreApplyInput` and `decide_store_apply` | `store_append_application` provider and refusal laws |
 | Trie sort, grouping and split after lint cleanup | `trie/src/{leaf_sort_step,partition_step,leaf_split_step}.rs` | `trie_leaf_merge` and `iid_partition` |
+| Held-row proof candidate construction | `index/src/visibility/winner.rs` `event_candidate` and `first_at` | `hosted_held_visible_rows` `original_at_held_cut` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.

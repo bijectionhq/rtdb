@@ -2,7 +2,30 @@
   "summary": "At the selected original Root BranchView cut, each attested ordered binary-key history contributes exactly its first applicable native branch-written live event. Its complete value and writing version survive projection and the actual native bounded page collector. The supplied ascending index entries remain inside the original range and strictly beyond its exclusive continuation. Physical index enumeration, exact admitted durable snapshot and codec/custody stay supplied.",
   "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
   "min_verified_functions": 28,
+  "required_functions": {
+    "proof::winner::event_candidate": "rust/crates/index/src/visibility/winner.rs",
+    "proof::winner::first_at": "rust/crates/index/src/visibility/winner.rs",
+    "proof::laws::original_at_held_cut": "verification/verus/hosted_held_visible_rows/laws.rs"
+  },
   "controls": {
+    "candidate_inverts_held_basis_admission": {
+      "defect": "The candidate reverses the captured cut's writing-position check.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/visibility/winner.rs",
+          "find": "Candidate { generation, basis_applies, lower, upper, image: Some(event) }",
+          "replace": "Candidate { generation, basis_applies: !basis_applies, lower, upper, image: Some(event) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/visibility/winner.rs",
+          "function": "event_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 27
+    },
     "visible_event_uses_the_held_version_as_its_writing_version": {
       "mutate": [
         {
