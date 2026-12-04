@@ -1,7 +1,7 @@
-use rtdb_types::transaction_api::LATE_DURABILITY;
 //! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
+use rtdb_types::transaction_api::LATE_DURABILITY;
 use rtdb_types::MemoryBudget;
 use rtdb_fold::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
 use rtdb_fold::store::StoreView;

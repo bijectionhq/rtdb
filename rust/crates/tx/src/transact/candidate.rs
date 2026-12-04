@@ -1,6 +1,6 @@
-use rtdb_types::transaction_api::branches_retired;
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
+use rtdb_types::transaction_api::branches_retired;
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
 use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
