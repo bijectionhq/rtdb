@@ -1,5 +1,4 @@
-//! The adapter's own surface: the keepers list, the refusal mapping, and the tier's refusal while Logkeeper's §0 log
-//! client has not landed. The lifecycle scenarios run against [`crate::log::memory::MemoryLog`].
+//! The adapter's surface over in-process Logkeeper keepers.
 
 use std::{sync::Arc, time::Duration};
 
@@ -7,7 +6,7 @@ use logkeeper_contract::next::log as contract;
 use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegisters};
 
 use super::{LogConfig, LogTier};
-use crate::log::{CellId, LogError, LogLimits, Lsn, NodeId, PoolId};
+use crate::log::{CellId, Log, LogError, LogLimits, Lsn, NodeId, PoolId};
 
 const Q: Duration = Duration::from_millis(1000);
 
@@ -24,14 +23,58 @@ fn a_trimmed_or_punctured_read_is_a_dropped_segments() {
     }
 }
 
+fn tier(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell: &CellId) -> LogTier {
+    let port = keepers.port([1; 32], NodeId(1), caller_cell.clone(), pool.clone());
+    LogTier::new(
+        port,
+        Arc::new(MemoryRegisters::new()),
+        keepers.members(),
+        cell.clone(),
+        LIMITS,
+        LogConfig::new(Q),
+        keepers.identities(),
+        Arc::new(super::super::MemorySegmentKeys::new()),
+    )
+    .unwrap()
+}
+
 #[test]
 fn a_tier_on_keepers_hands_out_one_logkeeper_client_per_pool() {
-    let keepers = MemoryKeepers::new(6, 3, u64::try_from(Q.as_millis()).unwrap());
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let cell = CellId::new("cell").unwrap();
     let pool = PoolId::new("pool").unwrap();
-    let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
-    let tier = LogTier::new(port, Arc::new(MemoryRegisters::new()), keepers.members(), cell, LIMITS, LogConfig::new(Q),
-        keepers.identities(), Arc::new(super::super::MemorySegmentKeys::new())).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
     let log = tier.log(&pool).unwrap();
     assert!(Arc::ptr_eq(&log, &tier.log(&pool).unwrap()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let log = tier(&keepers, &cell, &pool, &cell).log(&pool).unwrap();
+    let nonce = [11; 32];
+    let signed = log.witness(nonce).await.unwrap();
+    let time = signed.check(&cell, &nonce, log.verifier()).unwrap();
+    assert!(time.lo <= time.hi);
+    assert_eq!(
+        signed.check(&cell, &[12; 32], log.verifier()),
+        Err(contract::LogError::Corrupted)
+    );
+    let other_cell = CellId::new("another-cell").unwrap();
+    assert_eq!(signed.check(&other_cell, &nonce, log.verifier()), Err(contract::LogError::Corrupted));
+    let other = tier(&keepers, &cell, &pool, &other_cell).log(&pool).unwrap();
+    assert_eq!(other.witness(nonce).await, Err(LogError::NotInScope));
+    assert!(keepers.all().is_empty());
+
+    let members = keepers.members();
+    for member in &members {
+        assert!(keepers.wal(member.keeper).is_empty());
+    }
+    let remaining_zone = &members[0].zone;
+    for member in members.iter().filter(|member| &member.zone != remaining_zone) {
+        keepers.stop(member.keeper);
+    }
+    assert_eq!(log.witness([13; 32]).await, Err(LogError::Unavailable));
 }
