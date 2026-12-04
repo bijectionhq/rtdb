@@ -146,7 +146,10 @@ mod tempdir {
 
 impl Cell {
     pub fn new() -> Self {
-        let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
+        // Keepers answer witness requests only for their own cell, as production keepers do.
+        let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms)
+            .in_cell(CellId::new(CELL).expect("a valid cell name"))
+            .expect("fresh keepers take a cell");
         Self {
             keepers,
             registers: Registers::new(Arc::new(FileStore::in_memory())),
