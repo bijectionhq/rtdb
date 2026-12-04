@@ -60,7 +60,7 @@ impl Context<'_> {
                     match input.scope().resolve(self, std::slice::from_ref(&name))? {
                         Some(column) => column,
                         None if name.normalized() == "user" => call("current_user".into(), Vec::new())?,
-                        None => self.missing_column(std::slice::from_ref(&name))?,
+                        None => self.report.missing_column(std::slice::from_ref(&name))?,
                     }
                 }
             }
@@ -73,7 +73,7 @@ impl Context<'_> {
                 } else {
                     match input.scope().resolve(self, &names)? {
                         Some(column) => column,
-                        None => self.missing_column(&names)?,
+                        None => self.report.missing_column(&names)?,
                     }
                 }
             }

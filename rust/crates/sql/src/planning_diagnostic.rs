@@ -1,7 +1,9 @@
 use std::fmt::Write;
 
-use rtdb_types::Anomaly;
+use rtdb_plan::{Expr, Identifier, SqlNotice, Unresolved};
+use rtdb_types::{Anomaly, AnomalyKind, Result, Value as SqlValue};
 use serde_json::{Map, Value};
+use sqlparser::ast;
 
 pub(crate) struct PlanningDiagnostic {
     message: String,
@@ -40,3 +42,68 @@ impl PlanningDiagnostic {
         Anomaly::incorrect("xtdb/sql-error", message).with_context("errors", errors.into())
     }
 }
+
+#[derive(Default)]
+pub(crate) struct PlanningReport {
+    errors: Vec<PlanningDiagnostic>,
+    notices: Vec<SqlNotice>,
+}
+
+impl PlanningReport {
+    pub(crate) fn push(&mut self, diagnostic: PlanningDiagnostic) {
+        self.errors.push(diagnostic);
+    }
+
+    pub(crate) fn extend(&mut self, diagnostics: impl IntoIterator<Item = PlanningDiagnostic>) {
+        self.errors.extend(diagnostics);
+    }
+
+    pub(crate) fn aggregate_notices(&mut self, expr: &ast::Expr) {
+        crate::expression::aggregate_notices(expr, &mut self.notices);
+    }
+
+    pub(crate) fn take_notices(&mut self) -> Vec<SqlNotice> {
+        std::mem::take(&mut self.notices)
+    }
+
+    pub(crate) fn check(&mut self, terminal: Option<&Anomaly>) -> Result<()> {
+        if terminal.is_some_and(|error| !error.is_caller_error() || stands_alone(error)) {
+            return Ok(());
+        }
+        let mut errors = std::mem::take(&mut self.errors).into_iter();
+        if let Some(first) = errors.next() {
+            let terminal = terminal.map(|error| {
+                let mut diagnostic = PlanningDiagnostic::new(error.message.as_deref().unwrap_or(&error.code));
+                for (key, value) in &error.context {
+                    diagnostic = diagnostic.with_detail(key.clone(), value.clone());
+                }
+                diagnostic
+            });
+            return Err(first.into_anomaly(errors.chain(terminal)));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn failure(&mut self, cause: PlanningDiagnostic) -> Anomaly {
+        let mut prior = std::mem::take(&mut self.errors).into_iter();
+        match prior.next() {
+            Some(first) => first.into_anomaly(prior.chain([cause])),
+            None => cause.into_anomaly([]),
+        }
+    }
+
+    /// A name no scope has fails the statement, unless earlier diagnostics already doom it; then it joins them and binds as NULL.
+    pub(crate) fn missing_column(&mut self, names: &[Identifier]) -> Result<Expr> {
+        let missing = Unresolved::Missing.into_anomaly(names);
+        if self.errors.is_empty() { return Err(missing); }
+        let chain = names.iter().rev().map(Identifier::normalized).collect::<Vec<_>>();
+        self.errors.push(PlanningDiagnostic::new(missing.message.unwrap_or(missing.code))
+            .with_detail("chain", serde_json::json!(chain)));
+        Ok(Expr::Literal(SqlValue::Null))
+    }
+}
+
+/// Whether a terminal error is reported on its own rather than after the planning errors gathered before it: a grammar
+/// rejection, which upstream raises while parsing, or a limit, exhaustion or out-of-range value, which is no planning error.
+/// A missing table is a planning error upstream, so it joins the report.
+pub(crate) fn stands_alone(error: &Anomaly) -> bool { error.kind.is_some_and(|kind| kind != AnomalyKind::TableNotFound) }

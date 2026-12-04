@@ -8,7 +8,7 @@ use sqlparser::ast as ast;
 
 use crate::parse::{ParsedStatement, Syntax, TemporalClause};
 use crate::PrepareOptions;
-use crate::planning_diagnostic::PlanningDiagnostic;
+use crate::planning_diagnostic::{PlanningDiagnostic, PlanningReport};
 use crate::expression::{ReplacementKey, Replacements};
 use crate::plan_ids::PlanIds;
 use crate::settings::TemporalSettings;
@@ -85,8 +85,7 @@ pub(crate) struct Context<'a> {
     pub(crate) hidden_columns: BTreeMap<ColumnId, HiddenColumn>,
     pub(crate) outer_scopes: Vec<crate::subquery::CorrelationScope>,
     inferred_group_scopes: Vec<InferredGroupScope>,
-    notices: Vec<SqlNotice>,
-    diagnostics: Vec<PlanningDiagnostic>,
+    pub(crate) report: PlanningReport,
 }
 
 #[derive(Clone)]
@@ -134,7 +133,7 @@ pub(crate) fn bind<'input>(
             statement: context.check_bound(statement)?,
             parameter_types: context.ids.parameter_types().clone(),
             source: source.to_owned(),
-            notices: std::mem::take(&mut context.notices),
+            notices: context.report.take_notices(),
             settings,
         })
     })
@@ -269,52 +268,16 @@ impl Catalog for TransactionCatalog<'_> {
 impl<'a> Context<'a> {
     fn new(input: BindInput<'a>, next_parameter: usize) -> Self {
         Self { input, literals: crate::literal_admission::LiteralAdmission::new(input.temporal), ids: PlanIds::new(next_parameter), temporal: TemporalSettings::new(input.temporal), ctes: BTreeMap::new(),
-            hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), notices: Vec::new(), diagnostics: Vec::new() }
+            hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), report: PlanningReport::default() }
     }
 }
 
 impl Context<'_> {
     fn check_bound<T>(&mut self, result: Result<T>) -> Result<T> {
-        self.check_diagnostics(result.as_ref().err())?;
+        self.report.check(result.as_ref().err())?;
         let value = result?;
         self.literals.check()?;
         Ok(value)
-    }
-
-    fn check_diagnostics(&mut self, terminal: Option<&Anomaly>) -> Result<()> {
-        if terminal.is_some_and(|error| !error.is_caller_error() || stands_alone(error)) {
-            return Ok(());
-        }
-        let mut errors = std::mem::take(&mut self.diagnostics).into_iter();
-        if let Some(first) = errors.next() {
-            let terminal = terminal.map(|error| {
-                let mut diagnostic = PlanningDiagnostic::new(error.message.as_deref().unwrap_or(&error.code));
-                for (key, value) in &error.context {
-                    diagnostic = diagnostic.with_detail(key.clone(), value.clone());
-                }
-                diagnostic
-            });
-            return Err(first.into_anomaly(errors.chain(terminal)));
-        }
-        Ok(())
-    }
-
-    fn planning_failure(&mut self, cause: PlanningDiagnostic) -> Anomaly {
-        let mut prior = std::mem::take(&mut self.diagnostics).into_iter();
-        match prior.next() {
-            Some(first) => first.into_anomaly(prior.chain([cause])),
-            None => cause.into_anomaly([]),
-        }
-    }
-
-    /// A name no scope has fails the statement, unless earlier diagnostics already doom it; then it joins them and binds as NULL.
-    pub(crate) fn missing_column(&mut self, names: &[Identifier]) -> Result<Expr> {
-        let missing = Unresolved::Missing.into_anomaly(names);
-        if self.diagnostics.is_empty() { return Err(missing); }
-        let chain = names.iter().rev().map(Identifier::normalized).collect::<Vec<_>>();
-        self.diagnostics.push(PlanningDiagnostic::new(missing.message.unwrap_or(missing.code))
-            .with_detail("chain", serde_json::json!(chain)));
-        Ok(Expr::Literal(Value::Null))
     }
 
     pub(crate) fn record_column_demand(&mut self, id: ColumnId) {
@@ -399,7 +362,7 @@ impl Context<'_> {
                         let forbidden: Vec<_> = input.schema().fields().iter().map(|field| field.name.as_str())
                             .filter(|name| name.starts_with('_') && *name != "_id").collect();
                         if !forbidden.is_empty() {
-                            return Err(self.planning_failure(PlanningDiagnostic::new(format!("Cannot PATCH ({}) column", forbidden.join(" ")))));
+                            return Err(self.report.failure(PlanningDiagnostic::new(format!("Cannot PATCH ({}) column", forbidden.join(" ")))));
                         }
                         Dml::Patch { table, input, valid_time }
                     }
@@ -551,11 +514,11 @@ impl Context<'_> {
     fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
         use rtdb_types::transit_value::{TransitValue, to_json_value};
         if !input.schema().fields().iter().any(|field| field.name == "_id") {
-            self.diagnostics.push(insert_missing_id());
+            self.report.push(insert_missing_id());
         }
         for name in input.schema().fields().iter().map(|field| field.name.as_str()) {
             if name.starts_with('_') && !["_id", "_valid_from", "_valid_to"].contains(&name) {
-                self.diagnostics.push(PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
+                self.report.push(PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
                     .with_detail("col", to_json_value(&TransitValue::Symbol(name.into()))?));
             }
         }
@@ -576,8 +539,8 @@ impl Context<'_> {
                         } else {
                             insert_missing_id()
                         };
-                        self.diagnostics.extend(mismatches);
-                        return Err(self.planning_failure(last));
+                        self.report.extend(mismatches);
+                        return Err(self.report.failure(last));
                     }
                 };
                 self.validate_insert_columns(&input)?;
@@ -823,9 +786,9 @@ impl Context<'_> {
         let groups = groups.iter().filter(|group| !matches!(group, ast::Expr::Tuple(elements) if elements.is_empty())).collect::<Vec<_>>();
         let mut aggregate_calls = Vec::new();
         for item in projection {
-            if let ast::SelectItem::UnnamedExpr(expr) | ast::SelectItem::ExprWithAlias { expr, .. } = item { crate::expression::aggregate_calls(expr, &mut aggregate_calls)?; crate::expression::aggregate_notices(expr, &mut self.notices); }
+            if let ast::SelectItem::UnnamedExpr(expr) | ast::SelectItem::ExprWithAlias { expr, .. } = item { crate::expression::aggregate_calls(expr, &mut aggregate_calls)?; self.report.aggregate_notices(expr); }
         }
-        if let Some(having) = select.having { crate::expression::aggregate_calls(having, &mut aggregate_calls)?; crate::expression::aggregate_notices(having, &mut self.notices); }
+        if let Some(having) = select.having { crate::expression::aggregate_calls(having, &mut aggregate_calls)?; self.report.aggregate_notices(having); }
         let inferred_scope = (groups.is_empty() && !empty_grouping_set && !aggregate_calls.is_empty())
             .then(|| input.schema().clone());
         let mut replacements = BTreeMap::new();
@@ -1161,7 +1124,7 @@ impl Context<'_> {
                             use rtdb_types::transit_value::{TransitValue, to_json_value};
                             let diagnostic = PlanningDiagnostic::new(format!("Period specifications not allowed on CTE reference: {cte_name}"))
                                 .with_detail("table-name", to_json_value(&TransitValue::Symbol(cte_name.clone()))?);
-                            self.diagnostics.push(diagnostic);
+                            self.report.push(diagnostic);
                         }
                         let input = match cte {
                             Cte::Inline(input) => input,
@@ -1426,7 +1389,7 @@ impl Context<'_> {
         let width = usize::from(with_ordinality) + 1;
         if !columns.is_empty() && columns.len() != width {
             let names = columns.iter().map(|column| identifier(&column.name).normalized()).collect::<Vec<_>>();
-            self.diagnostics.push(PlanningDiagnostic::table_projection(name, names));
+            self.report.push(PlanningDiagnostic::table_projection(name, names));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
         let value_name = match columns.first() {
@@ -1452,7 +1415,7 @@ impl Context<'_> {
         if !alias.columns.is_empty() && alias.columns.len() != 1 + usize::from(with_ordinality) {
             let name = identifier(&alias.name).normalized();
             let columns = alias.columns.iter().map(|column| identifier(&column.name).normalized()).collect();
-            self.diagnostics.push(PlanningDiagnostic::table_projection(name, columns));
+            self.report.push(PlanningDiagnostic::table_projection(name, columns));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
         let elements = expr.data_type().legs().into_iter().map(|ty| match ty.unencoded() {
@@ -1557,7 +1520,7 @@ impl Context<'_> {
         let visible = input.schema().fields().iter().filter(|field| !self.hidden_columns.contains_key(&field.id)).count();
         if let Some(columns) = &columns
             && columns.len() != visible {
-            self.diagnostics.push(PlanningDiagnostic::column_count(columns.len(), visible));
+            self.report.push(PlanningDiagnostic::column_count(columns.len(), visible));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
         let mut index = 0;
@@ -1693,11 +1656,6 @@ pub(crate) fn grammar_join(joined: &ast::Join) -> Result<(JoinKind, Option<&ast:
 
 fn is_grammar_rejection(error: &Anomaly) -> bool { error.is(AnomalyKind::GrammarRejected) }
 
-/// Whether a terminal error is reported on its own rather than after the planning errors gathered before it: a grammar
-/// rejection, which upstream raises while parsing, or a limit, exhaustion or out-of-range value, which is no planning error.
-/// A missing table is a planning error upstream, so it joins the report.
-fn stands_alone(error: &Anomaly) -> bool { error.kind.is_some_and(|kind| kind != AnomalyKind::TableNotFound) }
-
 fn scan_target(input: &Relation) -> Result<(QualifiedTable, TemporalFilter)> {
     match input.node() {
         RelationNode::Scan(scan) if scan.system_time == TemporalFilter::Default => Ok((scan.table.name.clone(), scan.valid_time.clone())),
@@ -1786,6 +1744,7 @@ fn alias_projection<'a>(expr: &ast::Expr, projection: &'a [ast::SelectItem], inp
 
 #[cfg(test)]
 mod tests {
+    use crate::planning_diagnostic::stands_alone;
     use super::*;
 
     #[test]
