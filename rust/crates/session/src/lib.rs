@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+#[cfg(test)]
+mod sql_snapshots;
+
 mod scan_dispatch;
 pub use scan_dispatch::ScanDispatch;
 

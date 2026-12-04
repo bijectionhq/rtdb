@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(session): snapshot token fixtures follow the session` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib sql_snapshots`.
+
 - `refactor(session): session coalesces held head refreshes` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib view_cache::tests` and `cargo check --locked -p rtdb-node --tests`.
 
 - `refactor(session): session owns delegated scan task lifetime` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib dropping_the_fragment_answer_stops_in_flight_work` and `cargo test --locked -p rtdb-node --test fragments`.
