@@ -489,7 +489,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory).seal();
         let empty = empty(&store);
-        let catalog = empty.catalog.with_successors(Arc::new(AllErased));
+        let catalog = empty.catalog.with_allocations_of(&registry()).unwrap().with_successors(Arc::new(AllErased));
         let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let stepped = head.step(Pos(3), &flush(docs(), 1, 10)).unwrap();
         assert!(stepped.snapshot.trie_entries(&docs()).is_empty(), "the step does not put the unfollowed file in the view");
