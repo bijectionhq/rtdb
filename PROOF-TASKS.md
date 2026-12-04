@@ -438,7 +438,7 @@ No prover runs until the final pass: a written task names its checker command in
   The current mount is retained until that review.
 
 ## P34 Rebind folded delta admission to its input
-- status: written
+- status: written 9fb28f14b0
 - claimed: codex-rtdb 2026-12-04T17:32:25+01:00
 - proof: The mounted production input still rejects a delta beyond the base, a substituted base and an unrelated original.
 - files: `rust/crates/tx/src/transact/address_close/presence_fold/admission.rs` (`FoldedDeltaAdmission`, `admits_folded_delta`), `verification/verus/erase_kernel/proof.rs`, `verification/verus/erase_kernel/area.json`.
