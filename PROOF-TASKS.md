@@ -691,10 +691,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Captured snapshot source after the index split
 
-- status: open
-- Move `rust/crates/index/src/snapshot.rs` to `rust/crates/index-snapshot/src/snapshot.rs` and remove its path attribute in `rust/crates/index-snapshot/src/lib.rs`.
-- In `verification/run.py`, replace both occurrences of `rust/crates/index/src/snapshot.rs` with `rust/crates/index-snapshot/src/snapshot.rs`.
-
+- status: landing
+- Snapshot composition now lives at `rust/crates/fold/src/snapshot.rs`.
+- The current snapshot package mounts that source while its package consolidation is pending.
+- The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Transaction replay source after the writer split
 

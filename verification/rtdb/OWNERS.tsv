@@ -1270,3 +1270,4 @@ rust/crates/fold/src/trie_catalog.rs	r-w5-compaction
 rust/crates/fold/src/trie_membership.rs	r-w5-compaction
 rust/crates/fold/src/replayed_reset_epochs.rs	r-w5-compaction
 rust/crates/fold/src/tiered_publication.rs	r-w5-compaction
+rust/crates/fold/src/snapshot.rs	r-w4-query

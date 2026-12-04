@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): relocate the captured snapshot source` (codex-split-index2): built: no. cargo test --locked -p rtdb-index-snapshot --lib; run the snapshot source checks in verification/run.py.
+
 - `refactor(index-reader): the reader owns serving cut lookups` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib a_projected_cursor_resolves`, `cargo test --locked -p rtdb-node --lib a_version_is_placed_at_the_batch_that_wrote_it`, and `cargo check --locked -p rtdb-index-reader -p rtdb-node --all-features --tests`.
 - `fix(verification): follow the session feed bindings` (codex-split-index2): built: no. Run the change-feed and view-cache shells and their mutation checks in the final verification pass.
 - `refactor(fold): relocate the proved trie inventory sources` (codex-split-index2): built: no. cargo test --locked -p rtdb-index-inventory --lib; run the Verus replayed_reset and tiered_publication areas with their controls.
