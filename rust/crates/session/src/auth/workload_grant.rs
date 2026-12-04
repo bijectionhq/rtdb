@@ -5,7 +5,7 @@ use subtle::ConstantTimeEq;
 
 use rtdb_types::custody_release::CustodyCarrierAuthority;
 use rtdb_types::{Anomaly, Result, Timestamp, feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
-use rtdb_tx::transact::workload::ManagedAppointment;
+use rtdb_cell::managed_workload::ManagedAppointment;
 use rtdb_types::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

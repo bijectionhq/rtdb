@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_cell::transaction::OrderedReceipt;
-use rtdb_cell::transaction::{native_appointment_status, native_receipt, native_transaction};
-use rtdb_tx::transact::workload;
+use rtdb_cell::transaction::native_appointment_status;
+use rtdb_cell::managed_workload::{self, ManagedAppointment, Operation};
 use rtdb_types::{Anomaly, MemoryReservation, Result, Timestamp};
 use rtdb_types::transaction_api::{
     NativeReceipt, NativeTxStatus, request,
@@ -16,20 +16,20 @@ use crate::{QueryView, WorkloadFeed, WorkloadReadCut, cut::QuerySource};
 /// A managed workload's verbs: its writer's requests, its read root's queries and changes, and funded appointments.
 #[async_trait]
 pub trait Workload: WorkloadFeed {
-    async fn managed_workload(&self, request: workload::Request, cancellation: &CancellationToken) -> Result<workload::Reply>;
+    async fn managed_workload(&self, request: managed_workload::Request, cancellation: &CancellationToken) -> Result<managed_workload::Reply>;
 
     async fn query_workload_root(
         &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView>;
 
-    async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool>;
+    async fn managed_appointment_ready(&self, appointment: &ManagedAppointment) -> Result<bool>;
 
     async fn managed_appointment_status(
-        &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
+        &self, appointment: &ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt>;
 }
 
-pub struct WorkloadRequest(workload::Request);
+pub struct WorkloadRequest(managed_workload::Request);
 
 pub enum WorkloadReply {
     Receipt(NativeReceipt),
@@ -53,7 +53,6 @@ impl WorkloadAction {
         self, point: &Point, namespace: [u8; 32], expires_at: Timestamp, key: Vec<u8>,
         transaction: Option<request::Transact>, digest: [u8; 32], memory: Arc<MemoryReservation>,
     ) -> Result<WorkloadRequest> {
-        use workload::Operation;
         let (operation, namespace) = match self.0 {
             Authority::ObservePlacement { fence } if key.is_empty() => (Operation::Observe(fence), namespace),
             Authority::PredecessorEvidence { predecessor } if key.is_empty() => (Operation::Predecessor(predecessor), namespace),
@@ -66,12 +65,11 @@ impl WorkloadAction {
                 if transaction.as_ref().is_some_and(|request| request.key != key) {
                     return Err(denied());
                 }
-                let transaction = transaction.map(|request| native_transaction(request, memory));
-                (Operation::Submit { key, authority, transaction, digest }, namespace)
+                (Operation::Submit { key, authority, transaction, memory, digest }, namespace)
             }
             _ => return Err(denied()),
         };
-        Ok(WorkloadRequest(workload::Request { point: point.clone(), namespace, expires_at, operation }))
+        Ok(WorkloadRequest(managed_workload::Request::new(point.clone(), namespace, expires_at, operation)))
     }
 }
 
@@ -85,7 +83,7 @@ fn check_key(key: &[u8]) -> Result<()> {
 
 impl WorkloadRequest {
     pub fn namespace(&self) -> [u8; 32] {
-        self.0.namespace
+        self.0.namespace()
     }
 
     pub fn receipt_status(
@@ -94,15 +92,14 @@ impl WorkloadRequest {
         let Authority::ReceiptRecovery { original_namespace, family } = granted else {
             return Err(denied());
         };
-        Ok(Self(workload::Request {
-            point: point.clone(), namespace: *original_namespace, expires_at,
-            operation: workload::Operation::Status { key, family: *family },
-        }))
+        Ok(Self(managed_workload::Request::new(
+            point.clone(), *original_namespace, expires_at, Operation::Status { key, family: *family },
+        )))
     }
 }
 
 /// A funded appointment admitted under the verified assignment and receipt namespace.
-pub struct AppointmentAccess(pub(crate) workload::ManagedAppointment);
+pub struct AppointmentAccess(pub(crate) ManagedAppointment);
 
 impl AppointmentAccess {
     pub fn expires_at(&self) -> Timestamp {
@@ -113,17 +110,16 @@ impl AppointmentAccess {
 impl dyn Workload + '_ {
     pub async fn execute(&self, request: WorkloadRequest, cancellation: &CancellationToken) -> Result<WorkloadReply> {
         Ok(match self.managed_workload(request.0, cancellation).await? {
-            workload::Reply::Receipt(receipt) => WorkloadReply::Receipt(native_receipt(receipt.into())),
-            workload::Reply::Placement(placement) => WorkloadReply::Placement(placement),
-            workload::Reply::Predecessor(predecessor) => WorkloadReply::Predecessor(predecessor),
-            workload::Reply::ReadCut(_) => WorkloadReply::ReadCut,
+            managed_workload::Reply::Receipt(receipt) => WorkloadReply::Receipt(receipt),
+            managed_workload::Reply::Placement(placement) => WorkloadReply::Placement(placement),
+            managed_workload::Reply::Predecessor(predecessor) => WorkloadReply::Predecessor(predecessor),
+            managed_workload::Reply::ReadCut(_) => WorkloadReply::ReadCut,
         })
     }
 
     pub async fn read_workload_cut(
         &self, point: &Point, namespace: [u8; 32], expires_at: Timestamp, granted: &Authority, cancellation: &CancellationToken,
     ) -> Result<WorkloadReadCut> {
-        use workload::Operation;
         let (operation, custody_groups) = match granted {
             Authority::ReadRoot { fence, writer } => (
                 Operation::ReadRoot { fence: fence.clone(), writer: writer.clone() }, None,
@@ -134,8 +130,8 @@ impl dyn Workload + '_ {
             ),
             _ => return Err(denied()),
         };
-        let request = workload::Request { point: point.clone(), namespace, expires_at, operation };
-        let workload::Reply::ReadCut(cut) = self.managed_workload(request, cancellation).await? else {
+        let request = managed_workload::Request::new(point.clone(), namespace, expires_at, operation);
+        let managed_workload::Reply::ReadCut(cut) = self.managed_workload(request, cancellation).await? else {
             return Err(denied());
         };
         Ok(WorkloadReadCut { basis: cut.basis, custody_groups })
@@ -172,11 +168,5 @@ mod tests {
         let request = action.request(&point, [5; 32], Timestamp(2), key.clone(), None, [6; 32], memory.reserve(64).unwrap()).unwrap();
 
         assert_eq!(request.namespace(), [3; 32]);
-        let workload::Operation::Settle { key: submitted, family, digest } = request.0.operation else {
-            panic!("ordered workload settlement");
-        };
-        assert_eq!(submitted, key);
-        assert_eq!(family, Family::Write);
-        assert_eq!(digest, [4; 32]);
     }
 }

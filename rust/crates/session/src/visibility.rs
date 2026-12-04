@@ -8,7 +8,6 @@ use rtdb_types::scoped_hold::ScopedHold;
 use rtdb_cell::visibility::{check_hold, event_visible, label_columns, open_hold, require_custody};
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::LabelFilter;
-use rtdb_tx::transact::ScopedTransact;
 use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
 
 use crate::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cut::{self, QuerySource}};
@@ -44,10 +43,6 @@ pub struct ServingScope {
 }
 
 impl ServingScope {
-    pub fn transaction_scope(&self) -> ScopedTransact<'_> {
-        ScopedTransact { labels: &self.labels, receipt_namespace: self.receipt_namespace }
-    }
-
     pub async fn open_hold(
         &self, head: &CapturedHead, storage: &DatabaseFiles, id: [u8; 16], now: impl FnOnce() -> Timestamp,
     ) -> Result<ScopedHold> {

@@ -1,6 +1,7 @@
 mod adapter;
 mod read;
 mod store;
+mod managed_workload;
 mod writes;
 
 use std::{sync::Arc, time::Duration};

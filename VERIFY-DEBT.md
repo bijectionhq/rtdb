@@ -1648,3 +1648,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): execute adapter lifecycle within the pool` (routing-control): built: no. Run `cargo test --locked -p rtdb-host --lib lifecycle_api`, `cargo test --locked -p rtdb-cell --lib peer::tests`, `cargo test --locked -p rtdb-store --lib directory::registers::retry` and `cargo test --locked -p rtdb-testkit --lib another_pool_cannot_replace`.
 
 - `refactor(cell): publish ordered receipts through the serving ports` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib the_placed_handle_reads_back_its_ordered_transaction_receipt`, `cargo test --locked -p rtdb-session --lib an_unknown_outcome_is_sent_again_under_the_same_key_and_answered_from_it` and `cargo test --locked -p rtdb-session --lib response_terminal_recovers_after_fence_lost_reply_and_registry_removal`.
+
+- `refactor(cell): admit managed workloads through the database handle` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib a_workload_settlement_keeps_its_family_and_digest` and `cargo test --locked -p rtdb-session --lib workload_settlement_uses_the_granted_original_namespace`.

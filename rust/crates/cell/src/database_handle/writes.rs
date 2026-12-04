@@ -1,4 +1,4 @@
-use rtdb_tx::transact::{ROW_CUSTODY, ScopedTransact, prepare_custody, workload};
+use rtdb_tx::transact::{ROW_CUSTODY, ScopedTransact, prepare_custody};
 use rtdb_types::{
     Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
 };
@@ -40,8 +40,8 @@ impl DatabaseHandle {
         self.database.lock().await.writes().tx_status(key).await.map(Into::into)
     }
 
-    pub async fn tx_status_scoped(&self, key: &[u8], scope: ScopedTransact<'_>) -> Result<OrderedReceipt> {
-        self.database.lock().await.writes().tx_status_scoped(key, scope).await.map(Into::into)
+    pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {
+        self.database.lock().await.writes().tx_status_scoped(key, ScopedTransact { labels, receipt_namespace }).await.map(Into::into)
     }
 
     pub async fn original_custody_receipt(&self, key: &[u8], basis: Basis) -> Result<OrderedReceipt> {
@@ -54,18 +54,6 @@ impl DatabaseHandle {
 
     pub async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<StoreWriterSettlement> {
         self.database.lock().await.writes().store_writer_handoff_receipt(handoff).await.map(Into::into)
-    }
-
-    pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
-        self.writes.workload(request).await
-    }
-
-    pub async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.database.lock().await.writes().managed_appointment_ready(appointment).await
-    }
-
-    pub async fn managed_appointment_status(&self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<OrderedReceipt> {
-        self.database.lock().await.writes().managed_appointment_status(appointment, key).await.map(Into::into)
     }
 }
 

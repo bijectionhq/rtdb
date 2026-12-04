@@ -1,5 +1,5 @@
 use rtdb_types::transaction_api::ROW_CUSTODY;
-use rtdb_types::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
+use rtdb_types::transaction_api::workload::{denied as workload_denied};
 use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::future::Future;
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_cell::transaction::OrderedReceipt;
+use rtdb_cell::managed_workload;
 use rtdb_cell::store_reads::StoreWatchResult;
 use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_cell::read_files::DatabaseFiles;
@@ -20,7 +21,7 @@ use rtdb_types::applied_cut::Cut;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand, workload};
+use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
@@ -220,8 +221,8 @@ pub trait MultiWriteRoute: Send + Sync {
         &self, database_id: [u8; 16], request: &OrderedTransaction, admission: MultiWriteAdmission<'_>,
     ) -> Result<Option<OrderedReceipt>>;
 
-    async fn forward_workload(&self, _database_id: [u8; 16], _request: workload::Request)
-        -> Result<workload::Reply> {
+    async fn forward_workload(&self, _database_id: [u8; 16], _request: managed_workload::Request)
+        -> Result<managed_workload::Reply> {
         Err(Anomaly::unsupported("rtdb/managed-workload-route", "The host has no managed workload peer route"))
     }
 }
@@ -492,19 +493,11 @@ impl MultiServing {
         }).await
     }
 
-    /// Accepts only the narrow ordered response-release command from an admitted peer.
-    pub async fn managed_workload_local(&self, request: workload::Request) -> Result<workload::Reply> {
-        self.serve(async {
-            if matches!(&request.operation, workload::Operation::Submit {
-                authority: WorkloadAuthority::OriginalFamilyWrite { .. } | WorkloadAuthority::ProvisionBranch { .. }, ..
-            } | workload::Operation::Status { family: WorkloadFamily::OriginalFamilyWrite, .. }
-                | workload::Operation::Settle { family: WorkloadFamily::OriginalFamilyWrite, .. }) {
-                return Err(workload_denied());
-            }
-            self.handle.workload(request).await
-        }).await
+    pub async fn managed_workload_local(&self, request: managed_workload::Request) -> Result<managed_workload::Reply> {
+        self.serve(self.handle.workload(request)).await
     }
 
+    /// Accepts only the narrow ordered response-release command from an admitted peer.
     pub async fn submit_response_local(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
         self.serve(self.handle.submit_response(request)).await
     }
@@ -678,8 +671,8 @@ impl Writer for MultiServing {
 
 #[async_trait]
 impl Workload for MultiServing {
-    async fn managed_workload(&self, request: workload::Request,
-                              cancellation: &CancellationToken) -> Result<workload::Reply> {
+    async fn managed_workload(&self, request: managed_workload::Request,
+                              cancellation: &CancellationToken) -> Result<managed_workload::Reply> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let local = self.managed_workload_local(request.clone()).await;
@@ -693,12 +686,12 @@ impl Workload for MultiServing {
         }).await
     }
 
-    async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
+    async fn managed_appointment_ready(&self, appointment: &managed_workload::ManagedAppointment) -> Result<bool> {
         self.handle.managed_appointment_ready(appointment).await
     }
 
     async fn managed_appointment_status(
-        &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
+        &self, appointment: &managed_workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -1103,7 +1096,7 @@ impl RowVisibility for MultiServing {
                               cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.handle.tx_status_scoped(key, scope.transaction_scope()).await
+                self.handle.tx_status_scoped(key, &scope.labels, scope.receipt_namespace).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

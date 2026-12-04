@@ -42,6 +42,7 @@ pub mod edge;
 pub mod format_gate;
 pub mod fresh;
 pub mod history;
+pub mod managed_workload;
 pub mod ordered_reads;
 pub mod head_evidence;
 pub mod pool_watch;
