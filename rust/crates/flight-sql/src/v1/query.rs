@@ -197,7 +197,7 @@ impl Service {
             return Ok(SelectedQuery { view, storage: None, follower: None });
         }
         let view = match visibility {
-            Some(scope) => driver.query_scoped(source, request.track, now, scope, &call.cancellation).await,
+            Some(scope) => super::row_visibility(driver)?.query_scoped(source, request.track, now, scope, &call.cancellation).await,
             None if request.verify_ranked_artefacts => driver.query_ranked_artefacts(&call.database, source, now, &call.cancellation).await,
             None if !request.track => {
                 let (view, storage) = driver.query_sql(source, now, &call.cancellation).await.map_err(error::anomaly)?;

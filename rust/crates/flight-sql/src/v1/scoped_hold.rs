@@ -132,7 +132,7 @@ impl Service {
     ) -> Result<(), Status> {
         let mut request = Transact::scoped_hold(command);
         request.request_memory = Some(call.request_reservation());
-        let receipt = driver
+        let receipt = super::row_visibility(driver)?
             .transact_scoped(request, scope.clone(), &call.cancellation)
             .await
             .map_err(error::anomaly)?;

@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -826,35 +826,7 @@ impl ServingDriver for MultiServing {
         &self.features
     }
 
-    fn supports_row_visibility(&self) -> bool { true }
-
-    async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
-                          scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let deadline = Instant::now() + Duration::from_secs(30);
-                let mut applied = self.database.lock().await.watch_applied();
-                loop {
-                    applied.mark_seen();
-                    let head = self.current_head().await?;
-                    head.meta.require_local_custody()?;
-                    match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
-                        Ok((mut view, raw)) => {
-                            if track {
-                                view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
-                            }
-                            return Ok(view);
-                        }
-                        Err(error) if error.is(AnomalyKind::BasisAhead) && Instant::now() < deadline => {
-                            drop(head);
-                            applied.changed(deadline).await?;
-                        }
-                        Err(error) => return Err(error),
-                    }
-                }
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
+    fn row_visibility(&self) -> Option<&dyn RowVisibility> { Some(self) }
 
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
@@ -871,11 +843,6 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn transact_scoped(&self, request: Transact, scope: ServingScope,
-                             cancellation: &CancellationToken) -> Result<Receipt> {
-        self.transact_routed(request, Some(scope), cancellation).await
-    }
-
     async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
         self.database.lock().await.managed_appointment_ready(appointment).await
     }
@@ -886,40 +853,6 @@ impl ServingDriver for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.database.lock().await.managed_appointment_status(appointment, key).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
-                              cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.tx_status_scoped(key, scope.transaction_scope()).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
-                            cancellation: &CancellationToken) -> Result<ChangePage> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let start = Instant::now();
-                let mut applied = self.database.lock().await.watch_applied();
-                loop {
-                    applied.mark_seen();
-                    let head = self.current_head().await?;
-                    head.meta.require_local_custody()?;
-                    let mut page = scope.changes(self.change_source(&head), &request).await?;
-                    if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
-                        scan.open_changes(&mut page).await?;
-                    }
-                    drop(head);
-                    let remaining = request.wait.saturating_sub(start.elapsed());
-                    if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
-                        return Ok(page);
-                    }
-                    applied.changed(Instant::now() + remaining).await?;
-                }
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1249,6 +1182,76 @@ impl ServingDriver for MultiServing {
                 })
                 .await
                 .ok_or_else(interrupted)?
+        }).await
+    }
+}
+
+#[async_trait]
+impl RowVisibility for MultiServing {
+    async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
+                          scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let deadline = Instant::now() + Duration::from_secs(30);
+                let mut applied = self.database.lock().await.watch_applied();
+                loop {
+                    applied.mark_seen();
+                    let head = self.current_head().await?;
+                    head.meta.require_local_custody()?;
+                    match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
+                        Ok((mut view, raw)) => {
+                            if track {
+                                view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
+                            }
+                            return Ok(view);
+                        }
+                        Err(error) if error.is(AnomalyKind::BasisAhead) && Instant::now() < deadline => {
+                            drop(head);
+                            applied.changed(deadline).await?;
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn transact_scoped(&self, request: Transact, scope: ServingScope,
+                             cancellation: &CancellationToken) -> Result<Receipt> {
+        self.transact_routed(request, Some(scope), cancellation).await
+    }
+
+    async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
+                              cancellation: &CancellationToken) -> Result<Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.tx_status_scoped(key, scope.transaction_scope()).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
+                            cancellation: &CancellationToken) -> Result<ChangePage> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let start = Instant::now();
+                let mut applied = self.database.lock().await.watch_applied();
+                loop {
+                    applied.mark_seen();
+                    let head = self.current_head().await?;
+                    head.meta.require_local_custody()?;
+                    let mut page = scope.changes(self.change_source(&head), &request).await?;
+                    if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
+                        scan.open_changes(&mut page).await?;
+                    }
+                    drop(head);
+                    let remaining = request.wait.saturating_sub(start.elapsed());
+                    if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
+                        return Ok(page);
+                    }
+                    applied.changed(Instant::now() + remaining).await?;
+                }
+            }).await.ok_or_else(interrupted)?
         }).await
     }
 }

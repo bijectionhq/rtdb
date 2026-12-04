@@ -32,6 +32,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(node): ranked IVF is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests` (with and without `--features multi,search`) and `cargo test --locked -p rtdb-flight-sql ranked_ivf`; nothing was compiled.
 - `refactor(multi): break the cell's references into the process and edge modules`: check `cargo check --locked -p rtdb-multi -p rtdb-pgwire -p rtdb-pg-codec -p rtdb-e2e --tests`, then run `cargo test --locked -p rtdb-multi admin:: peer:: front:: control::` and `cargo test --locked -p rtdb-pgwire capability`; nothing was compiled.
 - `refactor(types): TypedRange, a range of entity ids over their order-preserving encoding` (queue item c): run `cargo test --locked -p rtdb-types typed_range`; nothing was compiled.
+- `refactor(node): ranked IVF is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, and `cargo test --locked -p rtdb-flight-sql ranked_ivf`; nothing was compiled.
+- `refactor(node): row visibility is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, `cargo test --locked -p rtdb-node --features testing scoped` and `cargo test --locked -p rtdb-flight-sql row_visibility`; nothing was compiled.
 
 ## Regressions
 

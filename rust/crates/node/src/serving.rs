@@ -467,6 +467,22 @@ impl AppliedWatch {
     pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
 }
 
+/// Reads and writes under a caller's row-visibility labels.
+#[async_trait]
+pub trait RowVisibility: Send + Sync {
+    async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
+                          scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView>;
+
+    async fn transact_scoped(&self, request: Transact, scope: ServingScope,
+                             cancellation: &CancellationToken) -> Result<Receipt>;
+
+    async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
+                              cancellation: &CancellationToken) -> Result<Receipt>;
+
+    async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
+                            cancellation: &CancellationToken) -> Result<ChangePage>;
+}
+
 /// Ranked IVF reads, served by an attachment whose catalog publishes ranked index files.
 #[async_trait]
 pub trait RankedIvf: Send + Sync {
@@ -559,7 +575,7 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))
     }
 
-    fn supports_row_visibility(&self) -> bool { false }
+    fn row_visibility(&self) -> Option<&dyn RowVisibility> { None }
 
     async fn check_custody_delivery(&self, groups: &BTreeSet<CustodyGroupId>, _cancellation: &CancellationToken) -> Result<()> {
         if groups.is_empty() { return Ok(()); }
@@ -613,11 +629,6 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/key-reclamation", "The attachment revokes no custody keys"))
     }
 
-    async fn query_scoped(&self, _source: QuerySource, _track: bool, _now: Timestamp,
-                          _scope: &ServingScope, _cancellation: &CancellationToken) -> Result<QueryView> {
-        Err(visibility::unsupported())
-    }
-
     async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
         -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
         Ok((self.query(source, false, now, cancellation).await?, None))
@@ -648,21 +659,6 @@ pub trait ServingDriver: Send + Sync {
     /// poll over `changes_workload_root` waits on it between pages.
     async fn watch_applied(&self) -> Option<AppliedWatch> {
         None
-    }
-
-    async fn transact_scoped(&self, _request: Transact, _scope: ServingScope,
-                             _cancellation: &CancellationToken) -> Result<Receipt> {
-        Err(visibility::unsupported())
-    }
-
-    async fn tx_status_scoped(&self, _key: &[u8], _scope: &ServingScope,
-                              _cancellation: &CancellationToken) -> Result<Receipt> {
-        Err(visibility::unsupported())
-    }
-
-    async fn changes_scoped(&self, _request: Changes, _scope: &ServingScope,
-                            _cancellation: &CancellationToken) -> Result<ChangePage> {
-        Err(visibility::unsupported())
     }
 
     async fn query(

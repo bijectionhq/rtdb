@@ -10,7 +10,7 @@ use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt
 use rtdb_types::{Anomaly, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, RankedIvf, ServingDriver, ServingScope, StoreChangedKeys,
+use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, RankedIvf, RowVisibility, ServingDriver, ServingScope, StoreChangedKeys,
     StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, CustodyScan, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
@@ -75,7 +75,7 @@ impl DefaultServing {
 impl ServingDriver for DefaultServing {
     fn database_id(&self) -> [u8; 16] { self.handle.authority().database_id }
     fn uses_database_tokens(&self) -> bool { true }
-    fn supports_row_visibility(&self) -> bool { self.tokens.supported() }
+    fn row_visibility(&self) -> Option<&dyn RowVisibility> { self.tokens.supported().then_some(self as &dyn RowVisibility) }
 
     fn features(&self) -> &[&str] {
         if self.writable { &self.write_features } else { NATIVE_READ_FEATURES }
@@ -201,6 +201,57 @@ impl ServingDriver for DefaultServing {
         self.handle.tx_status(key.to_vec(), None, cancellation).await
     }
 
+    async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
+        loop {
+            let view = self.store_snapshot(At::Latest, cancellation).await?;
+            let head = view.head.cut().basis;
+            let floor = Basis::new(view.floor.database_id(), super::store_watch_window::retained_floor(
+                view.floor.position(), view.head.meta.store_history_floor(),
+            ));
+            super::require_store_closure_ready(&view.head, &self.storage, &watch.ranges, watch.after).await?;
+            let touches = super::store_touches(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), watch.after, head).await?;
+            let result = watch.inspect_page(&touches, floor)?;
+            if StoreWatch::answers(&result) || tokio::time::Instant::now() >= watch.deadline {
+                return Ok(result);
+            }
+            drop(view);
+            match tokio::time::timeout_at(watch.deadline, self.handle.after(head, cancellation)).await {
+                Ok(result) => result?,
+                Err(_) => continue,
+            }
+        }
+    }
+
+    async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
+        let view = self.store_snapshot(At::Latest, cancellation).await?;
+        let head = view.head.cut().basis;
+        let floor = view.floor.max(Basis::new(head.database_id(), view.head.meta.store_history_floor()));
+        super::changed_store_keys(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), changes, floor).await
+    }
+
+    async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {
+        let deadline = tokio::time::Instant::now() + request.wait;
+        loop {
+            let view = self.handle.view(At::Latest, cancellation).await?;
+            let head = view.head.cut().basis;
+            let page = change_page(self.change_source(&view), &request).await?;
+            if !page.groups.is_empty()
+                || page.restored.is_some()
+                || request.until.is_some_and(|until| until <= head)
+                || tokio::time::Instant::now() >= deadline
+            {
+                return self.open_change_page(&view, page).await;
+            }
+            match tokio::time::timeout_at(deadline, self.handle.after(head, cancellation)).await {
+                Ok(result) => result?,
+                Err(_) => return self.open_change_page(&view, page).await,
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl RowVisibility for DefaultServing {
     async fn query_scoped(
         &self, source: QuerySource, track: bool, now: Timestamp, scope: &ServingScope,
         cancellation: &CancellationToken,
@@ -263,54 +314,6 @@ impl ServingDriver for DefaultServing {
                 return self.open_change_page(&view, page).await;
             }
             match tokio::time::timeout_at(deadline, self.handle.after(view.head.cut().basis, cancellation)).await {
-                Ok(result) => result?,
-                Err(_) => return self.open_change_page(&view, page).await,
-            }
-        }
-    }
-
-    async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
-        loop {
-            let view = self.store_snapshot(At::Latest, cancellation).await?;
-            let head = view.head.cut().basis;
-            let floor = Basis::new(view.floor.database_id(), super::store_watch_window::retained_floor(
-                view.floor.position(), view.head.meta.store_history_floor(),
-            ));
-            super::require_store_closure_ready(&view.head, &self.storage, &watch.ranges, watch.after).await?;
-            let touches = super::store_touches(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), watch.after, head).await?;
-            let result = watch.inspect_page(&touches, floor)?;
-            if StoreWatch::answers(&result) || tokio::time::Instant::now() >= watch.deadline {
-                return Ok(result);
-            }
-            drop(view);
-            match tokio::time::timeout_at(watch.deadline, self.handle.after(head, cancellation)).await {
-                Ok(result) => result?,
-                Err(_) => continue,
-            }
-        }
-    }
-
-    async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
-        let view = self.store_snapshot(At::Latest, cancellation).await?;
-        let head = view.head.cut().basis;
-        let floor = view.floor.max(Basis::new(head.database_id(), view.head.meta.store_history_floor()));
-        super::changed_store_keys(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), changes, floor).await
-    }
-
-    async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {
-        let deadline = tokio::time::Instant::now() + request.wait;
-        loop {
-            let view = self.handle.view(At::Latest, cancellation).await?;
-            let head = view.head.cut().basis;
-            let page = change_page(self.change_source(&view), &request).await?;
-            if !page.groups.is_empty()
-                || page.restored.is_some()
-                || request.until.is_some_and(|until| until <= head)
-                || tokio::time::Instant::now() >= deadline
-            {
-                return self.open_change_page(&view, page).await;
-            }
-            match tokio::time::timeout_at(deadline, self.handle.after(head, cancellation)).await {
                 Ok(result) => result?,
                 Err(_) => return self.open_change_page(&view, page).await,
             }

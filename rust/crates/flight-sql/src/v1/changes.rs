@@ -1062,7 +1062,7 @@ impl Service {
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else if let Some(scope) = &visibility {
                 let now = self.0.node.now();
-                let page = driver.changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
+                let page = super::row_visibility(driver)?.changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
                 let snapshot = rtdb_query::DatabaseSnapshot::without_partitions(Arc::clone(database.storage()));
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else {

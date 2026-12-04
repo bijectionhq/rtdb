@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use arrow_flight::{self as flight, FlightData, sql::Any};
 use bytes::Bytes;
 use prost::{Message, Name};
-use rtdb_node::serving::{ROW_VISIBILITY, ServingDriver, ServingScope};
+use rtdb_node::serving::{ROW_VISIBILITY, RowVisibility, ServingDriver, ServingScope};
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
@@ -222,7 +222,7 @@ impl Service {
                                 .iter()
                                 .map(|feature| (*feature).to_owned())
                                 .collect();
-                            if driver.supports_row_visibility() && !features.iter().any(|feature| feature == ROW_VISIBILITY) {
+                            if driver.row_visibility().is_some() && !features.iter().any(|feature| feature == ROW_VISIBILITY) {
                                 features.push(ROW_VISIBILITY.into());
                             }
                             if driver.features().contains(&ROW_CUSTODY) {
@@ -366,7 +366,7 @@ impl Service {
             return Err(error::anomaly(rtdb_node::serving::branches_retired()));
         }
         let receipt = match self.serving_scope(call, driver)? {
-            Some(scope) => driver.transact_scoped(transaction, scope, &call.cancellation).await,
+            Some(scope) => row_visibility(driver)?.transact_scoped(transaction, scope, &call.cancellation).await,
             None => driver.transact(transaction, &call.cancellation).await,
         }.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
@@ -401,7 +401,7 @@ impl Service {
             .serving_driver()
             .ok_or_else(|| error::unsupported("tx-status"))?;
         let receipt = match self.serving_scope(call, driver)? {
-            Some(scope) => driver.tx_status_scoped(&request.key, &scope, &call.cancellation).await,
+            Some(scope) => row_visibility(driver)?.tx_status_scoped(&request.key, &scope, &call.cancellation).await,
             None => driver.tx_status(&request.key, &call.cancellation).await,
         }.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
@@ -482,7 +482,7 @@ impl Service {
         let Some(scope) = call.session.caller.principal.label_scope() else { return Ok(None); };
         scope.admit(&call.database, driver.database_id()).map_err(error::anomaly)?;
         scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
-        if !driver.supports_row_visibility() { return Err(error::unsupported(ROW_VISIBILITY)); }
+        row_visibility(driver)?;
         Ok(Some(ServingScope { labels: scope.labels().clone(), receipt_namespace: scope.receipt_namespace(), custody_evidence: false, hold: None }))
     }
 
@@ -594,4 +594,9 @@ pub(crate) fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(
     } else {
         Err(error::anomaly(rtdb_node::serving::branches_retired()))
     }
+}
+
+/// The row-visibility capability a scoped call reads and writes through.
+pub(crate) fn row_visibility(driver: &dyn ServingDriver) -> Result<&dyn RowVisibility, Status> {
+    driver.row_visibility().ok_or_else(|| error::unsupported(ROW_VISIBILITY))
 }

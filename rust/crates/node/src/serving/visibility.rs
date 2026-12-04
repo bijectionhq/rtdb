@@ -215,10 +215,6 @@ fn protected_read_required() -> Anomaly {
     Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb/scoped-custody", "Protected scoped reads require custody evidence")
 }
 
-pub(super) fn unsupported() -> Anomaly {
-    Anomaly::unsupported("rtdb/feature-required", "Required feature row-visibility is unavailable")
-}
-
 #[cfg(test)]
 mod tests {
     use rtdb_types::{Iid, Interval, StructFields, Value};
