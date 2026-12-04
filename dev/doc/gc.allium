@@ -104,6 +104,7 @@ entity RootObject {
     -- A root a writer cut, written as `db/<database>/roots/<through>` before the `RootPublish` that names it, or a fork child's birth `ForkRoot` at position zero.
     -- A root a writer cut is tagged for its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
     -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
+    -- A lost database's release retires the rest in its final `RetirementRecord`, which settles by reachability.
     -- See: db/src/multi/roots.rs, db/src/domain/collection/root_objects.rs
     database: Bytes
     through: Integer
@@ -224,7 +225,7 @@ rule CollectionPass {
     -- So one pass reads at most `MAX_FORK_DEPTH` (8) manifests climbing, and at most the members of a tree `MAX_FORK_DEPTH` deep with `MAX_FORK_FANOUT` (256) children a node, each member's manifest, registry, tombstone and newest root object once per re-read.
     -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
     -- It walks only the current roots of those members, each at most once a pass, one at a time, and stops as soon as a walked root reaches the object it is deciding.
-    -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member keeps only its pins and edges.
+    -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member, and a lost one whose roots were released, keeps only its pins and edges.
     -- First it removes the tags of what a record's root adds, once that root has landed: the registry records it as published, or another record of the database retires its top page.
     -- A cut retires the top page only of the newest root its state has folded, so that naming proves the root landed, whether or not the naming cut's own `RootPublish` did.
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
@@ -234,7 +235,7 @@ rule CollectionPass {
     -- An erase job's upload, a patch or a rebuilt metadata object, belongs to no writer epoch: it is tagged pending before it is written, and no pass deletes it while it is pending, whatever the issuer's writer epoch.
     -- The job re-tags its uploads as named only once its keyring compare-and-swaps have recorded the successors naming them, or been refused having recorded nothing, so no successor ever names an upload a pass has deleted.
     -- A named upload goes once no current root reaches it through a successor, and a pending one goes only with its issuer's disposal.
-    -- A writer epoch has ended once its database is disposed or a later writer epoch has registered roots, which it does only after fencing the earlier one.
+    -- A writer epoch has ended once its database is disposed or its roots released as lost, or a later writer epoch has registered roots, which it does only after fencing the earlier one.
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
     -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
     -- An erase punctures the data pages it patched, and the file's metadata and derived files whole, so none of them opens again whatever collection has yet to delete, and the original stays reachable and readable for its other pages.
@@ -342,6 +343,36 @@ rule DisposalPass {
         CollectionPass(database)
         for ancestor in lineage_ancestors(database) where not disposed(ancestor):
             CollectionPass(ancestor)
+}
+
+rule ReleaseLostRoots {
+    -- `Reclamation::release_lost`, run by each collection pass of a declared-loss successor, the database its lineage manifest records it born of as `DeclaredLoss`, and repeatable.
+    -- A lost database is never disposed, since its successor is born on its durable checkpoint and reads its files in place, as do the forks it took before its loss; its roots are released instead.
+    -- The release takes two witnesses, both read from the log and the domain store, never from a node's belief: the lost database's checked `End` with cause `Lost` naming its successor (`LostEnd`), and a registered root of that successor's own (`SuccessorRooted`).
+    -- Without the second it is refused with the retryable `rtdb.multi/loss-successor-unrooted`, and the successor's first root cut arms the pass that retries it.
+    -- Before it releases anything it settles what the lost database owes exactly as a disposal does: every OwedCustodyDestroy of its family it can execute, then `rtdb.multi/disposal-awaits-destroy` while one is still owed, and a recorded resolution of every predicate erase whose scope names it, else `rtdb.multi/disposal-awaits-resolution`.
+    -- Each deferral within `DEADLINE_MARGIN` of the deadline it waits on raises the incident a disposal would.
+    -- The release writes one final `RetirementRecord` at the disposal position: everything the lost database's current roots reach, what its log names beyond them, and its root objects.
+    -- It then records `collection/loss-released/<database>`, from which point its newest root object is no longer one of its current roots, and deregisters its roots, keeping each pin whose child is neither disposed nor registered.
+    -- The final record cannot settle before that marker, since the lost database's newest root is current until then, so a release that stops part-way repeats whole and finds its record written.
+    -- The record then settles as any other: it waits while a root of the lost database is current, a pin, an open edge or a fork child's birth root among them, and deletes only what no current root of the lineage reaches.
+    -- Nothing under the lost database's prefixes is swept, so whatever its successor or another fork of it still reaches stays until their own roots stop reaching it.
+    -- Its segment keys follow the ordinary drop and orphan rules, and its lineage manifest, BirthRecord and erase ledger stay for its descendants.
+    -- See: db/src/domain/collection.rs (release_lost), db/src/log_ended.rs (LostEnd), multi/src/agent.rs (NodeStorage::collect)
+    when: ReleaseLostRoots(database)
+
+    requires: lost_to(database) = successor and registered_roots(successor) != {}
+    requires: owed_custody_destroys(family(database)) = {} and unresolved_predicate_erases(database) = {}
+
+    ensures:
+        RetirementRecord.created(database: database, at: disposal_position, root: zero_digest,
+            retired: current_roots(database).flatMap(root => reachable_pages(root) + live_descriptor_objects(root))
+                + unrooted_beyond_newest_root(database) + root_objects(database),
+            added: {})
+        released(database)
+        for root in RootRegistration.roots where root.database = database:
+            deregister root
+        CollectionPass(database)
 }
 
 rule CollectionAudit {

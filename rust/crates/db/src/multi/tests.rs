@@ -2905,6 +2905,87 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
     assert_eq!(crate::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
 }
 
+/// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
+fn lost_to(lost: Uuid, successor: Uuid) -> crate::LostEnd {
+    let named = rtdb_log::address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
+    let head = logkeeper_contract::Head::End {
+        end: logkeeper_contract::Lsn(1), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
+        cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, last_masking: logkeeper_contract::Lsn(0),
+    };
+    crate::LostEnd::checked(lost, &head).unwrap()
+}
+
+/// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.
+async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_index::head::Cut) {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut lost = cell.writer(DATABASE, 1).await;
+    lost.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = lost.forks().retained_root(None).await.unwrap();
+    lost.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.loss_successor(DATABASE, at, root).await;
+    let birth = cell.reader(CHILD).await.head().cut();
+    (cell, lost, birth)
+}
+
+/// Roots `CHILD`, the successor, on a root of its own, and closes the fork edge its birth opened.
+async fn root_the_successor(cell: &Cell) {
+    let mut successor = cell.writer(CHILD, 1).await;
+    successor.transact(&put(3, 3, "successor")).await.unwrap();
+    successor.forks().retained_root(None).await.unwrap();
+    successor.park().await.unwrap();
+    crate::close_fork_edge(&cell.storage, DATABASE, CHILD).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_successor_reads_its_birth_cut() {
+    let (cell, mut lost, birth) = a_lost_database_and_its_successor().await;
+    let shared = stored_keys(&cell).await;
+    lost.transact(&put(2, 2, "only the lost database")).await.unwrap();
+    lost.forks().retained_root(None).await.unwrap();
+    lost.park().await.unwrap();
+    let only_lost: std::collections::BTreeSet<_> = stored_keys(&cell).await.difference(&shared)
+        .filter(|key| key.as_str().starts_with("catalog/") || key.as_str().starts_with("~objects/")).cloned().collect();
+    assert!(!only_lost.is_empty(), "the lost database's last root reaches files of its own");
+    let reached: std::collections::BTreeSet<_> = shared.iter()
+        .filter(|key| key.as_str().starts_with("~objects/")).cloned().collect();
+    assert!(!reached.is_empty(), "the successor is born on the lost database's published files");
+
+    let refused = Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap_err();
+    assert_eq!(refused.code, crate::LOSS_SUCCESSOR_UNROOTED, "no release before the successor has a root of its own");
+    assert!(!crate::domain::collection::released(cell.store.as_ref(), DATABASE).await.unwrap());
+
+    root_the_successor(&cell).await;
+    Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
+    assert!(!crate::domain::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "the lost database's roots are deregistered");
+    for at_micros in [10 + 120_000_011, 10 + 180_000_016, 10 + 240_000_021] {
+        cell.at(at_micros);
+        collect_all(&cell).await;
+    }
+    let left = stored_keys(&cell).await;
+    assert!(only_lost.is_disjoint(&left), "what only the lost database reached is collected: {:?}", only_lost.intersection(&left).collect::<Vec<_>>());
+    let successor = cell.reader(CHILD).await;
+    assert_eq!(visible_docs_at(&successor, birth).await, 1, "the successor reads everything at its birth cut");
+    assert_eq!(visible_docs(&successor).await, 2, "and its own row on top");
+    assert!(!cell.store.list(Some(&rtdb_storage::ObjectKey::new(format!("~objects/{}", DATABASE.simple())).unwrap())).await.unwrap().is_empty(),
+        "the lost database's files the successor reaches are kept: its prefix is never swept");
+}
+
+#[tokio::test]
+async fn a_release_whose_family_owes_a_destroy_releases_nothing_and_defers() {
+    let (cell, lost, _) = a_lost_database_and_its_successor().await;
+    drop(lost);
+    root_the_successor(&cell).await;
+    cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, Timestamp(i64::MAX)).await.unwrap();
+    let before = stored_keys(&cell).await;
+    let refused = Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap_err();
+    assert_eq!((refused.code.as_str(), refused.category), (crate::DISPOSAL_AWAITS_DESTROY, rtdb_types::AnomalyCategory::Busy));
+    assert!(!crate::domain::collection::released(cell.store.as_ref(), DATABASE).await.unwrap());
+    assert!(crate::domain::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "its roots stay registered while it owes");
+    let after = stored_keys(&cell).await;
+    assert!(before.is_subset(&after), "nothing was deleted: {:?}", before.difference(&after).collect::<Vec<_>>());
+}
+
 async fn owed_destroys(cell: &Cell) -> Vec<rtdb_storage::StoredObject> {
     rtdb_storage::ObjectStore::list(cell.store.as_ref(), Some(&rtdb_storage::ObjectKey::new("collection/custody-due").unwrap())).await.unwrap()
 }

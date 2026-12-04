@@ -1,4 +1,5 @@
-//! The witness a disposal takes that the database's log ended in a drop.
+//! The witnesses collection takes that a database's log has ended: in a drop, for its disposal, or in a declared loss
+//! that names a successor, for the release of its roots.
 
 use logkeeper_contract::{EndCause, Head, Lsn};
 use rtdb_directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
@@ -8,6 +9,9 @@ use uuid::Uuid;
 
 /// The code of a disposal witness asked of a head that is not a drop's `End`.
 pub const NOT_ENDED: &str = "rtdb.multi/not-ended";
+
+/// The code of a loss witness asked of a head that is not a declared loss's `End` naming a successor.
+pub const NOT_LOST: &str = "rtdb.multi/not-lost";
 
 /// What a database's drop shows: its head, and for a database a `seal_terminal` decision ended, the `Dropped` its terminal
 /// register records. A decision's head alone witnesses no drop.
@@ -60,6 +64,59 @@ impl LogEnded {
     pub fn db(self) -> Uuid { self.db }
 
     pub fn end(self) -> Lsn { self.end }
+}
+
+/// Passive: `db`'s log ended in a declared loss whose `End` names `successor`, as a checked head read it. Only
+/// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
+///
+/// ```compile_fail
+/// let lost = rtdb_db::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil() };
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LostEnd {
+    db: Uuid,
+    successor: Uuid,
+}
+
+impl LostEnd {
+    /// The witness of `db`'s declared loss, from `head`, `db`'s head as read from its log. Refuses [`NOT_LOST`] for any
+    /// other head, and for a loss that names no successor: nothing then reads the lost database's files in its place.
+    pub fn checked(db: Uuid, head: &Head) -> Result<Self> {
+        match head {
+            Head::End { cause: EndCause::Lost { successor: Some(successor) }, .. } => {
+                Ok(Self { db, successor: rtdb_log::address::successor(successor).1 })
+            }
+            _ => Err(Anomaly::incorrect(NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
+        }
+    }
+
+    pub fn db(self) -> Uuid { self.db }
+
+    pub fn successor(self) -> Uuid { self.successor }
+}
+
+/// Either witness that a database's log ended for good, on which the erase resolutions it owes are recorded.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Ended {
+    Dropped(LogEnded),
+    Lost(LostEnd),
+}
+
+impl Ended {
+    pub(crate) fn db(self) -> Uuid {
+        match self {
+            Self::Dropped(ended) => ended.db(),
+            Self::Lost(lost) => lost.db(),
+        }
+    }
+}
+
+impl From<LogEnded> for Ended {
+    fn from(ended: LogEnded) -> Self { Self::Dropped(ended) }
+}
+
+impl From<LostEnd> for Ended {
+    fn from(lost: LostEnd) -> Self { Self::Lost(lost) }
 }
 
 /// Whether the decision `memo`, ending the head at `end`, is the one `dropped` records.
@@ -117,6 +174,19 @@ mod tests {
         let lost = end(EndCause::Lost { successor: Some(other) });
         for head in [cold, moved, lost, end(EndCause::Lost { successor: None }), decided_head()] {
             assert_eq!(LogEnded::checked(db, EndWitness::Drop(&head)).unwrap_err().code, NOT_ENDED, "{head:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_declared_loss_naming_a_successor_witnesses_a_release() {
+        let db = Uuid::from_u128(1);
+        let successor = Uuid::from_u128(2);
+        let named = rtdb_log::address::successor_ref(PoolId::new("pool").unwrap(), successor);
+        let lost = LostEnd::checked(db, &end(EndCause::Lost { successor: Some(named.clone()) })).unwrap();
+        assert_eq!((lost.db(), lost.successor()), (db, successor));
+        let cold = Head::Cold { root: Bytes::new(), through: Lsn(3), chain: [0; 32], basis: RootBasis::Empty, last_masking: Lsn(0) };
+        for head in [cold, end(EndCause::Lost { successor: None }), end(EndCause::Moved { to: named }), end(terminal(Bytes::new())), decided_head()] {
+            assert_eq!(LostEnd::checked(db, &head).unwrap_err().code, NOT_LOST, "{head:?}");
         }
     }
 

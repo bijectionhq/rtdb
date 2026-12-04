@@ -13,6 +13,9 @@
 //!   appeared since.
 //! - A root that leaves the registry is no longer walked; a read still on it restarts on its database's newest root
 //!   once a file it needs has gone.
+//! - A declared loss's database releases its roots once its `End` names a successor with a registered root of its own
+//!   ([`Reclamation::release_lost`]): from then on its own roots are no longer current, and ordinary reachability takes
+//!   what no live root reaches. Its prefixes are never swept, since its successor and its forks read its files in place.
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
 
@@ -96,6 +99,41 @@ pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micr
 
 fn disposal_sealed(db_id: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::collection(&format!("disposal-sealed/{}", db_id.simple()))?)
+}
+
+/// The code of a release asked before the lost database's successor has registered a root of its own.
+pub const LOSS_SUCCESSOR_UNROOTED: &str = "rtdb.multi/loss-successor-unrooted";
+
+/// Records that a lost database's roots were released ([`Reclamation::release_lost`]): its newest root object is no
+/// longer a current root of its lineage.
+fn loss_released(db_id: Uuid) -> Result<Passthrough> {
+    Ok(Passthrough::collection(&format!("loss-released/{}", db_id.simple()))?)
+}
+
+pub(crate) async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
+    match store.get_fresh(loss_released(db_id)?.key()).await {
+        Ok(_) => Ok(true),
+        Err(StorageError::MissingObject(_)) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Passive: the second witness of a release, read from storage: the successor the lost `End` names has a registered
+/// root of its own. Only [`SuccessorRooted::read`] builds one.
+#[derive(Clone, Copy, Debug)]
+struct SuccessorRooted {
+    lost: Uuid,
+}
+
+impl SuccessorRooted {
+    /// Refuses [`LOSS_SUCCESSOR_UNROOTED`] while `lost`'s successor has no registered root.
+    async fn read(store: &dyn ObjectStore, lost: crate::LostEnd) -> Result<Self> {
+        if !has_registered_root(store, lost.successor()).await? {
+            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Busy, LOSS_SUCCESSOR_UNROOTED, format!(
+                "{} keeps its roots until its successor {} registers one of its own", lost.db(), lost.successor())));
+        }
+        Ok(Self { lost: lost.db() })
+    }
 }
 
 pub struct Reclamation<'a> {
@@ -295,8 +333,8 @@ impl<'a> Family<'a> {
 }
 
 /// Adds `member`'s current roots to `roots`: its registered and pinned roots, the roots its fork edges pin, and unless
-/// it is disposed the root its newest root object names, read once per member into `births`. Returns whether `member`
-/// is disposed.
+/// it is disposed or its roots were released the root its newest root object names, read once per member into
+/// `births`. Returns whether `member` is disposed.
 async fn current_roots(
     store: &dyn ObjectStore, member: Uuid, lineage: &super::lineage::Lineage, births: &mut BTreeMap<Uuid, Option<Root>>,
     roots: &mut BTreeSet<Root>,
@@ -309,6 +347,9 @@ async fn current_roots(
     }
     if super::disposed(store, member).await? {
         return Ok(true);
+    }
+    if released(store, member).await? {
+        return Ok(false);
     }
     if let std::collections::btree_map::Entry::Vacant(entry) = births.entry(member) {
         let birth = match crate::multi::roots::newest_cold(store, member).await? {
@@ -563,9 +604,9 @@ impl Reclamation<'_> {
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
         let store = self.storage.store.as_ref();
         let tags = super::tags::of(store, db).await?;
-        let disposed = family.disposed.contains(&db);
+        let ended = family.disposed.contains(&db) || released(store, db).await?;
         let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
-        let collectable = |tag: &super::tags::Tag| disposed || match tag.db_writer {
+        let collectable = |tag: &super::tags::Tag| ended || match tag.db_writer {
             super::tags::TagWriter::Epoch(epoch) => epoch < registered,
             super::tags::TagWriter::EraseNamed => true,
             super::tags::TagWriter::ErasePending => false,
@@ -731,6 +772,13 @@ impl Reclamation<'_> {
     }
 
     async fn write_disposal_record(&self, db_id: Uuid) -> Result<()> {
+        let retired = self.ended_reach(db_id).await?;
+        let record = Retirement::new(retirements::DISPOSED_AT, [0; 32], retired, BTreeSet::new());
+        retirements::record(self.storage.store.as_ref(), db_id, &record).await
+    }
+
+    /// Everything the ended `db_id`'s own current roots reach, and every object its log names beyond them.
+    async fn ended_reach(&self, db_id: Uuid) -> Result<BTreeSet<ObjectKey>> {
         let store = self.storage.store.as_ref();
         let mut roots: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
         if let Some(registry) = read_registry(store, db_id).await? {
@@ -747,8 +795,50 @@ impl Reclamation<'_> {
                 retired.insert(ObjectKey::new(object)?);
             }
         }
-        let record = Retirement::new(retirements::DISPOSED_AT, [0; 32], retired, BTreeSet::new());
-        retirements::record(store, db_id, &record).await
+        Ok(retired)
+    }
+
+    /// Releases the roots of the database `lost` witnesses lost, then runs its collection pass; repeatable.
+    ///
+    /// - Refuses [`LOSS_SUCCESSOR_UNROOTED`] until the successor its `End` names has a registered root of its own.
+    /// - Settles what it owes exactly as a disposal does first: refuses
+    ///   [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while its fork family owes a custody key
+    ///   destroy and [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION) while a predicate erase
+    ///   scoped to it is unresolved, each raising its incident within the deadline margin.
+    /// - The release writes one retirement record at [`retirements::DISPOSED_AT`] (everything its roots reach, what its
+    ///   log names beyond them, and its root objects), marks the database released and deregisters its roots, keeping
+    ///   the pins a fork child still needs. The record settles by reachability once no root of the lost database is
+    ///   current, so whatever the successor or a fork still reaches stays; its prefixes are never swept.
+    pub async fn release_lost(&self, lost: crate::LostEnd) -> Result<Collected> {
+        let store = self.storage.store.as_ref();
+        let db_id = lost.db();
+        if !released(store, db_id).await? {
+            let rooted = SuccessorRooted::read(store, lost).await?;
+            self.discharge_before_disposal(db_id).await?;
+            super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
+            self.release(rooted).await?;
+        }
+        self.collect_db(db_id).await
+    }
+
+    /// The final record cannot settle before the marker is written, since until then the lost database's newest root is
+    /// current, so a release that stops part-way is repeated whole and finds its record already written.
+    async fn release(&self, rooted: SuccessorRooted) -> Result<()> {
+        let store = self.storage.store.as_ref();
+        let db_id = rooted.lost;
+        if !retirements::pending(store, db_id).await?.iter().any(|(_, record)| record.at == retirements::DISPOSED_AT) {
+            let mut retired = self.ended_reach(db_id).await?;
+            retired.extend(crate::multi::roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
+            retirements::record(store, db_id, &Retirement::new(retirements::DISPOSED_AT, [0; 32], retired, BTreeSet::new())).await?;
+        }
+        loss_released(db_id)?.write(store, Bytes::new()).await?;
+        self.finish_disposal(db_id).await
+    }
+
+    /// The database `db` succeeds as its declared-loss successor, as `db`'s lineage manifest records its birth.
+    pub async fn lost_predecessor(&self, db: Uuid) -> Result<Option<Uuid>> {
+        Ok(super::lineage::lineage(self.storage.store.as_ref(), db).await?.born_of
+            .filter(|parent| parent.birth == super::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
     }
 
     fn next_disposal_pass(&self) -> Timestamp {
@@ -888,7 +978,7 @@ impl Reclamation<'_> {
         }
     }
 
-    /// Deregisters the disposed `db_id`'s roots, keeping only the pins a fork child still needs.
+    /// Deregisters the disposed or released `db_id`'s roots, keeping only the pins a fork child still needs.
     pub(crate) async fn finish_disposal(&self, db_id: Uuid) -> Result<()> {
         let store = self.storage.store.as_ref();
         let Some(current) = read_registry(store, db_id).await? else { return Ok(()) };

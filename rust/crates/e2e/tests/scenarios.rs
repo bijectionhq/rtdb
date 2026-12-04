@@ -13,7 +13,7 @@ use logkeeper_contract::{
     EndCause, Head, Head as Register, HeadRecord, HeadVersion, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,
     WriteError,
 };
-use rtdb_db::{ColdRoot, Collector, ForkCut, ForkRoot, Reclamation};
+use rtdb_db::{ColdRoot, Collector, ForkCut, ForkRoot, LOSS_SUCCESSOR_UNROOTED, LostEnd, Reclamation};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};
@@ -366,17 +366,17 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     node.kill().await;
 }
 
-// A declared loss's objects, collected once its successor no longer reads them.
+// A declared loss's objects, collected by reachability once its successor no longer reads them.
 // Setup: one cell, one node whose writer jobs run every 200 ms.
 // Actions and assertions:
-// 1. Create D, write each id twice and park it, so a root holds D's own files; write again, which wakes D; stop two
-//    of its segment's keepers and declare D lost: D's head is `End { cause: Lost }`, and D′ succeeds it.
+// 1. Create D, write each id twice and checkpoint it, so a root holds D's own files; write again; stop two of its
+//    segment's keepers and declare D lost: D's head is `End { cause: Lost }`, and D′ succeeds it.
 // 2. No Dispose marker is armed for D, and firing every Dispose timer settles none of D's.
-// 3. D′ rewrites every id twice, parks and wakes until its compaction leaves none of D's files in its newest root.
-// 4. Collection passes over D′ and D then leave no object under D's prefix.
-// Must NOT happen: D disposed through a Dispose timer; a file D′ still reads deleted.
+// 3. The release of D's roots, witnessed by D's checked `End`, waits for D′ to register a root of its own; D′ rewrites
+//    every id each round until its compaction leaves none of D's files in its roots.
+// 4. Collection passes over D′ and D then leave none of D's published files and no root object of D.
+// Must NOT happen: D disposed through a Dispose timer; a file D′ still reads deleted; D's prefix swept while D′ reads it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "rtdb.multi: a lost database's registry keeps its newest root current, and no pass sweeps its prefix (VERIFY-DEBT standing item)"]
 async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_rewrites_them() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
@@ -402,15 +402,19 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
         Outcome::Created { db } => db,
         other => panic!("the declaration answered {other:?}"),
     };
-    assert!(matches!(head(&node, db).await, Head::End { cause: EndCause::Lost { .. }, .. }), "D is lost");
+    let ended = head(&node, db).await;
+    assert!(matches!(ended, Head::End { cause: EndCause::Lost { .. }, .. }), "D is lost");
+    let lost = LostEnd::checked(db.0, &ended).unwrap();
+    assert_eq!(lost.successor(), successor.0, "D's End names D′");
 
     let registers = node.lifecycle().registers();
     let armed = registers.timers().markers_of(&node.pool(), &db.to_string()).await.unwrap();
     assert!(armed.iter().all(|marker| marker.kind != DueKind::Dispose), "nothing armed D's disposal: {armed:?}");
     assert!(!node.dispose_due().await.unwrap().contains(&db), "no Dispose timer of D settles");
 
-    let prefix = ObjectKey::new(format!("db/{}", db.0)).unwrap();
-    assert!(!cell.objects().list(Some(&prefix)).await.unwrap().is_empty(), "D's root holds files of its own");
+    let files = ObjectKey::new(format!("~objects/{}", db.0.simple())).unwrap();
+    let roots = ObjectKey::new(format!("db/{}", db.0)).unwrap();
+    assert!(!cell.objects().list(Some(&files)).await.unwrap().is_empty(), "D's root holds files of its own");
     let collector = Reclamation::over(node.storage());
     let mut collected = false;
     for round in 0..60 {
@@ -418,9 +422,18 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
             node.put(successor, &[(id, if round % 2 == 0 { "rewritten" } else { "again" })]).await.unwrap();
         }
         node.checkpoint(successor).await.unwrap();
+        match collector.release_lost(lost).await {
+            Ok(_) => {}
+            Err(error) if error.code == LOSS_SUCCESSOR_UNROOTED => {}
+            Err(error) => panic!("the release failed: {error:?}"),
+        }
         collector.collect_db(successor.0).await.unwrap();
         collector.collect_db(db.0).await.unwrap();
-        if cell.objects().list(Some(&prefix)).await.unwrap().is_empty() { collected = true; break; }
+        if cell.objects().list(Some(&files)).await.unwrap().is_empty() && cell.objects().list(Some(&roots)).await.unwrap().is_empty() {
+            collected = true;
+            break;
+        }
+        assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap().len(), 8, "D′ reads every id in round {round}");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     assert!(collected, "once D′ no longer reads them, D's objects are collected");

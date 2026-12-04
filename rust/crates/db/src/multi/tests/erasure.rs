@@ -1857,6 +1857,23 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
 }
 
 #[tokio::test]
+async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_database_keeps_its_roots() {
+    let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    drop(child);
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
+    assert!(!resolved(&cell, erased.basis.position(), CHILD, erased.system_time).await);
+
+    let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
+    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    vault.revoke(key).await.unwrap();
+    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+    let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
+    assert_eq!((refused.code.as_str(), refused.category), (crate::DISPOSAL_AWAITS_RESOLUTION, rtdb_types::AnomalyCategory::Busy));
+    assert!(!crate::domain::collection::released(cell.store.as_ref(), CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
+}
+
+#[tokio::test]
 async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_key_is_destroyed() {
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);

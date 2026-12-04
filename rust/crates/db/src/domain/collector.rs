@@ -26,7 +26,7 @@ impl Collector {
         let db_id = ended.db();
         let store = self.storage.store.as_ref();
         if !super::disposed(store, db_id).await? {
-            ErasePlan::over(&self.storage).resolve_before_disposal(ended).await?;
+            ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
         }
         super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
         let reclamation = Reclamation::over(&self.storage);

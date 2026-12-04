@@ -32,8 +32,8 @@ use rtdb_directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
-use logkeeper_contract::{DurablePoint, EndCause, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
-use rtdb_log::{DatabaseLog, PoolLog, address, log_error};
+use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
+use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_node::{ApplicationPlacement, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch::Receiver;
@@ -445,17 +445,19 @@ impl Agent {
     /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
     /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
     async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
-        let log = self.log.database(parent);
+        Ok(self.lost_end(parent).await?.map(rtdb_db::LostEnd::successor))
+    }
+
+    /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
+    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_db::LostEnd>> {
+        let log = self.log.database(db);
         let head = match log.head().await {
             Ok(versioned) => versioned.value,
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(log_error(error)),
         };
         checked(&log, &head)?;
-        Ok(match &head {
-            Head::End { cause: EndCause::Lost { successor: Some(successor) }, .. } => Some(address::successor(successor).1),
-            _ => None,
-        })
+        Ok(rtdb_db::LostEnd::checked(db, &head).ok())
     }
 
     /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's
@@ -903,10 +905,22 @@ impl Storage for NodeStorage {
         Box::pin(async move { self.agent()?.dispose_until(ended).await })
     }
 
+    /// A declared-loss successor's pass also releases the database it succeeds, once that database's checked `End`
+    /// names its successor. An owed obligation fails the pass, so the marker fires again; a successor with no root of its
+    /// own yet leaves the release to the `collect` its first root cut arms.
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            Reclamation::over(&self.agent()?.databases.storage()).collect_db(db.0).await?;
-            Ok(())
+            let agent = self.agent()?;
+            let storage = agent.databases.storage();
+            let reclamation = Reclamation::over(&storage);
+            reclamation.collect_db(db.0).await?;
+            let Some(lost) = reclamation.lost_predecessor(db.0).await? else { return Ok(()) };
+            let Some(ended) = agent.lost_end(lost).await? else { return Ok(()) };
+            match reclamation.release_lost(ended).await {
+                Ok(_) => Ok(()),
+                Err(error) if error.code == rtdb_db::LOSS_SUCCESSOR_UNROOTED => Ok(()),
+                Err(error) => Err(error),
+            }
         })
     }
 
