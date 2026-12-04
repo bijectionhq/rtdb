@@ -6,7 +6,7 @@ No prover runs until the final pass: a written task names its checker command in
 `status:` is `todo`, `claimed`, or `written <sha>`.
 
 ## P1 Catalog per-file custody taint
-- status: todo (source landed by lane w5-custidx; the two kernel functions carry no `verus_spec` yet)
+- status: claimed: codex-rtdb 2026-12-04T13:08:31+0100
 - files: `rust/crates/index/src/catalog/publish_step.rs` (`revocation_taints_input`, `revocation_witness_covers_input`; add their `spec fn`s and `verus_spec` ensures there), `verification/verus/catalog_publish/laws.rs`, `verification/verus/catalog_publish/area.json`; callers for context: `rust/crates/index/src/catalog/taint.rs` (`Revocation::taints`), `rust/crates/index/src/catalog/publish.rs` (`TableCat::decide_files`, `decide_derived`), `rust/crates/index/src/catalog/pages.rs` (`TableTries::of`, the `CatalogEvent::Revoke` step arm).
 - obligation: `revocation_taints_input(admitted, revoked, may_hold) == may_hold && admitted < revoked`, so a revocation taints exactly the files admitted before it whose `CustodyIndex` may hold the group (`Any` included) and spares a file whose index excludes it; `revocation_witness_covers_input(base, revoked, lists) == revoked <= base && !lists`, so neither a plan before the revocation nor an output whose index lists the group clears the taint. Laws to add: a revocation spares a file whose index excludes its group; a file that may hold the group is tainted when admitted before the revocation; a plan before a revocation cannot clear its taint; an output listing the group never clears it.
 - maps-to: `dev/doc/trie-cat.allium` `RevokeCustodyGroup`, `DecideRevokedInput`, `RevocationTaintsNoFileItCannotReach`, `CustodyIndexNeverASubset`; `dev/doc/db.allium` revocation paragraph

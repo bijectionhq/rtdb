@@ -16,6 +16,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- P1 per-file custody revocation and its three mutation controls: run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py catalog_publish`.
 - P2 `CustodyIndexNeverASubset` and its three mutation controls: run `cd verification/rtdb && lake build RTDB.Repr.Catalog.CustodyIndex`.
 - `66a664fca3` seal_terminal proto: no serving side yet; TERM-v1 adds the service and its tests.
 - `test(e2e): a disposed D′'s tombstones hold no name or label` (phase3): run `RUST_MIN_STACK=16777216 cargo test --locked -p rtdb-e2e --test scenarios after_search_a_fork`; the decode expects D′'s root cut to be `ForkCut::DeclaredLoss { lost: parent }`.

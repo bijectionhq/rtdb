@@ -1,9 +1,14 @@
 # Proof trace
 
-| Obligation | Production correspondence | Lean theorem |
+| Obligation | Production correspondence | Proof |
 | --- | --- | --- |
+| P1 `RevokeCustodyGroup` and `RevocationTaintsNoFileItCannotReach` | `index/src/catalog/taint.rs` `Revocation::taints`, `index/src/catalog/pages.rs` `TableTries::of` | `catalog_publish` contracts on `revocation_taints_input` and the exclusion and inclusion laws |
+| P1 `DecideRevokedInput` | `index/src/catalog/publish.rs` `TableCat::decide_files` and `decide_derived` | `catalog_publish` contract on `revocation_witness_covers_input` and the stale-plan and listing-output laws |
 | P2 `RecordCustodyIndex` | `format/src/custody_index.rs` `with_page` and `with`, and `format/src/metadata.rs` `LeafMetadata::measure` and `MetadataBuilder::write_leaf` | `file_never_omits_group`, `file_is_any_iff_over_bound` |
 | P2 `CustodyIndexNeverASubset` | `format/src/custody_index.rs` `of_file` and `Summary::custody`, and `index/src/catalog` `TableCat::custody` and `BoundedCatalog::put_table` | `missing_index_is_any`, `table_covers_each_live_file`, `any_live_file_makes_table_any`, `table_records_known_live_files` |
+
+P1's trigger uses `CustodyIndex::may_hold` for both an index listing the group and `Any`, with P2 covering index membership.
+Its witness uses explicit output listings, with `Any` left to the plan-position check as `DecideRevokedInput` specifies.
 
 P2 lives in `RTDB.Repr.Catalog.CustodyIndex`.
 Its page input is the sequence of custody groups projected from put cells by `with_page`.

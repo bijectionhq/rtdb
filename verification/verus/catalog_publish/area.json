@@ -1,5 +1,5 @@
 {
-  "summary": "The catalog guards cannot skip a live-index interval, absorb an erase beyond a rewrite, or close markers ahead of the flushed history floor. Object lifetimes exclude the removal cut.",
+  "summary": "The catalog guards cannot skip a live-index interval, absorb an erase beyond a rewrite, or close markers ahead of the flushed history floor. Object lifetimes exclude the removal cut. Custody revocations select earlier files by their indexes and constrain the rewrites that clear the taint.",
   "flags": ["--no-external-by-default", "--verify-module", "publish_step", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
     "proof::publish_step::attaches_tail": "rust/crates/index/src/catalog/publish_step.rs",
@@ -9,10 +9,16 @@
     "proof::publish_step::can_close_below": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::covers_cut": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::input_available": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::revocation_taints_input": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::revocation_witness_covers_input": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::laws::a_tail_cannot_skip_unflushed_rows": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_recorded_rewrite_can_cover_only_earlier_erases": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_floor_needs_a_full_flushed_prefix": "verification/verus/catalog_publish/laws.rs",
-    "proof::laws::the_removal_cut_does_not_retain_the_input": "verification/verus/catalog_publish/laws.rs"
+    "proof::laws::the_removal_cut_does_not_retain_the_input": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::revocation_spares_a_file_excluding_its_group": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::revocation_taints_an_earlier_file_that_may_hold_its_group": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::a_plan_before_revocation_cannot_clear_the_taint": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::an_output_listing_the_group_cannot_clear_the_taint": "verification/verus/catalog_publish/laws.rs"
   },
   "controls": {
     "rewinds_the_catalog_on_erase": {
@@ -90,6 +96,45 @@
       "expect": [{
         "file": "rust/crates/index/src/catalog/publish_step.rs",
         "function": "covers_cut",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "taint_by_admission_alone": {
+      "defect": "The old table-level selection taints earlier files whose custody indexes exclude the group.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "    may_hold && admitted < revoked\n}",
+        "replace": "    admitted < revoked\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "revocation_taints_input",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "drop_files_that_may_hold_the_group": {
+      "defect": "The selector drops both unlisted and explicitly listed files that may hold the revoked group.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "    may_hold && admitted < revoked\n}",
+        "replace": "    !may_hold && admitted < revoked\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "revocation_taints_input",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "clear_taint_on_a_listing_output": {
+      "defect": "The rewrite clears a revocation's taint while an output still lists the group.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "    revoked <= base && !output_lists_group\n}",
+        "replace": "    revoked <= base\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "revocation_witness_covers_input",
         "category": "postcondition not satisfied"
       }]
     }

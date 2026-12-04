@@ -1,4 +1,7 @@
-use crate::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan};
+use crate::publish_step::{
+    attaches_tail, can_close_below, covers_cut, erase_since_plan, revocation_taints_input,
+    revocation_witness_covers_input,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -27,6 +30,30 @@ pub fn a_floor_needs_a_full_flushed_prefix(bound: u64, floor: u64, flushed: u64)
 pub fn the_removal_cut_does_not_retain_the_input(open: u64, removed: u64) {
     let reachable = covers_cut(open, Some(removed), removed);
     assert(!reachable);
+}
+
+pub fn revocation_spares_a_file_excluding_its_group(admitted: u64, revoked: u64) {
+    let tainted = revocation_taints_input(admitted, revoked, false);
+    assert(!tainted);
+}
+
+pub fn revocation_taints_an_earlier_file_that_may_hold_its_group(admitted: u64, revoked: u64)
+    requires admitted < revoked,
+{
+    let tainted = revocation_taints_input(admitted, revoked, true);
+    assert(tainted);
+}
+
+pub fn a_plan_before_revocation_cannot_clear_the_taint(base: u64, revoked: u64, lists_group: bool)
+    requires base < revoked,
+{
+    let covers = revocation_witness_covers_input(base, revoked, lists_group);
+    assert(!covers);
+}
+
+pub fn an_output_listing_the_group_cannot_clear_the_taint(base: u64, revoked: u64) {
+    let covers = revocation_witness_covers_input(base, revoked, true);
+    assert(!covers);
 }
 
 }
