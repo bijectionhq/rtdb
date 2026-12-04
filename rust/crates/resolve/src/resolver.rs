@@ -12,6 +12,7 @@ use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index_live::TransactionBuffer;
 use rtdb_index::read::Read;
 use rtdb_index_live::StagedWrite;
+use rtdb_index_snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_cache::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
@@ -1304,7 +1305,6 @@ fn require_unchanged_range(verified: Result<bool>) -> Result<()> {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_columnar::EntityIdRef;
-    use rtdb_index_snapshot::Snapshot;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use super::*;
 
