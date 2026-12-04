@@ -45,6 +45,25 @@ theorem exact_rejects_an_absent_or_covering_seal (covering : Evidence)
     ¬ answersKind .exact none ∧ ¬ answersKind .exact (some covering) := by
   simp [answersKind, kind]
 
+def custodyAdmitted (verifiedUnderGenesis : Evidence → Prop) (cut : Nat) : Option Evidence → Prop
+  | none => True
+  | some seal => answersKind .exact (some seal) ∧ verifiedUnderGenesis seal ∧ bindsCut seal cut
+
+theorem custody_evidence_is_self_contained_and_authenticates_the_cut
+    (verifiedUnderGenesis : Evidence → Prop) {evidence : Evidence} {cut : Nat}
+    (admitted : custodyAdmitted verifiedUnderGenesis cut (some evidence)) :
+    evidence.hasGenesis = true ∧ verifiedUnderGenesis evidence ∧ ∃ previousLast last,
+      evidence.span = some (previousLast, last) ∧ previousLast < cut ∧ cut ≤ last := by
+  obtain ⟨kind, verified, bound⟩ := admitted
+  obtain ⟨genesis, span⟩ := an_exact_reply_inlines_genesis_and_binds_the_cut kind bound
+  exact ⟨genesis, verified, span⟩
+
+theorem a_custody_seal_with_a_bad_signature_is_refused
+    (verifiedUnderGenesis : Evidence → Prop) (evidence : Evidence) (cut : Nat)
+    (bad : ¬ verifiedUnderGenesis evidence) :
+    ¬ custodyAdmitted verifiedUnderGenesis cut (some evidence) :=
+  fun admitted => bad admitted.2.1
+
 theorem a_covering_batch_seal_is_at_or_above_its_cut {evidence : Evidence} {cut previousLast last : Nat}
     (kind : evidence.kind = .covering) (batch : evidence.span = some (previousLast, last))
     (covered : bindsCut evidence cut) : cut ≤ last := by

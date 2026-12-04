@@ -472,6 +472,14 @@ class ShellTests(unittest.TestCase):
             kind, (kind.replace("is_some_and", "is_none_or"), kind.replace("proto::SealKind::Exact", "proto::SealKind::Covering")),
         )
 
+    def test_an_inline_custody_seal_must_verify_and_hold_the_cut(self):
+        guard = ("let verified = crate::seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;\n"
+                 "    if !verified.holds(Lsn(at)) {")
+        self.check_rejected_replacements(
+            "seal-evidence", "a custody seal when present is exact and holds the cut", guard,
+            ("if !seal.holds(Lsn(at)) {", guard.replace("!verified.holds(Lsn(at))", "false")),
+        )
+
     def test_receipt_seals_keep_the_first_reply_and_sweep_only_closed_hours(self):
         kept = ("if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {\n"
                 "            return kept(bytes).map(Some);\n        }")
