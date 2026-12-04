@@ -222,10 +222,7 @@ where
             assert(row == input.rows[index as int]);
             assert(rows.remaining() =~= input.rows.skip(index as int + 1));
         }
-        let iid = match iid_of(row) {
-            Ok(iid) => iid,
-            Err(error) => return Err(error),
-        };
+        let iid = iid_of(row)?;
         let Some(bucket) = base4_bucket(&iid, depth) else {
             return Err(depth_error());
         };

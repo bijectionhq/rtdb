@@ -335,11 +335,7 @@ where
 {
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(source), Ghost(iid_at) }
-    let run = read_keyed_run(rows, read_iid);
-    let mut keyed = match run {
-        Ok(keyed) => keyed,
-        Err(error) => return Err(error),
-    };
+    let mut keyed = read_keyed_run(rows, read_iid)?;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = keyed@; }
     order_keyed_run(keyed.as_mut_slice());
