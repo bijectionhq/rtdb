@@ -63,7 +63,7 @@ impl Agent {
         }
     }
 
-    /// Follows the identity's renewal standing. `activate_verdict` refuses claims while the standing may not hold.
+    /// Follows the identity's renewal standing. `activate_verdict`, `take_over` and `seal_handoff` refuse to seal while the standing may not hold.
     pub(crate) async fn run_standing(self: Arc<Self>, cancellation: CancellationToken) {
         let mut standing = self.standing.clone();
         loop {

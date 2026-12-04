@@ -1,6 +1,6 @@
 //! The adapter handoff's placement. Storage's handoff on this node fences and withdraws the writer
-//! (`MultiDatabase::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to claim it
-//! (`Request::ClaimHandoff`, `CellLifecycle::claim_handoff`), so the adapter client never chooses where it lands.
+//! (`MultiDatabase::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
+//! (`Request::SealHandoff`, `CellLifecycle::seal_handoff`), so the adapter client never chooses where it lands.
 
 use std::time::Duration;
 
@@ -12,53 +12,53 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use crate::cell::rank;
 use crate::peer::{Answer, Dialer, LineageDbId, Request, Verdict};
 
-const CLAIM_WITHIN: Duration = Duration::from_secs(30);
+const SEAL_WITHIN: Duration = Duration::from_secs(30);
 
-/// Sends a handed-off database's claim to its `rank` successor in this node's pool. A successor that does not claim
+/// Asks a handed-off database's `rank` successor in this node's pool to seal over it. A successor that does not seal
 /// leaves the database to the `awake` timer, as a planned move's target that does not take over does.
-pub struct ClaimSuccessor {
+pub struct HandToSuccessor {
     registers: Registers,
     pool: Pool,
     member: MemberNode,
     dialer: Dialer,
 }
 
-impl ClaimSuccessor {
+impl HandToSuccessor {
     pub fn new(identity: &NodeIdentity, registers: Registers) -> Result<Self> {
         Ok(Self {
             registers,
             pool: crate::peer::own_pool(&identity.scope())?,
             member: MemberNode::new(identity.node().to_string()),
-            dialer: Dialer::new(identity.clone(), CLAIM_WITHIN)?,
+            dialer: Dialer::new(identity.clone(), SEAL_WITHIN)?,
         })
     }
 
-    async fn claim(&self, handed: HandedOff) -> Result<()> {
+    async fn ask_seal(&self, handed: HandedOff) -> Result<()> {
         let db_id = LineageDbId(uuid::Uuid::from_bytes(handed.database.0));
         let ranked = rank::successors(&self.registers, &self.pool, &Db(db_id.0).to_string(), &self.member, now_ms()).await?;
         let successor = ranked.into_iter().next().ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
-        let request = Request::ClaimHandoff { db_id, handed: handed.version, last_writer: handed.last_writer };
+        let request = Request::SealHandoff { db_id, handed: handed.version, last_writer: handed.last_writer };
         match self.dialer.request(&successor.record.addr, &request).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-claim",
-                format!("{} did not claim {db_id} ({other:?})", successor.record.addr))),
+            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-seal",
+                format!("{} did not seal over {db_id} ({other:?})", successor.record.addr))),
         }
     }
 }
 
-impl std::fmt::Debug for ClaimSuccessor {
+impl std::fmt::Debug for HandToSuccessor {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("ClaimSuccessor").field("pool", &self.pool).field("member", &self.member).finish_non_exhaustive()
+        formatter.debug_struct("HandToSuccessor").field("pool", &self.pool).field("member", &self.member).finish_non_exhaustive()
     }
 }
 
 #[async_trait::async_trait]
-impl AdapterHandoffHook for ClaimSuccessor {
+impl AdapterHandoffHook for HandToSuccessor {
     async fn handed_off(&self, handed: HandedOff) {
-        if let Err(error) = self.claim(handed).await {
-            tracing::warn!(code = %error.code, message = ?error.message, "A handoff's successor did not claim; the database wakes after q");
+        if let Err(error) = self.ask_seal(handed).await {
+            tracing::warn!(code = %error.code, message = ?error.message, "A handoff's successor did not seal over it; the database wakes after q");
         }
     }
 }
@@ -107,7 +107,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_handoff_sends_its_claim_to_the_rank_successor_rather_than_its_own_node() {
+    async fn a_handoff_asks_the_rank_successor_to_seal_rather_than_its_own_node() {
         let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
         let (old, successor) = (certified(&authority).await, certified(&authority).await);
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
@@ -120,11 +120,11 @@ mod tests {
         tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
-        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(ClaimSuccessor::new(&old, registers).unwrap());
+        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers).unwrap());
         hook.handed_off(HandedOff { database: DatabaseId(*database.as_bytes()), version: 7, last_writer: [1; 32] }).await;
         cancellation.cancel();
 
-        assert_eq!(*recorded.0.lock(), vec![Request::ClaimHandoff { db_id: LineageDbId(database), handed: 7, last_writer: [1; 32] }],
-            "the old writer's node never claims for itself");
+        assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: LineageDbId(database), handed: 7, last_writer: [1; 32] }],
+            "the old writer's node never seals over its own handoff");
     }
 }

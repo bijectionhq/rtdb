@@ -164,7 +164,7 @@ async fn nodes_between(registers: &Registers, pool: &Pool, from: u64, to: u64) -
 }
 
 /// `key`'s [`rank`] candidates in `pool` other than the member `me`, in rank order: where this node sends a database it
-/// gives up (a drain's move, an adapter handoff's claim).
+/// gives up (a drain's move, an adapter handoff's seal).
 pub async fn successors(registers: &Registers, pool: &Pool, key: &str, me: &NodeId, now: Millis) -> Result<Vec<Candidate>> {
     Ok(rank(registers, pool, key, K, now, None).await?.into_iter().filter(|candidate| candidate.key.node != *me).collect())
 }

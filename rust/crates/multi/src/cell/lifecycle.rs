@@ -305,7 +305,7 @@ impl CellLifecycle {
                 return Ok(Outcome::Writing { db });
             }
             // A takeover or the `awake` timer finds a writer storage withdrew on its own (an adapter handoff whose
-            // successor never claimed): release it, and seal the head onward like any `Hot{me}` with no writer here.
+            // successor never sealed): release it, and seal the head onward like any `Hot{me}` with no writer here.
             self.release(db).await;
         }
         for _ in 0..4 {
@@ -340,7 +340,7 @@ impl CellLifecycle {
 
     /// The timers that cover a seal of `current` to `Hot{me}`, then that seal: the CAS on `current.version`.
     ///
-    /// Timers before decision. A seal over a `Hot` head (a failover, a takeover, a handoff claim, a self-seal) fences
+    /// Timers before decision. A seal over a `Hot` head (a failover, a takeover, a handoff seal, a self-seal) fences
     /// its segment: the `orphan` timer carries the segment's members, so if this node dies between its fence and its
     /// CAS, the timer fences the segment again and a head that still names it fails over. The `awake` timer covers the
     /// writer the CAS installs: if this node dies after winning, it finds the database `Hot` with a silent writer and
@@ -409,7 +409,7 @@ impl CellLifecycle {
         let Some(writer) = self.writer(db) else { return Ok(false) };
         if !writer.needs_reseal() { return Ok(false); }
         // Storage withdrew this writer on its own (an adapter handoff) and its segment is fenced: resealing would take
-        // the head back from under the successor's claim. Release it instead; if the successor never claims, the
+        // the head back from under the successor's seal. Release it instead; if the successor never seals, the
         // `awake` timer seals the head onward ([`CellLifecycle::wake`] with `failover`).
         if writer.withdrawn() {
             self.release(db).await;
@@ -530,8 +530,8 @@ impl CellLifecycle {
     }
 
     /// An adapter handoff, the successor's half (storage's `MultiDatabase::adapter_handoff` is the old writer's): the
-    /// old writer replied `last_writer` and epoch `handed + 1`, then withdrew; this node claims that epoch by sealing
-    /// `Hot{me}` with `handed` as the expected version, so no other claim lands between the handoff and this one.
+    /// old writer replied `last_writer` and epoch `handed + 1`, then withdrew; this node takes that epoch by sealing
+    /// `Hot{me}` with `handed` as the expected version, so no other seal lands between the handoff and this one.
     ///
     /// The planned move's takeover, with the version pinned: the head is read and checked ([`checked`],
     /// `rtdb_db::checked_head`) first, and the seal goes ahead only if it is still the handed-off `Hot{last_writer}` at
@@ -539,11 +539,11 @@ impl CellLifecycle {
     /// the `Won` this CAS returned (`CellLifecycle::install`, storage's `Won::failover` and `open_writer`, which reads
     /// the head again and appends nothing unless it names that segment at that version).
     ///
-    /// A head that moved (another claim, a failover, a park), and a seal that lost its CAS or that the keepers refused,
-    /// are not retried as a claim: the head is read again and the request follows it as an ordinary wake does
+    /// A head that moved (another handoff seal, a failover, a park), and a seal that lost its CAS or that the keepers refused,
+    /// are not retried as a handoff seal: the head is read again and the request follows it as an ordinary wake does
     /// (`Redirect` to its writer, a wake of a parked head, `Gone`, `Elsewhere`). If this node dies before its seal, the
     /// head still names the old writer, and the old writer's `awake` timer seals it onward.
-    pub async fn claim_handoff(&self, db: Db, handed: HeadVersion, last_writer: WriterKey) -> Result<Outcome> {
+    pub async fn seal_handoff(&self, db: Db, handed: HeadVersion, last_writer: WriterKey) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         if self.held.lock().contains_key(&db) {

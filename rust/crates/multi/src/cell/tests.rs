@@ -2,7 +2,7 @@
 //! before the wake's CAS, a pool move through `End{successor}`, a stale ring answered by a redirect, and a declared
 //! loss's successor refused service until `D`'s lost `End` names it. Then the r4 writer seam: an orphan timer that fences a
 //! silent writer's segment and fails it over, a self-seal after `Fenced`, a planned move's takeover, and an adapter
-//! handoff's successor claim (won, lost to a concurrent claim, and abandoned before its seal).
+//! handoff's successor seal (won, lost to a concurrent seal, and abandoned before its seal).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -2035,7 +2035,7 @@ async fn a_planned_moves_takeover_succeeds_without_waiting_out_q() {
 }
 
 // -------------------------------------------------------------------------------------------------
-// The adapter handoff: the successor's claim
+// The adapter handoff: the successor's seal
 
 /// Storage's `adapter_handoff` on `node`, the writer of `db`: it fences its own segment, withdraws the writer and
 /// replies the head version its seat stands at and its key (the successor's epoch is that version + 1).
@@ -2048,11 +2048,11 @@ async fn hand_off(storage: &FakeStorage, node: &Node, db: Db) -> (HeadVersion, W
     (current.version, *writer, segment)
 }
 
-/// x hands off; its writer tick releases the withdrawn writer rather than reseal over the fenced segment. y claims
+/// x hands off; its writer tick releases the withdrawn writer rather than reseal over the fenced segment. y seals over
 /// with the handed-off version: its seal installs `Hot{y}` at that version + 1, the epoch the handoff replied, and its
 /// writer opens on the head that CAS returned. A repeat seals nothing.
 #[tokio::test]
-async fn a_handoffs_successor_claims_the_next_version() {
+async fn a_handoffs_successor_seals_the_next_version() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -2068,23 +2068,23 @@ async fn a_handoffs_successor_claims_the_next_version() {
     assert!(x.lifecycle.writing().is_empty());
     assert_eq!(head(&x.log, db).await.version, handed, "the head still names the old writer");
 
-    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("claim"), Outcome::Writing { db });
+    assert_eq!(y.lifecycle.seal_handoff(db, handed, last_writer).await.expect("seal"), Outcome::Writing { db });
     let won = head(&y.log, db).await;
-    assert_eq!(won.version, HeadVersion(handed.0 + 1), "the claim installed the epoch the handoff replied");
+    assert_eq!(won.version, HeadVersion(handed.0 + 1), "the seal installed the epoch the handoff replied");
     let Head::Hot { writer, genesis, .. } = &won.head else { panic!("not awake") };
     assert_eq!(*writer, key(2), "the successor sealed Hot{{itself}}");
     assert!(matches!(&genesis.predecessor, Predecessor::Segment { id, .. } if *id == old.id), "and continues x's segment");
     assert_eq!(y.lifecycle.version(db), Some(won.version), "its writer opened on the head its own CAS installed");
     assert_eq!(y.lifecycle.writing(), vec![db]);
 
-    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("repeat"), Outcome::Writing { db });
+    assert_eq!(y.lifecycle.seal_handoff(db, handed, last_writer).await.expect("repeat"), Outcome::Writing { db });
     assert_eq!(head(&y.log, db).await.version, won.version, "a repeat seals nothing");
 }
 
-/// z claims the same handoff between y's read of the head and y's CAS. y's seal loses; y does not claim again but
-/// re-reads the head and redirects to z. Exactly one claim sealed.
+/// z seals over the same handoff between y's read of the head and y's CAS. y's seal loses; y does not seal again but
+/// re-reads the head and redirects to z. Exactly one seal landed.
 #[tokio::test]
-async fn a_concurrent_claim_wins_and_the_successor_redirects() {
+async fn a_concurrent_seal_wins_and_the_successor_redirects() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -2099,20 +2099,20 @@ async fn a_concurrent_claim_wins_and_the_successor_redirects() {
 
     let rival = Arc::clone(&z.lifecycle);
     hooked.before_seal(move || Box::pin(async move {
-        assert_eq!(rival.claim_handoff(db, handed, last_writer).await.expect("z claims"), Outcome::Writing { db });
+        assert_eq!(rival.seal_handoff(db, handed, last_writer).await.expect("z seals"), Outcome::Writing { db });
     }));
-    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("y claims"), Outcome::Redirect { writer: key(3) });
+    assert_eq!(y.lifecycle.seal_handoff(db, handed, last_writer).await.expect("y seals"), Outcome::Redirect { writer: key(3) });
 
     let current = head(&y.log, db).await;
-    assert!(matches!(current.head, Head::Hot { writer, .. } if writer == key(3)), "z's claim won");
-    assert_eq!(current.version, HeadVersion(handed.0 + 1), "exactly one claim sealed");
+    assert!(matches!(current.head, Head::Hot { writer, .. } if writer == key(3)), "z's seal won");
+    assert_eq!(current.version, HeadVersion(handed.0 + 1), "exactly one seal landed");
     assert!(y.lifecycle.writing().is_empty(), "the losing successor holds no writer");
     assert_eq!(z.lifecycle.writing(), vec![db]);
 }
 
-/// y arms its claim's timers and dies before its seal. The head still names x, whose writer storage withdrew. The
+/// y arms its seal's timers and dies before its seal. The head still names x, whose writer storage withdrew. The
 /// `awake` timer x's wake armed fires on x: the withdrawn writer is released and x seals the head onward to a fresh
-/// segment of its own, so the database serves again. y's claim, retried late, follows the head.
+/// segment of its own, so the database serves again. y's seal, retried late, follows the head.
 #[tokio::test]
 async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_timer() {
     let registers = registers();
@@ -2131,11 +2131,11 @@ async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_
         let _ = reached.send(());
         std::future::pending::<()>().await;
     }));
-    let claimer = Arc::clone(&y.lifecycle);
-    let claim = tokio::spawn(async move { claimer.claim_handoff(db, handed, last_writer).await });
-    at_seal.await.expect("the claim reached its seal");
-    claim.abort();
-    let _ = claim.await;
+    let sealer = Arc::clone(&y.lifecycle);
+    let seal = tokio::spawn(async move { sealer.seal_handoff(db, handed, last_writer).await });
+    at_seal.await.expect("the handoff seal reached its CAS");
+    seal.abort();
+    let _ = seal.await;
     assert!(y.lifecycle.writing().is_empty());
     assert_eq!(head(&x.log, db).await.version, handed, "nothing sealed");
 
@@ -2151,8 +2151,8 @@ async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_
     assert_eq!(x.lifecycle.writing(), vec![db]);
     assert!(!x.lifecycle.writer(db).expect("writer").withdrawn(), "a fresh writer serves");
 
-    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("late claim"), Outcome::Redirect { writer: key(1) });
-    assert_eq!(head(&y.log, db).await.version, after.version, "a late claim seals nothing");
+    assert_eq!(y.lifecycle.seal_handoff(db, handed, last_writer).await.expect("late seal"), Outcome::Redirect { writer: key(1) });
+    assert_eq!(head(&y.log, db).await.version, after.version, "a late handoff seal seals nothing");
 }
 
 #[tokio::test]

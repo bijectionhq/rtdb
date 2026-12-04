@@ -1,5 +1,5 @@
 //! The node's end of the peer protocol: operator requests, the control process's lifecycle acts, and a planned
-//! move's or an adapter handoff's claim from another node of the pool. Clients never come this way: they reach the
+//! move's or an adapter handoff's seal from another node of the pool. Clients never come this way: they reach the
 //! node's client front (`front`) through the edge.
 
 use std::sync::Arc;
@@ -47,16 +47,16 @@ impl Handler for NodeHandler {
             Request::Takeover { .. } => Answer::refused(&Anomaly::new(
                 AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool hands a database over",
             )),
-            // As a takeover: only a node of this pool claims a handoff here; the claim itself re-reads the head.
-            Request::ClaimHandoff { db_id, handed, last_writer } if self.pool_node(&peer).await => {
+            // As a takeover: only a node of this pool seals over a handoff here; the seal itself re-reads the head.
+            Request::SealHandoff { db_id, handed, last_writer } if self.pool_node(&peer).await => {
                 let (handed, last_writer) = (rtdb_logkeeper::log::HeadVersion(handed), rtdb_logkeeper::log::WriterKey(last_writer));
-                match self.agent.claim_handoff(db_id, handed, last_writer).await {
+                match self.agent.seal_handoff(db_id, handed, last_writer).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::ClaimHandoff { .. } => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool claims a handoff",
+            Request::SealHandoff { .. } => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool seals over a handoff",
             )),
             Request::Drain => {
                 let agent = Arc::clone(&self.agent);

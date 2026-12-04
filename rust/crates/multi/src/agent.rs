@@ -3,7 +3,7 @@
 //!
 //! Authority is only the head register's: this node writes a database once its own CAS installed `Hot{segment, me}`
 //! ([`crate::cell::lifecycle::CellLifecycle`]), and its writer appends only to that segment (storage's
-//! `MultiDatabase::open_writer(Won)`). There is no claim, no release, no lease, no read fence and no serving watchdog:
+//! `MultiDatabase::open_writer(Won)`). There is no acquire or give-up step, no lease, no read fence and no serving watchdog:
 //! a writer that goes silent is fenced by the keepers and sealed over by another node after `q` (S1), and a fresh read
 //! anywhere answers by the one reader rule, through the node's shared rounds (`cell::fresh`).
 //!
@@ -315,10 +315,10 @@ impl Agent {
         self.verdict(db, outcome).await
     }
 
-    /// An adapter handoff's successor claim (`CellLifecycle::claim_handoff`): the old writer of `db_id` replied
+    /// An adapter handoff's successor seal (`CellLifecycle::seal_handoff`): the old writer of `db_id` replied
     /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
     /// Admitted as a failover. A head that moved since the handoff answers as an activation would.
-    pub async fn claim_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
+    pub async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
         let db = Db(db_id.0);
@@ -326,14 +326,14 @@ impl Agent {
             Ok(admitted) => admitted,
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
         };
-        let outcome = self.cell.claim_handoff(db, handed, last_writer).await;
+        let outcome = self.cell.seal_handoff(db, handed, last_writer).await;
         drop(admitted);
         self.verdict(db, outcome).await
     }
 
     /// The verdict for `db_id` when this node holds it: `Accept`, unless storage's adapter handoff withdrew its writer
     /// ([`handed_off`]). Then never `Accept`: a redirect to the writer the checked head names, once the successor
-    /// claimed it, else the retryable not-held refusal while the head still names this node. `handed_off` reads false
+    /// sealed over it, else the retryable not-held refusal while the head still names this node. `handed_off` reads false
     /// while the database's lock is busy, so this is a hint; the writer tick's release stays the backstop. `None` when
     /// this node does not hold `db_id`.
     async fn held_verdict(&self, db_id: LineageDbId) -> Option<Result<Verdict>> {
@@ -351,7 +351,7 @@ impl Agent {
         })
     }
 
-    /// The verdict a wake, takeover or claim of `db` answers.
+    /// The verdict a wake, takeover or handoff seal of `db` answers.
     async fn verdict(&self, db: Db, outcome: Result<Outcome>) -> Result<Verdict> {
         match outcome {
             Ok(Outcome::Writing { .. }) => match self.cell.version(db) {
@@ -979,7 +979,7 @@ fn handed_off(serving: &MultiServing) -> bool {
 }
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`
-/// while the head still names `me` (the successor has not claimed yet).
+/// while the head still names `me` (the successor has not sealed yet).
 pub(crate) async fn handed_off_writer(log: &dyn Log, db: Db, me: WriterKey) -> Result<Option<WriterKey>> {
     let current = log.head(DbId(db.0)).await.map_err(log_error)?;
     checked(log, DbId(db.0), &current.head)?;
@@ -1005,7 +1005,7 @@ mod handoff_tests {
     use super::handed_off_writer;
 
     /// Right after an adapter handoff the old node answers no `Accept`: while the head still names it (the successor
-    /// has not claimed), it answers not-held, and once the successor's claim sealed the head, a redirect to it.
+    /// has not sealed), it answers not-held, and once the successor's seal moved the head, a redirect to it.
     #[tokio::test]
     async fn a_handed_off_database_sends_requests_to_the_head_not_to_the_old_writer() {
         let (old_key, new_key) = (WriterKey([1; 32]), WriterKey([2; 32]));
@@ -1015,11 +1015,11 @@ mod handoff_tests {
         let db = Db(uuid::Uuid::new_v4());
         let created = old.create(DbId(db.0), Bytes::from_static(b"empty")).await.expect("create");
         let woken = old.seal(DbId(db.0), created.version, Next::Hot { writer: old_key, checkpoint: None }).await.expect("wake");
-        // The handoff fenced the old writer's segment and withdrew it; the claim has not landed.
+        // The handoff fenced the old writer's segment and withdrew it; the successor's seal has not landed.
         old.fence(&woken.head.segment().expect("hot")).await.expect("fence");
         assert_eq!(handed_off_writer(old.as_ref(), db, old_key).await.expect("head"), None, "not held: retry");
-        // The successor claims the handed-off version.
-        successor.seal(DbId(db.0), woken.version, Next::Hot { writer: new_key, checkpoint: None }).await.expect("claim");
-        assert_eq!(handed_off_writer(old.as_ref(), db, old_key).await.expect("head"), Some(new_key), "redirected to the claimant");
+        // The successor seals over the handed-off version.
+        successor.seal(DbId(db.0), woken.version, Next::Hot { writer: new_key, checkpoint: None }).await.expect("seal");
+        assert_eq!(handed_off_writer(old.as_ref(), db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
     }
 }

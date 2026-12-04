@@ -158,8 +158,8 @@ async fn node(arguments: &Arguments) -> Result<()> {
         }
         None => configuration,
     };
-    // An adapter handoff on this node asks the database's rank successor to claim it.
-    let configuration = configuration.with_adapter_handoff(Arc::new(rtdb_multi::handoff::ClaimSuccessor::new(&identity, registers.clone())?));
+    // An adapter handoff on this node asks the database's rank successor to seal over it.
+    let configuration = configuration.with_adapter_handoff(Arc::new(rtdb_multi::handoff::HandToSuccessor::new(&identity, registers.clone())?));
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();

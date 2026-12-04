@@ -3,7 +3,7 @@
 //! storage entry points (`rtdb_db::DomainStorage`, built by
 //! `rtdb_server::multi::domain_storage`), which own objects, keys, install
 //! and disposal. A writer's seat comes from its own CAS on the head register
-//! (`MultiDatabase::open_writer(Won)`), never from a keepers claim.
+//! (`MultiDatabase::open_writer(Won)`), never from a keeper grant.
 
 use std::sync::Arc;
 

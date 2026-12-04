@@ -78,10 +78,10 @@ pub enum Request {
     /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
     /// seal the head to this node and serve. A seal installs only the sealer's own key, so the new writer seals.
     Takeover { db_id: LineageDbId },
-    /// An adapter handoff's successor claim, from a node of the same pool: the old writer of `db_id` withdrew at head
+    /// An adapter handoff's successor seal, from a node of the same pool: the old writer of `db_id` withdrew at head
     /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
-    /// (`CellLifecycle::claim_handoff`), and answer as an activation does.
-    ClaimHandoff { db_id: LineageDbId, handed: u64, last_writer: [u8; 32] },
+    /// (`CellLifecycle::seal_handoff`), and answer as an activation does.
+    SealHandoff { db_id: LineageDbId, handed: u64, last_writer: [u8; 32] },
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
     /// The control process: one lifecycle act on this node's pool (`cell::wire`).
@@ -98,7 +98,7 @@ pub enum Request {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeRef { pub node: String, pub addr: Option<String> }
 
-/// What an activation here answered (SPEC §4.3): a takeover's and a handoff claim's answer too.
+/// What an activation here answered (SPEC §4.3): a takeover's and a handoff seal's answer too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verdict {
     /// This node writes the database at head version `epoch`.
@@ -129,11 +129,11 @@ impl Answer {
 }
 
 /// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
-/// certificate of the cell's control pool, as the control process does. A takeover or handoff claim needs a peer of
+/// certificate of the cell's control pool, as the control process does. A takeover or handoff seal needs a peer of
 /// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`).
 pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
-        Request::Takeover { .. } | Request::ClaimHandoff { .. } => !own.is_control() && peer.scope.same_pool(own),
+        Request::Takeover { .. } | Request::SealHandoff { .. } => !own.is_control() && peer.scope.same_pool(own),
         Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => peer.scope.is_control(),
         Request::Lifecycle(_) => own.is_control(),
     }
@@ -274,9 +274,9 @@ mod tests {
         let takeover = Request::Takeover { db_id: LineageDbId(uuid::Uuid::from_u128(7)) };
         assert!(!admits(&pool_b, &certified("pool-a"), &takeover));
         assert!(admits(&pool_b, &certified("pool-b"), &takeover));
-        let claim = Request::ClaimHandoff { db_id: LineageDbId(uuid::Uuid::from_u128(7)), handed: 3, last_writer: [0; 32] };
-        assert!(!admits(&pool_b, &certified("pool-a"), &claim));
-        assert!(!admits(&pool_b, &certified(CONTROL_POOL), &claim), "the control plane writes no database");
+        let seal = Request::SealHandoff { db_id: LineageDbId(uuid::Uuid::from_u128(7)), handed: 3, last_writer: [0; 32] };
+        assert!(!admits(&pool_b, &certified("pool-a"), &seal));
+        assert!(!admits(&pool_b, &certified(CONTROL_POOL), &seal), "the control plane writes no database");
     }
 
     #[test]
