@@ -742,9 +742,9 @@ mod reclaim_tests {
     async fn a_decision_appends_at_the_position_its_caller_reserved() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        let first = decide_at(&mut pipeline, &store, Frame::at(5), &delete(b"first")).await.unwrap();
+        let first = decide_at(&mut pipeline, &store, Frame::at(5), &delete(&[1; 16])).await.unwrap();
         assert!(matches!(first, Decision::Append { position: 5, .. }));
-        let second = decide_at(&mut pipeline, &store, Frame::at(9), &delete(b"second")).await.unwrap();
+        let second = decide_at(&mut pipeline, &store, Frame::at(9), &delete(&[2; 16])).await.unwrap();
         assert!(matches!(second, Decision::Append { position: 9, .. }), "reserved positions need not be dense");
         assert_eq!(pipeline.decided_through(), 9);
     }
@@ -836,8 +836,8 @@ mod reclaim_tests {
     async fn a_reserved_position_at_or_below_a_decided_one_is_refused() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        decide_at(&mut pipeline, &store, Frame::at(5), &delete(b"first")).await.unwrap();
-        let error = decide_at(&mut pipeline, &store, Frame::at(5), &delete(b"second")).await.err().unwrap();
+        decide_at(&mut pipeline, &store, Frame::at(5), &delete(&[1; 16])).await.unwrap();
+        let error = decide_at(&mut pipeline, &store, Frame::at(5), &delete(&[2; 16])).await.err().unwrap();
         assert_eq!(error.code, "rtdb/transaction-order");
         assert_eq!(pipeline.in_flight(), 1);
     }
@@ -846,7 +846,7 @@ mod reclaim_tests {
     async fn an_untimed_write_refuses_a_terminal_reservation() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        let error = decide_at(&mut pipeline, &store, Frame::timed(5).unwrap(), &delete(b"first")).await.err().unwrap();
+        let error = decide_at(&mut pipeline, &store, Frame::timed(5).unwrap(), &delete(&[1; 16])).await.err().unwrap();
         assert_eq!(error.code, "rtdb/transaction-order");
         assert_eq!(pipeline.in_flight(), 0);
     }
@@ -878,12 +878,12 @@ mod reclaim_tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
         let rule = GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at: None, n: 1 };
-        let declare = transact(b"declare", vec![Op::Declare { table: seats(), change: Declaration::GroupedConstraint { name: "per_room".into(), rule } }]);
+        let declare = transact(&[3; 16], vec![Op::Declare { table: seats(), change: Declaration::GroupedConstraint { name: "per_room".into(), rule } }]);
         decide_at(&mut pipeline, &store, Frame::at(1), &declare).await.unwrap();
         let declared = encoded_len(&pipeline.meta);
         for batch in 0..4u32 {
             let rows = (0..256).map(|room| seat(batch * 256 + room, batch * 256 + room)).collect();
-            let put = transact(&batch.to_be_bytes(), vec![Op::Put { table: seats(), rows, if_absent: false }]);
+            let put = transact(&u128::from(batch).to_be_bytes(), vec![Op::Put { table: seats(), rows, if_absent: false }]);
             decide_at(&mut pipeline, &store, Frame::at(2 + u64::from(batch)), &put).await.unwrap();
         }
         assert_eq!(encoded_len(&pipeline.meta), declared, "a thousand groups add nothing to fold metadata");
