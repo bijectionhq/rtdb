@@ -24,11 +24,4 @@ pub use writer_seal::WriterSeal;
 pub use signed_time::{BoundedTime, FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};
 
 #[cfg(test)]
-struct TestClock;
-
-#[cfg(test)]
-impl rtdb_types::HostClock for TestClock {
-    fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
-    fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
-    fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
-}
+fn test_runtime_now() -> std::time::Instant { tokio::time::Instant::now().into_std() }

@@ -52,6 +52,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): move Arrow reduction layouts into the aggregate crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query aggregate` and `cargo test --locked -p rtdb-query-aggregate reduction`.
 
 - `refactor(query): move borrowed sort keys into the set key crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-set-keys ordered` and `cargo test --locked -p rtdb-query sort`.
+- `refactor(log): receive runtime ticks from the writer` (codex-cg-depth): built: no. Run `cargo check --locked -p rtdb-writer --tests`, `cargo test --locked -p rtdb-log --lib a_tick_roll_keeps_the_seat_writing_loses_nothing_in_flight_and_moves_the_old_segment_to_the_tail`, and `cargo test --locked -p rtdb-log --lib a_beacon_becomes_due_after_the_injected_runtime_interval`.
 
 - `test(dst): remove the unused writer reply hook` (codex-testkit-db): built: no. cargo check --locked -p rtdb-writer -p rtdb-metrics -p rtdb-multi --tests; cargo test --locked -p rtdb-flight-sql --features multi --lib dst::; cargo test --locked -p rtdb-simulation --test cell
 

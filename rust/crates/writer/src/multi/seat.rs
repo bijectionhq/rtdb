@@ -285,8 +285,9 @@ impl SeatLifecycle<'_> {
             hot @ Head::Hot { .. } => {
                 let segment = hot.segment().ok_or_else(super::no_writer)?;
                 let (root, tail) = walk(&log, store, &segment).await?;
+                let clock = database.options.runtime_clock;
                 let seat = Seat {
-                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, database.options.runtime_clock)), epoch: Epoch(head.version.0),
+                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, move || clock.runtime_now())), epoch: Epoch(head.version.0),
                     witnessed: Arc::clone(&database.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);
@@ -353,8 +354,9 @@ impl SeatLifecycle<'_> {
         if self.database.seat_state.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.database.seat_state.fresh = Some(super::FreshProbe::new(log.clone()));
         }
+        let clock = self.database.runtime_clock();
         self.database.db_log = self.database.db_log.seated(Seat {
-            log, writer: Arc::new(SeatWriter::new(writer, tail, self.database.runtime_clock())), epoch: writer_epoch.epoch,
+            log, writer: Arc::new(SeatWriter::new(writer, tail, move || clock.runtime_now())), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.witnessed),
         });
         self.database.seat_state.seating = Seating::Seated(WriterSeat { version, opened });

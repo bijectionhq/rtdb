@@ -431,7 +431,8 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
-        let witnessed = Arc::new(rtdb_log::WitnessedTime::new(options.runtime_clock));
+        let clock = options.runtime_clock;
+        let witnessed = Arc::new(rtdb_log::WitnessedTime::new(move || clock.runtime_now()));
         let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
         let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
         let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));

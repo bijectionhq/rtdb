@@ -1,5 +1,5 @@
 use logkeeper_contract::{EndCause, Head};
-use rtdb_types::{Anomaly, Result};
+use rtdb_base::{Anomaly, Result};
 use uuid::Uuid;
 
 /// The code of a loss witness asked of a head that is not a declared loss's `End` naming a successor.

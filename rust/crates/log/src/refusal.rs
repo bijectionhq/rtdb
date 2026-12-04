@@ -1,7 +1,7 @@
 //! Logkeeper's refusals, and the outcome of its writes, as the anomalies the control plane reports.
 
 use logkeeper_contract::{Refusal, WriteError};
-use rtdb_types::{Anomaly, AnomalyCategory};
+use rtdb_base::{Anomaly, AnomalyCategory};
 
 /// The code of a head whose fence certificate or root basis does not admit the end and chain it records.
 pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";

@@ -11,7 +11,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Fresh, Lsn, Record as DbLogRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_base::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 pub type DbLogResult<T> = std::result::Result<T, DbLogError>;
@@ -656,7 +656,7 @@ pub fn db_log_error(error: DbLogError) -> Anomaly {
         DbLogError::Expired => (AnomalyCategory::Unavailable, SEGMENT_EXPIRED),
         DbLogError::Ended { .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
         DbLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
-        DbLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_types::HISTORY_WINDOW),
+        DbLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_base::HISTORY_WINDOW),
         DbLogError::TooLarge { .. } => {
             (AnomalyCategory::Incorrect, "rtdb/log-record-too-large")
         }
@@ -667,7 +667,7 @@ pub fn db_log_error(error: DbLogError) -> Anomaly {
         DbLogError::Equivocated { .. } => (AnomalyCategory::Interrupted, WRITER_EQUIVOCATED),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
-    if matches!(error, DbLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
+    if matches!(error, DbLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_base::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
 }
 
 /// The log's linearizable head and the last masking record at or below it, from one probe.
