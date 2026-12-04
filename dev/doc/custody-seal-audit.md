@@ -111,22 +111,27 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
    `D`'s own owed `Sweep` is dropped on its `End{lost}` head (`cell/src/timers.rs:344-353`, `:398-399`).
    The fold still hides the rows, so no read leaks; the obligation that fails is the legal bound on key material.
    Fix: let the declared successor of a lost origin own that origin's groups (`with_origins` maps the lost id to `D′`), and give `custody_erase_by` the same rule.
+   Fixed in `538d2899b2`, `adee66a136` and `2dab06fb12`: an owed destroy is a create-only `collection/custody-due/` record keyed by the key and owned by the lineage, which collection executes once the origin's masking mark names the revocation.
 2. **D2, medium-high: a pool move drops owed `Sweep` items (revoked-key destroy, Store closure scan) until the next wake in the destination pool.**
    The obligations are armed in A's registers by the park inside `move_db_out` (`cell/src/lifecycle.rs:681-686`), A's `Sweep` on `End{successor}` does nothing (`cell/src/timers.rs:351-352`, `:398-399`), and `adopt_moved` arms nothing in B (`cell/src/lifecycle.rs:701-718`).
    Fix: `adopt_moved` re-arms the obligations the `End`'s root owes in B, or the `Sweep` on an `End{successor}` forwards to the successor pool.
+   Fixed in `05c05de976`: `adopt_moved` re-arms each pending `Sweep`, `PinExpiry`, `Erasure` and `Collect` marker in the successor pool.
 3. **D3, medium: a drop disposes without settling an owed key destroy.**
    `end` parks and seals `End` (`cell/src/lifecycle.rs:609-650`); the `Sweep` then goes to disposal, and the disposal pass (`db/src/domain/collection.rs:763`) destroys no custody key.
    If a descendant still reads the family, the lineage key stays too, so a group the dropped origin revoked keeps its key for as long as any family member lives.
    Fix: the drop runs a reclaim pass under the turn before the `End` seal, or disposal destroys every revoked group the ended origin owns.
+   Fixed in `538d2899b2`: disposal executes the family's owed destroys before the lineage key goes, and refuses to dispose while one stays owed.
 4. **D4, medium: a capped fork and a restore keep custody placements made after their cut, and the fold still lets them be activated.**
    `in_child_at` documents reservations as kept "only to refuse a reuse" (`index/src/fold_meta/custody.rs:120`), but it clones `original` and `reservations` whole (`:143-148`), and `check_custody_occurrence` accepts any pending reservation with no cut check (`index/src/fold_meta/custody_placement.rs:233-250`).
    `restored_at` does the same (`index/src/fold_meta/custody.rs:137-141`).
    A capped child can activate a reservation whose reserving transaction it does not hold, and a post-cut `original` blocks the child from placing its own.
    Whether the resolver refuses earlier is unverified.
    Fix: filter `original` and each reservation's activatability by the cap, keeping only the ids in `used_custody_placements`.
+   Fixed in `24d47571f4`: `CustodyGroup::placed_as_of` keeps only the placements made at or before the cut.
 5. **D5, low (spec drift and dead verified state): native checkpoint transfer is fold scaffolding with no producer.**
    `dev/doc/rtdb-v1.allium:10-24` describes private Multi custody transfer and inherited native custody as live, and `dev/doc/db.allium:3570` lists custody transfer in the masking class (`db/src/db_log.rs:563-564`), but nothing can submit one (path 10).
    Either wire it behind the provider or mark the rtdb-v1 lines as running ahead of the code and delete `inherited_custody` until a producer exists.
+   Fixed in `7bde848cc3`: the transfer's fold state, effects and ops are deleted, and `rtdb-v1.allium` no longer describes it.
 
 ### Spec and code disagreements
 
@@ -203,11 +208,14 @@ Wrapper delegation inside `ObjectStore` implementations and non-`ObjectStore` re
    `replication/src/serving/source.rs:90-100` puts a freshly generated `SourceAdmissionKey` as 32 raw bytes under `~rtdb-v1/`, which `KeyFamily` passes through as `WrappedTokenKey` (`storage/src/sealing/unit_store.rs:47-48`).
    On a classic node without a vault it is plaintext at the provider, and under `UnitStore` it would be too.
    Fix: wrap it through the key service as `store/src/token_keys.rs:58` does, or keep it in the key home.
+   Fixed in `31b26e5f94`: source admissions are sealed under a key service generation, and no raw secret is stored.
 2. **S2, medium: skipped-transaction payloads, which can hold row data, have no family.**
    `replication/src/driver/intake.rs:802` writes `skipped-txs/<pos>`: plaintext on a classic node without a vault, refused under `UnitStore`.
+   Not fixed: the classic replication driver alone writes it, and a Multi node never does; recorded in `VERIFY-DEBT.md` for the classic sealing work (S4).
 3. **S3, medium: a seal does not re-check its keyring or lineage.**
    `PublicationKeys::assign` reuses the keyring cached on the first object (`storage/src/sealing/keyrings.rs:360-365`), and `ensure_lineage` checks the lineage live once per process (`:290-297`), while reads check their lease before every use (`:1-8`).
    A unit can be sealed under a lineage destroyed after the publication began; collection then deletes it, but it is written.
+   Fixed in `d4ec1d3137`: each object after a publication's first leases its keyring, and the keyring read checks the lineage.
 4. **S4, medium: classic sealing is all or nothing by configuration.**
    The ordered index, search artefacts, term-directory pages and replica payloads have no family and are plaintext whenever no vault is configured, and the e2e test does not reach them.
 5. **S5, low: `write_birth` bypasses `UnitStore`** (`db/src/domain/lineage_secrets.rs:109`), so the family check never runs for it; the family is passthrough, so nothing leaks.
@@ -292,6 +300,9 @@ Each commit carries its own tests.
 5. `refactor(storage)`: make `ClassicObjectKeys` a `Sealer` source producing `Seal::Classic`, move the node, search, term-directory and replica-payload sites to it, and name the vault-less deployment's plaintext families explicitly (S4).
 6. `refactor(storage)`: split `RawStore` (the five primitives) from `UnitStore`, drop the write methods from the upward `ObjectStore` surface, and extend the crate-graph ratchet; this runs with wave 2 of `crate-graph-target.md`.
 7. `test(e2e)`: extend the no-unsealed-object scenario to a classic node with a vault, keeping its literal family list.
+
+Commit 3 landed as S3 (`d4ec1d3137`), on `PublicationKeys` until a `Sealer` exists, and commit 4 as S1 (`31b26e5f94`), with S2 left to commit 5.
+Commits 1, 2, 5 and 6 change the write surface of `ObjectStore`, which w5-iface is narrowing, so they follow it; commit 7 is open.
 
 The custody defects get their own commits ahead of these: D1 (`fix(db)`: a declared successor owns its lost origin's groups), D2 (`fix(multi)`: `adopt_moved` re-arms owed items), D3 (`fix(multi)`: a drop settles owed key destroys before `End`), D4 (`fix(index)`: placements after a cap or restore cut are not activatable), and D5 (`docs(dev)` or `tidy(index)`, as decided).
 Each needs the Allium update of the spec it touches: `rtdb-multi.allium` for D1 to D4 and `rtdb-v1.allium` for D5.
