@@ -121,7 +121,6 @@ pub(crate) struct Call {
     pub(crate) adapter_attachment: Option<Arc<rtdb_node::Database>>,
     store_read: Option<Arc<StoreReadLease>>,
     _reservation: Arc<MemoryReservation>,
-    #[cfg(feature = "multi")]
     store_reply: std::sync::Mutex<Option<crate::v1::store::StoreReplyGuard>>,
     egress: Option<Arc<crate::server::FlightEgress>>,
     routed_delivery: bool,
@@ -155,7 +154,6 @@ impl Call {
         }
     }
 
-    #[cfg(feature = "multi")]
     pub(crate) fn retain_store_reply(&self, guard: crate::v1::store::StoreReplyGuard) -> Result<(), Status> {
         let mut slot = self.store_reply.lock().map_err(|_| Status::internal("Store reply ownership is unavailable"))?;
         if slot.is_some() {
@@ -165,7 +163,6 @@ impl Call {
         Ok(())
     }
 
-    #[cfg(feature = "multi")]
     pub(crate) fn take_store_reply(&mut self) -> Result<Option<crate::v1::store::StoreReplyGuard>, Status> {
         Ok(self.store_reply.get_mut().map_err(|_| Status::internal("Store reply ownership is unavailable"))?.take())
     }
@@ -200,7 +197,6 @@ impl Call {
         Err(Status::failed_precondition("A retained Store read requires its enrolled, isolated gateway transport"))
     }
 
-    #[cfg(feature = "multi")]
     pub(crate) fn fence_store_reply(
         &self, headers: &mut tonic::metadata::MetadataMap, deadline: DeliveryDeadline,
     ) -> Result<(), Status> {
@@ -213,7 +209,6 @@ impl Call {
         Ok(())
     }
 
-    #[cfg(feature = "multi")]
     pub(crate) fn handoff_store_reply(&self, guard: crate::v1::store::StoreReplyGuard) -> Result<(), Status> {
         let egress = self.egress.as_ref().ok_or_else(|| Status::unavailable("The retained Store watch has no socket fence"))?;
         egress.retain_store_reply(guard, self.store_read.clone())
@@ -648,7 +643,6 @@ impl Service {
             admission, _lease: Some(lease), _active_call: active_call, store_read, _reservation: reservation,
             #[cfg(feature = "multi")]
             adapter_attachment: if matches!(kind, CallKind::Adapter) { attachment } else { None },
-            #[cfg(feature = "multi")]
             store_reply: std::sync::Mutex::new(None),
             egress: transport.map(|transport| transport.egress.clone()),
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),

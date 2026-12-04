@@ -310,20 +310,11 @@ impl Service {
             .reserve(result.len())
             .map_err(|status| call.error(error::map_status(status)))?;
         let body = call.retain_store_read_body(crate::wire::retain(result, charge));
-        #[cfg(feature = "multi")]
-        {
-            let mut call = call;
-            if let Some(guard) = call.take_store_reply()? {
-                return self.store_reply_stream(call, guard, body);
-            }
-            return result_stream(call, vec![Ok(flight::Result { body })]).map_err(error::map_status);
+        let mut call = call;
+        if let Some(guard) = call.take_store_reply()? {
+            return self.store_reply_stream(call, guard, body);
         }
-        #[cfg(not(feature = "multi"))]
-        result_stream(
-            call,
-            vec![Ok(flight::Result { body })],
-        )
-        .map_err(error::map_status)
+        result_stream(call, vec![Ok(flight::Result { body })]).map_err(error::map_status)
     }
 
     async fn v1_transact(&self, call: &Call, source: Bytes) -> Result<Vec<u8>, Status> {

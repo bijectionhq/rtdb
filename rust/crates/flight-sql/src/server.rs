@@ -225,7 +225,6 @@ struct EgressState {
     cutoff: Option<DeliveryDeadline>,
     closed: bool,
     grants: Vec<PlaintextDelivery>,
-    #[cfg(feature = "multi")]
     store_replies: Vec<(crate::v1::store::StoreReplyGuard, Option<Arc<crate::state::StoreReadLease>>)>,
 }
 
@@ -256,7 +255,6 @@ impl FlightEgress {
         Ok(())
     }
 
-    #[cfg(feature = "multi")]
     pub(crate) fn retain_store_reply(
         &self,
         guard: crate::v1::store::StoreReplyGuard,
@@ -285,11 +283,9 @@ impl FlightEgress {
         let mut state = self.state.lock().expect("Flight egress state");
         state.closed = true;
         let grants = std::mem::take(&mut state.grants);
-        #[cfg(feature = "multi")]
         let store_replies = std::mem::take(&mut state.store_replies);
         drop(state);
         drop(grants);
-        #[cfg(feature = "multi")]
         drop(store_replies);
     }
 }

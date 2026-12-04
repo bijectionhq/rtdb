@@ -90,27 +90,24 @@ struct StoreBatch {
     pages: Vec<StorePage>,
     #[cfg(feature = "multi")]
     delivery: Option<rtdb_node::FollowerStoreDelivery>,
-    #[cfg(feature = "multi")]
     hold: Option<rtdb_node::serving::StoreReadTurn>,
 }
 
 /// Retain the selected cut until the action response is handed to Flight.
-#[cfg(feature = "multi")]
 pub(crate) struct StoreReplyGuard {
     pub(crate) database: std::sync::Arc<rtdb_node::Database>,
     pub(crate) basis: Basis,
     ranges: Vec<KeyRange>,
+    #[cfg(feature = "multi")]
     pub(crate) delivery: Option<rtdb_node::FollowerStoreDelivery>,
     pub(crate) hold: Option<rtdb_node::serving::StoreReadTurn>,
 }
 
-#[cfg(feature = "multi")]
 struct RetainedStoreReply {
     bytes: Bytes,
     _guard: StoreReplyGuard,
 }
 
-#[cfg(feature = "multi")]
 impl AsRef<[u8]> for RetainedStoreReply {
     fn as_ref(&self) -> &[u8] { &self.bytes }
 }
@@ -126,7 +123,6 @@ struct StoreRanges<'a> {
     retained_basis: Option<Basis>,
     #[cfg(feature = "multi")]
     delivery: std::sync::Mutex<Option<rtdb_node::FollowerStoreDelivery>>,
-    #[cfg(feature = "multi")]
     hold: std::sync::Mutex<Option<rtdb_node::serving::StoreReadTurn>>,
 }
 
@@ -155,12 +151,10 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                 StoreRead { range, after, limit, projection: Projection::Values, filter: None, reverse: read.reverse }
             });
             let batch = self.service.read_store_batch(self.surface, &mut reads, at, self.database_id, self.now, self.cancellation,
-                #[cfg(feature = "multi")]
                 None,
             ).await?;
             {
                 let mut observation = self.observation.lock().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
-                #[cfg(feature = "multi")]
                 {
                     let mut held = self.hold.lock().map_err(|_| Status::internal("Rank retention state is unavailable"))?;
                     if observation.oldest.is_some() && (held.is_some() != batch.hold.is_some()
@@ -321,7 +315,7 @@ impl Service {
         &self, surface: &dyn StoreSurface,
         reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send), at: At, database_id: [u8; 16], now: Timestamp,
         cancellation: &tokio_util::sync::CancellationToken,
-        #[cfg(feature = "multi")] retained: Option<rtdb_node::serving::StoreReadTurn>,
+        retained: Option<rtdb_node::serving::StoreReadTurn>,
     ) -> Result<StoreBatch, Status> {
         let expected_pages = reads.len();
         #[cfg(feature = "multi")]
@@ -333,13 +327,12 @@ impl Service {
             (pages, None, hold)
         };
         #[cfg(not(feature = "multi"))]
-        let pages = surface.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
+        let (pages, hold) = surface.read_store_batch_in_turn(reads, at, now, retained, cancellation).await.map_err(error::anomaly)?;
         let basis = read_batch_basis(at, database_id, expected_pages, &pages)?;
         Ok(StoreBatch {
             basis, clock: now, pages,
             #[cfg(feature = "multi")]
             delivery,
-            #[cfg(feature = "multi")]
             hold,
         })
     }
@@ -356,15 +349,14 @@ impl Service {
         Ok(())
     }
 
-    #[cfg(feature = "multi")]
     pub(crate) async fn check_store_reply_guard(&self, call: &Call, guard: &StoreReplyGuard) -> Result<(), Status> {
         let surface = store_surface(&guard.database)?;
+        #[cfg(feature = "multi")]
         self.check_follower_store_reply(guard.delivery.as_ref(), &guard.ranges, &call.cancellation).await?;
         self.check_local_store_reply(surface, guard.basis, &guard.ranges, &call.cancellation, guard.hold.as_ref()).await?;
         self.check_attachment(call, &guard.database)
     }
 
-    #[cfg(feature = "multi")]
     pub(super) fn store_reply_stream(
         &self, call: Call, guard: StoreReplyGuard, bytes: Bytes,
     ) -> Result<tonic::Response<crate::service::Output<arrow_flight::Result>>, Status> {
@@ -375,7 +367,7 @@ impl Service {
         }
         let service = self.clone();
         let stream: crate::service::Output<_> = Box::pin(async_stream::try_stream! {
-            #[cfg(any(test, feature = "testing"))]
+            #[cfg(all(feature = "multi", any(test, feature = "testing")))]
             if let Some(gate) = service.0.config.store_reply_poll_gate.as_ref() {
                 gate.pause_if_armed().await;
             }
@@ -396,17 +388,13 @@ impl Service {
     async fn check_local_store_reply(
         &self, surface: &dyn StoreSurface, basis: Basis, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
-        #[cfg(feature = "multi")] turn: Option<&rtdb_node::serving::StoreReadTurn>,
+        turn: Option<&rtdb_node::serving::StoreReadTurn>,
     ) -> Result<(), Status> {
         #[cfg(feature = "multi")]
         if self.follower().is_some() {
             return Ok(());
         }
-        surface.check_local_store_basis(
-            basis, ranges, cancellation,
-            #[cfg(feature = "multi")]
-            turn,
-        ).await.map_err(error::anomaly)
+        surface.check_local_store_basis(basis, ranges, cancellation, turn).await.map_err(error::anomaly)
     }
 
     async fn store_read(&self, call: &Call, request: proto::ReadRequest) -> Result<Vec<u8>, Status> {
@@ -434,10 +422,10 @@ impl Service {
             None => (at, None, None),
         };
         #[cfg(not(feature = "multi"))]
-        let retention = if request.retention.is_some() || request.retention_window {
+        let (retained, retention) = if request.retention.is_some() || request.retention_window {
             return Err(error::unsupported("rtdb.store.v1.Read with exact retention"));
         } else {
-            None
+            (None, None)
         };
         let limit = (request.limit as usize).clamp(1, MAX_PAGE_ENTRIES);
         let projection = match proto::Projection::try_from(request.projection)
@@ -457,7 +445,6 @@ impl Service {
         });
         let sample = self.0.node.now();
         let batch = self.read_store_batch(surface, &mut reads, at, database_id, sample, &call.cancellation,
-            #[cfg(feature = "multi")]
             retained,
         ).await?;
         let header = read_reply::header(batch.basis.database_id(), batch.basis.position(), batch.clock.0);
@@ -475,18 +462,13 @@ impl Service {
             retention,
             retention_window: request.retention_window,
         }.encode_to_vec();
-        #[cfg(feature = "multi")]
-        {
-            let guard = StoreReplyGuard { database, basis: batch.basis, ranges: read_ranges, delivery: batch.delivery, hold: batch.hold };
-            self.check_store_reply_guard(call, &guard).await?;
-            call.retain_store_reply(guard)?;
-        }
-        #[cfg(not(feature = "multi"))]
-        self.check_local_store_reply(
-            surface, batch.basis, &read_ranges, &call.cancellation,
-        ).await?;
-        #[cfg(not(feature = "multi"))]
-        self.check_attachment(call, &database)?;
+        let guard = StoreReplyGuard {
+            database, basis: batch.basis, ranges: read_ranges, hold: batch.hold,
+            #[cfg(feature = "multi")]
+            delivery: batch.delivery,
+        };
+        self.check_store_reply_guard(call, &guard).await?;
+        call.retain_store_reply(guard)?;
         Ok(reply)
     }
 
@@ -918,10 +900,11 @@ fn append_reply(
 }
 
 impl Service {
-    #[cfg(feature = "multi")]
     async fn store_change_turn(
-        &self, call: &Call, surface: &dyn StoreSurface, basis: Basis, retention: Option<proto::HeldVersionKey>,
+        &self, call: &Call, surface: &dyn StoreSurface, basis: Basis,
+        #[cfg(feature = "multi")] retention: Option<proto::HeldVersionKey>,
     ) -> Result<(Option<rtdb_node::serving::StoreReadTurn>, Option<proto::HeldVersionKey>), Status> {
+        #[cfg(feature = "multi")]
         if let Some(retention) = retention {
             if self.follower_only() || call.session.fresh_replica {
                 return Err(error::unsupported("Exact retained Store change intervals on this route"));
@@ -930,13 +913,14 @@ impl Service {
             let key = hold_version::hold_key(basis.database_id(), retention)?;
             let turn = surface.enter_held_store_watch(basis, reader, key, receiver, &call.cancellation)
                 .await.map_err(error::anomaly)?;
-            Ok((Some(turn), Some(hold_version::encode_key(key))))
-        } else if self.follower().is_none() {
-            let hold = surface.enter_local_store_watch(basis, &call.cancellation).await.map_err(error::anomaly)?;
-            Ok((hold, None))
-        } else {
-            Ok((None, None))
+            return Ok((Some(turn), Some(hold_version::encode_key(key))));
         }
+        #[cfg(feature = "multi")]
+        if self.follower().is_some() {
+            return Ok((None, None));
+        }
+        let hold = surface.enter_local_store_watch(basis, &call.cancellation).await.map_err(error::anomaly)?;
+        Ok((hold, None))
     }
 
     async fn store_watch(&self, call: &Call, request: proto::WatchRequest) -> Result<Vec<u8>, Status> {
@@ -953,15 +937,15 @@ impl Service {
         let wait = Duration::from_millis(request.wait_millis).min(MAX_WAIT);
         let deadline = tokio::time::Instant::now() + wait;
         let original = Basis::new(database_id, request.after);
-        #[cfg(feature = "multi")]
-        let (hold, retention) = self.store_change_turn(call, surface, original, request.retention).await?;
         #[cfg(not(feature = "multi"))]
         if request.retention.is_some() {
             return Err(error::unsupported("rtdb.store.v1.Watch with exact retention"));
         }
-        let watch = StoreWatch { ranges: watched, after: original, deadline };
-        #[cfg(feature = "multi")]
-        let mut watch = watch;
+        let (hold, retention) = self.store_change_turn(call, surface, original,
+            #[cfg(feature = "multi")]
+            request.retention,
+        ).await?;
+        let mut watch = StoreWatch { ranges: watched, after: original, deadline };
         #[cfg(feature = "multi")]
         let (result, delivery) = if let Some(follower) = self.follower() {
             let (result, delivery) = follower.reader.watch_store(&watch, &call.cancellation).await.map_err(error::follower)?;
@@ -972,7 +956,7 @@ impl Service {
             (result, None)
         };
         #[cfg(not(feature = "multi"))]
-        let result = surface.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?;
+        let result = surface.watch_store_in_turn(&mut watch, hold.as_ref(), &call.cancellation).await.map_err(error::anomaly)?;
         let reply = proto::WatchReply {
             database_id: database_id.to_vec(),
             touched: result.touched.map(|basis| basis.position()),
@@ -980,23 +964,15 @@ impl Service {
             matched_ranges: result.matched_ranges.into_iter().map(u32::try_from)
                 .collect::<Result<_, _>>().map_err(|_| Status::internal("Store watch range ordinal overflow"))?,
             restored: result.restored.map(store_restored),
-            #[cfg(feature = "multi")]
             retention,
-            #[cfg(not(feature = "multi"))]
-            retention: None,
         }.encode_to_vec();
-        #[cfg(feature = "multi")]
-        {
-            let guard = StoreReplyGuard { database, basis: original, ranges: watch.ranges, delivery, hold };
-            self.check_store_reply_guard(call, &guard).await?;
-            call.retain_store_reply(guard)?;
-        }
-        #[cfg(not(feature = "multi"))]
-        self.check_local_store_reply(
-            surface, original, &watch.ranges, &call.cancellation,
-        ).await?;
-        #[cfg(not(feature = "multi"))]
-        self.check_attachment(call, &database)?;
+        let guard = StoreReplyGuard {
+            database, basis: original, ranges: watch.ranges, hold,
+            #[cfg(feature = "multi")]
+            delivery,
+        };
+        self.check_store_reply_guard(call, &guard).await?;
+        call.retain_store_reply(guard)?;
         Ok(reply)
     }
 
@@ -1011,12 +987,14 @@ impl Service {
         let after = Basis::new(database_id, request.after);
         let through = Basis::new(database_id, request.through);
         let changes = StoreChanges::new(ranges, after, through, request.after_key, request.limit as usize).map_err(error::anomaly)?;
-        #[cfg(feature = "multi")]
-        let (hold, retention) = self.store_change_turn(call, surface, after, request.retention).await?;
         #[cfg(not(feature = "multi"))]
         if request.retention.is_some() {
             return Err(error::unsupported("rtdb.store.v1.ChangedKeys with exact retention"));
         }
+        let (hold, retention) = self.store_change_turn(call, surface, after,
+            #[cfg(feature = "multi")]
+            request.retention,
+        ).await?;
         #[cfg(feature = "multi")]
         let (page, delivery) = if let Some(follower) = self.follower() {
             let (page, delivery) = follower.reader.changed_store_keys(&changes, &call.cancellation).await.map_err(error::follower)?;
@@ -1033,22 +1011,15 @@ impl Service {
             covered_through: page.covered_through.position(),
             more_in_version: page.more_in_version,
             restored: page.restored.map(store_restored),
-            #[cfg(feature = "multi")]
             retention,
-            #[cfg(not(feature = "multi"))]
-            retention: None,
         }.encode_to_vec();
-        #[cfg(feature = "multi")]
-        {
-            let guard = StoreReplyGuard { database, basis: after, ranges: changes.ranges().to_vec(), delivery, hold };
-            self.check_store_reply_guard(call, &guard).await?;
-            call.retain_store_reply(guard)?;
-        }
-        #[cfg(not(feature = "multi"))]
-        {
-            self.check_local_store_reply(surface, after, changes.ranges(), &call.cancellation).await?;
-            self.check_attachment(call, &database)?;
-        }
+        let guard = StoreReplyGuard {
+            database, basis: after, ranges: changes.ranges().to_vec(), hold,
+            #[cfg(feature = "multi")]
+            delivery,
+        };
+        self.check_store_reply_guard(call, &guard).await?;
+        call.retain_store_reply(guard)?;
         Ok(reply)
     }
 
@@ -1073,10 +1044,10 @@ impl Service {
             None => (None, None, None),
         };
         #[cfg(not(feature = "multi"))]
-        let (retention, retained_basis) = if request.retention.is_some() {
+        let (held, retention, retained_basis) = if request.retention.is_some() {
             return Err(error::unsupported("rtdb.store.v1.Rank with exact retention"));
         } else {
-            (None, None)
+            (None, None, None)
         };
         let source = StoreRanges {
             service: self, surface, scope, database_id, now: self.0.node.now(), cancellation: &call.cancellation,
@@ -1084,7 +1055,6 @@ impl Service {
             retained_basis,
             #[cfg(feature = "multi")]
             delivery: std::sync::Mutex::new(None),
-            #[cfg(feature = "multi")]
             hold: std::sync::Mutex::new(held),
         };
         let reply = ::store::rank::rank(&source, program).await.map_err(|refused| {
@@ -1097,21 +1067,17 @@ impl Service {
         let reply = proto::RankReply { database_id: database_id.to_vec(), reply, retention }.encode_to_vec();
         #[cfg(feature = "multi")]
         let delivery = source.delivery.into_inner().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
-        #[cfg(feature = "multi")]
         let hold = source.hold.into_inner().map_err(|_| Status::internal("Rank retention state is unavailable"))?;
         let observation = source.observation.into_inner().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
         if let Some(oldest) = observation.oldest {
-            #[cfg(feature = "multi")]
-            {
-                let guard = StoreReplyGuard { database, basis: oldest, ranges: observation.ranges, delivery, hold };
-                self.check_store_reply_guard(call, &guard).await?;
-                call.retain_store_reply(guard)?;
-                return Ok(reply);
-            }
-            #[cfg(not(feature = "multi"))]
-            self.check_local_store_reply(
-                surface, oldest, &observation.ranges, &call.cancellation,
-            ).await?;
+            let guard = StoreReplyGuard {
+                database, basis: oldest, ranges: observation.ranges, hold,
+                #[cfg(feature = "multi")]
+                delivery,
+            };
+            self.check_store_reply_guard(call, &guard).await?;
+            call.retain_store_reply(guard)?;
+            return Ok(reply);
         }
         self.check_attachment(call, &database)?;
         Ok(reply)
