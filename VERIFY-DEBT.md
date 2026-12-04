@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(verification): follow the session change-feed shell bindings` (codex-p29-resume): built: no. Run `python3 verification/rtdb/shell_gate.py change-feed`.
+
 - `refactor(session): session projects held change pages` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib serving::batches`, `cargo test --locked -p rtdb-node --lib a_change_page`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests`.
 
 - `refactor(storage): own retained-root registration and disposal records` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-keys --lib root_registry && cargo test --locked -p rtdb-writer --lib reclamation && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-tx --tests`.

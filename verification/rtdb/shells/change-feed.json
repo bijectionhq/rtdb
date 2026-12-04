@@ -5,7 +5,7 @@
         "rust/crates/session/src/feed_batches.rs"
       ],
       "require": {
-        "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read\\b.*?let current = head\\.cut\\(\\);.*?upper\\.min\\(current\\.basis\\.position\\(\\)\\).*?let scanned = rtdb_session::cut::Reads::Tables\\(tables\\.clone\\(\\)\\);.*?rtdb_session::cut::read\\(head, current, &scanned\\)\\.await\\?",
+        "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read_applied_batches\\b(?:(?!\\n\\}).)*?let current = head\\.cut\\(\\);(?:(?!\\n\\}).)*?upper\\.min\\(current\\.basis\\.position\\(\\)\\)(?:(?!\\n\\}).)*?let scanned = crate::cut::Reads::Tables\\(tables\\.clone\\(\\)\\);(?:(?!\\n\\}).)*?crate::cut::read\\(head, current, &scanned\\)\\.await\\?",
         "the selected position window bounds both stored events and the files opened for them": "(?s)Some\\(position\\) if position <= window\\.after \\|\\| position > window\\.upper => return Ok\\(\\(\\)\\),.*?snapshot\\.trie_entries_covering\\(&table, Pos\\(window\\.after\\), Pos\\(window\\.upper\\)\\)"
       }
     },
@@ -15,7 +15,7 @@
       ],
       "require": {
         "the Multi feed reads and unmasks each page on its selected head": "(?s)impl Feed for MultiServing \\{(?:(?!\\n\\}).)*?let head = self\\.current_head\\(\\)\\.await\\?;\\s*let mut page = change_page\\(self\\.change_source\\(&head\\), &request\\)\\.await\\?;\\s*if let Some\\(scan\\) = CustodyScan::at\\(&head, self\\.tokens\\.custody_vault\\(\\)\\) \\{\\s*scan\\.open_changes\\(&mut page\\)\\.await\\?;",
-        "the Multi change source retains its head argument": "fn change_source[^\\n]*\\{\\s*crate::serving::ChangeSource \\{ head, storage: &self\\.storage,"
+        "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*ChangeSource \\{ head, storage: &self\\.storage,"
       }
     },
     {
