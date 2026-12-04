@@ -348,8 +348,8 @@ impl SearchBuilder {
             .ok_or_else(|| fault("Logical search definition has no fields"))?;
         let entry = view.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;
         let owner = forward_owner(&entry.slug, trie, &definition.id, definition.version);
-        let (run, forward) = self.build_logical(index, &columns, &view, trie.through(), File::open(path).map_err(fault)?,
-            size.min(i64::MAX as u64) as i64, seal, Some(owner), cancellation).await?;
+        let input = TrieInput { source: trie.through(), input: File::open(path).map_err(fault)?, size: size.min(i64::MAX as u64) as i64 };
+        let (run, forward) = self.build_logical(index, &columns, &view, input, seal, Some(owner), cancellation).await?;
         let record = SearchRunChange { run: Some(run.run), ..Default::default() }.to_artefact()?;
         let forward = if let Some(forward) = forward {
             match forward.publish(self.store.as_ref(), &entry.slug, trie, definition, cancellation).await {
@@ -415,9 +415,10 @@ impl SearchBuilder {
         Ok(Some(RecoveredRun { contents, charge, receipt }))
     }
 
-    async fn build_logical(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, source: Pos, input: File,
-        size: i64, seal: Option<(Snapshot, Arc<rtdb_index::LiveTable>)>, forward_owner: Option<[u8; 32]>,
+    async fn build_logical(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, trie: TrieInput,
+        seal: Option<(Snapshot, Arc<rtdb_index::LiveTable>)>, forward_owner: Option<[u8; 32]>,
         cancellation: &CancellationToken) -> Result<(PreparedLogicalRun, Option<ForwardFile>)> {
+        let TrieInput { source, input, size } = trie;
         let entry = snapshot.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;
         let directory = tempfile::tempdir().map_err(fault)?;
         let output = directory.path().join("postings.arrow");
@@ -638,8 +639,8 @@ impl SearchBuilder {
                     }
                     Err(error) => return Err(error),
                 };
-                let prepared = match self.build_logical(&index, &definition.columns, &snapshot, trie.key.through(), input,
-                    trie.data_file_size, None, None, cancellation).await {
+                let input = TrieInput { source: trie.key.through(), input, size: trie.data_file_size };
+                let prepared = match self.build_logical(&index, &definition.columns, &snapshot, input, None, None, cancellation).await {
                     Ok((run, _)) => run,
                     Err(error) if super::is_search_gap(&error, cancellation) => { self.runtime.record_serving_gap(); break; }
                     Err(error) => return Err(error),
@@ -949,6 +950,13 @@ impl SearchBuilder {
         settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires).await)
     }
+}
+
+/// The data file of the trie through `source` that a logical run indexes, of `size` bytes.
+struct TrieInput {
+    source: Pos,
+    input: File,
+    size: i64,
 }
 
 #[allow(clippy::too_many_arguments)]
