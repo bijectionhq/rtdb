@@ -1,7 +1,9 @@
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::any::{Any, TypeId};
+use std::any::Any;
+
+use rtdb_index_snapshot::{ReadHolds, SnapshotMemos};
 
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
@@ -10,24 +12,6 @@ use rtdb_index_live::{LiveIndex, LiveTable, StagedWrite};
 use rtdb_types::catalog::TableEntry;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_types::absent_type;
-
-#[derive(Clone)]
-struct CatalogRead { permit: Arc<dyn std::any::Any + Send + Sync> }
-
-impl std::fmt::Debug for CatalogRead {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("CatalogRead").finish_non_exhaustive()
-    }
-}
-
-#[derive(Default)]
-struct SnapshotMemos(parking_lot::Mutex<BTreeMap<TypeId, Arc<dyn Any + Send + Sync>>>);
-
-impl std::fmt::Debug for SnapshotMemos {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("SnapshotMemos").finish_non_exhaustive()
-    }
-}
 
 #[derive(Debug)]
 struct VisibleState {
@@ -98,17 +82,6 @@ pub struct Snapshot {
     catalog_publication: Option<CatalogPublication>,
     holds: ReadHolds,
 }
-
-/// What a snapshot keeps alive for its readers: the custody its storage owner granted over the catalog, an in-memory
-/// serving selection's custody with its deadline, and the certified read.
-#[derive(Clone, Debug, Default)]
-struct ReadHolds {
-    catalog: Option<CatalogRead>,
-    custody: Option<(CatalogRead, tokio::time::Instant)>,
-    certified: Option<Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
-}
-
-
 
 impl Snapshot {
     pub fn new(trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>, lineage_keys: LineageKeys) -> Self {
@@ -217,44 +190,38 @@ impl Snapshot {
 
     /// Transfers custody a storage owner granted for this captured catalog into this snapshot and its clones.
     pub fn with_catalog_read(mut self, permit: Arc<dyn std::any::Any + Send + Sync>) -> Self {
-        self.holds.catalog = Some(CatalogRead { permit });
+        self.holds.hold_catalog(permit);
         self
     }
     /// Retains an in-memory serving selection through evaluation and delivery.
     pub fn with_read_custody(mut self, permit: Arc<dyn std::any::Any + Send + Sync>, deadline: tokio::time::Instant) -> Self {
-        self.holds.custody = Some((CatalogRead { permit }, deadline));
+        self.holds.hold_custody(permit, deadline);
         self
     }
 
     pub fn read_custody_deadline(&self) -> Option<tokio::time::Instant> {
-        self.holds.custody.as_ref().map(|(_, deadline)| *deadline)
+        self.holds.custody_deadline()
     }
 
     /// Clones the storage custody that was attached when the catalog was captured.
     pub fn catalog_read_permit<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
-        Arc::clone(&self.holds.catalog.as_ref()?.permit).downcast().ok()
+        self.holds.catalog_permit()
     }
     pub fn with_certified_read(mut self, read: Arc<rtdb_metrics::authority_trace::CertifiedRead>) -> Self {
-        self.holds.certified = Some(read);
+        self.holds.certify(read);
         self
     }
     pub fn certified_read(&self) -> Option<&Arc<rtdb_metrics::authority_trace::CertifiedRead>> {
-        self.holds.certified.as_ref()
+        self.holds.certified_read()
     }
     /// Retains catalog, read-custody and certified-read permits without pinning in-memory live batches.
     pub fn delivery_custody(&self) -> Arc<dyn std::any::Any + Send + Sync> {
-        Arc::new((
-            self.holds.catalog.clone(),
-            self.holds.custody.as_ref().map(|(read, _)| read.clone()),
-            self.holds.certified.clone(),
-        ))
+        self.holds.delivery_custody()
     }
     pub fn tx_basis(&self) -> Option<TransactionKey> { self.visible.basis }
     /// Owns derived state for this immutable snapshot and its clones.
     pub fn memo<T: Any + Default + Send + Sync>(&self) -> Arc<T> {
-        let mut memos = self.visible.memos.0.lock();
-        Arc::clone(memos.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default())))
-            .downcast().expect("memo type matches its key")
+        self.visible.memos.memo()
     }
     pub fn serving_search<T: std::any::Any>(&self) -> Option<&T> { self.visible.durable.serving_search() }
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.

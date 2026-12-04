@@ -79,6 +79,8 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-live` owns live tables, staged writes, frozen blocks, stable row addresses and revision proofs.
 
+`rtdb-index-snapshot` owns captured read custody and snapshot memo storage.
+
 == Verification gate
 
 The Phase 1 source review must trace a client read, a data-dependent write, replica recovery, compaction retry, CDC restart, and database shutdown through concrete production implementations.

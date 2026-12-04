@@ -5626,6 +5626,7 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
+ "rtdb-index-snapshot",
  "rtdb-java-date",
  "rtdb-metrics",
  "rtdb-storage",
@@ -5726,6 +5727,15 @@ dependencies = [
  "rtdb-types",
  "serde",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "rtdb-index-snapshot"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "rtdb-metrics",
+ "tokio",
 ]
 
 [[package]]

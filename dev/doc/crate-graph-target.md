@@ -314,6 +314,9 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-snapshot` owns the passive holds attached to a captured read and the monitor for snapshot-local memos.
+Delivery can retain the holds independently of the captured rows.
+
 `rtdb-index-catalog` supplies the passive admission budget and owned reservations that bound unpublished writer bytes.
 
 `rtdb-index-live` owns the passive live index, staged writes, frozen blocks, row batches and revision proofs.
