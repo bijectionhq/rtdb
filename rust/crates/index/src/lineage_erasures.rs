@@ -33,6 +33,8 @@ pub struct LineageErasures {
     /// The newest entry read of the reading database's own ledger, and of each other ledger by database id.
     own_read_through: Option<u64>,
     read_through: BTreeMap<[u8; 16], u64>,
+    /// The in-flight deadline each erase recorded, by its admission time: the earliest where two share one.
+    inflight_until: BTreeMap<Timestamp, Timestamp>,
     /// The revoked custody groups: every protected version that names one in its group cell reads as absent, whether
     /// or not a placement records it.
     revoked_groups: BTreeSet<[u8; 16]>,
@@ -124,6 +126,9 @@ impl LineageErasures {
 
     /// Adds every erase `other` holds.
     pub fn extend(&mut self, other: &Self) {
+        for (t_e, until) in &other.inflight_until {
+            self.record_inflight_until(*t_e, *until);
+        }
         for (table, iids) in &other.tables {
             let erased = self.tables.entry(table.clone()).or_default();
             for (iid, t_e) in &iids.erased {
@@ -158,16 +163,24 @@ impl LineageErasures {
         }
     }
 
-    /// The earliest admission time of an erase these masks hold and `held` does not: an iid `held` masks through an
-    /// earlier `t_e`, or not at all. Masks that read every ledger through the same entries hold the same erases.
-    pub fn oldest_unheld_t_e(&self, held: &Self) -> Option<Timestamp> {
+    /// Records that the erase admitted at `t_e` serves no work opened before it past `until`.
+    pub fn record_inflight_until(&mut self, t_e: Timestamp, until: Timestamp) {
+        let recorded = self.inflight_until.entry(t_e).or_insert(until);
+        *recorded = (*recorded).min(until);
+    }
+
+    /// The earliest in-flight deadline of an erase these masks hold and `held` does not: an iid `held` masks through
+    /// an earlier `t_e`, or not at all. Each erase's own recorded deadline counts, and `unrecorded` gives one for an
+    /// erase that recorded none. Masks that read every ledger through the same entries hold the same erases.
+    pub fn earliest_unheld_deadline(&self, held: &Self, unrecorded: impl Fn(Timestamp) -> Timestamp) -> Option<Timestamp> {
         if self.own_read_through == held.own_read_through && self.read_through == held.read_through { return None; }
-        self.tables.iter().flat_map(|(table, iids)| {
+        let missed: BTreeSet<Timestamp> = self.tables.iter().flat_map(|(table, iids)| {
             let held = held.tables.get(table);
             iids.erased.iter()
                 .filter(move |(iid, t_e)| held.and_then(|held| held.t_e(**iid)).is_none_or(|held| held < **t_e))
                 .map(|(_, t_e)| *t_e)
-        }).min()
+        }).collect();
+        missed.into_iter().map(|t_e| self.inflight_until.get(&t_e).copied().unwrap_or_else(|| unrecorded(t_e))).min()
     }
 
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of

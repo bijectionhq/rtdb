@@ -342,7 +342,7 @@
 -- A table whose files a revocation reaches drops its column sketches, and a flush of rows from before any revocation keeps none of their sketches.
 -- A compaction masks only the revoked groups its inputs' indexes may hold, since no other revoked group has a version among them.
 -- A revocation records no ledger entry, so a read below it waits only on the erases before it.
--- A read, stream or change page keeps the masks its snapshot was opened with only until keeper-witnessed time passes the admission time of an erase those masks miss plus the cell's `T_INFLIGHT`; past it each delivery refuses the retryable `rtdb/erased-since-basis`, and the work re-opens under masks that hold the erase (rtdb-multi `ErasedWorkInFlightIsBounded`).
+-- A read, stream or change page keeps the masks its snapshot was opened with only until keeper-witnessed time passes the admission time of an erase those masks miss plus the `T_INFLIGHT` that erase's ledger entry recorded when it was admitted; past it each delivery refuses the retryable `rtdb/erased-since-basis`, and the work re-opens under masks that hold the erase (rtdb-multi `ErasedWorkInFlightIsBounded`).
 -- A change page reads its head afresh, so a feed resuming after a page holds every erase acknowledged by then.
 -- The writer's resolver reads the same masked view, so a revoked version is absent for constraints too.
 -- Custody release and key reclamation enumerate a revoked group's placements from the custody registry in the fold metadata, never from row data.

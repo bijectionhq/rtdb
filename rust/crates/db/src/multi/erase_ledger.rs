@@ -24,7 +24,7 @@ impl MultiDatabase {
     }
 
     /// Writes the ledger entry the erase this writer committed at `position` owes, sealed as a publication of its own in
-    /// the database's fork family, and advances the database's masking mark to it; nothing where it erased no row. A
+    /// the database's fork family, and advances the database's masking mark to it; nothing where it owes none. A
     /// retry rewrites the same entry.
     pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
         let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position).cloned() else {
@@ -46,8 +46,8 @@ impl MultiDatabase {
         let source_cursor = self.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.publications().publication();
         crate::domain::erase_ledger::write(
-            publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), &scope, predicate,
-            source_cursor,
+            publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,
+            predicate, source_cursor, self.options.erase_inflight,
         ).await?;
         publication.keys.publish().await?;
         if let Some(marks) = self.options.domain_storage.masking_marks() {

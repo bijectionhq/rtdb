@@ -66,7 +66,7 @@ A table dropped since keeps the erasability it was declared with, and its histor
 Other issuers receive `Forbidden` for a family erase.
 A byte-range predicate names the string and binary ids whose bytes its ranges hold, and resolves to every such entity in any version at or below the latest cut, deleted entities and every valid time included.
 It reaches every database forked from the issuer: each resolves the predicate against its own rows, so a fork child's own rows in range are erased too.
-A predicate that names no row of a database with a fork child is refused `Unsupported{feature: "rtdb/predicate-erase-with-descendants"}`, since no erase is recorded to carry it; its caller erases those rows by keys, which reach every descendant.
+A predicate that names no row of a database with a fork child still records an erase, whose scope names every descendant that resolves it.
 If the range scan exceeds the 64 MiB read budget, it returns `Overloaded{UnpublishedBytes}`.
 The engine rejects reuse of a retry key with a different table or selector.
 

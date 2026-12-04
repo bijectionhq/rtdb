@@ -40,6 +40,15 @@ impl EraseInflight {
         Ok(Self(inflight))
     }
 
+    /// The bound an erase recorded when it was admitted, read back: it held then, whatever the cell's bound is now.
+    /// Refuses [`INVALID_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`].
+    pub fn recorded(inflight: Duration) -> Result<Self> {
+        if !(Self::MIN..=Self::MAX).contains(&inflight) {
+            return Err(Anomaly::fault(INVALID_ERASE_INFLIGHT, format!("An erase recorded T_INFLIGHT {inflight:?}, outside its bounds")));
+        }
+        Ok(Self(inflight))
+    }
+
     pub fn duration(self) -> Duration { self.0 }
 
     /// The latest keeper-witnessed time at which work whose masks miss the erase admitted at `t_e` is still served.
@@ -47,14 +56,14 @@ impl EraseInflight {
         Timestamp(t_e.0.saturating_add(i64::try_from(self.0.as_micros()).unwrap_or(i64::MAX)))
     }
 
-    /// Refuses [`ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past the
-    /// deadline of the erase at `oldest_unheld`.
-    pub fn require_within(self, oldest_unheld: Timestamp, witnessed_lower: Timestamp) -> Result<()> {
-        let deadline = self.deadline(oldest_unheld);
-        if witnessed_lower <= deadline { return Ok(()); }
-        Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
-            "An erase admitted at {} is acknowledged and this work's basis predates it past {}: re-open it", oldest_unheld.0, deadline.0)))
-    }
+}
+
+/// Refuses [`ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past
+/// `deadline`, the earliest in-flight deadline of an erase the work's masks miss.
+pub fn require_within(deadline: Timestamp, witnessed_lower: Timestamp) -> Result<()> {
+    if witnessed_lower <= deadline { return Ok(()); }
+    Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
+        "This work's basis predates an acknowledged erase whose in-flight deadline {} has passed: re-open it", deadline.0)))
 }
 
 impl Default for EraseInflight {
@@ -77,12 +86,37 @@ impl InflightBasis {
         Self { position: head.cut().basis.position(), masks: crate::read::masks(head) }
     }
 
-    /// The earliest admission time of an erase `current` holds that this basis does not: one of the database's own
-    /// folded above its position, or one of a ledger its masks read through an earlier entry.
-    pub fn oldest_unheld(&self, current: &HeadState) -> Option<Timestamp> {
+    /// The erases `current` holds that this basis does not: those of a ledger its masks read through an earlier
+    /// entry, by their earliest recorded deadline, `unrecorded` giving one for an erase that recorded none, and the
+    /// database's own folded above its position, whose recorded bounds its ledger holds.
+    pub fn missed(&self, current: &HeadState, unrecorded: EraseInflight) -> Option<Missed> {
         let masks = crate::read::masks(current);
-        let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else { masks.oldest_unheld_t_e(&self.masks) };
-        ledgers.into_iter().chain(current.meta.erased_since(self.position)).min()
+        let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else {
+            masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
+        };
+        let own = current.meta.erases_above(self.position);
+        (ledgers.is_some() || !own.is_empty()).then_some(Missed { ledgers, own })
+    }
+}
+
+/// The erases a piece of work in flight misses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missed {
+    /// The earliest in-flight deadline of those its chain's ledgers hold.
+    pub ledgers: Option<Timestamp>,
+    /// Its own database's, by position, with their admission times.
+    pub own: Vec<(u64, Timestamp)>,
+}
+
+impl Missed {
+    /// The earliest deadline of every missed erase, `bound` giving each own erase's recorded bound by its position.
+    pub fn deadline(&self, mut bound: impl FnMut(u64) -> Result<EraseInflight>) -> Result<Timestamp> {
+        let mut earliest = self.ledgers;
+        for (position, t_e) in &self.own {
+            let deadline = bound(*position)?.deadline(*t_e);
+            earliest = Some(earliest.map_or(deadline, |earliest| earliest.min(deadline)));
+        }
+        earliest.ok_or_else(|| Anomaly::fault("rtdb.index/no-missed-erase", "Work missed no erase"))
     }
 }
 
@@ -124,21 +158,42 @@ mod tests {
         let inflight = EraseInflight::new(HOUR, ERASE_REWRITE_BOUND).unwrap();
         let hour = i64::try_from(HOUR.as_micros()).unwrap();
         let t_e = Timestamp(1_000);
-        assert!(inflight.require_within(t_e, Timestamp(1_000 + hour)).is_ok());
-        let refused = inflight.require_within(t_e, Timestamp(1_000 + hour + 1)).unwrap_err();
+        assert!(require_within(inflight.deadline(t_e), Timestamp(1_000 + hour)).is_ok());
+        let refused = require_within(inflight.deadline(t_e), Timestamp(1_000 + hour + 1)).unwrap_err();
         assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
     }
 
     #[test]
     fn masks_miss_an_erase_they_hold_through_an_earlier_admission_or_not_at_all() {
+        let unrecorded = |t_e: Timestamp| Timestamp(t_e.0 + 1_000);
         let mut held = LineageErasures::default();
         held.add(&erased(10, &[1]));
         let mut current = held.clone();
-        assert_eq!(current.oldest_unheld_t_e(&held), None);
+        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), None);
         current.add(&erased(30, &[1]));
         current.add(&erased(20, &[2]));
         current.read_own_through(Some(9));
-        assert_eq!(current.oldest_unheld_t_e(&held), Some(Timestamp(20)));
-        assert_eq!(held.oldest_unheld_t_e(&current), None, "older masks hold nothing newer ones miss");
+        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(1_020)));
+        assert_eq!(held.earliest_unheld_deadline(&current, unrecorded), None, "older masks hold nothing newer ones miss");
+    }
+
+    #[test]
+    fn each_missed_erase_is_held_to_the_bound_it_recorded_not_the_cells_bound_now() {
+        let hour = i64::try_from(HOUR.as_micros()).unwrap();
+        let mut held = LineageErasures::default();
+        held.read_own_through(Some(1));
+        let mut current = LineageErasures::default();
+        current.add(&erased(100, &[1]));
+        current.record_inflight_until(Timestamp(100), Timestamp(100 + hour));
+        current.read_own_through(Some(2));
+        let raised = EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).unwrap();
+        let deadline = current.earliest_unheld_deadline(&held, |t_e| raised.deadline(t_e)).unwrap();
+        assert_eq!(deadline, Timestamp(100 + hour), "a later raise of T_INFLIGHT does not extend an earlier erase's bound");
+        assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code, ERASED_SINCE_BASIS);
+
+        let missed = Missed { ledgers: None, own: vec![(7, Timestamp(100))] };
+        let recorded = EraseInflight::recorded(HOUR).unwrap();
+        assert_eq!(missed.deadline(|position| { assert_eq!(position, 7); Ok(recorded) }).unwrap(), Timestamp(100 + hour));
+        assert_eq!(Missed { ledgers: Some(Timestamp(50)), ..missed }.deadline(|_| Ok(recorded)).unwrap(), Timestamp(50));
     }
 }

@@ -1,5 +1,5 @@
 {
- "format_version": 77,
+ "format_version": 78,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -229,6 +229,7 @@
    "rtdb.index/invalid-partition-transition",
    "rtdb.index/invalid-table-catalog",
    "rtdb.index/invalid-trie-catalog",
+   "rtdb.index/no-missed-erase",
    "rtdb.index/overlay-order",
    "rtdb.index/read-admission",
    "rtdb.index/relation-frontier",
@@ -1301,7 +1302,6 @@
    "rtdb/pin-unknown",
    "rtdb/pipeline-full",
    "rtdb/predecessor-unsigned",
-   "rtdb/predicate-erase-with-descendants",
    "rtdb/protected-relation",
    "rtdb/publish-before-restore",
    "rtdb/publish-ledger-overtaken",
@@ -3922,6 +3922,7 @@
    "Effect::Delete",
    "Effect::Erase",
    "Effect::EraseIid",
+   "Effect::EraseScope",
    "Effect::Meta",
    "Effect::Put",
    "Effect::StoreKey",
@@ -4151,6 +4152,7 @@
    "Op::DropBranch",
    "Op::Erase",
    "Op::EraseIids",
+   "Op::EraseScope",
    "Op::Fork",
    "Op::LandCustodyBranch",
    "Op::Merge",

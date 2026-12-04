@@ -193,7 +193,7 @@ A landing no witness judged is counted as `rtdb_erasure_puncture_unjudged_total`
   Each database of the scope resolves the predicate against its own head when its ledger refresh first reads the entry, and its writer records the resolution under `erase-ledger/resolved/<issuer>/<position>/<database>`; the erase job resolves each member it walks from its roots without waking it (`Collector::resolve_predicate_roots`).
   Every read and pass masks the union of the entry and every recorded resolution; the decisions are `db/src/domain/erase_predicate.rs`.
   Once every rooted database of the scope is covered and completely resolved, the job destroys the predicate key (`spend_predicate_key`), so no record keeps the predicate readable.
-  One that resolves nothing in the issuer transacts no erase, and is refused `PREDICATE_ERASE_WITH_DESCENDANTS` from a database with a fork child.
+  One that resolves nothing in the issuer transacts `Op::EraseScope` where the issuer has a fork child, whose entry names the table with no pages, and nothing otherwise.
   **Divergence:** IDEAL §6.2 rewrites an object whole only past ~30% dense footprint; the code always replaces reached files whole.
   **Divergence:** IDEAL §6.2 resolves a predicate once at the latest cut; the code resolves it once per database of the scope, since the issuer cannot read a descendant's own rows.
 - **Boundary.** An erase covers every version with system time at or below its admission time `t_e`, in the issuer and in every descendant, a descendant's own versions included; a later version is new data (M `EraseCoversTheIssuerAndItsDescendants`).

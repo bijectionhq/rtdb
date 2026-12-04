@@ -48,6 +48,11 @@ impl LogCell {
         Self { log, storage, store }
     }
 
+    /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
+    pub fn with_storage(&self, storage: DomainStorage) -> Self {
+        Self { log: self.log.clone(), storage, store: Arc::clone(&self.store) }
+    }
+
     /// The register itself, for its fault hooks (`accept_on_minority`, `silence`, `lose_member`, `lose_quorum`), its
     /// keepers' clock (`set_time`) and the cell's limits it names (`set_limits`).
     pub fn log(&self) -> &MemoryLog {

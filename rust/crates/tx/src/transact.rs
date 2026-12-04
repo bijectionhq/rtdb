@@ -220,7 +220,7 @@ impl Transact {
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. }))
+        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))
     }
 
     pub fn is_response_release(&self) -> bool {
@@ -449,6 +449,10 @@ pub enum Op {
     /// ([`Transact::source_ingest`]).
     #[serde(deserialize_with = "reject_native_operation")]
     AdvanceSource { bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated> },
+    /// An erase by predicate that names no row of this database: it fixes the erase's admission time and owes a ledger
+    /// entry naming `table`, whose predicate every database forked from this one resolves against its own rows.
+    #[serde(deserialize_with = "reject_native_operation")]
+    EraseScope { table: TableRef, permit_digest: Option<[u8; 32]> },
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
@@ -740,14 +744,14 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_)
-            | Effect::StoreSize { .. } | Effect::CountGroup { .. } => None,
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_) | Effect::StoreReading(_)
+            | Effect::StoreKey(_) | Effect::StoreSize { .. } | Effect::CountGroup { .. } => None,
         }).collect()
     }
 
     /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Meta(_)))
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::Meta(_)))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

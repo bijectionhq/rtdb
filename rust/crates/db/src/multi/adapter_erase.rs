@@ -112,7 +112,8 @@ impl MultiDatabase {
     /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
     /// while more than [`MultiOptions::erase_backlog`](crate::MultiOptions) of this database's erases wait for their
     /// erase job, `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than [`PREDICATE_READ_BYTES`],
-    /// and [`PREDICATE_ERASE_WITH_DESCENDANTS`] for a predicate that names no row here from a database with a fork child.
+    /// A predicate that names no row here, from a database with a fork child, still records an erase naming only its
+    /// scope, which each descendant resolves against its own rows.
     pub async fn erase_rows(&mut self, request: EraseRows) -> Result<ErasedRows> {
         let EraseRows { table, key, permit_digest, selector, reach } = request;
         self.refresh().await?;
@@ -161,8 +162,8 @@ impl MultiDatabase {
         }
         let resolved = selection.resolved.len() as u64;
         let by_keys = !requested.is_empty();
-        if resolved == 0 && !by_keys {
-            self.require_no_fork_child().await?;
+        let scope_only = resolved == 0 && !by_keys;
+        if scope_only && !self.has_fork_child().await? {
             let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
             return Ok(ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
@@ -177,10 +178,14 @@ impl MultiDatabase {
                         "An erase under this key may have committed, and its receipt is no longer retained"));
                 }
                 self.record_attempt(&key).await?;
-                let ids = match ids {
-                    _ if by_keys => requested.iter().flat_map(named_ids).collect::<BTreeSet<_>>().into_iter().collect(),
-                    Some(ids) => ids,
-                    None => self.ids_at(&table, &selection.resolved).await?,
+                let op = match ids {
+                    _ if scope_only => Op::EraseScope { table, permit_digest: Some(permit_digest) },
+                    _ if by_keys => Op::Erase {
+                        table, ids: requested.iter().flat_map(named_ids).collect::<BTreeSet<_>>().into_iter().collect(),
+                        permit_digest: Some(permit_digest),
+                    },
+                    Some(ids) => Op::Erase { table, ids, permit_digest: Some(permit_digest) },
+                    None => Op::Erase { ids: self.ids_at(&table, &selection.resolved).await?, table, permit_digest: Some(permit_digest) },
                 };
                 if let Some(predicate) = &predicate {
                     self.seal_predicate(&key, predicate).await?;
@@ -190,7 +195,7 @@ impl MultiDatabase {
                     require: vec![],
                     window: Window::default(),
                     guards: vec![],
-                    ops: vec![Op::Erase { table, ids, permit_digest: Some(permit_digest) }],
+                    ops: vec![op],
                     otherwise: vec![],
                     requires: vec![],
                     custody_request_digest: None,
@@ -295,11 +300,11 @@ impl MultiDatabase {
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
         let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
-        let scope = crate::domain::erase_ledger::entry(self.store.as_ref(), &self.options.domain, self.options.database, receipt.basis.position())
-            .await?.scope();
+        let entry = crate::domain::erase_ledger::entry(self.store.as_ref(), &self.options.domain, self.options.database, receipt.basis.position())
+            .await?;
         Ok(ErasedRows {
-            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest, scope,
-            inflight: self.options.erase_inflight.duration(),
+            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
+            scope: entry.scope(), inflight: entry.inflight()?.duration(),
         })
     }
 }
@@ -326,18 +331,9 @@ impl MultiDatabase {
     }
 }
 
-/// The refusal of a predicate erase that names no row of a database with a fork child: with nothing to erase here it
-/// transacts no erase, so no ledger entry carries the predicate to the rows a descendant alone holds; its caller erases
-/// them by keys, which reach every descendant, or from the descendant.
-pub const PREDICATE_ERASE_WITH_DESCENDANTS: &str = "rtdb/predicate-erase-with-descendants";
-
 impl MultiDatabase {
-    /// Refuses [`PREDICATE_ERASE_WITH_DESCENDANTS`] while this database's lineage manifest names a fork child.
-    async fn require_no_fork_child(&self) -> Result<()> {
-        let manifest = crate::domain::lineage_manifest(self.store.as_ref(), self.options.database).await?;
-        if manifest.children.is_empty() { return Ok(()); }
-        Err(Anomaly::unsupported(PREDICATE_ERASE_WITH_DESCENDANTS,
-            "A predicate that names no row here carries no erase to a fork child; erase its rows by keys, which reach every descendant"))
+    async fn has_fork_child(&self) -> Result<bool> {
+        Ok(!crate::domain::lineage_manifest(self.store.as_ref(), self.options.database).await?.children.is_empty())
     }
 }
 

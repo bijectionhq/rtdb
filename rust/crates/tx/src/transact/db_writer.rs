@@ -226,6 +226,8 @@ pub enum Effect {
     /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
     CountGroup { group: CountedGroup, count: GroupCount },
     EraseIid { table: TableRef, iid: Iid },
+    /// An erase that removes no row here and owes a ledger entry naming `table` for the databases forked from this one.
+    EraseScope { table: TableRef },
 }
 
 impl Effect {
@@ -233,8 +235,8 @@ impl Effect {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.owned_entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
-            Self::EraseIid { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
-            | Self::CountGroup { .. } => None,
+            Self::EraseIid { .. } | Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_)
+            | Self::StoreSize { .. } | Self::CountGroup { .. } => None,
         }
     }
 
@@ -251,14 +253,15 @@ impl Effect {
         (*table == store_table()).then_some(key)
     }
 
-    pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::EraseIid { .. }) }
+    pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseScope { .. }) }
 
     /// The table a row or definition this effect writes lives in.
     fn written_table(&self) -> Option<&TableRef> {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. } => Some(table),
             Self::Meta(FoldMetaEffect::Define { table, .. }) => Some(table),
-            Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. } | Self::CountGroup { .. } => None,
+            Self::EraseScope { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
+            | Self::CountGroup { .. } => None,
         }
     }
 
@@ -339,6 +342,7 @@ fn stage_over(
                 buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }
+            Effect::EraseScope { .. } => meta = meta.record_erase()?,
             Effect::StoreReading(reading) => meta = meta.record_store_reading(*reading)?,
             Effect::StoreKey(key) => {
                 let table = store_keys_table();

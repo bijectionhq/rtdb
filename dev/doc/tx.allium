@@ -2214,7 +2214,7 @@ surface ConnectionLifecycle {
 -- What the selector resolved to is recorded create-only under its key before the erase commits, as the keyed iids it resolved to and those of its keys that named nothing, never an id, and a predicate erase that resolved nothing commits nothing.
 -- A retry echoes the unmatched keys of its own request whose keyed iids the record holds, and refuses KeyConflict where they are not exactly the recorded set.
 -- An identical erase retry under the same principal-scoped retry key returns the original cut, erase deadline, resolved count, unmatched keys and cut evidence.
--- The erase reply also states the cell's `T_INFLIGHT`, after which no read, stream or cursor opened before the erase is served (rtdb-multi `ErasedWorkInFlightIsBounded`).
+-- The erase reply also states the `T_INFLIGHT` its ledger entry recorded when the erase was admitted, after which no read, stream or cursor opened before the erase is served (rtdb-multi `ErasedWorkInFlightIsBounded`); a later change of the cell's bound leaves it as stated.
 -- A statement's delivery refuses the retryable `rtdb/erased-since-basis` once its snapshot's masks miss an erase whose admission time plus `T_INFLIGHT` keeper-witnessed time has passed, on Flight SQL and pgwire alike, where pgwire reports it as `40001`.
 -- The erase reply's cut evidence is the frame identity a read at its cut with require_cut_evidence reports: the frame digest, or genesis for a predicate erase that resolved nothing at position 0.
 -- The first answer records that evidence create-only under its key beside what the selector resolved to, so that a retry reports it once the log no longer holds the frame.
@@ -2228,7 +2228,7 @@ surface ConnectionLifecycle {
 -- A family-wide erase from below the lineage root refuses Forbidden; the lineage root, or the declared successor of a lost root, issues it as an erase whose descendants are the whole family.
 -- A byte-range erase names the string and binary ids whose bytes its ranges hold, and resolves to every such entity in any version at or below the latest cut, at every valid time, deleted ones included, each under the id it was written with, and a retry answers from what its first attempt recorded without resolving again.
 -- A byte-range erase reaches each fork descendant's own rows in its ranges, which the descendant resolves against its own head (rtdb-multi PredicateEraseReachesDescendants).
--- A byte-range erase that names no row of a database whose lineage manifest names a fork child refuses Unsupported rtdb/predicate-erase-with-descendants, since it transacts no erase whose ledger entry would carry it; keys reach every descendant.
+-- A byte-range erase that names no row of a database whose lineage manifest names a fork child still transacts an erase, which removes no row there and whose ledger entry names the table, the scope and the predicate for each descendant to resolve.
 -- Each erase records the digest of its table and selector create-only under its key before it commits.
 -- A retry or concurrent request under that key naming another table or selector refuses KeyConflict.
 -- The lifecycle commands create, drop, fork and restore are each idempotent under a retry key, and the control plane serves them.

@@ -63,12 +63,13 @@ impl FoldMeta {
         }
     }
 
-    /// The earliest admission time of an erase this database folded above `position`: its deadline less
-    /// [`LEGAL_ERASURE_BOUND`], and the earliest time there is where one above it has closed.
-    pub fn erased_since(&self, position: u64) -> Option<Timestamp> {
-        if self.erasure.closed_through.is_some_and(|closed| closed > position) { return Some(Timestamp::MIN); }
+    /// Each erase this database folded above `position`, by position, with its admission time: its deadline less
+    /// [`LEGAL_ERASURE_BOUND`]. Where one above it has closed, the closed position at the earliest time there is.
+    pub fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> {
+        if let Some(closed) = self.erasure.closed_through.filter(|closed| *closed > position) { return vec![(closed, Timestamp::MIN)]; }
         let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        self.erasure.deadlines.range(position..).filter(|(at, _)| **at > position).map(|(_, deadline)| Timestamp(deadline.0.saturating_sub(bound))).min()
+        self.erasure.deadlines.range(position..).filter(|(at, _)| **at > position)
+            .map(|(at, deadline)| (*at, Timestamp(deadline.0.saturating_sub(bound)))).collect()
     }
 
     /// The earliest legal deadline of the open erases before `position`, which caps the deadline of the rotation cut
@@ -109,11 +110,11 @@ mod tests {
     fn work_opened_below_an_erase_learns_its_admission_time_until_the_erase_closes() {
         let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap();
         let first = erase(&FoldMeta::new(INC), 5, 100);
-        assert_eq!(first.erased_since(4), Some(Timestamp(100)));
-        assert_eq!(first.erased_since(5), None, "work opened at the erase holds it");
+        assert_eq!(first.erases_above(4), vec![(5, Timestamp(100))]);
+        assert_eq!(first.erases_above(5), Vec::new(), "work opened at the erase holds it");
         let second = erase(&first, 9, 100 + bound + 1);
-        assert_eq!(second.erased_since(6), Some(Timestamp(100 + bound + 1)));
-        assert_eq!(second.erased_since(4), Some(Timestamp::MIN), "a closed erase is past every deadline");
+        assert_eq!(second.erases_above(6), vec![(9, Timestamp(100 + bound + 1))]);
+        assert_eq!(second.erases_above(4), vec![(5, Timestamp::MIN)], "a closed erase is past every deadline");
     }
 
 }

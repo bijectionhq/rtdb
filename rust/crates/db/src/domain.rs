@@ -184,6 +184,12 @@ impl DomainStorage {
         Self { time_witnesses: Some(time_witnesses), ..self }
     }
 
+    /// The same domain, whose databases opened from here on record `erase_inflight` on each erase: a changed cell bound,
+    /// which an erase recorded before it keeps its own.
+    pub fn with_erase_inflight(self, erase_inflight: rtdb_index::erase_inflight::EraseInflight) -> Self {
+        Self { options: DomainOptions { erase_inflight, ..self.options.clone() }, ..self }
+    }
+
     /// The same domain, whose collection judges each database's history pins on a fresh witness from `witnesses`
     /// ([`rtdb_log::KeeperWitness`] over the node's log), so a parked database's expired pin lets its roots go unwoken.
     pub fn with_collection_witnesses(self, witnesses: Arc<dyn rtdb_log::WitnessSource>) -> Self {

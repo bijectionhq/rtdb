@@ -11,7 +11,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_directory::{Db, MaskingMark, Registers};
 use rtdb_storage::sealing::keyrings::{L_KEY, LeaseClock};
-use rtdb_index::{LineageErasures, fold_meta::SourceCursor, footprint::ErasedSubjects};
+use rtdb_index::{LineageErasures, erase_inflight::EraseInflight, fold_meta::SourceCursor, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
@@ -46,7 +46,8 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
 }
 
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
-/// the issuer and every descendant its lineage manifests named when the entry was written.
+/// the issuer and every descendant its lineage manifests named when the entry was written. An erase by predicate that
+/// removed no row of the issuer names its table with no pages.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Entry {
     pub(crate) tables: Vec<(TableRef, u32)>,
@@ -59,11 +60,18 @@ pub(crate) struct Entry {
     /// erase matched, so a replay resurrects nothing the erase removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source_cursor: Option<SourceCursor>,
+    /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
+    /// opened before it is held to, whatever the cell's bound is later.
+    pub(crate) inflight_micros: u64,
 }
 
 impl Entry {
     pub(crate) fn scope(&self) -> Vec<Uuid> {
         self.scope.iter().copied().map(Uuid::from_bytes).collect()
+    }
+
+    pub(crate) fn inflight(&self) -> Result<EraseInflight> {
+        EraseInflight::recorded(Duration::from_micros(self.inflight_micros))
     }
 }
 
@@ -447,6 +455,15 @@ pub(crate) async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, p
     ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
 }
 
+/// `issuer`'s entry at `position`, where it is written yet.
+pub(crate) async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
+    match store.get(&entry_key(domain, issuer, position)?).await {
+        Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<Vec<Iid>> {
     let bytes = store.get(&page_key(domain, issuer, position, table, page)?).await?;
     let Page { iids } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
@@ -481,11 +498,13 @@ pub(crate) fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid)], scope: &[Uuid], predicate: Option<[u8; 32]>, source_cursor: Option<SourceCursor>,
+    erased: &[(TableRef, Iid)], scoped: &[TableRef], scope: &[Uuid], predicate: Option<[u8; 32]>,
+    source_cursor: Option<SourceCursor>, inflight: EraseInflight,
 ) -> Result<()> {
-    let mut by_table: BTreeMap<TableRef, Vec<Iid>> = BTreeMap::new();
+    let mut by_table: BTreeMap<TableRef, Vec<Iid>> = scoped.iter().map(|table| (table.clone(), Vec::new())).collect();
     for (table, iid) in erased {
         by_table.entry(table.clone()).or_default().push(*iid);
     }
@@ -504,7 +523,8 @@ pub(crate) async fn write(
     }
     let mut bytes = Vec::new();
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
-    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, predicate, source_cursor }, &mut bytes).map_err(corrupt)?;
+    let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
+    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, predicate, source_cursor, inflight_micros }, &mut bytes).map_err(corrupt)?;
     sealing.put(&entry_key(domain, issuer, position)?, Bytes::from(bytes)).await?;
     Ok(())
 }
@@ -580,6 +600,7 @@ impl LedgerReads {
             for position in positions {
                 let (entry, subjects) = subjects(store, domain, *db, position).await?;
                 erased.add(&subjects);
+                erased.record_inflight_until(entry.t_e, entry.inflight()?.deadline(entry.t_e));
                 if let (Some(request), Some(resolver)) = (entry.predicate, resolver) && *db != own {
                     let ancestors: Vec<Uuid> = chain.iter().copied().filter(|database| *database != own).collect();
                     erased.add(&resolve_predicate(store, domain, *db, position, &entry, request, own, &ancestors, resolver).await?);

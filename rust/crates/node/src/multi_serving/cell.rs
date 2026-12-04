@@ -69,6 +69,12 @@ impl TestCell {
         Self { memory, buffers: logs.storage().buffers(), logs, lease }
     }
 
+    /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
+    pub fn with_erase_inflight(&self, erase_inflight: rtdb_index::erase_inflight::EraseInflight) -> Self {
+        let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
+        Self { memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, lease: Arc::clone(&self.lease) }
+    }
+
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
     pub fn past_lease(&self) {
         self.lease.advance(L_KEY);

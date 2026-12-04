@@ -92,6 +92,7 @@ The erase job writes replacement patches, registers the scoped replacements and 
 The collector retires the keyring when its covered objects are gone, and the last disposed member triggers destruction of the family's lineage key. link:../../rust/crates/db/src/domain/erasure.rs[Erase job] · link:../../rust/crates/db/src/domain/collection.rs[Collection and disposal]
 The writer plans and dispatches its compaction and artefact jobs to the domain's workers every `jobInterval`; a zero interval is refused.
 `eraseInflight` is the cell's `T_INFLIGHT`: once keeper-witnessed time passes an erase's admission time plus it, a read, stream or cursor opened before the erase is refused with the retryable `rtdb/erased-since-basis` and re-opens past it.
+Each erase records the value in force when it is admitted, so a changed `eraseInflight` applies only to later erases.
 A value outside 1 minute to 1 day, or one that leaves the erase job less than its 28-day rewrite bound within the 30-day legal erasure bound, is refused.
 Each erase receipt states it. link:../../rust/crates/index/src/erase_inflight.rs[In-flight erase bound]
 `plaintextCache` keeps up to `memoryBytes` of opened units in memory.

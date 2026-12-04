@@ -213,7 +213,8 @@ contract DomainCollection {
         -- An erase may name its rows by a predicate, a set of typed ranges over the entity ids of one table, as well as by ids; it covers every version at or below t_e of every entity whose id a range holds, in the issuer and in every one of its fork descendants, as an erase by ids does (EraseCoversTheIssuerAndItsDescendants).
         -- The issuer resolves the predicate at its latest cut to the keyed iids of the entities it holds, and its ledger entry names those iids as any entry does.
         -- Before the erase transacts, the issuer seals the predicate under a fresh key of its own, the erase's predicate key, held in the key home under the fork family's lineage, and records the sealed predicate create-only beside what it resolved, under the digest of the request's key.
-        -- A predicate that names no row of the issuer transacts no erase, so from an issuer with a fork child it is refused: no entry would carry it to the rows a descendant alone holds.
+        -- A predicate that names no row of an issuer with a fork child still transacts an erase, which fixes t_e and removes no row there; its entry names the predicate, the scope and t_e, and names the table with no iids, and each descendant resolves it, and the job resolves it from roots, as for any other entry.
+        -- A predicate that names no row of an issuer with no fork child transacts nothing.
         -- The predicate key is named by the issuer and the digest of the request's key, so a retry seals under the same key and finds the record the first attempt made.
         -- The predicate itself is stored nowhere else: not in a ledger entry, a resolution, a receipt or a log record.
         -- The ledger entry names the sealed predicate's record, and names the erase's scope: the issuer and every descendant its lineage manifests name when the entry is written, after t_e is fixed.
@@ -239,7 +240,8 @@ contract DomainCollection {
         -- t_e precedes the erase's acknowledgement, so no work opened before an erase is served past its acknowledgement plus `T_INFLIGHT`.
         -- Pins and holds keep no masks of their own: a read through one is opened afresh and masked at its cut, so they need no such bound.
         -- `T_INFLIGHT` is the cell's `domainStorage.eraseInflight`, one hour unless named, from one minute to one day; a cell is refused one that with the erase job's rewrite bound of 28 days passes `LEGAL_ERASURE_BOUND`.
-        -- An erase's receipt states the cell's `T_INFLIGHT` as it answered; every value a cell can take keeps the legal deadline.
+        -- Each erase's ledger entry records the cell's `T_INFLIGHT` when the erase is recorded, and the bound that erase's t_e is judged against is that recorded value, whatever the cell's bound is later; a change of the cell's bound affects only later erases.
+        -- An erase's receipt states the bound its entry recorded, so the bound enforced for each erase equals the bound its receipt stated; every value a cell can take keeps the legal deadline.
 
     @invariant PinsHoldTheirTime
         -- A pin is a folded, named hold on a time in the database's own restorable range, held until it is released or its folded expiry, at most the 35-day maximum window after its time; a database holds a bounded number, and a pin past the quota is refused as busy.

@@ -1633,9 +1633,11 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     assert!(predicate_key_destroyed(&cell, 9).await, "the child's writer resolved, so the key is spent");
 }
 
-#[tokio::test]
-async fn a_predicate_that_names_no_row_of_an_issuer_with_a_fork_child_is_refused() {
+/// A parent holding only `z`, forked into `CHILD`, which writes `sb` and `y` of its own at 2_000 and cuts a root there,
+/// returned with where it cut it.
+async fn a_family_whose_parent_holds_no_row_in_range() -> (Cell, MultiDatabase, MultiDatabase, (u64, [u8; 32])) {
     let cell = Cell::new();
+    cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&erasable(1)).await.unwrap();
@@ -1643,9 +1645,33 @@ async fn a_predicate_that_names_no_row_of_an_issuer_with_a_fork_child_is_refused
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&put_ids(3, &[EntityId::String("sb".into()), EntityId::String("y".into())])).await.unwrap();
+    let early = child.retained_root(None).await.unwrap();
+    assert_eq!(visible_docs(&child).await, 3);
+    cell.at(3_000);
+    (cell, parent, child, early)
+}
 
-    let refused = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap_err();
-    assert_eq!(refused.code, crate::PREDICATE_ERASE_WITH_DESCENDANTS, "{refused:?}");
+#[tokio::test]
+async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_child_holds() {
+    let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    assert_eq!((erased.resolved, erased.scope.clone()), (0, vec![DATABASE, CHILD]), "{erased:?}");
+    assert_eq!(erased.inflight, rtdb_index::erase_inflight::EraseInflight::DEFAULT.duration());
+    assert_eq!(visible_docs(&parent).await, 1);
+
+    cell.past_lease();
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(visible_docs(&child).await, 2, "the child's own sb reads absent before any job");
+    child.retained_root(None).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert!(outcome.reached.contains(&CHILD), "the job rewrote the child's files: {outcome:?}");
+    assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
 }
 
 #[tokio::test]

@@ -181,6 +181,10 @@ impl<'a> Candidate<'a> {
                     self.erase_definition(table)?;
                     self.erase_iids(table, iids)?;
                 }
+                Op::EraseScope { table, .. } => {
+                    self.erase_definition(table)?;
+                    self.effects.push(Effect::EraseScope { table: table.clone() });
+                }
                 Op::Declare { table, change } => {
                     self.require_unrestricted()?;
                     self.fold_tallies()?;

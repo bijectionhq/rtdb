@@ -469,10 +469,8 @@ message ErasePredicate {
   // entity in any version at or below the latest cut when the erase is
   // admitted, deleted entities and every valid time included, in the issuer
   // and in every database forked from it. Empty or reversed ranges are refused
-  // InvalidPredicate. Ranges that name no entity of a database with a fork
-  // child are refused
-  // Unsupported{feature: "rtdb/predicate-erase-with-descendants"}: erase a
-  // descendant's rows by keys.
+  // InvalidPredicate. Ranges that name no entity of the issuer still record an
+  // erase where it has a fork child, which each descendant resolves.
   repeated ByteRange ranges = 1;
 }
 
@@ -530,11 +528,11 @@ message EraseRecorded {
   // at position 0. RTDB records it with the first answer, so an identical
   // retry reports it after the log no longer holds the frame.
   ReadCutEvidence evidence = 5;
-  // T_INFLIGHT of the issuing cell when it answered: a read, stream or cursor
+  // T_INFLIGHT the erase recorded when it was admitted: a read, stream or cursor
   // opened before the erase is refused rtdb/erased-since-basis, and re-bases,
   // once keeper-witnessed time passes the erase's admission time plus this, so
-  // nothing from before the erase is served past it. Positive for a recorded
-  // erase.
+  // nothing from before the erase is served past it, whatever the cell's bound
+  // is later. Positive for a recorded erase.
   uint64 inflight_micros = 6;
 }
 

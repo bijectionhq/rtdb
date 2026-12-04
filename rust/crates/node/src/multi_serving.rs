@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
@@ -855,13 +855,21 @@ impl ServingDriver for MultiServing {
     async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
             let head = self.current_head().await?;
-            let Some(t_e) = basis.oldest_unheld(&head) else { return Ok(()) };
-            let (inflight, witnesses) = self.database.lock().await.erase_inflight();
+            let (deadline, witnesses) = {
+                let database = self.database.lock().await;
+                let (current, witnesses) = database.erase_inflight();
+                let Some(missed) = basis.missed(&head, current) else { return Ok(()) };
+                let mut bounds = BTreeMap::new();
+                for (position, _) in &missed.own {
+                    bounds.insert(*position, database.recorded_inflight(*position).await?);
+                }
+                (missed.deadline(|position| Ok(bounds[&position]))?, witnesses)
+            };
             match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
-                Ok(now) => inflight.require_within(t_e, now.lower),
+                Ok(now) => rtdb_index::erase_inflight::require_within(deadline, now.lower),
                 Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
-                    "This work's basis predates an erase admitted at {}, and no keeper witness places it within T_INFLIGHT ({}): re-open it",
-                    t_e.0, error.code))),
+                    "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
+                    deadline.0, error.code))),
             }
         }).await.ok_or_else(interrupted)?
     }
@@ -2426,6 +2434,33 @@ mod tests {
         writer.check_erased_since(&InflightBasis::of(&rebased.snapshot), &cancellation).await
             .expect("a stream re-based past the erase holds it");
         assert_eq!(titles(rebased, &cell).await, Vec::<Value>::new());
+    }
+
+    #[tokio::test]
+    async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
+        use rtdb_index::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
+        let witnessed = Arc::new(AtomicI64::new(0));
+        let cell = TestCell::over(
+            Arc::new(rtdb_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+        );
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let cancellation = CancellationToken::new();
+        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
+        let streaming = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        let basis = InflightBasis::of(&streaming.snapshot);
+        let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
+
+        let raised = cell.with_erase_inflight(EraseInflight::new(EraseInflight::MAX, ERASE_REWRITE_BOUND).unwrap());
+        let failed_over = MultiServing::new(raised.writer(id, 2).await, Arc::clone(&cell.memory));
+        let recorded = EraseInflight::DEFAULT.deadline(t_e);
+        witnessed.store(recorded.0, Ordering::Relaxed);
+        failed_over.check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
+        witnessed.store(recorded.0 + 1, Ordering::Relaxed);
+        let refused = failed_over.check_erased_since(&basis, &cancellation).await.unwrap_err();
+        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy),
+            "a later raise of the cell's bound does not extend an erase recorded before it");
     }
 
     /// Every title a change page over all of `driver`'s history shows, in its before and after images.
