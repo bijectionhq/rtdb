@@ -107,7 +107,7 @@ pub const LOSS_SUCCESSOR_UNROOTED: &str = "rtdb.multi/loss-successor-unrooted";
 
 /// Records that a lost database's roots were released ([`Reclamation::release_lost`]): its newest root object is no
 /// longer a current root of its lineage.
-fn loss_released(db_id: Uuid) -> Result<Passthrough> {
+pub(crate) fn loss_released(db_id: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::collection(&format!("loss-released/{}", db_id.simple()))?)
 }
 
@@ -809,7 +809,7 @@ impl Reclamation<'_> {
     ///   scoped to it is unresolved, each raising its incident within the deadline margin.
     /// - The release writes one retirement record at [`retirements::DISPOSED_AT`] (everything its roots reach, what its
     ///   log names beyond them, and its root objects), marks the database released and deregisters its roots, keeping
-    ///   the pins a fork child still needs. The record settles by reachability once no root of the lost database is
+    ///   the pins a fork child still needs; a retry after the marker deregisters them again before it collects. The record settles by reachability once no root of the lost database is
     ///   current, so whatever the successor or a fork still reaches stays; its prefixes are never swept.
     pub async fn release_lost(&self, lost: crate::LostEnd) -> Result<Collected> {
         let store = self.storage.store.as_ref();
@@ -819,12 +819,15 @@ impl Reclamation<'_> {
             self.discharge_before_disposal(db_id).await?;
             super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
             self.release(rooted).await?;
+        } else {
+            self.finish_disposal(db_id).await?;
         }
         self.collect_db(db_id).await
     }
 
     /// The final record cannot settle before the marker is written, since until then the lost database's newest root is
-    /// current, so a release that stops part-way is repeated whole and finds its record already written.
+    /// current, so a release that stops before the marker is repeated whole and finds its record already written; one
+    /// that stops after it resumes at [`Self::finish_disposal`].
     async fn release(&self, rooted: SuccessorRooted) -> Result<()> {
         let store = self.storage.store.as_ref();
         let db_id = rooted.lost;

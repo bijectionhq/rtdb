@@ -3132,6 +3132,17 @@ async fn a_release_whose_family_owes_a_destroy_releases_nothing_and_defers() {
     assert!(before.is_subset(&after), "nothing was deleted: {:?}", before.difference(&after).collect::<Vec<_>>());
 }
 
+#[tokio::test]
+async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_retry() {
+    let (cell, lost, _) = a_lost_database_and_its_successor().await;
+    drop(lost);
+    root_the_successor(&cell).await;
+    crate::domain::collection::loss_released(DATABASE).unwrap().write(cell.store.as_ref(), bytes::Bytes::new()).await.unwrap();
+    assert!(crate::domain::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "the stop left its roots registered");
+    Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
+    assert!(!crate::domain::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "the retry finishes the release");
+}
+
 async fn owed_destroys(cell: &Cell) -> Vec<rtdb_storage::StoredObject> {
     rtdb_storage::ObjectStore::list(cell.store.as_ref(), Some(&rtdb_storage::ObjectKey::new("collection/custody-due").unwrap())).await.unwrap()
 }
