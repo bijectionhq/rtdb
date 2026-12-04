@@ -1,25 +1,13 @@
 use rtdb_types::store::scope::StoreScope;
-use rtdb_types::store::append::{StoreBound, StoreWrite};
-use rtdb_fold::store::{check_bounds, check_derives, check_placeholders};
 use rtdb_native_api::{error, transact::check_key};
-use rtdb_types::store::append::{StoreDenial, StoreDenialCheck};
-use rtdb_tx::transact::{
-    ClosureRoute,
-    FactClosePolicy,
-    Guard,
-    LogicalFactId,
-    Op,
-    ReadmissionEpochPart,
-    ReadmissionEpochSeed,
-    ReadmissionEpochSeeds,
-    StoreAddressClose,
-    StoreAppend,
-    StoreClose,
-    StoreFactClose,
-    Transact,
-    Window,
+use rtdb_types::{
+    Timestamp, rtdb_v1::Basis,
+    store::append::{
+        AdmittedAppend, AppendClose, AppendDecision, AppendError, AppendOutcome, AppendRefusal, AppendRoute,
+        AppendWindow, AppendWriter, EpochPart, EpochSeed, EpochSeeds, StoreAppendPort, StoreBound,
+        StoreDenial, StoreDenialCheck, StoreWrite,
+    },
 };
-use rtdb_types::{Timestamp, rtdb_v1::Basis, store::append::{AppendDecision, AppendError, AppendOutcome, AppendRefusal}};
 use tonic::Status;
 
 use crate::{v1 as proto, validate::{database_id, ranges, reads_within, within}, writer::{fence, ordered_claim}};
@@ -27,25 +15,25 @@ use crate::{v1 as proto, validate::{database_id, ranges, reads_within, within}, 
 // Verus mounts this executable predicate by path.
 mod append_decode;
 
-pub struct StoreAppendInput {
+pub struct StoreAppendInput<P: StoreAppendPort> {
     request: proto::AppendRequest,
     writes: Vec<StoreWrite>,
     bounds: Vec<StoreBound>,
     alternative: Option<StoreDenial>,
-    window: Window,
-    address_closes: Vec<StoreClose>,
-    epoch_seeds: Option<ReadmissionEpochSeeds>,
+    window: AppendWindow,
+    address_closes: Vec<P::Close>,
+    epoch_seeds: Option<([u8; 16], P::Seeds)>,
 }
 
-impl StoreAppendInput {
+impl<P: StoreAppendPort> StoreAppendInput<P> {
     pub fn database_id(&self) -> &[u8] { &self.request.database_id }
 
     pub fn closes_facts(&self) -> bool {
-        self.address_closes.iter().any(|close| matches!(close, StoreClose::Fact(_)))
+        self.address_closes.iter().any(P::is_fact_close)
     }
 
     pub fn closes_addresses(&self) -> bool {
-        self.address_closes.iter().any(|close| matches!(close, StoreClose::Address(_)))
+        self.address_closes.iter().any(|close| !P::is_fact_close(close))
     }
 
     pub fn parse(mut request: proto::AppendRequest) -> Result<Self, Status> {
@@ -90,9 +78,7 @@ impl StoreAppendInput {
             Ok(StoreDenial { check, writes, derives: alternative.derives })
         }).transpose()?;
         // Placeholder, bound, derive and window errors are the request's, decided before anything is ordered.
-        check_placeholders(&writes).map_err(error::anomaly)?;
-        check_bounds(&bounds).map_err(error::anomaly)?;
-        check_derives(&request.derives, &writes).map_err(error::anomaly)?;
+        P::check_writes(&writes, &bounds, &request.derives).map_err(error::anomaly)?;
         let window = request.window.take().map_or(Window::default(), |window| Window {
             not_before: window.not_before.map(Timestamp),
             before: window.before.map(Timestamp),
@@ -101,12 +87,12 @@ impl StoreAppendInput {
             return Err(error::incorrect("The append's window is empty"));
         }
         let address_closes = std::mem::take(&mut request.address_closes).into_iter()
-            .map(decode_address_close).collect::<Result<Vec<_>, _>>()?;
+            .map(decode_address_close::<P>).collect::<Result<Vec<_>, _>>()?;
         if !address_closes.is_empty() {
-            StoreClose::check_batch(&address_closes).map_err(error::anomaly)?;
+            P::check_closes(&address_closes).map_err(error::anomaly)?;
         }
         let epoch_seeds = request.readmission_epoch_seeds.take()
-            .map(|wire| decode_epoch_seeds(&request.database_id, wire)).transpose()?;
+            .map(|wire| decode_epoch_seeds::<P>(&request.database_id, wire)).transpose()?;
         if epoch_seeds.is_some() && (!address_closes.is_empty() || request.writer_fence.is_some()) {
             return Err(error::incorrect("Epoch seeds require a readmission append before the Store writer is claimed"));
         }
@@ -120,10 +106,10 @@ impl StoreAppendInput {
         admits_retained_basis: bool,
         admits_native_write: bool,
         request_memory: std::sync::Arc<rtdb_columnar::MemoryReservation>,
-    ) -> Result<(Transact, bool), Status> {
+    ) -> Result<(P::Transaction, bool), Status> {
         let Self { request, writes, bounds, alternative, window, address_closes, epoch_seeds } = self;
-        if epoch_seeds.as_ref().is_some_and(|seeds| {
-            scope.is_some() || !admits_native_write || seeds.database_id != database_id
+        if epoch_seeds.as_ref().is_some_and(|(stated, _)| {
+            scope.is_some() || !admits_native_write || *stated != database_id
         }) {
             return Err(Status::permission_denied("Epoch seeds require the verified pre-writer restore route"));
         }
@@ -132,8 +118,7 @@ impl StoreAppendInput {
         {
             return Err(Status::permission_denied("An address close requires the current unscoped Store writer generation"));
         }
-        use rtdb_fold::store::{closure_fence::EPOCH_INDEX_BACKFILL, closure_fence::PRESENCE_FOLD_REQUEST};
-        if writes.iter().any(|write| write.key.starts_with(PRESENCE_FOLD_REQUEST) || write.key.starts_with(EPOCH_INDEX_BACKFILL))
+        if P::has_native_index_maintenance(&writes)
             && (!admits_native_write || request.writer_fence.as_ref().is_none_or(|fence| fence.generation == 0))
         {
             return Err(Status::permission_denied("Native index maintenance requires the current unscoped Store writer generation"));
@@ -176,75 +161,59 @@ impl StoreAppendInput {
             }
             return Err(error::incorrect("Invalid store append guard"));
         }
-        let since = Basis::new(database_id, request.since);
-        let mut guards = read_guards.into_iter()
-            .map(|range| Guard::Unwritten { range, since })
-            .collect::<Vec<_>>();
-        if let Some(required) = request.required_basis {
+        let required_basis = request.required_basis.map(|required| {
             if !admits_retained_basis {
                 return Err(Status::permission_denied("An ordered retained basis requires an unscoped writer"));
             }
             if required > request.since {
                 return Err(error::incorrect("The required basis cannot exceed the append predecessor"));
             }
-            guards.push(Guard::RetainedStoreBasis { basis: Basis::new(database_id, required) });
-        }
-        if let Some(binding) = request.writer_fence {
+            Ok(Basis::new(database_id, required))
+        }).transpose()?;
+        let writer = request.writer_fence.map(|binding| {
             let fence = fence(binding.epoch, Some(binding.writer))?;
-            guards.push(if binding.generation == 0 {
+            if binding.generation == 0 {
                 if !binding.claim.is_empty() { return Err(error::incorrect("A writer claim requires its ordered generation")); }
-                Guard::StoreWriter { database_id, fence }
+                Ok(AppendWriter::Fence(fence))
             } else {
-                let rtdb_types::store::writer::StoreWriterClaim { fence, generation, claim } =
-                    ordered_claim(fence, binding.generation, &binding.claim)?;
-                Guard::StoreWriterGeneration { database_id, fence, generation, claim }
-            });
-        }
-        let append = StoreAppend { writes, bounds, derives: request.derives, window, alternative };
-        let op = if let Some(seeds) = epoch_seeds {
-            Op::StoreReadmissionEpochs { append, seeds }
-        } else if address_closes.is_empty() {
-            Op::Store(append)
-        } else if address_closes.iter().any(|close| matches!(close, StoreClose::Fact(_))) {
-            Op::StoreCloses { append, closes: address_closes }
-        } else {
-            let closes = address_closes.into_iter().map(|close| match close {
-                StoreClose::Address(close) => close,
-                StoreClose::Fact(_) => unreachable!("The fact-close batch was selected above"),
-            }).collect();
-            Op::StoreAddressCloses { append, closes }
-        };
-        let transaction = Transact {
+                ordered_claim(fence, binding.generation, &binding.claim).map(AppendWriter::Claim)
+            }
+        }).transpose()?;
+        let append = AdmittedAppend {
             key: request.key,
-            require: Vec::new(),
-            window: Window::default(),
-            guards,
-            ops: vec![op],
-            otherwise: Vec::new(),
-            requires: Vec::new(),
-            custody_request_digest: None,
-            request_memory: Some(request_memory),
+            since: Basis::new(database_id, request.since),
+            required_basis,
+            writer,
+            reads: read_guards,
+            writes,
+            bounds,
+            derives: request.derives,
+            window,
+            alternative,
+            closes: address_closes,
+            epoch_seeds: epoch_seeds.map(|(_, seeds)| seeds),
         };
-        Ok((transaction, validation))
+        Ok((P::transaction(append, request_memory), validation))
     }
 }
 
-fn decode_epoch_seeds(stated: &[u8], wire: proto::ReadmissionEpochSeeds) -> Result<ReadmissionEpochSeeds, Status> {
+fn decode_epoch_seeds<P: StoreAppendPort>(stated: &[u8], wire: proto::ReadmissionEpochSeeds) -> Result<([u8; 16], P::Seeds), Status> {
     fn fixed<const N: usize>(value: Vec<u8>) -> Result<[u8; N], Status> {
         value.try_into().map_err(|_| error::incorrect("An epoch seed field has an invalid byte length"))
     }
 
-    let seeds = ReadmissionEpochSeeds {
-        database_id: database_id(stated)?,
+    let database_id = database_id(stated)?;
+    let seeds = EpochSeeds {
+        database_id,
         request_sha256: fixed(wire.restore_request_sha256)?,
         archive_manifest_sha256: fixed(wire.archive_manifest_sha256)?,
         parts: wire.parts.into_iter().map(|part| {
-            Ok(ReadmissionEpochPart {
+            Ok(EpochPart {
                 partition: fixed(part.partition)?,
                 manifest_sha256: fixed(part.manifest_sha256)?,
                 source_cut: fixed(part.source_cut)?,
                 epochs: part.epochs.into_iter().map(|seed| {
-                    Ok(ReadmissionEpochSeed {
+                    Ok(EpochSeed {
                         relation: fixed(seed.relation)?,
                         family_token: fixed(seed.family_token)?,
                         original_store: fixed(seed.original_store)?,
@@ -254,13 +223,12 @@ fn decode_epoch_seeds(stated: &[u8], wire: proto::ReadmissionEpochSeeds) -> Resu
             })
         }).collect::<Result<_, Status>>()?,
     };
-    seeds.check().map_err(error::anomaly)?;
-    Ok(seeds)
+    P::admit_epoch_seeds(seeds).map(|seeds| (database_id, seeds)).map_err(error::anomaly)
 }
 
-fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status> {
-    fn route(route: proto::ClosureRoute) -> Result<ClosureRoute, Status> {
-        Ok(ClosureRoute {
+fn decode_address_close<P: StoreAppendPort>(close: proto::AddressClose) -> Result<P::Close, Status> {
+    fn route(route: proto::ClosureRoute) -> Result<AppendRoute, Status> {
+        Ok(AppendRoute {
             partition: route.partition.try_into().map_err(|_| error::incorrect("A closure partition has 16 bytes"))?,
             world: route.world.try_into().map_err(|_| error::incorrect("A closure world has 16 bytes"))?,
             relation: route.relation.try_into().map_err(|_| error::incorrect("A closure relation has 16 bytes"))?,
@@ -276,9 +244,9 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
         if !close.excluded_epochs.is_empty() || close.epoch_hold_window_micros.is_some() {
             return Err(error::incorrect("Only an address family close carries epoch exclusions and a separate hold window"));
         }
-        let logical_fact_id = LogicalFactId::try_from(close.logical_fact_id).map_err(error::anomaly)?;
-        let policy = FactClosePolicy::decode(&close.fact_close_policy).map_err(error::anomaly)?;
-        Ok(StoreClose::Fact(StoreFactClose { logical_fact_id, source, routes, policy }))
+        P::admit_close(AppendClose::Fact {
+            logical_fact_id: close.logical_fact_id, source, routes, policy: close.fact_close_policy,
+        }).map_err(error::anomaly)
     } else {
         if !close.fact_close_policy.is_empty() {
             return Err(error::incorrect("Only a logical fact close carries a hold policy"));
@@ -286,9 +254,9 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
         let family_token = close.family_token.try_into().map_err(|_| error::incorrect("An address family token has 32 bytes"))?;
         let hold_window_micros = close.epoch_hold_window_micros.filter(|window| *window > 0)
             .ok_or_else(|| error::incorrect("An address epoch close needs its declared hold window"))?;
-        Ok(StoreClose::Address(StoreAddressClose {
+        P::admit_close(AppendClose::Address {
             family_token, source, routes, excluded_epochs: close.excluded_epochs, hold_window_micros,
-        }))
+        }).map_err(error::anomaly)
     }
 }
 
@@ -380,6 +348,8 @@ pub fn append_reply(
 mod close_decode_tests {
     use super::*;
     use prost::Message;
+    use rtdb_cell::store_append::PlacedStoreAppend;
+    use rtdb_tx::transact::StoreClose;
     use rtdb_types::{Anomaly, AnomalyCategory};
 
     #[test]
@@ -390,7 +360,7 @@ mod close_decode_tests {
             readmission_epoch_seeds: Some(proto::ReadmissionEpochSeeds::default()),
             ..Default::default()
         };
-        let Err(refusal) = StoreAppendInput::parse(request) else { panic!("a malformed seed batch must refuse") };
+        let Err(refusal) = StoreAppendInput::<PlacedStoreAppend>::parse(request) else { panic!("a malformed seed batch must refuse") };
         assert_eq!(refusal.code(), tonic::Code::InvalidArgument);
     }
 
@@ -405,22 +375,22 @@ mod close_decode_tests {
     fn address_close_wire_requires_one_exact_address_kind() {
         let valid = format!("a1_{}-_", "A".repeat(62));
         let policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"exact-audit","destruction_label":null}}"#;
-        assert!(matches!(decode_address_close(wire(vec![], &valid, policy)).unwrap(), StoreClose::Fact(_)));
-        assert!(matches!(decode_address_close(wire(vec![3; 32], "", &[])).unwrap(), StoreClose::Address(_)));
-        assert!(decode_address_close(wire(vec![3; 32], &valid, policy)).is_err());
-        assert!(decode_address_close(wire(vec![], "", &[])).is_err());
-        assert!(decode_address_close(wire(vec![], &valid, &[])).is_err());
-        assert!(decode_address_close(wire(vec![3; 32], "", policy)).is_err());
-        assert!(decode_address_close(wire(vec![], &format!("{valid}="), policy)).is_err());
-        assert!(decode_address_close(wire(vec![], &format!("a1_{}+/", "A".repeat(62)), policy)).is_err());
-        assert!(decode_address_close(wire(vec![], &format!("a1_{}é", "A".repeat(62)), policy)).is_err());
-        assert!(decode_address_close(wire(vec![], &valid, &[b" ", policy.as_slice()].concat())).is_err());
+        assert!(matches!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &valid, policy)).unwrap(), StoreClose::Fact(_)));
+        assert!(matches!(decode_address_close::<PlacedStoreAppend>(wire(vec![3; 32], "", &[])).unwrap(), StoreClose::Address(_)));
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![3; 32], &valid, policy)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], "", &[])).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &valid, &[])).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![3; 32], "", policy)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &format!("{valid}="), policy)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &format!("a1_{}+/", "A".repeat(62)), policy)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &format!("a1_{}é", "A".repeat(62)), policy)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &valid, &[b" ", policy.as_slice()].concat())).is_err());
         let unordered = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["b","a"]}"#;
-        assert!(decode_address_close(wire(vec![], &valid, unordered)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &valid, unordered)).is_err());
         let empty_audit_id = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"","destruction_label":null}}"#;
-        assert!(decode_address_close(wire(vec![], &valid, empty_audit_id)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &valid, empty_audit_id)).is_err());
         let unordered_audit = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[],"audit":{"destruction_label":null,"id":"exact-audit"}}"#;
-        assert!(decode_address_close(wire(vec![], &valid, unordered_audit)).is_err());
+        assert!(decode_address_close::<PlacedStoreAppend>(wire(vec![], &valid, unordered_audit)).is_err());
     }
 
     #[test]
@@ -428,7 +398,7 @@ mod close_decode_tests {
         let family = |token, excluded_epochs| proto::AddressClose {
             excluded_epochs, ..wire(vec![token; 32], "", &[])
         };
-        let parse = |address_closes| StoreAppendInput::parse(proto::AppendRequest {
+        let parse = |address_closes| StoreAppendInput::<PlacedStoreAppend>::parse(proto::AppendRequest {
             key: vec![4; 16], database_id: vec![7; 16], address_closes, ..Default::default()
         });
         let parsed = parse(vec![family(1, vec![0, 7, u64::MAX]), family(2, vec![7])]).unwrap();

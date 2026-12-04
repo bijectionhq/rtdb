@@ -10,12 +10,14 @@ publish.workspace = true
 bytes.workspace = true
 prost.workspace = true
 rtdb-columnar.workspace = true
-rtdb-fold.workspace = true
 rtdb-native-api.workspace = true
-rtdb-tx.workspace = true
 rtdb-types.workspace = true
 store.workspace = true
 tonic = "=0.14.5"
+
+[dev-dependencies]
+rtdb-cell.workspace = true
+rtdb-tx.workspace = true
 
 [build-dependencies]
 prost-build.workspace = true

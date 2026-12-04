@@ -492,7 +492,7 @@ impl Service {
     }
 
     async fn store_append(&self, call: &Call, request: proto::AppendRequest) -> Result<Vec<u8>, Status> {
-        let input = StoreAppendInput::parse(request)?;
+        let input = StoreAppendInput::<rtdb_cell::store_append::PlacedStoreAppend>::parse(request)?;
         let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Write, Some(input.database_id())).await?;
         let admits_retained_basis = call.session.caller.verified_credential
             && scope.is_none() && !call.session.fresh_replica && !self.follower_only();

@@ -79,3 +79,90 @@ fn store_denial_keeps_its_ordered_bound_selector() {
     assert_eq!(encoded, serde_json::json!({"check": {"Bound": 2}, "writes": [], "derives": []}));
     assert_eq!(serde_json::from_value::<StoreDenial>(encoded).unwrap(), denial);
 }
+
+#[derive(Default)]
+pub struct AppendWindow {
+    pub not_before: Option<Timestamp>,
+    pub before: Option<Timestamp>,
+}
+
+pub struct AppendRoute {
+    pub partition: [u8; 16],
+    pub world: [u8; 16],
+    pub relation: [u8; 16],
+}
+
+pub enum AppendClose {
+    Address {
+        family_token: [u8; 32],
+        source: AppendRoute,
+        routes: Vec<AppendRoute>,
+        excluded_epochs: Vec<u64>,
+        hold_window_micros: i64,
+    },
+    Fact {
+        logical_fact_id: String,
+        source: AppendRoute,
+        routes: Vec<AppendRoute>,
+        policy: Vec<u8>,
+    },
+}
+
+pub struct EpochSeeds {
+    pub database_id: [u8; 16],
+    pub request_sha256: [u8; 32],
+    pub archive_manifest_sha256: [u8; 32],
+    pub parts: Vec<EpochPart>,
+}
+
+pub struct EpochPart {
+    pub partition: [u8; 16],
+    pub manifest_sha256: [u8; 32],
+    pub source_cut: [u8; 16],
+    pub epochs: Vec<EpochSeed>,
+}
+
+pub struct EpochSeed {
+    pub relation: [u8; 16],
+    pub family_token: [u8; 32],
+    pub original_store: [u8; 16],
+    pub next_epoch: u64,
+}
+
+pub enum AppendWriter {
+    Fence(super::writer::StoreWriterFence),
+    Claim(super::writer::StoreWriterClaim),
+}
+
+pub struct AdmittedAppend<Close, Seeds> {
+    pub key: Vec<u8>,
+    pub since: Basis,
+    pub required_basis: Option<Basis>,
+    pub writer: Option<AppendWriter>,
+    pub reads: Vec<super::read::KeyRange>,
+    pub writes: Vec<StoreWrite>,
+    pub bounds: Vec<StoreBound>,
+    pub derives: Vec<Vec<u8>>,
+    pub window: AppendWindow,
+    pub alternative: Option<StoreDenial>,
+    pub closes: Vec<Close>,
+    pub epoch_seeds: Option<Seeds>,
+}
+
+/// Admits Store commands to the database's write path after protocol decoding.
+pub trait StoreAppendPort {
+    type Close;
+    type Seeds;
+    type Transaction;
+
+    fn check_writes(writes: &[StoreWrite], bounds: &[StoreBound], derives: &[Vec<u8>]) -> crate::Result<()>;
+    fn has_native_index_maintenance(writes: &[StoreWrite]) -> bool;
+    fn admit_close(close: AppendClose) -> crate::Result<Self::Close>;
+    fn check_closes(closes: &[Self::Close]) -> crate::Result<()>;
+    fn is_fact_close(close: &Self::Close) -> bool;
+    fn admit_epoch_seeds(seeds: EpochSeeds) -> crate::Result<Self::Seeds>;
+    fn transaction(
+        append: AdmittedAppend<Self::Close, Self::Seeds>,
+        memory: std::sync::Arc<crate::MemoryReservation>,
+    ) -> Self::Transaction;
+}
