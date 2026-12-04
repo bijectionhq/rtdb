@@ -1,7 +1,8 @@
 use std::{mem::size_of, sync::Arc};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest, OriginalEpochClose};
+use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest};
+use super::{AuthenticatedEpochClose, EpochRetirementProposal, NativeCoverage, RetirementRoutes};
 use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -99,7 +100,15 @@ impl RetiredEpochSource {
             && self.source.through.offset > 0 && self.source.through.ordered_at > 0
     }
 
-    pub fn describes(&self, presenter: [u8; 16], close: &EpochCloseRetirementRequest) -> bool {
+    pub fn describes_retirement(&self, presenter: [u8; 16], close: &EpochRetirementProposal) -> bool {
+        self.describes(presenter, &close.0)
+    }
+
+    pub fn describes_retirement_predecessor(&self, presenter: [u8; 16], close: &EpochRetirementProposal) -> bool {
+        self.describes_predecessor_of(presenter, &close.0)
+    }
+
+    fn describes(&self, presenter: [u8; 16], close: &EpochCloseRetirementRequest) -> bool {
         self.has_election(presenter)
             && retired_cut_covers(close.original == self.original, close.close_version, close.at, self.confirmed_version)
     }
@@ -109,7 +118,7 @@ impl RetiredEpochSource {
             && retired_cut_covers(close.original == self.original, close.first_version, close.at, self.confirmed_version)
     }
 
-    pub fn describes_predecessor_of(&self, presenter: [u8; 16], close: &EpochCloseRetirementRequest) -> bool {
+    fn describes_predecessor_of(&self, presenter: [u8; 16], close: &EpochCloseRetirementRequest) -> bool {
         self.has_election(presenter) && successor_close_covers(
             close.original == presenter, self.original != presenter, close.close_version, close.at, self.confirmed_version,
         )
@@ -288,15 +297,16 @@ pub struct EpochRetirement {
 }
 
 impl EpochDerivativeRetirement {
-    pub fn set_native_coverage(&mut self, coverage: Option<rtdb_tx::transact::NativeClosureCoverage>) {
-        self.native_coverage = coverage;
+    pub fn set_native_coverage(&mut self, coverage: Option<NativeCoverage>) {
+        self.native_coverage = coverage.map(|coverage| coverage.0);
     }
 }
 
 impl EpochRetirement {
     pub fn all_rebuilt(&self) -> bool { self.all_rebuilt }
 
-    pub fn new(original: &OriginalEpochClose) -> Self {
+    pub fn new(original: &AuthenticatedEpochClose) -> Self {
+        let original = &original.0;
         Self::from_profile(original.request().clone(), original.routes().to_vec(), EpochRetirementProfile {
             policy_sha256: original.policy_sha256(),
             routes_sha256: original.routes_sha256(),
@@ -304,7 +314,11 @@ impl EpochRetirement {
         })
     }
 
-    pub fn for_retired(close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>) -> Option<Self> {
+    pub fn open_retired(close: EpochRetirementProposal, routes: RetirementRoutes) -> Option<Self> {
+        Self::for_retired(close.0, routes.0)
+    }
+
+    fn for_retired(close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>) -> Option<Self> {
         let profile = close.describe_retirement(&routes)?;
         Some(Self::from_profile(close, routes, profile))
     }

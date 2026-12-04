@@ -2,6 +2,7 @@ use std::{mem::size_of, sync::Arc};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tx::transact::{ClosureRoute, FactCloseRetirementRequest, NativeClosureCoverage, OriginalFactClose};
+use super::{AuthenticatedFactClose, NativeCoverage};
 use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -143,8 +144,8 @@ pub struct FactRetirementScan {
 }
 
 impl FactDerivativeRetirement {
-    pub fn set_native_coverage(&mut self, coverage: Option<NativeClosureCoverage>) {
-        self.native_coverage = coverage;
+    pub fn set_native_coverage(&mut self, coverage: Option<NativeCoverage>) {
+        self.native_coverage = coverage.map(|coverage| coverage.0);
     }
 }
 
@@ -162,7 +163,8 @@ impl FactRetirementScan {
             inventory, disposition }
     }
 
-    pub fn for_original(original: &OriginalFactClose, authority: CustodyCarrierAuthority, writer: Basis) -> Option<Self> {
+    pub fn for_original(original: &AuthenticatedFactClose, authority: CustodyCarrierAuthority, writer: Basis) -> Option<Self> {
+        let original = &original.0;
         let close = original.request();
         let closed_ns = u64::try_from(close.first_micros).ok()?.checked_mul(1_000)?;
         let request = FactDerivativePageRequest {

@@ -1665,3 +1665,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 
 - `fix(cell): read split receipts from their reservation pool` (routing-control): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib a_split_checks_each_reserved_birth`.
+- `refactor(cell): own the proofs of custody retirement` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment`, `cargo test --locked -p rtdb-cell --lib custody_retirement` and `cargo check --locked -p rtdb-flight-sql --tests`.

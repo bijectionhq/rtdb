@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalClosureRequest};
+use super::{ClosureProposal, EpochRetirementProposal, FactRetirementProposal, RetirementRoutes};
 use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
 
 use super::{DerivativeEnrollmentSeal, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest};
@@ -37,32 +37,32 @@ pub enum Request {
         inventory_sha256: [u8; 32],
     },
     ClosureSurvivorsReady {
-        close: OriginalClosureRequest,
+        close: ClosureProposal,
         partition: [u8; 16],
         local_enrollment: DerivativeEnrollmentSeal,
         predecessor_enrollment: Option<PredecessorEnrollmentSeal>,
     },
     FactCloseDerivativesRetired {
-        close: FactCloseRetirementRequest,
+        close: FactRetirementProposal,
     },
     RetiredFactCloseDerivativesRetired(RetiredFactCloseRequest),
     EpochCloseDerivativesRetired {
-        close: EpochCloseRetirementRequest,
+        close: EpochRetirementProposal,
     },
     RetiredEpochCloseDerivativesRetired {
         retired: RetiredEpochSource,
-        close: EpochCloseRetirementRequest,
-        routes: Vec<ClosureRoute>,
+        close: EpochRetirementProposal,
+        routes: RetirementRoutes,
     },
     PredecessorEpochDerivativesRetired {
         predecessor: RetiredEpochSource,
-        close: EpochCloseRetirementRequest,
+        close: EpochRetirementProposal,
     },
     RetiredPredecessorEpochDerivativesRetired {
         closing: RetiredEpochSource,
         predecessor: RetiredEpochSource,
-        close: EpochCloseRetirementRequest,
-        routes: Vec<ClosureRoute>,
+        close: EpochRetirementProposal,
+        routes: RetirementRoutes,
     },
 }
 

@@ -24,6 +24,9 @@ pub use original::{
     OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint, RegisteredCustodyResponse,
     custody_frame_commitment, original_writer_commitment, same_original_installation,
 };
+mod contracts;
+pub use contracts::{AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal, ClosureReadiness,
+    EpochRetirementProposal, FactRetirementProposal, NativeCoverage, RetirementRoutes};
 pub use survivor_readiness::{
     ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal,
     PredecessorEnrollmentSeal, confirms_survivor_readiness,

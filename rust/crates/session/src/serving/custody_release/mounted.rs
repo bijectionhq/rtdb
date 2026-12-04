@@ -8,10 +8,8 @@ use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
 use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::delivery::DeliveryCutoff;
-use rtdb_tx::transact::{
-    ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
-    NativeClosureCoverage, OriginalClosureRequest,
-};
+use rtdb_cell::custody_retirement::{AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal,
+    EpochRetirementProposal, FactRetirementProposal, NativeCoverage, RetirementRoutes};
 use rtdb_types::{Timestamp, custody_release::TrustedCustodyAdmission};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -202,12 +200,12 @@ pub struct MountedResponseRelease<'a, A: CustodyAttachment> {
 pub struct MountedFactRetirement<'read, 'mount, A: CustodyAttachment> {
     reader: &'read MountedResponseRelease<'mount, A>,
     memory: &'read Arc<MemoryBudget>,
-    original: Option<OriginalFactClose>,
+    original: Option<AuthenticatedFactClose>,
     writer: CustodyWriterFence,
     scan: Option<FactRetirementScan>,
 }
 
-fn optional_native_coverage(observed: Result<Option<NativeClosureCoverage>>) -> Option<NativeClosureCoverage> {
+fn optional_native_coverage(observed: Result<Option<NativeCoverage>>) -> Option<NativeCoverage> {
     observed.unwrap_or_else(|error| {
         tracing::warn!(%error, "The Original native closure roster is unavailable");
         None
@@ -231,8 +229,8 @@ impl<A: CustodyAttachment> MountedFactRetirement<'_, '_, A> {
                     Some(original) => {
                         let custody = release.custody()?;
                         reader.while_mounted(async {
-                            custody_read(custody, &head, reader.cancellation)?.authenticate_fact_close(original.request()).await
-                        }).await?.as_ref() == Some(original)
+                            custody_read(custody, &head, reader.cancellation)?.confirms_fact_close(original).await
+                        }).await?
                     },
                     None => true, // A retired scan used the exact signed provider request on every page.
                 };
@@ -271,7 +269,7 @@ impl<A: CustodyAttachment> MountedFactRetirement<'_, '_, A> {
 pub struct MountedEpochRetirement<'read, 'mount, A: CustodyAttachment> {
     reader: &'read MountedResponseRelease<'mount, A>,
     memory: &'read Arc<MemoryBudget>,
-    original: Option<OriginalEpochClose>,
+    original: Option<AuthenticatedEpochClose>,
     writer: CustodyWriterFence,
     source: EpochEvidenceSource,
     scan: Option<EpochRetirement>,
@@ -293,8 +291,8 @@ impl<A: CustodyAttachment> MountedEpochRetirement<'_, '_, A> {
                 Some(original) => {
                     let custody = release.custody()?;
                         reader.while_mounted(async {
-                            custody_read(custody, &head, reader.cancellation)?.authenticate_epoch_close(original.request()).await
-                        }).await?.as_ref() == Some(original)
+                            custody_read(custody, &head, reader.cancellation)?.confirms_epoch_close(original).await
+                        }).await?
                     },
                 None => true,
             };
@@ -404,7 +402,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
     }
 
     pub async fn closure_survivors_ready(
-        &self, close: OriginalClosureRequest, partition: [u8; 16], local_enrollment: DerivativeEnrollmentSeal,
+        &self, close: ClosureProposal, partition: [u8; 16], local_enrollment: DerivativeEnrollmentSeal,
         predecessor_enrollment: Option<PredecessorEnrollmentSeal>,
     ) -> Result<Option<ClosureSurvivorAttestation>> {
         let installed = &self.owner.provider.installation;
@@ -431,11 +429,11 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
     }
 
     pub async fn open_fact_retirement<'read>(
-        &'read self, request: FactCloseRetirementRequest, memory: &'read Arc<MemoryBudget>,
+        &'read self, request: FactRetirementProposal, memory: &'read Arc<MemoryBudget>,
     ) -> Result<Option<MountedFactRetirement<'read, 'mount, A>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
-        if request.original != authority.database_id {
+        if request.original() != authority.database_id {
             return Ok(None);
         }
         let release = self.release();
@@ -461,18 +459,18 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
     }
 
     pub async fn open_epoch_retirement<'read>(
-        &'read self, close: EpochCloseRetirementRequest, retired: Option<(RetiredEpochSource, Vec<ClosureRoute>)>,
+        &'read self, close: EpochRetirementProposal, retired: Option<(RetiredEpochSource, RetirementRoutes)>,
         predecessor: Option<RetiredEpochSource>, memory: &'read Arc<MemoryBudget>,
     ) -> Result<Option<MountedEpochRetirement<'read, 'mount, A>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
         let closing = retired.as_ref().map(|(source, _)| *source);
         let closing_matches = match closing {
-            Some(source) => source.describes(authority.database_id, &close),
-            None => close.original == authority.database_id,
+            Some(source) => source.describes_retirement(authority.database_id, &close),
+            None => close.original() == authority.database_id,
         };
         if !closing_matches || predecessor.is_some_and(|source| {
-            source.original == authority.database_id || !source.describes_predecessor_of(close.original, &close)
+            source.original == authority.database_id || !source.describes_retirement_predecessor(close.original(), &close)
         }) {
             return Ok(None);
         }
@@ -481,7 +479,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
             let (head, writer) = release.current_with_writer(authority).await?;
             let (original, scan, source) = match retired {
                 Some((retired, routes)) => {
-                    let Some(scan) = EpochRetirement::for_retired(close, routes) else { return Ok(None) };
+                    let Some(scan) = EpochRetirement::open_retired(close, routes) else { return Ok(None) };
                     (None, scan, EpochEvidenceSource::Retired(retired))
                 },
                 None => {
