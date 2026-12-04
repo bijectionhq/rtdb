@@ -24,6 +24,7 @@ if ((self_test)); then
   py "$here/tools/test_persisted.py"
   py "$here/tools/test_modgraph.py"
   py "$here/tools/test_cyclegate.py"
+  py "$here/tools/test_ideal.py"
   py "$here/tools/test_stalerefs.py"
   py "$here/tools/test_purity.py"
   py "$here/tools/test_features.py"

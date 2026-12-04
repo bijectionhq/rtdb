@@ -1,5 +1,8 @@
 # RTDB crate graph
 
+The dependency policy is in [RTDB crate architecture](crate-graph-target.md).
+This report records the earlier measurements and migration proposals.
+
 Date: 2026-12-04.
 The target graph this migration moves toward is drawn in [crate-graph-target.md](crate-graph-target.md).
 Tree: `origin/main` at `1a64b797ae`; the three commits that landed before this report touch 59 lines of Rust and no `Cargo.toml`.
@@ -629,10 +632,7 @@ A line holds the maximum crate depth, the band inversions against §13, the unus
 `trend.py` prints the curve as a table, oldest first; `--last N` keeps the newest N lines.
 The seed line is `14b03e9a62`: depth 17, 32 band inversions, 8 unused edges, 23 dead modules, 771 stale references, 122 effects in pure crates and 56 kernel clock reads.
 
-### 9.8 Upward edges
+### 9.8 Architecture boundaries
 
-`ideal.py --check` is the ratchet on §3's band order.
-It reads the declared normal and build dependencies between workspace crates from `cargo metadata`, ranks each crate by its band and sub-band in `ideal.py`'s `MAP`, and compares the edges that point up with `inversions.allow`.
-It fails on a crate `MAP` does not place, on an upward edge the allowlist lacks, and on an allowlist line that is no longer an upward edge, so a move that removes an inversion deletes its line in the same commit and the list only shrinks.
-Dev-dependencies and the test band are not checked.
-When it was added, after fix 1, the allowlist held 31 band inversions and 1 sub inversion (`auth → node`).
+`ideal.py --check` enforces the workspace layers and dependency rules in [RTDB crate architecture](crate-graph-target.md).
+Its shrinking allowlist covers current forbidden declarations and cross-crate module paths.

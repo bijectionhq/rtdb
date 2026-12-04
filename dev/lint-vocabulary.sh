@@ -202,7 +202,8 @@ if [[ -n $markers ]]; then
   failed=1
 fi
 
-# The crate-graph checks (dev/doc/crate-graph.md §9): a persisted name changes only with a FORMAT_VERSION bump, and
+# The crate-graph checks enforce the layer and module-path policy in dev/doc/crate-graph-target.md.
+# For its other checks (dev/doc/crate-graph.md §9), a persisted name changes only with a FORMAT_VERSION bump, and
 # stale references in verification/, bindings/, allium/, dev/doc/ and docs/ stay at or below their baseline, and no
 # new effect enters a pure crate, no new read of the node's clock enters a kernel crate, and the §7 dissolution of
 # rtdb-writer into new band crates closes no crate cycle.

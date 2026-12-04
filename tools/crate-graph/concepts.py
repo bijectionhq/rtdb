@@ -2,15 +2,15 @@
 
 A module takes the concept of the longest MODULES prefix that names it (a trailing `*` matches a name prefix, so
 `tx::resolver::footprint_grant*` takes `footprint_grant_state` too); a module no prefix names takes its crate's band
-from ideal.py's MAP, read as data so that ideal.py's report does not run. MODULES starts from crate-graph.md §7 and
+from ideal.py's MAP. MODULES starts from crate-graph.md §7 and
 is the table to edit as modules move. `multi` is not a §13 module but a concept the regroup has to place: code
 behind `#[cfg(feature = "multi")]` and the MULTI crates, whatever their band. Writes OUT/concepts.json.
 """
-import ast, collections, fnmatch, json, os, sys
+import collections, fnmatch, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
+import ideal
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 MODULES = {
     # base
     'storage::io_region': 'base',
@@ -42,15 +42,8 @@ MODULES = {
     'db::multi::tests': 'test', 'cell::testing': 'test',
 }
 MULTI = {'rtdb-writer', 'rtdb-log', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge', 'rtdb-directory', 'rtdb-identity'}
-CONCEPTS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'process', 'test', 'multi']
-
-
-def crate_bands(path=os.path.join(HERE, 'ideal.py')):
-    tree = ast.parse(open(path).read())
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, 'id', None) == 'MAP' for t in node.targets):
-            return {k: v[0] for k, v in ast.literal_eval(node.value).items()}
-    raise SystemExit('concepts: no MAP in ideal.py')
+CONCEPTS = [*ideal.BANDS, 'base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge',
+            'serve', 'process', 'test', 'multi']
 
 
 def module_paths(c):
@@ -104,7 +97,7 @@ def spread(crates, bands, modules=MODULES):
 def main():
     meta_path, out = sys.argv[1], cg.out_dir(sys.argv[1:])
     _, _, crates = cg.load(meta_path)
-    s = spread(crates, crate_bands())
+    s = spread(crates, ideal.MAP)
     print('CONCEPT SPREAD (crates holding production lines of each concept; crates under 1% of the concept omitted from the count)')
     rows = {}
     for k in CONCEPTS:

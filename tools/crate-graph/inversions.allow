@@ -1,4 +1,59 @@
-# Today's crate edges that point up IDEAL §13's bands (tools/crate-graph/ideal.py's MAP), one `SRC DST` per line.
-# `ideal.py --check` fails on an inversion missing here and on a line here that is no longer an inversion,
-# so a move that removes an inversion deletes its line in the same commit, and the list only shrinks.
-# The fix that removes each is in dev/doc/crate-graph.md §4.
+# Known violations of dev/doc/crate-graph-target.md.
+# KIND SRC DST # LANE REASON
+# Remove the row here and in the target when the violation is fixed.
+dev rtdb-flight-sql rtdb-host # cut-wiring The protocol test starts a host directly. Exercise assembled processes from a test root.
+dev rtdb-flight-sql rtdb-metrics # cut-wiring The test creates a concrete recorder directly. Supply it from a shared test fixture.
+dev rtdb-maintenance rtdb-metrics # cut-wiring The test creates a concrete recorder directly. Supply it from a shared test fixture.
+dev rtdb-maintenance rtdb-store-fs # cut-wiring The test opens the filesystem provider directly. Supply a store from a shared test fixture.
+dev rtdb-pgwire rtdb-host # cut-wiring The protocol test starts a host directly. Exercise assembled processes from a test root.
+dev rtdb-reclaim rtdb-metrics # cut-wiring The test creates a concrete recorder directly. Supply it from a shared test fixture.
+dev rtdb-reclaim rtdb-store-fs # cut-wiring The test opens the filesystem provider directly. Supply a store from a shared test fixture.
+dev rtdb-resolve rtdb-metrics # cut-wiring The test creates a concrete recorder directly. Supply it from a shared test fixture.
+dev rtdb-resolve rtdb-store-fs # cut-wiring The test opens the filesystem provider directly. Supply a store from a shared test fixture.
+dev rtdb-search rtdb-metrics # cut-wiring The test creates a concrete recorder directly. Supply it from a shared test fixture.
+dev rtdb-search rtdb-store-fs # cut-wiring The test opens the filesystem provider directly. Supply a store from a shared test fixture.
+dev rtdb-store-fs rtdb-metrics # cut-wiring The test creates a concrete recorder directly. Supply it from a shared test fixture.
+dev rtdb-writer rtdb-metrics # cut-wiring The test creates a concrete recorder directly. Supply it from a shared test fixture.
+normal rtdb-adapter-server rtdb-keys # cut-wiring Get custody and storage evidence through cell or session ports.
+normal rtdb-adapter-server rtdb-tx # cut-wiring Translate append requests through the owning session port.
+normal rtdb-conformance rtdb-testkit # cut-wiring Move fixture reuse behind a dev-dependency.
+normal rtdb-edge rtdb-store # cut-wiring Resolve routes and membership through the cell port.
+normal rtdb-flight-sql rtdb-erasure # cut-wiring Send erasure through the cell lifecycle port.
+normal rtdb-flight-sql rtdb-expr # cut-wiring Move scalar evaluation and normalization behind the request port.
+normal rtdb-flight-sql rtdb-fold # cut-wiring Get index and catalog state through session or cell ports.
+normal rtdb-flight-sql rtdb-keys # cut-wiring Get custody and delivery through session or cell ports.
+normal rtdb-flight-sql rtdb-log # cut-wiring Get log evidence and witnessed time through session or cell ports.
+normal rtdb-flight-sql rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
+normal rtdb-flight-sql rtdb-query # cut-wiring Put binding, parameters and execution behind the session port.
+normal rtdb-flight-sql rtdb-query-functions # cut-wiring Put binding, parameters and execution behind the session port.
+normal rtdb-flight-sql rtdb-sql # cut-wiring Put binding, parameters and execution behind the session port.
+normal rtdb-flight-sql rtdb-tx # cut-wiring Send writes and receive results through session ports.
+normal rtdb-flight-sql rtdb-writer # cut-wiring Send write and lifecycle operations through session or cell ports.
+normal rtdb-kafka-connect rtdb-expr # cut-query Move Java regular-expression compatibility to its non-query owner.
+normal rtdb-kafka-connect rtdb-fold # cut-wiring Expose source position and binding through the ingest contract.
+normal rtdb-kafka-connect rtdb-kafka # cut-wiring Inject Kafka transport into the source adapter at the root.
+normal rtdb-native-api rtdb-fold # cut-wiring Translate catalog and index values at the owning port.
+normal rtdb-native-api rtdb-keys # cut-wiring Translate delivery values at the owning port.
+normal rtdb-native-api rtdb-tx # cut-wiring Translate wire transactions and errors at the owning port.
+normal rtdb-pg-codec rtdb-expr # cut-query Move scalar wire conversions to the value or codec owner.
+normal rtdb-pg-source rtdb-expr # cut-query Use the shared scalar conversion instead of the evaluator for source timestamps.
+normal rtdb-pg-source rtdb-fold # cut-wiring Expose source position and binding through the ingest contract.
+normal rtdb-pgwire rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
+normal rtdb-pgwire rtdb-query # cut-wiring Put binding, parameters and execution behind the session port.
+normal rtdb-pgwire rtdb-query-functions # cut-wiring Put binding, parameters and execution behind the session port.
+normal rtdb-pgwire rtdb-sql # cut-wiring Put binding, parameters and execution behind the session port.
+normal rtdb-query rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
+normal rtdb-query-operators rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
+normal rtdb-reclaim rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
+normal rtdb-search rtdb-sql # cut-query Bind the stored index query above the plug-in and pass a plan.
+normal rtdb-session rtdb-erasure # cut-wiring Delegate erasure and custody lifecycle to the cell.
+normal rtdb-session rtdb-fold # cut-wiring Capture the read view through a database handle from the cell.
+normal rtdb-session rtdb-keys # cut-wiring Delegate storage and custody access to the cell-owned database handle.
+normal rtdb-session rtdb-log # cut-wiring Get log evidence and witnessed cuts through the cell-owned database handle.
+normal rtdb-session rtdb-tx # cut-wiring Submit and observe transactions through the cell-owned database handle.
+normal rtdb-session rtdb-writer # cut-wiring Acquire writer capabilities through a cell-owned database handle.
+normal rtdb-store-api rtdb-fold # cut-wiring Move Store validation and fencing to the owning operation port.
+normal rtdb-store-api rtdb-tx # cut-wiring Move Store append and receipt translation to the owning operation port.
+normal rtdb-vector rtdb-sql # cut-query Bind the stored index query above the plug-in and pass a plan.
+normal rtdb-writer rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
+path rust/crates/writer/src/lib.rs rust/crates/erasure/src/passes/mod.rs # cut-wiring Move the white-box tests to erasure or share their fixtures through testkit.

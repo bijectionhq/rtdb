@@ -1,7 +1,7 @@
-# RTDB crate map
+# RTDB consolidation crate map
 
-The band names match the enforced mapping in `tools/crate-graph/ideal.py`.
-The [target graph](crate-graph-target.md) records the intended dependency direction.
+This inventory uses the bands from the consolidation work.
+The current rules are in [RTDB crate architecture](crate-graph-target.md).
 
 | Crate | Band | Role |
 | --- | --- | --- |

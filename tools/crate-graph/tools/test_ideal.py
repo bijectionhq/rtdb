@@ -1,0 +1,115 @@
+"""Fixture tests for the RTDB architecture ratchet."""
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ideal
+
+
+def package(dependencies=()):
+    return {'dependencies': [dict(name=f'rtdb-{dst}', kind=kind, optional=True,
+                                  target='cfg(unix)') for dst, kind in dependencies]}
+
+
+class Architecture(unittest.TestCase):
+    def test_role_boundaries_apply_to_optional_and_build_dependencies(self):
+        packages = {name: package() for name in ideal.MAP}
+        packages.update({
+            'rtdb-adapter-server': package([('session', None), ('cell', None), ('native-api', None),
+                                            ('plan', None), ('writer', 'build')]),
+            'rtdb-erasure': package([('writer', None)]),
+            'rtdb-query': package([('plan', None), ('sql', None)]),
+            'rtdb-resolve': package([('sql', None), ('tx', None)]),
+            'rtdb-session': package([('cell', None), ('fold', None)]),
+            'rtdb-sql': package([('plan', None), ('query', None)]),
+            'rtdb-tx': package([('expr', None), ('plan', None)]),
+        })
+        self.assertEqual(ideal.inversions(packages), {
+            ('build', 'rtdb-adapter-server', 'rtdb-writer'),
+            ('normal', 'rtdb-query', 'rtdb-sql'),
+            ('normal', 'rtdb-session', 'rtdb-fold'),
+            ('normal', 'rtdb-sql', 'rtdb-query'),
+            ('normal', 'rtdb-tx', 'rtdb-expr'),
+            ('normal', 'rtdb-tx', 'rtdb-plan'),
+        })
+
+    def test_roots_and_leaves_have_incoming_restrictions(self):
+        self.assertTrue(ideal.permits('rtdb-multi', 'rtdb-host', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-host', 'rtdb-kafka-connect', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-e2e', 'rtdb-host', 'dev'))
+        self.assertTrue(ideal.permits('rtdb-query', 'rtdb-testkit', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-query', 'rtdb-testkit', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-host', 'rtdb-simulation', 'build'))
+        self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-testkit', 'rtdb-host', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-kafka-connect', 'rtdb-kafka', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))
+
+    def test_ratchet_rejects_unknown_crates_new_edges_and_stale_entries(self):
+        packages = {name: package() for name in ideal.MAP}
+        packages['rtdb-new'] = package()
+        allowed = {('normal', 'rtdb-query', 'rtdb-sql'): ('cut-query', 'Move binding.')}
+        found = set(allowed) | {('build', 'rtdb-query', 'rtdb-sql')}
+        self.assertEqual(ideal.check(packages, found, allowed), [
+            'unmapped crate rtdb-new: assign it a layer in ideal.py',
+            'forbidden build rtdb-query -> rtdb-sql',
+        ])
+        del packages['rtdb-new']
+        self.assertEqual(ideal.check(packages, set(), allowed), [
+            'normal rtdb-query -> rtdb-sql is no longer a violation: remove it from the target and inversions.allow',
+        ])
+
+    def test_document_matches_membership_and_reason(self):
+        allowed = {('normal', 'rtdb-query', 'rtdb-sql'): ('cut-query', 'Move binding.')}
+        doc = [f'## {number}. {band}\n**Crates.** ' + ', '.join(f'`rtdb-{name}`' for name in crates.split()) + '.'
+               for number, (band, crates) in enumerate(ideal.BANDS.items(), 1)]
+        doc.extend(['## Known violations', '| normal | `rtdb-query` | `rtdb-sql` | `cut-query` | Move binding. |'])
+        self.assertEqual(ideal.check_doc('\n'.join(doc), allowed), [])
+        doc[-1] = doc[-1].replace('Move binding.', 'Move execution.')
+        self.assertEqual(ideal.check_doc('\n'.join(doc), allowed), [
+            'normal rtdb-query -> rtdb-sql differs between crate-graph-target.md and inversions.allow',
+        ])
+
+    def test_literal_path_cannot_mount_another_package_in_any_configuration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp).resolve()
+            crate = repo / 'writer'
+            (crate / 'src').mkdir(parents=True)
+            (crate / 'tests').mkdir()
+            (crate / 'src/lib.rs').write_text(r'''
+#[cfg(test)]
+#[path = "../tests/local.rs"]
+mod local;
+#[cfg_attr(test, path = r#"../../erasure/src/passes.rs"#)]
+mod passes;
+#[path = "\x2e./../erasure/src/other.rs"]
+mod other;
+// #[path = "../../erasure/src/comment.rs"]
+const TEXT: &str = r#"#[path = "../../erasure/src/string.rs"]"#;
+mod inline {
+    #[path = "../../tests/local.rs"]
+    mod local;
+    #[path = "../../../erasure/src/inline.rs"]
+    mod external;
+}
+#[path = "../tests"]
+mod relocated {
+    #[path = "../../erasure/src/relocated.rs"]
+    mod external;
+}
+''')
+            root = dict(src_path=str(crate / 'src/lib.rs'))
+            packages = {'rtdb-writer': dict(manifest_path=str(crate / 'Cargo.toml'), targets=[root])}
+            self.assertEqual(ideal.path_inversions(packages, repo), {
+                ('path', 'writer/src/lib.rs', 'erasure/src/passes.rs'),
+                ('path', 'writer/src/lib.rs', 'erasure/src/other.rs'),
+                ('path', 'writer/src/lib.rs', 'erasure/src/inline.rs'),
+                ('path', 'writer/src/lib.rs', 'erasure/src/relocated.rs'),
+            })
+
+
+if __name__ == '__main__':
+    unittest.main()

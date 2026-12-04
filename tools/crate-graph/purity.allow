@@ -1,2 +1,8 @@
 # Effects in pure crates and node-clock reads in kernel crates that predate purity.py --check.
 # check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.
+# cut-query: move ordered-index cache, runtime inspection and pack spooling behind caller-supplied ports.
+purity	rust/crates/ordered-index/src/lib.rs	runtime	1
+purity	rust/crates/ordered-index/src/maintenance.rs	runtime	1
+purity	rust/crates/ordered-index/src/pack.rs	fs	2
+purity	rust/crates/ordered-index/src/pack.rs	runtime	2
+purity	rust/crates/ordered-index/src/tree.rs	runtime	2

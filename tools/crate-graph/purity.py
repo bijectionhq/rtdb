@@ -21,18 +21,12 @@ the same paths under one other crate directory, counts as renamed to it.
 import argparse, collections, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
+import ideal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
-PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-types', 'rtdb-text', 'rtdb-java-date', 'rtdb-observe', 'rtdb-columnar',
-        'rtdb-format', 'rtdb-fold', 'rtdb-plan', 'rtdb-expr', 'rtdb-sql', 'rtdb-xtql', 'rtdb-query',
-        'rtdb-query-aggregate',
-        'rtdb-query-columnar',
-        'rtdb-query-functions',
-        'rtdb-query-operators',
-        'rtdb-query-scan',
-        'rtdb-search', 'rtdb-vector', 'rtdb-spatial', 'rtdb-resolve']
+PURE = {name for name, band in ideal.MAP.items() if band in {'Foundation', 'Index', 'Query engine'}}
 # The kernel crates of the log, store, keys, fold, writer, erasure and cell bands that are not in PURE (whose clock
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
 # clock for retries and backoff, and are not here.
