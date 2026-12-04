@@ -528,8 +528,9 @@ enum LifecycleMode {
 
 // rtdb.adapter.v1.fork. The child is born under child_name, reading the
 // parent's history as of the cut at position at. A fork's decision stays
-// under its retry key for as long as the child can exist: an identical
-// request, ordered or replayed, answers the same Forked however long after.
+// under its retry key until the child is dropped: an identical request,
+// ordered or replayed, answers the same Forked however long after. Once the
+// child is dropped the key holds no decision, as an expired key holds none.
 message ForkRequest {
   bytes database_id = 1;
   bytes retry_key = 2;

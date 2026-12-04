@@ -226,6 +226,26 @@ async fn a_fork_decision_outlives_its_retry_timer_and_replays_without_acting() {
 }
 
 #[tokio::test]
+async fn a_fork_decision_lives_until_its_child_is_dropped() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    super::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    let fork = |mode: proto::LifecycleMode| proto::ForkRequest {
+        database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "copy".into(), at: 7, mode: mode.into(),
+    };
+    let forked = api.bind("alice").fork(fork(proto::LifecycleMode::Order)).await.expect("fork");
+    let child = db_of(&forked.database_id);
+    let id = RetryId::new("alice", &retry_key(2));
+    assert_eq!(registers.named(&Cell::new("c"), child).await.unwrap().unwrap().value.fork_decision, Some(id.clone()));
+
+    api.bind("alice").drop_database(drop_request(child, 3)).await.expect("drop the child");
+    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_none(), "the child's drop deletes its decision");
+    assert_eq!(api.bind("alice").fork(fork(proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})),
+        "the key holds no decision once the child is gone");
+}
+
+#[tokio::test]
 async fn retry_records_expire_by_their_timer() {
     let registers = registers();
     let (api, _) = local(&registers);
@@ -286,7 +306,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
     let lost = Db(uuid::Uuid::from_u128(2));
     let successor = Db(uuid::Uuid::from_u128(3));
     let cell = Cell::new("c");
-    registers.put_named(&cell, lost, None, &NamedRecord { name: "l".into(), lost_successor: Some(successor) }).await.unwrap();
+    registers.put_named(&cell, lost, None, &NamedRecord { lost_successor: Some(successor), ..NamedRecord::new("l") }).await.unwrap();
     Control { registers: registers.clone(), cell: cell.clone() }.route_new("l", &pool("p"), Tier::Standard).await.unwrap();
     registers.put_name(&pool("p"), "l", None, &NameRecord::bound(successor)).await.unwrap();
     assert_eq!(api.bind("a").drop_database(drop_request(lost, 5)).await, Err(gone_with(GoneCause::Lost, None, Some(successor))));

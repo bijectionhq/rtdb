@@ -904,6 +904,11 @@ impl Registers {
         Ok(due)
     }
 
+    /// Deletes a retry record whatever it holds: a kept fork decision once its child is dropped.
+    pub async fn forget_retry(&self, cell: &Cell, id: &RetryId) -> Result<()> {
+        self.store.delete(&id.record_key(cell)?).await
+    }
+
     /// A fired retry timer: the record first, unless it is [`RetryRecord::kept`], then the timer. A crash between
     /// leaves the timer, which deletes nothing the next time.
     pub async fn expire_retry(&self, timer: &RetryTimer) -> Result<()> {
@@ -926,10 +931,13 @@ pub struct NamedRecord {
     /// The successor a declared loss of this database bound the name to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lost_successor: Option<Db>,
+    /// The kept retry record of the fork that made this database, which its drop deletes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_decision: Option<RetryId>,
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), lost_successor: None } }
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), lost_successor: None, fork_decision: None } }
 }
 
 /// The kind component of a retry record's expiry timer, `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Pool timers
@@ -938,7 +946,8 @@ pub const RETRY_KIND: &str = "retry";
 
 /// The identity of one lifecycle retry record: the hex SHA-256 of the authenticated principal, and the request's retry
 /// key in hex. Retry keys are scoped per principal: two principals' equal keys are two records.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RetryId {
     pub principal: String,
     pub key: String,
@@ -981,8 +990,9 @@ pub struct RetryRecord {
     pub outcome: Option<String>,
     /// When the record's timer fires.
     pub expires_at: Millis,
-    /// The outcome is a decision kept for as long as what it made can exist: the timer leaves the record. Set in the
-    /// same write as the outcome.
+    /// The outcome is a decision kept for as long as what it made can exist: the timer leaves the record, and the drop
+    /// of the database it made deletes it ([`NamedRecord::fork_decision`] names it). Set in the same write as the
+    /// outcome.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }

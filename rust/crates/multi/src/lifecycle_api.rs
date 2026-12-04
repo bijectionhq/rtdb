@@ -35,8 +35,9 @@
 //! [`RETRY_FOR`]. Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotWriter`) are
 //! not recorded, so a retry drives the request again.
 //!
-//! **A fork's decision is kept.** A `Forked` outcome is recorded `kept`, in the same write: its timer leaves the
-//! record, which answers the key for as long as the child can exist. A `REPLAY_ONLY` fork changes nothing: it answers
+//! **A fork's decision is kept.** A `Forked` outcome is recorded `kept`, in the same write, once the child's
+//! `named/` record points at it: its timer leaves the record, which answers the key until the child's drop deletes it.
+//! After that drop the key holds no decision, as an expired key holds none. A `REPLAY_ONLY` fork changes nothing: it answers
 //! the decision its key holds, `NoDecision` when it holds none, `KeyConflict` when it holds another request's, and
 //! `Unavailable` while an earlier attempt may still be deciding. The mode is not part of the request's digest.
 //!
@@ -388,13 +389,33 @@ impl LifecycleApi {
         }
         let reply = driven.unwrap_or_else(|error| Err(refusal(&error)));
         if decided(&reply) {
-            let kept = matches!(reply, Ok(Done::Forked(_)));
+            // Kept only once the child's `named/` record points at it, so that the child's drop finds and deletes it.
+            let kept = match &reply {
+                Ok(Done::Forked(forked)) => self.point_at_decision(&forked.database_id, &id).await,
+                _ => false,
+            };
             let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), kept, ..record.value.clone() };
             if let Err(error) = self.registers().put_retry(self.cell(), &id, Some(&record.tag), &value).await {
                 tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
             }
         }
         reply
+    }
+
+    /// Records `id` as the fork decision of `child` in its `named/` record; whether it did.
+    async fn point_at_decision(&self, child: &[u8], id: &RetryId) -> bool {
+        let Ok(child) = uuid::Uuid::from_slice(child).map(Db) else { return false };
+        for _ in 0..4 {
+            let Ok(Some(observed)) = self.registers().named(self.cell(), child).await else { return false };
+            if observed.value.fork_decision.as_ref() == Some(id) { return true; }
+            let record = NamedRecord { fork_decision: Some(id.clone()), ..observed.value.clone() };
+            match self.registers().put_named(self.cell(), child, Some(&observed.tag), &record).await {
+                Ok(Put::Applied(_)) => return true,
+                Ok(Put::Conflict) => continue,
+                Err(_) => return false,
+            }
+        }
+        false
     }
 
     /// The decision `id` holds for `request`, changing nothing.
@@ -485,12 +506,19 @@ impl LifecycleApi {
         let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
             // An earlier attempt may have dropped it before its outcome was recorded.
-            Err(Reason::Gone(Gone { cause, .. })) if again && cause == GoneCause::Dropped as i32 => return Ok(Ok(dropped())),
+            Err(Reason::Gone(Gone { cause, .. })) if again && cause == GoneCause::Dropped as i32 => {
+                let db = Db(uuid::Uuid::from_slice(&request.database_id).map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
+                forget_fork_decision(self.registers(), self.cell(), db).await?;
+                return Ok(Ok(dropped()));
+            }
             Err(reason) => return Ok(Err(reason)),
         };
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &Act::Drop { name: resolved.name.clone() }).await?;
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
-            Ok(_) => Ok(dropped()),
+            Ok(_) => {
+                forget_fork_decision(self.registers(), self.cell(), resolved.db).await?;
+                Ok(dropped())
+            }
             Err(reason) => Err(reason),
         })
     }
@@ -744,6 +772,15 @@ pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Poo
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s named record kept changing; retry")))
 }
 
+/// Deletes the kept fork decision of `db`, once dropped: a fork's decision lives as long as its child. A failure is
+/// returned, so a retried drop deletes it.
+pub(crate) async fn forget_fork_decision(registers: &Registers, cell: &Cell, db: Db) -> Result<()> {
+    if let Some(id) = registers.named(cell, db).await?.and_then(|observed| observed.value.fork_decision) {
+        registers.forget_retry(cell, &id).await?;
+    }
+    Ok(())
+}
+
 /// A declared loss of `lost`, once the name binds `successor`: the successor's `named/` record, and `lost`'s
 /// `lost_successor` hint, which a reader trusts only while the name binds that successor.
 pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, pool: &Pool, lost: Db, successor: Db, name: &str) -> Result<()> {
@@ -865,7 +902,7 @@ mod tests {
     #[test]
     fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {
         let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
-        let lost = NamedRecord { name: "n".into(), lost_successor: Some(successor) };
+        let lost = NamedRecord { lost_successor: Some(successor), ..NamedRecord::new("n") };
         let gone_with = |cause: GoneCause, pool: Option<&str>, database: Option<Db>| Reason::Gone(Gone {
             cause: cause.into(),
             rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(wire) }),
