@@ -54,7 +54,7 @@ pub(super) async fn run(
 ) {
     let mut backoff = RETRY_AFTER;
     loop {
-        let Some((binding, start)) = database.lock().await.source_start() else { return };
+        let Some((binding, start)) = SourceStart::running(&database.lock().await.head().meta) else { return };
         let run = async {
             let factory = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
             let driver = factory.open(&binding).await?;

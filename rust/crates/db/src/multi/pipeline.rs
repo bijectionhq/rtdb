@@ -778,20 +778,20 @@ async fn run(
             }
             Command::BindSource { retry_key, binding, cursor, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.bind_source(&retry_key, *binding, cursor).await
+                    database.lock().await.source_ingest().bind_source(&retry_key, *binding, cursor).await
                 }).await;
                 let _ = reply.send(result);
             }
             Command::UnbindSource { retry_key, reply } => {
-                let result = Box::pin(async { database.lock().await.unbind_source(&retry_key).await }).await;
+                let result = Box::pin(async { database.lock().await.source_ingest().unbind_source(&retry_key).await }).await;
                 let _ = reply.send(result);
             }
             Command::RestartSource { bound_at, snapshot_until, reply } => {
-                let result = Box::pin(async { database.lock().await.restart_source(bound_at, snapshot_until).await }).await;
+                let result = Box::pin(async { database.lock().await.source_ingest().restart_source(bound_at, snapshot_until).await }).await;
                 let _ = reply.send(result);
             }
             Command::Ingest(batch, reply) => {
-                let result = Box::pin(async { database.lock().await.ingest(*batch).await }).await;
+                let result = Box::pin(async { database.lock().await.source_ingest().ingest(*batch).await }).await;
                 let _ = reply.send(result);
             }
             Command::TimedStore(request, reply) => {

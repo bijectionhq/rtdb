@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
 use rtdb_db::{
+    SourceStart,
     IngestPort, JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, SourceFactories, WritePipeline, unknown_source_kind,
 };
 use rtdb_index::{
@@ -769,7 +770,7 @@ impl MultiServing {
         if !self.is_writer().await {
             return Err(no_writer());
         }
-        let Some((binding, _)) = self.database.lock().await.source_start() else {
+        let Some((binding, _)) = SourceStart::running(&self.database.lock().await.head().meta) else {
             self.stop_source();
             return Ok(false);
         };

@@ -25,7 +25,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
     ChildBirth, ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, Reclamation, ResealRefused,
-    SourceBinding, SourceCursor, SourceFactories, Withdrawn, Won, unknown_source_kind,
+    SourceBinding, SourceCursor, SourceFactories, SourceStart, Withdrawn, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
@@ -909,7 +909,7 @@ impl Storage for NodeStorage {
             let agent = self.agent()?;
             let mut database = agent.databases.reader_database(LineageDbId(db.0)).await?;
             database.load_newest_root().await?;
-            let Some((binding, start)) = database.source_start() else { return Ok(SourcePoll::Unbound) };
+            let Some((binding, start)) = SourceStart::running(&database.head().meta) else { return Ok(SourcePoll::Unbound) };
             let factory = agent.sources.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
             Ok(match factory.upstream_past(&binding, start.cursor.as_ref()).await? {
                 true => SourcePoll::Behind,

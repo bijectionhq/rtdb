@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_index::fold_meta::{CredentialRef, EraseRef, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, source_rebound};
+use rtdb_index::fold_meta::{CredentialRef, EraseRef, FoldMeta, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, source_rebound};
 use rtdb_tx::transact::{Cell, Op, Outcome, Receipt, Row, Transact, ValidTime};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
@@ -154,61 +154,72 @@ fn not_running() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/source-not-running", "The database runs no external source")
 }
 
-impl MultiDatabase {
+impl SourceStart {
     /// The running source's binding and where it starts reading; `None` when the database runs none.
-    pub fn source_start(&self) -> Option<(SourceBinding, SourceStart)> {
-        let meta = self.head().meta;
+    pub fn running(meta: &FoldMeta) -> Option<(SourceBinding, SourceStart)> {
         let binding = meta.running_source()?.clone();
         let start = SourceStart { bound_at: binding.bound_at, cursor: meta.source().cursor().cloned() };
         Some((binding, start))
     }
+}
 
+pub(super) struct SourceIngest<'a> {
+    database: &'a mut MultiDatabase,
+}
+
+impl MultiDatabase {
+    pub(super) fn source_ingest(&mut self) -> SourceIngest<'_> {
+        SourceIngest { database: self }
+    }
+}
+
+impl SourceIngest<'_> {
     /// Binds the database's external source, starting at `cursor`, or from upstream's start when `None`; `retry_key` is
     /// the lifecycle request's. A binding at an explicit cursor still ingests through the erase filter.
-    pub async fn bind_source(&mut self, retry_key: &[u8], binding: SourceBinding, cursor: Option<SourceCursor>) -> Result<Receipt> {
-        self.refresh().await?;
-        if !matches!(self.role(), Role::Writer(_)) {
+    pub(super) async fn bind_source(&mut self, retry_key: &[u8], binding: SourceBinding, cursor: Option<SourceCursor>) -> Result<Receipt> {
+        self.database.refresh().await?;
+        if !matches!(self.database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        self.transact(&Transact::bind_source(retry_key, binding, cursor)).await
+        self.database.transact(&Transact::bind_source(retry_key, binding, cursor)).await
     }
 
     /// Stops the database's external source; `retry_key` is the lifecycle request's.
-    pub async fn unbind_source(&mut self, retry_key: &[u8]) -> Result<Receipt> {
-        self.refresh().await?;
-        if !matches!(self.role(), Role::Writer(_)) {
+    pub(super) async fn unbind_source(&mut self, retry_key: &[u8]) -> Result<Receipt> {
+        self.database.refresh().await?;
+        if !matches!(self.database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        self.transact(&Transact::unbind_source(retry_key)).await
+        self.database.transact(&Transact::unbind_source(retry_key)).await
     }
 
     /// Binds the source bound at `bound_at` again from upstream's start, with `snapshot_until` as its high-water mark.
     /// Refuses `rtdb/source-rebound` when another binding has replaced it since.
-    pub async fn restart_source(&mut self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart> {
-        self.refresh().await?;
-        if !matches!(self.role(), Role::Writer(_)) {
+    pub(super) async fn restart_source(&mut self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart> {
+        self.database.refresh().await?;
+        if !matches!(self.database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        let running = self.head().meta.running_source().ok_or_else(not_running)?.clone();
+        let running = self.database.head().meta.running_source().ok_or_else(not_running)?.clone();
         if running.bound_at != bound_at {
             return Err(source_rebound());
         }
         let retry_key = [b"rtdb/v1/source-restart\0".as_slice(), &bound_at.to_be_bytes()].concat();
-        let receipt = self.transact(&Transact::bind_source(&retry_key, SourceBinding { snapshot_until, ..running }, None)).await?;
+        let receipt = self.database.transact(&Transact::bind_source(&retry_key, SourceBinding { snapshot_until, ..running }, None)).await?;
         if let Outcome::Refused { error } = &receipt.outcome {
             return Err(error.clone());
         }
-        Ok(self.source_start().ok_or_else(not_running)?.1)
+        Ok(SourceStart::running(&self.database.head().meta).ok_or_else(not_running)?.1)
     }
 
     /// Ingests `batch`: its rows the cursor admits and its end, in one record. Refuses `rtdb/source-not-running` when
     /// the database runs no source, and `rtdb/source-rebound` when the batch was read under a binding since replaced.
-    pub async fn ingest(&mut self, batch: IngestBatch) -> Result<Ingested> {
-        self.refresh().await?;
-        if !matches!(self.role(), Role::Writer(_)) {
+    pub(super) async fn ingest(&mut self, batch: IngestBatch) -> Result<Ingested> {
+        self.database.refresh().await?;
+        if !matches!(self.database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        let meta = self.head().meta;
+        let meta = self.database.head().meta;
         let binding = meta.running_source().ok_or_else(not_running)?;
         if binding.bound_at != batch.bound_at {
             return Err(source_rebound());
@@ -229,8 +240,8 @@ impl MultiDatabase {
                 admitted.push((meta.source().phase(row.position), row, replayed));
             }
         }
-        let head = self.head();
-        let erased = self.ledger_reads.current();
+        let head = self.database.head();
+        let erased = self.database.ledger_reads.current();
         let filtered = admitted.iter().any(|(phase, row, replayed)| match &row.write {
             SourceWrite::Put { table, id, .. } => *phase == SourcePhase::Snapshot || *replayed
                 || erased.table(table).and_then(|iids| iids.t_e(head.snapshot.iids(table).of(id))).is_some(),
@@ -277,7 +288,7 @@ impl MultiDatabase {
         let reinstated = reinstated.into_iter()
             .map(|((table, iid), erases)| Reinstated { table, iid, erases: erases.into_iter().collect() })
             .collect();
-        let receipt = self.transact(&Transact::source_ingest(bound_at, writes, end, reinstated)).await?;
+        let receipt = self.database.transact(&Transact::source_ingest(bound_at, writes, end, reinstated)).await?;
         if let Outcome::Refused { error } = &receipt.outcome {
             return Err(error.clone());
         }
@@ -287,10 +298,10 @@ impl MultiDatabase {
     /// Every erase of the lineage chain's ledgers, read from the ledgers themselves rather than the cached erasures, so
     /// that an erase acknowledged before this ingest filters it.
     async fn lineage_erases(&self) -> Result<Vec<LineageErase>> {
-        let ancestors = self.head().meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
-        let resolver = self.predicate_resolver();
-        let (store, domain) = (self.store.as_ref(), self.options.domain.as_str());
+        let ancestors = self.database.head().meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
+        let resolver = self.database.predicate_resolver();
+        let (store, domain) = (self.database.store.as_ref(), self.database.options.domain.as_str());
         let mut erases = Vec::new();
         for issuer in chain {
             for position in erase_ledger::listed(store, domain, issuer).await? {
