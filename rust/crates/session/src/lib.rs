@@ -41,7 +41,7 @@ mod scan_dispatch;
 pub use scan_dispatch::ScanDispatch;
 
 mod adapter;
-pub use adapter::{Adapter, AdapterAttachment, AdapterReceipt};
+pub use adapter::{Adapter, AdapterAttachment};
 
 mod adapter_read;
 pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRow, AdapterReader, AdapterRows, AdapterScanWork, AdapterWork, read_adapter_ranges};

@@ -6,6 +6,35 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{TableRef, Timestamp, kernel::{Cut, Digest, DatabaseId, Pos}};
 
+/// The cell an adapter row holds its bytes in.
+pub const VALUE_CELL: &str = "v";
+/// The cell an adapter counter holds its value in.
+pub const COUNTER_CELL: &str = "n";
+
+/// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
+/// seal needs.
+///
+/// The seal is the cell lifecycle's planned move on the successor node: its seal of the head register at `version`
+/// to `Hot{successor}`, which installs head version `version + 1` as the successor's epoch, then
+/// opening the writer on the `Won` that seal returns. A seal expecting any other version fails, so no other
+/// seal lands between this handoff and that one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdapterHandoff {
+    pub epoch: u64,
+    pub cut: crate::applied_cut::Cut,
+    /// The head register's version this writer's seat stands at: the version the successor's seal expects.
+    pub version: u64,
+    /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
+    pub last_writer: [u8; 32],
+}
+
+/// The applied cut and adapter outcome from a submission.
+pub struct AdapterReceipt {
+    pub basis: crate::rtdb_v1::Basis,
+    pub system_time: Timestamp,
+    pub adapter: Option<Evidence>,
+}
+
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWriter {

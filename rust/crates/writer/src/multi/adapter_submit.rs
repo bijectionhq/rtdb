@@ -8,7 +8,8 @@ use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_types::writer_seal::WriterSeal;
-use rtdb_tx::{adapter::AdapterHandoff, transact::{Receipt, Transact}};
+use rtdb_tx::transact::{Receipt, Transact};
+use rtdb_types::adapter::AdapterHandoff;
 use rtdb_types::adapter::{self, AdapterWriter};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
 

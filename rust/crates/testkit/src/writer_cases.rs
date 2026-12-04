@@ -39,7 +39,7 @@ macro_rules! writer_case_helpers {
 
         /// How many adapter rows `writer`'s head reads now: those carrying the adapter's value cell.
         pub(super) async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
-            present_at(writer, writer.head().cut(), rtdb_tx::transact::ADAPTER_VALUE_CELL).await
+            present_at(writer, writer.head().cut(), rtdb_types::adapter::VALUE_CELL).await
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.

@@ -19,23 +19,6 @@ mod bounded_add;
 mod frame;
 pub use frame::SubmitFrame;
 
-/// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
-/// seal needs.
-///
-/// The seal is the cell lifecycle's planned move on the successor node: its seal of the head register at `version`
-/// to `Hot{successor}`, which installs head version `version + 1` as the successor's epoch, then
-/// opening the writer on the `Won` that seal returns. A seal expecting any other version fails, so no other
-/// seal lands between this handoff and that one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AdapterHandoff {
-    pub epoch: u64,
-    pub cut: rtdb_types::applied_cut::Cut,
-    /// The head register's version this writer's seat stands at: the version the successor's seal expects.
-    pub version: u64,
-    /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
-    pub last_writer: [u8; 32],
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BatchOutcome {
     Writes { branch: Branch, writes: Vec<Write> },

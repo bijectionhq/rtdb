@@ -21,7 +21,7 @@ async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
     let events = rtdb_fold::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
     events.range(&table, &[], &[]).unwrap().iter().filter_map(|(key, versions)| {
         let StoredOperation::Put(cells) = &versions.first()?.operation else { return None; };
-        let Some(Value::Binary(value)) = cells.get(rtdb_tx::transact::ADAPTER_VALUE_CELL) else { return None; };
+        let Some(Value::Binary(value)) = cells.get(rtdb_types::adapter::VALUE_CELL) else { return None; };
         Some((key.clone(), value.clone()))
     }).collect()
 }

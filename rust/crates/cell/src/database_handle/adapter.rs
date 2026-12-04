@@ -1,7 +1,6 @@
-use rtdb_tx::{adapter::AdapterHandoff, transact::Receipt};
 use rtdb_types::{
     Result, Timestamp,
-    adapter::{AdapterWriter, Submit},
+    adapter::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit},
     adapter_erase::{EraseRows, ErasedRows},
     applied_cut::Cut,
     writer_seal::WriterSeal,
@@ -16,8 +15,11 @@ impl DatabaseHandle {
 
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: Submit, exact: bool, grant_expiry: Option<Timestamp>,
-    ) -> Result<(Receipt, Option<WriterSeal>)> {
-        self.writes.adapter_submit(epoch, principal, submit, exact, grant_expiry).await
+    ) -> Result<(AdapterReceipt, Option<WriterSeal>)> {
+        let (receipt, seal) = self.writes.adapter_submit(epoch, principal, submit, exact, grant_expiry).await?;
+        Ok((AdapterReceipt {
+            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
+        }, seal))
     }
 
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {

@@ -868,15 +868,14 @@ impl Adapter for MultiServing {
     async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, exact: bool,
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
-    ) -> Result<(crate::AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
+    ) -> Result<(rtdb_types::adapter::AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.serve(async {
-            let (receipt, seal) = cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, exact, grant_expiry))
-                .await.ok_or_else(interrupted)??;
-            Ok((receipt.into(), seal))
+            cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, exact, grant_expiry))
+                .await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterHandoff> {
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterHandoff> {
         self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
     }
 
@@ -1201,7 +1200,7 @@ impl MultiFollower {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_writer::{JobDispatcher, JobPacing};
+    use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase};
 
     use rtdb_types::transaction_api::TRANSACT_REQUIRES;
     use rtdb_query::{
@@ -3170,6 +3169,7 @@ mod tests {
         let position = first.basis.position();
         let range = byte_range(b"k", Some(b"k\0"), None, false, 1);
         let (live, _) = driver.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
+        assert_eq!(first.system_time, live.cut.system_time);
         assert_eq!(live.frame_digest, Some(*batch_digest));
         assert_eq!(driver.adapter_exact_seal(position, &cancel).await.unwrap(), original);
         assert_eq!(live.exact_seal, original);

@@ -87,7 +87,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
 pub fn receipt_submit(
     database: DatabaseId,
-    receipt: &rtdb_session::AdapterReceipt,
+    receipt: &rtdb_types::adapter::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
     use rtdb_types::kernel::{Cut, Pos};
 

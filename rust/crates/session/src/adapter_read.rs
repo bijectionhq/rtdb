@@ -17,7 +17,7 @@ use rtdb_fold::persisted::KeySeek;
 use rtdb_cell::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::adapter::Value as AdapterValue;
-use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
+use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};
 
 /// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
@@ -209,7 +209,7 @@ pub(super) fn written(cells: &rtdb_types::StructFields<Value>) -> Option<Basis> 
 }
 
 fn value(table: &TableRef, cells: &rtdb_types::StructFields<Value>) -> Result<AdapterValue> {
-    match (cells.get(ADAPTER_VALUE_CELL), cells.get(ADAPTER_COUNTER_CELL)) {
+    match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
         (Some(Value::Binary(bytes)), None) => Ok(AdapterValue::Bytes(bytes.clone().into())),
         (None, Some(Value::I64(counter))) => Ok(AdapterValue::Counter(*counter)),
         _ => Err(not_a_byte_table(table)),
@@ -235,7 +235,7 @@ mod tests {
     }
 
     fn put(system_from: i64, bytes: &[u8]) -> StoredEvent {
-        event(system_from, StoredOperation::Put(StructFields::from([(ADAPTER_VALUE_CELL.into(), Value::Binary(bytes.to_vec()))])))
+        event(system_from, StoredOperation::Put(StructFields::from([(VALUE_CELL.into(), Value::Binary(bytes.to_vec()))])))
     }
 
     #[test]

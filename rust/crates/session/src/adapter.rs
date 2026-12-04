@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_cell::AdapterLifecycle;
-use rtdb_types::{Result, Timestamp};
+use rtdb_types::{Result, Timestamp, adapter::{AdapterHandoff, AdapterReceipt}};
 use tokio_util::sync::CancellationToken;
 
 use crate::AdapterReader;
@@ -20,7 +20,7 @@ pub trait Adapter: AdapterReader {
     ) -> Result<(AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)>;
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterHandoff>;
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<AdapterHandoff>;
 
     /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
@@ -32,19 +32,6 @@ pub trait Adapter: AdapterReader {
 
     /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.
     async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()>;
-}
-
-/// The applied cut and adapter outcome from a submission.
-pub struct AdapterReceipt {
-    pub basis: rtdb_types::rtdb_v1::Basis,
-    pub system_time: Timestamp,
-    pub adapter: Option<rtdb_types::adapter::Evidence>,
-}
-
-impl From<rtdb_tx::transact::Receipt> for AdapterReceipt {
-    fn from(receipt: rtdb_tx::transact::Receipt) -> Self {
-        Self { basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter }
-    }
 }
 
 /// The attachment an adapter exchange is admitted against.

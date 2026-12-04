@@ -20,7 +20,7 @@ use rtdb_fold::meta::{FeedRestore, RestoreCoverage};
 use rtdb_fold::erase_mask::EraseMark;
 use rtdb_fold::persisted::ReadKey;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
+use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
 
 use super::adapter_read::ADAPTER_READ_BYTES;
@@ -170,7 +170,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
                 };
                 let (stamped, change) = match &event.operation {
                     StoredOperation::Put(_) if hidden(event) => continue,
-                    StoredOperation::Put(cells) => (written(cells), match (cells.get(ADAPTER_VALUE_CELL), cells.get(ADAPTER_COUNTER_CELL)) {
+                    StoredOperation::Put(cells) => (written(cells), match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
                         (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
                         (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
                         _ => continue,
@@ -225,7 +225,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
             for (key, events) in held {
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
                 let StoredOperation::Put(cells) = &event.operation else { continue };
-                let change = match (cells.get(ADAPTER_VALUE_CELL), cells.get(ADAPTER_COUNTER_CELL)) {
+                let change = match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
                     (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
                     (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
                     _ => continue,

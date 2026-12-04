@@ -15,12 +15,7 @@ use rtdb_fold::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, resolve};
-use rtdb_types::adapter::{self, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch};
-
-/// The cell an adapter row holds its bytes in.
-pub const VALUE_CELL: &str = "v";
-/// The cell an adapter counter holds its value in.
-pub const COUNTER_CELL: &str = "n";
+use rtdb_types::adapter::{self, ByteRange, COUNTER_CELL, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
 
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
