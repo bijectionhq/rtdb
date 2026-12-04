@@ -1,5 +1,5 @@
 {
- "format_version": 93,
+ "format_version": 94,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -563,14 +563,12 @@
    "rtdb.storage/append-capacity",
    "rtdb.storage/apple-sync",
    "rtdb.storage/catalog-ledger",
-   "rtdb.storage/classic-key-vault",
    "rtdb.storage/closed",
    "rtdb.storage/corrupt-log",
    "rtdb.storage/corrupt-unit",
    "rtdb.storage/cow-page-digest",
    "rtdb.storage/cow-page-length",
    "rtdb.storage/deposed",
-   "rtdb.storage/erasure-catalog",
    "rtdb.storage/erasure-image",
    "rtdb.storage/erasure-transition",
    "rtdb.storage/guarded-append-cutoff",

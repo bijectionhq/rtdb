@@ -562,6 +562,7 @@ The register of formats:
 | 91 | an erase ledger page records each subject with the event ordinal of its erase in the erasing transaction (`Page.subjects`, `(iid, ordinal)` pairs), and every reader masks a ledger erase through `(t_e, ordinal)` rather than its whole system time, so a put the same transaction orders after the erase stays visible in a descendant's read, the erase pass, a merge's scoped erases and the adapter resolver (`an_entry_records_each_subjects_erase_ordinal_and_one_whose_page_records_none_is_refused`); a format 90 node writes pages of bare iids, which a format 91 node refuses as corrupt, and cannot decode a format 91 page; refused. |
 | 92 | Retires the classic Kafka log error names with the backend. Kafka Connect continues to use the native Kafka client, configuration and TLS stack. Format 91 is below the readable floor. |
 | 93 | Retires the classic Local and memory log backends, their sealed record slots, and the checkpoint replica reference records used for prefix retirement. Placed databases use Logkeeper segments. Format 92 is below the readable floor. |
+| 94 | Retires the classic object key vault and its enrollment and sealing paths. The format registry drops their error names. Format 93 is below the readable floor. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

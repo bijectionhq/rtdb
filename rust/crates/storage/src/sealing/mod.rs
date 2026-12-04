@@ -6,28 +6,21 @@ pub mod unit;
 pub mod unit_store;
 pub mod view;
 pub mod plaintext_cache;
-mod classic;
+mod local_erasure;
 mod delivery;
 mod passthrough;
 mod publication;
 pub use passthrough::{Passthrough, Register};
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
 pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
-pub use classic::{ClassicKeyVault, ClassicObjectKeys, LocalErasureCustody, LocalErasureEnrollment, open_local_enrollment};
-
-/// A tempdir that ClassicKeyVault::open accepts: tempfile creates directories with the default 0755.
-#[cfg(test)]
-pub(crate) fn private_tempdir() -> tempfile::TempDir {
-    use std::os::unix::fs::PermissionsExt;
-    tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700)).tempdir().unwrap()
-}
+pub use local_erasure::LocalErasureCustody;
 
 use std::{ops::Range, path::Path, sync::Arc};
 use crate::ReservedReads;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::Result;
 
 use crate::{
     Error, ObjectKey, ObjectObservation, ObjectRead, ObjectReadAllocation, ObjectStore, ObservedRead, ReadReservation,
@@ -195,8 +188,6 @@ pub struct EncryptingStore {
     inner: Arc<dyn ObjectStore>,
     keys: ObjectKeys,
     published: Option<PublicationSealing>,
-    classic_control: Option<ObjectKey>,
-    local_erasure_custody: Option<Arc<LocalErasureCustody>>,
 }
 
 enum ObjectKeys {
@@ -210,8 +201,6 @@ impl EncryptingStore {
             inner,
             keys: ObjectKeys::Deployment { cipher: Cipher::new(key)?, delivery: None },
             published: None,
-            classic_control: None,
-            local_erasure_custody: None,
         })
     }
 
@@ -223,8 +212,6 @@ impl EncryptingStore {
             inner,
             keys: ObjectKeys::Deployment { cipher: Cipher::new(key)?, delivery: Some(authority) },
             published: None,
-            classic_control: None,
-            local_erasure_custody: None,
         })
     }
 
@@ -233,8 +220,6 @@ impl EncryptingStore {
             inner,
             keys: ObjectKeys::Units(ledger),
             published: None,
-            classic_control: None,
-            local_erasure_custody: None,
         }
     }
 
@@ -261,16 +246,6 @@ impl EncryptingStore {
         let body = stored.size.checked_sub(overhead).ok_or_else(|| Error::ConflictingObject(stored.key.to_string()))?;
         Ok(StoredObject { size: object::plaintext_size(&stored.key, body)?, ..stored })
     }
-    fn with_local_erasure_custody(mut self, custody: Option<Arc<LocalErasureCustody>>) -> Self {
-        self.local_erasure_custody = custody;
-        self
-    }
-
-    fn with_classic_control(mut self, marker: ObjectKey) -> Self {
-        self.classic_control = Some(marker);
-        self
-    }
-
     async fn crypt(&self, name: &ObjectKey, operation: UnitOperation) -> crate::Result<UnitOutput> {
         match &self.keys {
             ObjectKeys::Deployment { cipher, delivery } => {
@@ -643,37 +618,6 @@ impl ObjectStore for EncryptingStore {
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     fn apple_sync(&self) -> crate::AppleSync { self.inner.apple_sync() }
-    fn local_maintenance_store(&self) -> Option<&crate::LocalStore> {
-        if self.classic_control.is_some() {
-            self.inner.local_maintenance_store()
-        } else {
-            None
-        }
-    }
-
-    async fn require_erasure_catalog(&self, cut: Option<rtdb_types::CatalogCut>) -> Result<()> {
-        if self.local_erasure_custody.is_some() {
-            let local = self.inner.local_maintenance_store().ok_or_else(|| Anomaly::unsupported(
-                "rtdb.storage/erasure-catalog", "The original Local catalog is unavailable"))?;
-            local.require_erasure_catalog(cut).await?;
-        }
-        Ok(())
-    }
-
-    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> crate::Result<()> {
-        if self.local_erasure_custody.is_some() {
-            return Err(Error::Closed("An enrolled Local erasure enrollment cannot copy payloads to a separate custody".into()));
-        }
-        self.put(destination, self.read_object(source, ObjectRead::Whole).await?).await
-    }
-
-    fn local_erasure_custody(&self) -> Option<&Arc<LocalErasureCustody>> {
-        self.local_erasure_custody.as_ref()
-    }
-
-    fn syncs_checkpoints(&self) -> bool {
-        self.classic_control.is_some() && self.inner.syncs_checkpoints()
-    }
     async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))
     }
@@ -691,8 +635,7 @@ impl ObjectStore for EncryptingStore {
         })
     }
 
-    /// Unchecked against a digest: the catalog digest covers the bytes as stored, which this store decrypts without
-    /// exposing, and the classic deployments it serves have no zone peers whose copies would need checking.
+    /// This store authenticates and decrypts the stored bytes when it opens an object.
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> crate::Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) => self.open(key, self.inner.read_object(key, ObjectRead::Whole).await?).await,
@@ -766,14 +709,10 @@ impl ObjectStore for EncryptingStore {
             .list(directory)
             .await?
             .into_iter()
-            .filter(|object| self.classic_control.as_ref() != Some(&object.key))
             .map(|stored| self.plain(stored))
             .collect()
     }
     async fn delete(&self, key: &ObjectKey) -> crate::Result<()> {
-        if self.classic_control.as_ref() == Some(key) {
-            return Err(Error::InvalidKey(key.to_string()));
-        }
         self.inner.delete(key).await
     }
     async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {
@@ -804,14 +743,6 @@ impl crate::search_staging::SearchStaging for EncryptingStore {
 
 #[async_trait::async_trait]
 impl crate::catalog_authority::CatalogAuthority for EncryptingStore {
-    async fn catalog_delivery_lease(&self) -> Result<Option<Arc<crate::ReadLease>>> {
-        if self.local_erasure_custody.is_some() {
-            return Ok(Some(Arc::new(crate::ReadLease::until(
-                tokio::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW,
-            ))));
-        }
-        Ok(None)
-    }
     async fn admit_catalog(
         &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
     ) -> Result<Option<Arc<dyn Send + Sync>>> {
@@ -1064,7 +995,7 @@ impl crate::reclaim::Reclamation for EncryptingStore {
 mod tests {
     use super::*;
     use crate::ReservedReads;
-    use crate::{ExpectedObject, IoRegion, MemoryStore};
+    use crate::{ExpectedObject, MemoryStore};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -1435,15 +1366,8 @@ mod tests {
 
     #[tokio::test]
     async fn sealing_byte_path_file_publication_obeys_unit_key_custody() -> Result<()> {
-        let vault_dir = tempfile::tempdir().unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(vault_dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
         let raw = Arc::new(MeasuredStore::default());
-        let vault = ClassicKeyVault::open(vault_dir.path())?;
-        let keys = vault.units(raw.as_ref(), IoRegion::new(), true).await?;
+        let keys = Arc::new(RetirableCipher { cipher: Cipher::new(&[7; 32])?, retired: Default::default() });
         let store = EncryptingStore::with_units(raw.clone(), keys.clone());
         raw.gets.store(0, Ordering::Relaxed);
         let source = tempfile::NamedTempFile::new().unwrap();
@@ -1457,11 +1381,12 @@ mod tests {
         assert_eq!(raw.inner.read_object(&key, ObjectRead::Whole).await?, from_buffer);
         store.put_file_with_publication(&key, source.path()).await?;
 
-        keys.withdraw(&key).await?;
+        keys.retired.store(true, Ordering::Relaxed);
         assert!(matches!(
             store.put_file_with_publication(&key, source.path()).await,
-            Err(Error::ErasedUnderView),
+            Err(Error::KeyPunctured { .. }),
         ));
+        keys.retired.store(false, Ordering::Relaxed);
 
         let previous = PublicationSealing::new(keys.clone(), [5; 32], object::framed);
         let active_origin = [6; 32];
