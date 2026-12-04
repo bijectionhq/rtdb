@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/, if `drift_micros` is read outside the Store ordering clock,
-# or if a field a positional encoding may reach is skipped while serializing.
+# if the node's clock is read where erasure, collection or hold code judges a deadline, or if a field a positional
+# encoding may reach is skipped while serializing.
 # Logkeeper's and Bijection's own names (`journal_contract`, `journal_history`, Logkeeper's `JournalId`, the store's
 # `place_journal_at` and `owned.journal`, the `signed-journal-v2` capability) and third-party text are not ours to rename.
 set -uo pipefail
@@ -79,6 +80,40 @@ drift_hits=$(printf '%s' "$drift_raw" \
 if [[ -n $drift_hits ]]; then
   echo "drift_micros read outside the Store ordering clock and its options plumbing:"
   echo "$drift_hits"
+  failed=1
+fi
+
+# Erasure deadlines, disposal deadlines and holds are judged by keeper-witnessed time (`Log::witness`), never by the
+# node's clock. In the erasure, collection and hold code, any read of the node's clock must be one of the reads below,
+# each of which only orders or paces work, so a new read anywhere fails.
+clock_files=(
+  rust/crates/db/src/domain/erasure.rs rust/crates/db/src/domain/collection.rs rust/crates/db/src/domain/erase_ledger.rs
+  rust/crates/db/src/multi/reclaim.rs rust/crates/db/src/multi/due.rs rust/crates/db/src/multi/obligations.rs
+  rust/crates/db/src/multi/hold.rs rust/crates/db/src/multi/store_hold.rs rust/crates/db/src/multi/park.rs
+)
+clock_reads=(
+  # When the next disposal pass runs.
+  'rust/crates/db/src/domain/collection.rs:Timestamp((self.options.clock)().0.saturating_add(micros(self.options.disposal_pace)))'
+  # When the weekly sampled sweep is due.
+  'rust/crates/db/src/multi/due.rs:let now = (self.clock)();'
+  # A failed custody key destroy's due item, due at once.
+  'rust/crates/db/src/multi/reclaim.rs:let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.clock)(), reason: super::ObligationReason::Revoke }] };'
+  # The transport's local sample of a Store hold's remaining allowance, which the keepers' upper bound decided.
+  'rust/crates/db/src/multi/store_hold.rs:let wall = SystemTime::now();'
+)
+clock_raw=$(rg --no-heading --line-number -e 'options\.clock\)\(\)|\(self\.clock\)\(\)|SystemTime::now\(\)' "${clock_files[@]}")
+status=$?
+if ((status > 1)); then
+  echo "lint-vocabulary: rg failed with status $status for the node's clock" >&2
+  exit 2
+fi
+clock_hits=$(printf '%s' "$clock_raw" \
+  | sed -E 's/^([^:]+):[0-9]+:[[:space:]]*/\1:/' \
+  | rg -v -e '^[^:]+:///?' \
+  | grep -vxF -f <(printf '%s\n' "${clock_reads[@]}"))
+if [[ -n $clock_hits ]]; then
+  echo "the node's clock read where a deadline or hold is judged; use keeper-witnessed time:"
+  echo "$clock_hits"
   failed=1
 fi
 
