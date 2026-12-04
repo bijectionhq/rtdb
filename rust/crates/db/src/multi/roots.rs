@@ -629,10 +629,10 @@ impl super::MultiDatabase {
 
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
-        if let Some(seat) = self.stream.seat() {
-            return Ok(seat.log.query(&seat.segment).await.map_err(super::seat::log_anomaly)?.last_masking);
+        match self.stream.fresh_head().await.map_err(crate::db_log::db_log_error)? {
+            crate::db_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
+            crate::db_log::FreshHead::Fenced => Err(super::no_writer()),
         }
-        Ok(self.stream.head_lin().await.map_err(crate::db_log::db_log_error)?.last_masking)
     }
 }
 

@@ -1662,13 +1662,11 @@ impl MultiDatabase {
         let acknowledged = writer.acknowledged;
         self.require_authority(tenure)?;
         // A recovering writer reads the head under its own tenure: a fenced or ended log refuses it.
-        let head = self.stream.head_lin().await.map_err(super::db_log_error)?;
-        if !head.holds(tenure.epoch) {
+        let Some(head) = self.stream.fresh_head().await.map_err(super::db_log_error)?.held_at(tenure.epoch) else {
             self.tenure = None;
             self.withdraw_writer();
             return Err(no_writer());
-        }
-        let head = head.head;
+        };
         self.catch_up(head).await?;
         self.require_authority(tenure)?;
         let state = self.committed.as_ref().ok_or_else(no_writer)?;

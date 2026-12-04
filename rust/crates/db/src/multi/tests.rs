@@ -338,6 +338,25 @@ async fn a_successor_fences_the_previous_writer_out_of_the_log() {
 }
 
 #[tokio::test]
+async fn a_fenced_old_segment_never_answers_the_exact_head() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut first = cell.writer(DATABASE, 1).await;
+    first.transact(&put(1, 1, "before")).await.unwrap();
+    let fenced_at = first.stream.head().await.unwrap();
+    let mut second = cell.writer(DATABASE, 2).await;
+    let after = second.transact(&put(3, 3, "after")).await.unwrap();
+
+    assert!(matches!(first.stream.fresh_head().await.unwrap(), crate::db_log::FreshHead::Fenced));
+    assert!(first.stream.head().await.is_err());
+    assert!(first.last_masking().await.is_err());
+    let log = std::sync::Arc::clone(&first.stream.seat().unwrap().log);
+    let probe = ExactQuorumHeadProbe { fresh: super::fresh::FreshProbe::new(log, rtdb_stream_log::log::DbId(DATABASE)) };
+    let head = probe.head().await.unwrap();
+    assert!(head.head >= after.basis.position() && head.head > fenced_at.0, "the successor's head, never {fenced_at:?}");
+}
+
+#[tokio::test]
 async fn store_read_turn_selects_exact_and_as_of_bases_at_the_bounded_head() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

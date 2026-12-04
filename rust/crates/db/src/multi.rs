@@ -117,17 +117,12 @@ impl AppliedWatch {
 /// Passive handle that checks live log quorum head without holding `MultiDatabase`.
 #[derive(Clone)]
 pub struct ExactQuorumHeadProbe {
-    stream: Stream,
-    fresh: Option<FreshProbe>,
+    fresh: FreshProbe,
 }
 
 impl ExactQuorumHeadProbe {
     pub async fn head(&self) -> Result<QuorumHead> {
-        if let Some(fresh) = &self.fresh {
-            return fresh.quorum_head().await;
-        }
-        let head = self.stream.head_lin().await.map_err(db_log_error)?;
-        Ok(QuorumHead { head: head.head.0, last_masking: head.last_masking.0 })
+        self.fresh.quorum_head().await
     }
 }
 
@@ -169,15 +164,15 @@ pub struct ExactMirrorView {
 /// Only `MultiDatabase` writes it, and nobody waits on it.
 #[derive(Clone)]
 pub struct ExactQuorumMirror {
-    stream: Stream,
     fresh: Option<FreshProbe>,
     snapshot: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
 }
 
 impl ExactQuorumMirror {
-    /// The mirrored head, when it covers `basis`.
+    /// The mirrored head, when it covers `basis` and a fresh probe can confirm it.
     /// Its cuts read as the confirmed path's do only while the log holds no masking record past `committed_head`.
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
+        let fresh = self.fresh.clone()?;
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
         if basis.database_id() != state.database_id || basis > state.head.cut().basis {
@@ -187,7 +182,7 @@ impl ExactQuorumMirror {
             head: state.head.clone(),
             root: state.root,
             committed_head: state.committed_head,
-            probe: ExactQuorumHeadProbe { stream: self.stream.clone(), fresh: self.fresh.clone() },
+            probe: ExactQuorumHeadProbe { fresh },
         })
     }
 }
@@ -809,7 +804,6 @@ impl MultiDatabase {
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's tenure.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror {
-            stream: self.stream.clone(),
             fresh: self.fresh.clone(),
             snapshot: Arc::clone(&self.exact_mirror),
         }
@@ -1041,7 +1035,14 @@ impl MultiDatabase {
 
     async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
-        self.replay(None).await?;
+        match self.replay(None).await {
+            // A successor fenced the seat: this residence keeps the prefix it has and no longer writes.
+            Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
+                self.tenure = None;
+                self.withdraw_writer();
+            }
+            replayed => replayed?,
+        }
         self.refresh_ledgers().await?;
         if self.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.tenure.epoch) {
             self.tenure = None;

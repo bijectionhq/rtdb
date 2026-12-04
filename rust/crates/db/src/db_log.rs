@@ -48,21 +48,22 @@ pub(crate) struct Seat {
     pub(crate) witnessed: Arc<crate::WitnessedTime>,
 }
 
-/// The log's linearizable head as a seated residence reads it: its segment's `query`.
-#[derive(Clone, Debug)]
-pub(crate) struct StreamHead {
-    pub(crate) head: Lsn,
-    pub(crate) last_masking: Lsn,
-    pub(crate) ended: bool,
-    pub(crate) released: bool,
-    /// The writer epoch this residence holds the log under, if it holds it.
-    db_writer: Option<Epoch>,
+/// A fresh round's answer to a seated residence (SPEC §5).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FreshHead {
+    /// The round answered on the seat's own segment: `head` is its committed target.
+    Held { head: Lsn, last_masking: Lsn, epoch: Epoch },
+    /// The head names another segment, or is parked or ended: a successor fenced the seat's segment.
+    Fenced,
 }
 
-impl StreamHead {
-    /// This residence writes the unfenced segment of a live log at `epoch`.
-    pub(crate) fn holds(&self, epoch: Epoch) -> bool {
-        !self.ended && !self.released && self.db_writer == Some(epoch)
+impl FreshHead {
+    /// The head, while this residence writes the head's segment at `epoch`.
+    pub(crate) fn held_at(self, epoch: Epoch) -> Option<Lsn> {
+        match self {
+            Self::Held { head, epoch: held, .. } if held == epoch => Some(head),
+            Self::Held { .. } | Self::Fenced => None,
+        }
     }
 }
 
@@ -153,23 +154,36 @@ impl Stream {
         }
     }
 
-    /// The linearizable head.
+    /// The head by the one reader rule, or `Fenced` once a successor holds the log.
     pub(crate) async fn head(&self) -> DbLogResult<Lsn> {
-        self.head_lin().await.map(|head| head.head)
+        let seat = self.seated_on()?;
+        match self.fresh_head().await? {
+            FreshHead::Held { head, .. } => Ok(head),
+            FreshHead::Fenced => Err(log_error(rtdb_stream_log::log::LogError::Fenced, seat.epoch)),
+        }
     }
 
-    /// Seated, the head is the writer's segment's `query`: its committed end, and the writer's own while it is
-    /// unfenced.
-    pub(crate) async fn head_lin(&self) -> DbLogResult<StreamHead> {
+    /// The head by the one reader rule: a `Log::fresh` round sent after this call began, answered by an all-unfenced
+    /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
+    pub(crate) async fn fresh_head(&self) -> DbLogResult<FreshHead> {
+        use rtdb_stream_log::log::{DbId, Fresh, LogError};
         let seat = self.seated_on()?;
-        let query = seat.log.query(&seat.segment).await.map_err(|error| log_error(error, seat.epoch))?;
-        Ok(StreamHead {
-            head: query.commit,
-            last_masking: query.last_masking.min(query.commit),
-            ended: false,
-            released: query.fenced,
-            db_writer: (!query.fenced).then_some(seat.epoch),
-        })
+        match seat.log.fresh(DbId(self.database)).await {
+            Ok(Fresh::Hot { segment, query, .. }) if segment.id == seat.segment.id => {
+                if !query.committed() {
+                    return Err(DbLogError::Unavailable);
+                }
+                Ok(FreshHead::Held { head: query.target, last_masking: query.last_masking.min(query.target), epoch: seat.epoch })
+            }
+            Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(LogError::Fenced) => Ok(FreshHead::Fenced),
+            // No round answers while the head still names a fenced segment no successor has replaced yet. The seat's
+            // own fence is final, so it settles that this seat no longer writes, though it answers no head.
+            Err(LogError::Unavailable) => match seat.log.query(&seat.segment).await {
+                Ok(query) if query.fenced => Ok(FreshHead::Fenced),
+                Ok(_) | Err(_) => Err(DbLogError::Unavailable),
+            },
+            Err(error) => Err(log_error(error, seat.epoch)),
+        }
     }
 
     pub(crate) async fn read(&self, from: Lsn) -> DbLogResult<Page> {

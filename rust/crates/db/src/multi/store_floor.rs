@@ -85,13 +85,11 @@ impl MultiDatabase {
 
     pub(super) async fn require_store_writer_prefix(&mut self, tenure: Tenure, head: Lsn) -> Result<()> {
         // A successor can fence the writer without adding any log record.
-        let view = self.stream.head_lin().await.map_err(db_log_error)?;
-        if !view.holds(tenure.epoch) {
+        let Some(confirmed) = self.stream.fresh_head().await.map_err(db_log_error)?.held_at(tenure.epoch) else {
             self.tenure = None;
             self.withdraw_writer();
             return Err(no_writer());
-        }
-        let confirmed = view.head;
+        };
         if confirmed != head {
             tracing::debug!(database = %self.options.database, epoch = ?tenure.epoch, applied = ?head, ?confirmed,
                 "The quorum-confirmed log head differs from the writer's applied head");
