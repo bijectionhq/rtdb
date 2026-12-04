@@ -103,7 +103,7 @@ pub(crate) async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, is
 }
 
 /// Every custody group `issuer`'s revocation records name, with the newest record's position.
-async fn revoked_groups(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<(Option<u64>, BTreeSet<[u8; 16]>)> {
+pub(crate) async fn revoked_groups(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<(Option<u64>, BTreeSet<[u8; 16]>)> {
     let positions = revocations_listed(store, domain, issuer).await?;
     let mut groups = BTreeSet::new();
     for position in &positions {

@@ -212,6 +212,22 @@ pub(crate) async fn tree(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<
     Ok(members)
 }
 
+/// Every descendant of `database`, ended ones included, read through the manifests' links; bounded as [`tree`] is.
+pub(crate) async fn descendants(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Uuid>> {
+    let (mut seen, mut found) = (BTreeSet::new(), Vec::new());
+    let mut next: Vec<(Uuid, u32)> = lineage(store, database).await?.children.iter().map(|child| (*child, 1)).collect();
+    while let Some((member, depth)) = next.pop() {
+        if !seen.insert(member) { continue; }
+        let manifest = lineage(store, member).await?;
+        if manifest.children.len() > MAX_FORK_FANOUT || (depth >= MAX_FORK_DEPTH && !manifest.children.is_empty()) {
+            return Err(Anomaly::fault("rtdb/lineage-too-wide", "A database's lineage is wider or deeper than a walk reads"));
+        }
+        next.extend(manifest.children.iter().map(|child| (*child, depth + 1)));
+        found.push(member);
+    }
+    Ok(found)
+}
+
 /// The open edges of `parent`.
 #[cfg(test)]
 pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {

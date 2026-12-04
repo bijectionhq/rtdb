@@ -264,6 +264,8 @@ contract DomainCollection {
         -- A database records each custody revocation of its own history in its erase ledger, as a revocation record naming the groups, once the revocation commits.
         -- A fork descendant reads its ancestors' revocation records with their ledgers, whether made before or after the fork, and every read of it hides the rows of those groups as it hides its own revoked groups', so no opener meets them.
         -- A descendant whose fold still holds such a group live owes its revocation, which its next reclaim pass commits in its own fold: its files are then tainted and rewritten without the group's versions.
+        -- The descendant reports that revocation among its obligations, read from its ancestors' records, and a park hands it over as a due item.
+        -- The writer that records a revocation arms a `Revoke` due item on every descendant, so a parked or idle descendant is woken for its reclaim pass.
         -- A mirrored head masks under the revocation records its ledgers' read saw, and a newer record in any ancestor's ledger sends the read down the confirmed path, as a newer erase entry does.
 
 }

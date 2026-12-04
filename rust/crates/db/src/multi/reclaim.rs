@@ -3,6 +3,8 @@
 //!
 //! Every pass recomputes from the folded state, so a pass a crash cut short is finished by the next.
 
+use std::sync::Arc;
+
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::EraseBy;
 use rtdb_tx::transact::{Erasure, Op, Receipt, ScopedTransact, Transact, Window};
@@ -91,8 +93,13 @@ impl MultiDatabase {
     }
 
     /// Records each custody revocation of this database's own history in its revocation ledger, where its descendants
-    /// read it; one record per position, create-only, and only those not listed yet.
+    /// read it, then arms a `Revoke` due item on every descendant, whose reclaim pass revokes the group in its own fold
+    /// and so rewrites its files: a parked descendant is woken for it. One record per position, create-only.
+    /// Nothing is done once a pass has settled every revocation the fold holds, so each revocation arms its
+    /// descendants at least once, from the pass that settles it.
     async fn record_revocations(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<()> {
+        let settled = *self.custody_settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if meta.latest_custody_revocation() == settled { return Ok(()); }
         let own = meta.head().basis.database_id();
         let mut by_position = std::collections::BTreeMap::<u64, Vec<[u8; 16]>>::new();
         for (group, basis) in meta.custody_revocations().filter(|(_, basis)| basis.database_id() == own) {
@@ -102,12 +109,37 @@ impl MultiDatabase {
         let domain = &self.options.domain;
         let listed = crate::domain::erase_ledger::revocations_listed(self.store.as_ref(), domain, self.options.database).await?;
         by_position.retain(|position, _| !listed.contains(position));
-        if by_position.is_empty() { return Ok(()); }
-        let publication = self.publications().publication();
-        for (position, groups) in by_position {
-            crate::domain::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.options.database, position, groups).await?;
+        if !by_position.is_empty() {
+            let publication = self.publications().publication();
+            for (position, groups) in by_position {
+                crate::domain::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.options.database, position, groups).await?;
+            }
+            publication.keys.publish().await?;
         }
-        Ok(publication.keys.publish().await?)
+        let Some(sink) = self.options.obligation_sink.clone() else { return Ok(()) };
+        let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: (self.clock)(), reason: super::ObligationReason::Revoke }] };
+        for descendant in crate::domain::lineage::descendants(self.store.as_ref(), self.options.database).await? {
+            sink.arm(descendant, &set).await?;
+        }
+        Ok(())
+    }
+
+    /// Whether an ancestor's revocation records, read now, name a custody group the fold still holds live: what
+    /// [`Self::obligations`] reports for a database whose ledgers no refresh has read since the ancestor revoked.
+    /// A record that cannot be read is owed.
+    pub(super) async fn inherited_revocation_recorded(&self) -> bool {
+        let Some(committed) = self.committed.as_ref() else { return false };
+        let meta = Arc::clone(&committed.transactions.head().meta);
+        let ancestors = meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let read = async {
+            let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+            for db in chain.into_iter().filter(|db| *db != self.options.database) {
+                let (_, groups) = crate::domain::erase_ledger::revoked_groups(self.store.as_ref(), &self.options.domain, db).await?;
+                if groups.iter().any(|group| meta.custody_group_live(*group).unwrap_or(false)) { return Ok(true); }
+            }
+            Ok::<_, rtdb_types::Anomaly>(false)
+        };
+        read.await.unwrap_or(true)
     }
 
     async fn destroy_revoked_custody_keys(&mut self) -> Result<ReclaimedKeys> {
@@ -140,11 +172,11 @@ impl MultiDatabase {
             || !self.inherited_revocations_owed().is_empty()
     }
 
-    /// [`Self::revocation_owed`], asked of the key home where the memo has not settled it. A key the key home cannot
-    /// answer for is owed.
+    /// [`Self::revocation_owed`], asked of the key home where the memo has not settled it, and of the ancestors'
+    /// revocation records. A key the key home cannot answer for is owed.
     pub(super) async fn revocation_owed_checked(&self) -> bool {
+        if !self.inherited_revocations_owed().is_empty() || self.inherited_revocation_recorded().await { return true; }
         if !self.revocation_owed() { return false; }
-        if !self.inherited_revocations_owed().is_empty() { return true; }
         let meta = std::sync::Arc::clone(&self.state().transactions.head().meta);
         let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
         for (group, _) in meta.custody_revocations() {

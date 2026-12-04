@@ -3006,6 +3006,52 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
 }
 
 #[tokio::test]
+async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_childs_pass_drops_the_clear_column() {
+    use crate::ObligationReason;
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+
+    const CLEAR: &str = "x-parked-revoked-clear-51c8e0a3";
+    let group = [5; 16];
+    let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let due = Arc::new(DueItems::default());
+    parent.options.obligation_sink = Some(due.clone());
+    let mut protected = put(7, 7, CLEAR);
+    let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    child.transact(&protected).await.unwrap();
+    let parked = child.park().await.unwrap();
+    assert!(owed(&parked.obligations.obligations, ObligationReason::Revoke).is_none());
+
+    let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+    parent.transact(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    assert!(due.at(CHILD, ObligationReason::Revoke).is_some(), "the parent arms its parked child's revocation");
+
+    let mut child = cell.writer(CHILD, 2).await.with_row_custody().unwrap();
+    assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some(),
+        "the woken child reports the revocation it owes from its ancestor's records");
+    child.reclaim_keys().await.unwrap();
+    assert!(!child.head().meta.custody_group_live(group).unwrap());
+    assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
+    child.retained_root(None).await.unwrap();
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for request in cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap() {
+        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+            child.accept_job(&request, JobReply::Built(built)).await.unwrap();
+        }
+    }
+    let units = cell.units();
+    let catalog = Arc::clone(&child.state().transactions.head().catalog);
+    for file in catalog_files(&catalog).await {
+        let bytes = units.get(&file).await.unwrap();
+        assert!(!bytes.windows(CLEAR.len()).any(|window| window == CLEAR.as_bytes()), "{file:?} holds the revoked row's clear column");
+    }
+    assert_eq!(visible_docs(&child).await, 1);
+}
+
+#[tokio::test]
 async fn a_revoked_groups_plain_put_leaves_no_clear_column_in_the_files_once_rewritten() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
 

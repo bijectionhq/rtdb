@@ -20,7 +20,7 @@ mod dispatch;
 pub(crate) mod erase_ledger;
 pub(crate) mod erasure;
 mod jobs;
-mod lineage;
+pub(crate) mod lineage;
 mod lineage_secrets;
 mod unrooted;
 pub(crate) mod tags;
