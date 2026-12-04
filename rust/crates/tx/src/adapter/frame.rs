@@ -2,7 +2,8 @@ use rtdb_types::kernel::{Cut, Digest, DatabaseId, Pos};
 use rtdb_types::{Anomaly, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{BatchOutcome, Branch, Head, PreparedBatch, Recorded, Refusal, RetainedReceipt, Write};
+use super::{BatchOutcome, PreparedBatch};
+use rtdb_types::adapter::{Branch, Evidence, Head, Recorded, Refusal, RetainedReceipt, Write};
 use crate::system_time::{self, TimeReq};
 use crate::transact::encoding;
 
@@ -153,10 +154,10 @@ impl SubmitFrame {
     }
 
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
-    pub fn evidence(&self, frame_digest: Digest) -> super::Evidence {
+    pub fn evidence(&self, frame_digest: Digest) -> Evidence {
         match self.outcome() {
-            BatchOutcome::Writes { branch, .. } => super::Evidence::Applied { branch: *branch, batch_digest: frame_digest },
-            BatchOutcome::Refused(cause) => super::Evidence::Refused(*cause),
+            BatchOutcome::Writes { branch, .. } => Evidence::Applied { branch: *branch, batch_digest: frame_digest },
+            BatchOutcome::Refused(cause) => Evidence::Refused(*cause),
         }
     }
 

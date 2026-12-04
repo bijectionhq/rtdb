@@ -24,7 +24,6 @@ rtdb-columnar.workspace = true
 rtdb-native-api.workspace = true
 rtdb-keys.workspace = true
 rtdb-session.workspace = true
-rtdb-tx.workspace = true
 rtdb-types.workspace = true
 sha2.workspace = true
 tokio-util.workspace = true
@@ -35,6 +34,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-tx.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

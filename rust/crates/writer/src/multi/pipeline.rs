@@ -122,7 +122,7 @@ enum Command {
     AdapterSubmit {
         epoch: u64,
         principal: [u8; 32],
-        submit: Box<rtdb_tx::adapter::Submit>,
+        submit: Box<rtdb_types::adapter::Submit>,
         exact: bool,
         grant_expiry: Option<Timestamp>,
         reply: Reply<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)>,
@@ -258,7 +258,7 @@ impl WritePipeline {
     /// An applied submit ends its own batch and keeps its original seal before replying.
     /// With `exact`, the reply carries the kept seal.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, grant_expiry: Option<Timestamp>,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, exact: bool, grant_expiry: Option<Timestamp>,
     ) -> Result<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), exact, grant_expiry, reply }).await
     }
@@ -803,7 +803,7 @@ async fn run(
             }
             Command::AdapterSubmit { epoch, principal, submit, exact, grant_expiry, reply } => {
                 let result = Box::pin(async {
-                    let key = rtdb_tx::adapter::receipt_key(&principal, &submit.retry_key);
+                    let key = rtdb_types::adapter::receipt_key(&principal, &submit.retry_key);
                     let mut database = database.lock().await;
                     let receipt = match grant_expiry {
                         Some(expiry) => database.writes().transact_at_epoch(&Transact::adapter(principal, *submit), epoch, expiry).await?,
@@ -813,7 +813,7 @@ async fn run(
                     Ok((receipt, seal.filter(|_| exact)))
                 }).await;
                 let appended = result.as_ref().is_ok_and(|(receipt, _)| {
-                    !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter::Evidence::Applied { .. }))
+                    !receipt.replayed && matches!(receipt.adapter, Some(rtdb_types::adapter::Evidence::Applied { .. }))
                 });
                 let _ = reply.send(result);
                 if appended && upload.is_none() {

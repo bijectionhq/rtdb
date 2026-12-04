@@ -107,7 +107,7 @@ impl Transact {
     }
 
     /// The principal and submission of a single adapter operation.
-    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &crate::adapter::Submit)> {
+    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_types::adapter::Submit)> {
         match self.ops.as_slice() {
             [Op::Adapter { principal, submit }] => Some((principal, submit)),
             _ => None,
@@ -115,9 +115,9 @@ impl Transact {
     }
 
     /// The transaction an adapter submission by `principal` resolves as: its one operation, under its principal-scoped receipt key.
-    pub fn adapter(principal: [u8; 32], submit: crate::adapter::Submit) -> Self {
+    pub fn adapter(principal: [u8; 32], submit: rtdb_types::adapter::Submit) -> Self {
         Self {
-            key: crate::adapter::receipt_key(&principal, &submit.retry_key),
+            key: rtdb_types::adapter::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
@@ -448,7 +448,7 @@ pub enum Op {
     EraseIids { table: TableRef, iids: Vec<rtdb_types::Iid> },
     /// An `rtdb.adapter.v1` submission by the authenticated `principal`: the request's only operation, resolved by
     /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
-    Adapter { principal: [u8; 32], submit: crate::adapter::Submit },
+    Adapter { principal: [u8; 32], submit: rtdb_types::adapter::Submit },
     /// The writer's binding of the database's external source ([`Transact::bind_source`]).
     #[serde(deserialize_with = "reject_native_operation")]
     BindSource { binding: SourceBinding, cursor: Option<SourceCursor> },
@@ -632,7 +632,7 @@ pub struct Receipt {
     pub store_reading: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adapter: Option<crate::adapter::Evidence>,
+    pub adapter: Option<rtdb_types::adapter::Evidence>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

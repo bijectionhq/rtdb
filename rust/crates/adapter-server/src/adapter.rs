@@ -243,7 +243,7 @@ fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Adap
 
 fn read_rows(rows: &[AdapterRow], keys_only: bool) -> Result<Rows, arrow_schema::ArrowError> {
     use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
-    use rtdb_tx::adapter::Value;
+    use rtdb_types::adapter::Value;
 
     let keys = BinaryArray::from_iter_values(rows.iter().map(|(key, _, _)| key.as_slice()));
     let values = BinaryArray::from_iter(rows.iter().map(|(_, value, _)| match value {
@@ -529,7 +529,7 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
-        let principal = rtdb_tx::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
+        let principal = rtdb_types::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
         let kind = request.seal_evidence();
         let (receipt, exact) = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
             .adapter_submit(writer.epoch.0, principal, submit, kind == proto::SealKind::Exact,
@@ -1327,7 +1327,7 @@ fn retain_frame(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_tx::adapter::Value;
+    use rtdb_types::adapter::Value;
 
     use super::*;
 

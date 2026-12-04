@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_tx::adapter as tx;
+use rtdb_types::adapter as tx;
 use rtdb_types::{TableRef, Timestamp, kernel::Digest};
 use tonic::Status;
 
@@ -17,14 +17,16 @@ impl From<Status> for DataSubmitError {
     }
 }
 
-pub enum SubmitDecision {
+#[cfg(test)]
+enum SubmitDecision {
     Reply(SubmitResult),
-    Append(tx::PreparedBatch),
+    Append(rtdb_tx::adapter::PreparedBatch),
 }
 
 /// Resolve a lowered request against the predecessor confirmed by the writer.
 /// A predecessor in another log than the binding's has superseded it and refuses `Fenced`.
-pub fn resolve_submit(
+#[cfg(test)]
+fn resolve_submit(
     writer: &WriterBinding,
     predecessor: &impl tx::Predecessor,
     principal: Digest,
@@ -40,13 +42,13 @@ pub fn resolve_submit(
         }));
     }
     let database = writer.database;
-    match tx::resolve(predecessor, principal, request, observed, lead_micros)
+    match rtdb_tx::adapter::resolve(predecessor, principal, request, observed, lead_micros)
         .map_err(|refusal| submit_refusal(database, refusal))?
     {
-        tx::Resolution::Replay(recorded) => {
+        rtdb_tx::adapter::Resolution::Replay(recorded) => {
             Ok(SubmitDecision::Reply(complete_submit(database, recorded)))
         }
-        tx::Resolution::Validated {
+        rtdb_tx::adapter::Resolution::Validated {
             head,
             branch,
             requested,
@@ -57,7 +59,7 @@ pub fn resolve_submit(
                 requested_micros: Some(requested.0),
             },
         ))),
-        tx::Resolution::Append(batch) => Ok(SubmitDecision::Append(batch)),
+        rtdb_tx::adapter::Resolution::Append(batch) => Ok(SubmitDecision::Append(batch)),
     }
 }
 
@@ -85,7 +87,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
 pub fn receipt_submit(
     database: DatabaseId,
-    receipt: &rtdb_tx::transact::Receipt,
+    receipt: &rtdb_session::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
     use rtdb_types::kernel::{Cut, Pos};
 

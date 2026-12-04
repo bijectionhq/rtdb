@@ -1057,17 +1057,18 @@ impl AdapterReader for MultiServing {
 
 #[async_trait]
 impl Adapter for MultiServing {
-    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterWriter> {
+    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterWriter> {
         self.serve(async { self.database.lock().await.writes().adapter_writer().await }).await
     }
 
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, exact: bool,
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
+    ) -> Result<(crate::AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit, exact, grant_expiry))
-                .await.ok_or_else(interrupted)?
+            let (receipt, seal) = cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit, exact, grant_expiry))
+                .await.ok_or_else(interrupted)??;
+            Ok((receipt.into(), seal))
         }).await
     }
 
@@ -3162,7 +3163,7 @@ mod tests {
     /// cuts, and nothing compacts: the cell runs no compaction job.
     async fn byte_table(writes: &[(&[u8], Option<&[u8]>)]) -> (TestCell, MultiServing) {
         use bytes::Bytes;
-        use rtdb_tx::adapter;
+        use rtdb_types::adapter;
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3333,7 +3334,7 @@ mod tests {
     async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
         use bytes::Bytes;
         use crate::AdapterReadEvidence::Exact;
-        use rtdb_tx::adapter::{self, Evidence, Key, Op, Value as AdapterValue};
+        use rtdb_types::adapter::{self, Evidence, Key, Op, Value as AdapterValue};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3411,7 +3412,7 @@ mod tests {
     #[tokio::test]
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
         use bytes::Bytes;
-        use rtdb_tx::adapter;
+        use rtdb_types::adapter;
         use crate::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));
@@ -3495,7 +3496,7 @@ mod tests {
     #[tokio::test]
     async fn adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key() {
         use bytes::Bytes;
-        use rtdb_tx::adapter;
+        use rtdb_types::adapter;
         use crate::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));

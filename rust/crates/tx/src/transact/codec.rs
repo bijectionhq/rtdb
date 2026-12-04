@@ -59,7 +59,7 @@ impl TransactionRecord {
                 let Self::Tx(tx) = &mut record else {
                     return Err(invalid_record());
                 };
-                let evidence = crate::adapter::SubmitFrame::decode(&frame)?.evidence(crate::adapter::batch_digest(&frame));
+                let evidence = crate::adapter::SubmitFrame::decode(&frame)?.evidence(rtdb_types::adapter::batch_digest(&frame));
                 tx.receipt.adapter = Some(evidence);
                 tx.adapter_frame = Some(frame);
                 record

@@ -177,7 +177,7 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
             batch_digest: digest,
         }),
     };
-    let Ok(SubmitResult::Applied(applied)) = receipt_submit(DATABASE, &receipt) else {
+    let Ok(SubmitResult::Applied(applied)) = receipt_submit(DATABASE, &receipt.clone().into()) else {
         panic!("expected the applied receipt");
     };
     assert_eq!(
@@ -193,7 +193,7 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
 
     let other = DatabaseId([6; 16]);
     assert!(matches!(
-        receipt_submit(other, &receipt),
+        receipt_submit(other, &receipt.clone().into()),
         Err(proto::refusal::Reason::Unavailable(_))
     ));
 
@@ -205,7 +205,7 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
         requested: Timestamp(301),
     });
     assert!(matches!(
-        receipt_submit(DATABASE, &receipt),
+        receipt_submit(DATABASE, &receipt.clone().into()),
         Err(proto::refusal::Reason::Unavailable(_))
     ));
     confirmed.cut.database_id = tx::log_database_id(DATABASE.0);
@@ -214,7 +214,7 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
         branch: tx::Branch::Primary,
         requested: Timestamp(301),
     });
-    let Ok(SubmitResult::Validated(validated)) = receipt_submit(DATABASE, &receipt) else {
+    let Ok(SubmitResult::Validated(validated)) = receipt_submit(DATABASE, &receipt.clone().into()) else {
         panic!("expected the validated receipt");
     };
     assert_eq!(validated.cut, applied.cut);

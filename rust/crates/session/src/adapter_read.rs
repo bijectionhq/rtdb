@@ -15,7 +15,7 @@ use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::Cut;
 use rtdb_fold::persisted::KeySeek;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_tx::adapter::Value as AdapterValue;
+use rtdb_types::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};
 

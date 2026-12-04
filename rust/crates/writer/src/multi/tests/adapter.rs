@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, Reads, Sealed};
 use rtdb_fold::placed_roots::recovery::Won;
-use rtdb_tx::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_types::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_types::ADAPTER_FENCED;
 
@@ -478,7 +478,7 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
     let (mut writer, epoch) = writer_with_history(&cell).await;
     for retry in 1..=3 {
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
-        let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+        let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
         let receipt = submit(&mut writer, epoch, write).await;
         let seal = seals_exactly(writer.write_view().adapter_seal(&receipt, &key, true).await.unwrap(), receipt.basis.position());
         assert_eq!(seal.last.0, receipt.basis.position(), "the original seal of the batch it ends");
@@ -523,7 +523,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let applied = submit(&mut writer, epoch, write.clone()).await;
     let first = writer.write_view().adapter_seal(&applied, &key, true).await.unwrap().expect("a fresh submit is sealed");
 
@@ -545,7 +545,7 @@ async fn a_resend_whose_first_attempt_kept_no_seal_takes_the_batchs_seal_from_th
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let applied = submit(&mut writer, epoch, write.clone()).await;
 
     drop(writer);
@@ -565,7 +565,7 @@ async fn a_kept_seal_is_swept_once_its_receipt_has_expired() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let key = rtdb_types::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let applied = submit(&mut writer, epoch, write).await;
     writer.write_view().adapter_seal(&applied, &key, true).await.unwrap().expect("a fresh submit is sealed");
     let kept = || rtdb_keys::storage::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, applied.system_time, &key);

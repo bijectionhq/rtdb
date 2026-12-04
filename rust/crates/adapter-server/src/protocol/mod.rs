@@ -41,7 +41,7 @@ pub use flight::{
     changes_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
 };
 pub use native::{
-    DataSubmitError, SubmitDecision, complete_submit, lower_data_submit, receipt_submit, resolve_submit,
+    DataSubmitError, complete_submit, lower_data_submit, receipt_submit,
 };
 pub use retention::{FeedHoldRequest, admit_read_floor};
 #[cfg(test)]

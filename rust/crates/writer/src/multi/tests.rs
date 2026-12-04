@@ -4434,7 +4434,7 @@ fn erasable(key: u8) -> Transact {
 /// Writes `key` into `table()` as an adapter submission under retry key `retry`: an adapter key is a Binary id, which
 /// no native `Op::Put` names.
 async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u8]) {
-    use rtdb_tx::adapter;
+    use rtdb_types::adapter;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let submit = adapter::Submit {
         database_id: adapter::log_database_id(writer.database_id()).0,

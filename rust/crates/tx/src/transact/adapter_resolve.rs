@@ -14,10 +14,8 @@ use super::db_writer::{Cut, Effect, Version, point, visible};
 use rtdb_fold::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
-use crate::adapter::{
-    self, BatchOutcome, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, Resolution,
-    RetainedReceipt, SubmitFrame, Touch,
-};
+use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, resolve};
+use rtdb_types::adapter::{self, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch};
 
 /// The cell an adapter row holds its bytes in.
 pub const VALUE_CELL: &str = "v";
@@ -270,7 +268,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     }
     if view.pending { return Err(pending_error()); }
     let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
-    let resolution = match adapter::resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS) {
+    let resolution = match resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS) {
         Ok(resolution) => resolution,
         Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),
     };
@@ -439,7 +437,7 @@ mod tests {
     /// The record `resolve_adapter` writes for `submit()` at genesis, with its row effect given rather than staged.
     fn record() -> ResolvedTransact {
         let request = Transact::adapter(PRINCIPAL, submit());
-        let Ok(Resolution::Append(batch)) = adapter::resolve(&Genesis, PRINCIPAL, &submit(), Timestamp(120), 0) else {
+        let Ok(Resolution::Append(batch)) = resolve(&Genesis, PRINCIPAL, &submit(), Timestamp(120), 0) else {
             panic!("a fresh put appends");
         };
         let frame = batch.encode_frame().unwrap();
