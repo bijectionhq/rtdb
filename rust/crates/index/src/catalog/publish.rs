@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use imbl::OrdMap;
-use rtdb_format::{PublishRecord, envelope::chained::DropTableBatch, log::proto::publication};
+use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
@@ -140,7 +140,6 @@ pub enum CatalogEvent {
     DropSketches(Vec<rtdb_format::db_log::DroppedSketches>),
     Floor(Pos),
     TableFloor { table: TableRef, through: Pos },
-    RetireTables(DropTableBatch),
 }
 
 impl CatalogEvent {
@@ -152,7 +151,6 @@ impl CatalogEvent {
             Self::BatchTouch { tables, .. } => tables.iter().collect(),
             Self::Erase(taint) => vec![taint.table()],
             Self::TableFloor { table, .. } => vec![table],
-            Self::RetireTables(batch) => batch.tables().iter().collect(),
             Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) | Self::Revoke(_) => Vec::new(),
         }
     }

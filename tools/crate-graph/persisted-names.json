@@ -1,5 +1,5 @@
 {
- "format_version": 95,
+ "format_version": 96,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -2624,12 +2624,8 @@
    "xtdb.log.proto.CheckpointPublish.root=2",
    "xtdb.log.proto.CheckpointPublish.t_through=7",
    "xtdb.log.proto.CheckpointPublish.through=1",
-   "xtdb.log.proto.DropTableBatch.as_of_micros=2",
-   "xtdb.log.proto.DropTableBatch.tables=1",
    "xtdb.log.proto.DroppedSketches.oid=1",
    "xtdb.log.proto.DroppedSketches.through_micros=2",
-   "xtdb.log.proto.DroppedTable.schema=1",
-   "xtdb.log.proto.DroppedTable.table=2",
    "xtdb.log.proto.ExternalIntakeBatch.ordered_time=2",
    "xtdb.log.proto.ExternalIntakeBatch.ordinal=3",
    "xtdb.log.proto.ExternalIntakeBatch.outcome=4",
@@ -2774,7 +2770,6 @@
    "xtdb.log.proto.SearchRunChange.run=1",
    "xtdb.log.proto.SearchRunChange.term_directory=10",
    "xtdb.log.proto.SequencedKernelRecord.claim_nonce=5",
-   "xtdb.log.proto.SequencedKernelRecord.drop_tables=10",
    "xtdb.log.proto.SequencedKernelRecord.external_intake=7",
    "xtdb.log.proto.SequencedKernelRecord.format_floor=9",
    "xtdb.log.proto.SequencedKernelRecord.publication=6",
@@ -3169,9 +3164,7 @@
    "xtdb.log.proto.ArtefactRecord",
    "xtdb.log.proto.BoundedRetry",
    "xtdb.log.proto.CheckpointPublish",
-   "xtdb.log.proto.DropTableBatch",
    "xtdb.log.proto.DroppedSketches",
-   "xtdb.log.proto.DroppedTable",
    "xtdb.log.proto.ExternalIntakeBatch",
    "xtdb.log.proto.ExternalResumeCheckpoint",
    "xtdb.log.proto.ExternalResumeEntry",

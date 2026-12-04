@@ -519,10 +519,6 @@ impl BoundedCatalog {
                     ..scalars
                 });
             }
-            CatalogEvent::RetireTables(batch) => {
-                let retirement = TableRetirement { at, as_of: batch.as_of() };
-                for table in batch.tables() { next.retire_table(table, retirement)?; }
-            }
         }
         Ok(next)
     }
@@ -537,22 +533,6 @@ impl BoundedCatalog {
                 Ok(table) => table,
                 Err(refusal) => return Ok(Err(refusal)),
             },
-            CatalogEvent::RetireTables(batch) => {
-                let retirement = TableRetirement { at, as_of: batch.as_of() };
-                let mut next = self.clone();
-                if let Err(refusal) = next.require_registered(event.named_tables()) { return Ok(Err(refusal)); }
-                for table in batch.tables() {
-                    if next.retirement(table).is_some() { continue; }
-                    if let Some(body) = self.load_resident(table).await? {
-                        next.tables.get_mut(table).expect("loaded table").body = Some(body);
-                    }
-                    if let Err(refusal) = next.retire_table(table, retirement) {
-                        return Ok(Err(refusal));
-                    }
-                }
-                next.root.at = at;
-                return Ok(Ok(next));
-            }
             CatalogEvent::Removed(names) => return self.remove_loaded(at, names).await,
             _ => return Ok(self.step(at, event)),
         };
@@ -639,6 +619,7 @@ impl BoundedCatalog {
         Ok(false)
     }
 
+    #[cfg(test)]
     fn retire_table(&mut self, table: &TableRef, retirement: TableRetirement) -> std::result::Result<(), CatalogRefusal> {
         if self.retirement(table).is_none() {
             let cat = self.tables.table_cat(table, &self.cache)?.retire(retirement);
@@ -877,7 +858,7 @@ mod tests {
     use std::collections::HashMap;
 
     use parking_lot::Mutex;
-    use rtdb_format::{CustodyGroup, CustodyIndex, envelope::chained::DropTableBatch, page_layout::ObjectForm};
+    use rtdb_format::{CustodyGroup, CustodyIndex, page_layout::ObjectForm};
     use rtdb_storage::MemoryStore;
     use rtdb_types::{MemoryBudget, kernel::Publication};
 
@@ -954,7 +935,6 @@ mod tests {
             12 => return CatalogEvent::TableFloor { table: table(), through: Pos(3) },
             13 => (11, vec![], vec![first + 4], Some((1, 3)), None, None),
             14 | 15 => (13, vec![merged], vec![], None, None, Some(3 + seed % 2)),
-            16 | 18 => return CatalogEvent::RetireTables(DropTableBatch::new(vec![table()], Timestamp(at as i64)).unwrap()),
             _ => panic!("Invalid catalog fixture position {at}"),
         };
         let publication = Publication {
@@ -984,7 +964,17 @@ mod tests {
                 catalog = empty.clone();
                 current_seed = Some(seed);
             }
-            let decision = catalog.step(Pos(position), &catalog_fixture_event(seed, position));
+            let decision = if matches!(position, 16 | 18) {
+                let mut next = catalog.clone();
+                let at = Pos(position);
+                next.retire_table(&table(), TableRetirement { at, as_of: Timestamp(position as i64) })
+                    .map(|()| {
+                        next.root.at = at;
+                        next
+                    })
+            } else {
+                catalog.step(Pos(position), &catalog_fixture_event(seed, position))
+            };
             assert_eq!(decision.is_ok(), outcome == "applied", "seed {seed}, position {position}");
             if let Ok(next) = decision { catalog = next; }
             let view = catalog.tables.table_cat(&table(), &catalog.cache).unwrap();
@@ -1044,32 +1034,6 @@ mod tests {
             assert_eq!(erased.resident_tries(&table()).unwrap().tainted().collect::<Vec<_>>(), [true]);
             assert_eq!(erased.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [true]);
         }
-    }
-
-    #[tokio::test]
-    async fn retire_batch_with_a_missing_later_table_page_leaves_the_first_table_live() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
-        let later = TableRef::new("public", "later");
-        let publication = Publication {
-            table_oid: oid(&later), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
-            outputs: vec![output(200)], drop_markers_below: None, absorbs_erase: None, horizon: None,
-        };
-        let record = rtdb_format::PublishRecord::new(&publication, vec![l0(200)]).unwrap();
-        let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap()
-            .step(Pos(3), &CatalogEvent::Publish(record)).unwrap();
-        let root = written(&catalog, &empty, &store).await;
-        let cold = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0))).await.unwrap();
-        let missing_page = cold.tables.get(&later).unwrap().page;
-        store.delete(&page_key(&missing_page.name).unwrap()).await.unwrap();
-
-        let event = CatalogEvent::RetireTables(DropTableBatch::new(vec![table(), later.clone()], Timestamp(0)).unwrap());
-        let error = cold.step_loaded(Pos(4), &event).await.unwrap_err();
-        assert!(error.is(rtdb_types::AnomalyKind::MissingObject));
-        assert_eq!(cold.top_digest().unwrap(), root.digest);
-        assert!(cold.retirement(&table()).is_none());
-        assert!(cold.retirement(&later).is_none());
-        assert_eq!(cold.tries(&table()).await.unwrap().files(), &[rtdb_format::file_meta(&l0(100)).unwrap()]);
     }
 
     #[test]
@@ -1250,10 +1214,11 @@ mod tests {
             absorbs_erase: None, horizon: None,
         };
         let live = CatalogEvent::Publish(rtdb_format::PublishRecord::new(&live, vec![l0(200)]).unwrap());
-        let catalog = empty
+        let mut catalog = empty
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
-            .step(Pos(3), &live).unwrap()
-            .step(Pos(4), &CatalogEvent::RetireTables(DropTableBatch::new(vec![table()], Timestamp(0)).unwrap())).unwrap();
+            .step(Pos(3), &live).unwrap();
+        catalog.retire_table(&table(), TableRetirement { at: Pos(4), as_of: Timestamp(0) }).unwrap();
+        catalog.root.at = Pos(4);
         let root = written(&catalog, &empty, &store).await;
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0))).await.unwrap();
         assert!(!installed.is_resident(&table()));

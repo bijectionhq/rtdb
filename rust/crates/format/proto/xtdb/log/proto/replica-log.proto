@@ -120,6 +120,8 @@ message SequencedKernelRecord {
     // 4 was control, the database attach and detach batch, retired with database attachment.
     reserved 4;
     reserved control;
+    reserved 10;
+    reserved drop_tables;
     oneof record {
         CheckpointPublish root_publish = 3;
         bytes claim_nonce = 5;
@@ -127,7 +129,6 @@ message SequencedKernelRecord {
         ExternalIntakeBatch external_intake = 7;
         Removed removed = 8;
         FormatFloor format_floor = 9;
-        DropTableBatch drop_tables = 10;
         SketchesDropped sketches_dropped = 11;
     }
 }
@@ -139,16 +140,6 @@ message SketchesDropped {
 message DroppedSketches {
     uint32 oid = 1;
     sfixed64 through_micros = 2;
-}
-
-message DropTableBatch {
-    repeated DroppedTable tables = 1;
-    sfixed64 as_of_micros = 2;
-}
-
-message DroppedTable {
-    string schema = 1;
-    string table = 2;
 }
 
 message FormatFloor {

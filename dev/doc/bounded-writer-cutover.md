@@ -564,6 +564,7 @@ The register of formats:
 | 93 | Retires the classic Local and memory log backends, their sealed record slots, and the checkpoint replica reference records used for prefix retirement. Placed databases use Logkeeper segments. Format 92 is below the readable floor. |
 | 94 | Retires the classic object key vault and its enrollment and sealing paths. The format registry drops their error names. Format 93 is below the readable floor. |
 | 95 | a database's hard suspension is recorded on its suspension register `suspension/<cell>/<db>` (`rtdb_directory::registers::suspension::SuspensionRecord`, register format 1), which every wake, failover, handoff seal and teardown reseal reads before it seals the database `Hot`, so a writer opened while it is suspended commits nothing but an erase; a format 94 node neither reads nor writes the register, so it would seal a suspended database `Hot` with a writer that commits, and the pool's format gate keeps it from holding one, and a register value of another format is refused (`a_suspension_record_round_trips_and_another_register_format_is_refused`); refused. |
+| 96 | Retires the chained table-drop record and reserves its field number 10 and name `drop_tables`. The catalog no longer folds that event, and a frame carrying only the retired body is refused. Format 95 is below the readable floor. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

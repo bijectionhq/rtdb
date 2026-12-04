@@ -8,8 +8,6 @@ use rtdb_types::{
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
 
-pub use super::control::DropTableBatch;
-
 const PREFIX: [u8; 3] = [RTDB_EXTENSION_LOG_HEADER, 0, 1];
 const KERNEL_TAG: u8 = 0;
 const DIGEST_LENGTH: usize = 32;
@@ -74,7 +72,6 @@ pub fn decode_header(frame: &[u8]) -> Result<(Header, &[u8])> {
 pub enum ChainedBody {
     Replica(ReplicaBody),
     RootPublish(RootPublish),
-    DropTables(DropTableBatch),
     Claim([u8; 16]),
     Publication(crate::PublishRecord),
     Removed(Removed),
@@ -150,10 +147,6 @@ impl ChainedReplicaFrame {
                 require_writer_sequence(Some(sequence))?;
                 Record::RootPublish(root_publish.try_into()?)
             }
-            ChainedBody::DropTables(tables) => {
-                require_writer_sequence(Some(sequence))?;
-                Record::DropTables(tables.into())
-            }
             ChainedBody::Claim(nonce) => {
                 require_claim_sequence(term, Some(sequence))?;
                 Record::ClaimNonce(nonce.to_vec())
@@ -216,10 +209,6 @@ impl ChainedReplicaFrame {
                     Some(Record::RootPublish(root_publish)) => (
                         require_writer_sequence(sequence)?,
                         ChainedBody::RootPublish(root_publish.try_into()?),
-                    ),
-                    Some(Record::DropTables(tables)) => (
-                        require_writer_sequence(sequence)?,
-                        ChainedBody::DropTables(tables.try_into()?),
                     ),
                     Some(Record::ClaimNonce(nonce)) => (
                         require_claim_sequence(term, sequence)?,
@@ -365,6 +354,35 @@ mod tests {
 
     use super::*;
     use crate::envelope::ReplicaEnvelope;
+
+    #[test]
+    fn a_chained_frame_carrying_the_retired_database_control_record_is_refused() {
+        use prost::Message;
+
+        let mut encoded = Vec::new();
+        encode_header(Header { prev: [3; 32], replay_from: None }, &mut encoded).unwrap();
+        encoded.push(0);
+        proto::SequencedKernelRecord { term_id: Some(2), term_seq: Some(1), record: None }.encode(&mut encoded).unwrap();
+        // Field 4, length-delimited: the retired `control` record that carried ATTACH and DETACH DATABASE.
+        encoded.extend([0x22, 0]);
+        let refused = ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap_err();
+        assert!(refused.message.as_deref().is_some_and(|message| message.contains("missing its body")), "{refused:?}");
+    }
+
+    #[test]
+    fn a_chained_frame_carrying_the_retired_table_drop_record_is_refused() {
+        let mut encoded = Vec::new();
+        encode_header(Header { prev: [3; 32], replay_from: None }, &mut encoded).unwrap();
+        encoded.push(KERNEL_TAG);
+        proto::SequencedKernelRecord { term_id: Some(2), term_seq: Some(1), record: None }
+            .encode(&mut encoded).unwrap();
+        encoded.extend([0x52, 0x16, 0x0a, 0x0b, 0x0a, 0x06]);
+        encoded.extend(b"public");
+        encoded.extend([0x12, 0x01, b'x', 0x11]);
+        encoded.extend(0_i64.to_le_bytes());
+        let refused = ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap_err();
+        assert!(refused.message.as_deref().is_some_and(|message| message.contains("missing its body")), "{refused:?}");
+    }
 
     #[test]
     fn envelope_chained_publication_requires_a_writer_sequence() {

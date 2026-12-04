@@ -200,7 +200,6 @@ impl HeadState {
         match event {
             CatalogEvent::Publish(record) =>
                 self.snapshot.table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
-            CatalogEvent::RetireTables(batch) => batch.tables().iter().filter(|table| self.catalog.retirement(table).is_none()).cloned().collect(),
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
             CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
             | CatalogEvent::Advance | CatalogEvent::DropSketches(_) | CatalogEvent::Revoke(_) => Vec::new(),
@@ -281,10 +280,6 @@ impl HeadState {
                 // A reader that follows successors drops the table from the view; its next read loads it through
                 // `make_resident`, which follows them.
                 None => Arc::new(before.retaining(|resident| resident != table)),
-            }
-            (CatalogEvent::RetireTables(batch), _) => {
-                let retirements = batch.tables().iter().filter_map(|table| Some((table, catalog.retirement(table)?.as_of)));
-                Arc::new(before.with_cataloged_retirements(retirements))
             }
             _ => Arc::clone(before),
         };
@@ -372,7 +367,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_columnar::MemoryBudget;
-    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, envelope::chained::DropTableBatch, keys::TrieKey, log::proto::publication};
+    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
     use rtdb_storage::MemoryStore;
     use rtdb_types::{
         EntityId, Interval, LogicalType, ScalarType, StructFields, Value,
@@ -537,47 +532,6 @@ mod tests {
         assert_eq!(both.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap(), before);
         assert_eq!(both.catalog.at(), Pos(4));
         assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
-    }
-
-    #[tokio::test]
-    async fn ordered_catalog_retires_cold_tables_together_and_reopens_their_first_retirement() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let (_, both) = flushed_head(&store);
-        let prior = both.image().unwrap();
-        let prior = prior.with_sealed_sketches(&store).await.unwrap();
-        let delta = prior.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
-        for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
-        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
-            LiveIndex::new(None, TrieConfig::default()), LineageKeys::for_tests()).await.unwrap();
-        let tables = [docs(), other()];
-        let as_of = Timestamp(18);
-        assert!(tables.iter().all(|table| !head.catalog.is_resident(table)));
-        let event = CatalogEvent::RetireTables(DropTableBatch::new(tables.to_vec(), as_of).unwrap());
-        let CatalogApplyOutcome::Applied(next) = head.apply_catalog_event(Pos(5), &event).await.unwrap() else {
-            panic!("the batch must retire both tables");
-        };
-        assert_eq!(next.catalog.at(), Pos(5));
-        for table in &tables {
-            assert!(next.catalog.resident_tries(table).unwrap().files().is_empty());
-            assert_eq!(head.catalog.tries(table).await.unwrap().files().len(), 1);
-            assert_eq!(next.snapshot.trie_catalog().retired_as_of(table), Some(as_of));
-        }
-
-        let repeat = CatalogEvent::RetireTables(DropTableBatch::new(tables.to_vec(), Timestamp(19)).unwrap());
-        let CatalogApplyOutcome::Applied(next) = next.apply_catalog_event(Pos(6), &repeat).await.unwrap() else {
-            panic!("the repeated retirement must advance the cursor");
-        };
-        let delta = next.image().unwrap().with_sealed_sketches(&store).await.unwrap().write_delta(&prior, Pos(6)).unwrap();
-        for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
-        let reopened = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
-            LiveIndex::new(None, TrieConfig::default()), LineageKeys::for_tests()).await.unwrap();
-        let reopened = reopened.make_resident(&[TableRef::new("public", "unrelated")]).await.unwrap();
-        for table in &tables {
-            assert!(!reopened.catalog.is_resident(table));
-            let retirement = reopened.catalog.retirement(table).unwrap();
-            assert_eq!((retirement.at, retirement.as_of), (Pos(5), as_of));
-            assert_eq!(reopened.snapshot.trie_catalog().retired_as_of(table), Some(as_of));
-        }
     }
 
     #[tokio::test]
