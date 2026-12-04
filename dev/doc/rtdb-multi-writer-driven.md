@@ -39,6 +39,9 @@ The adapter reply identifies the departing writer, its recorded applied cut and 
 The target compares the old writer and exact predecessor version before claiming the successor.
 If another transition has moved the head, the target follows the current head.
 Parking seals an authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/db/src/multi/adapter_submit.rs) · [Park](../../rust/crates/db/src/multi/park.rs)
+Once the Cold head is confirmed, the parker asks Logkeeper to drop the fenced segment under that checkpoint.
+Logkeeper deletes the segment key before requesting keeper byte deletion, and wake continues from the checkpoint's end and chain.
+An uncertain seal leaves the segment for a later writer or collector. [Parker drop and wake controls](https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255)
 Closing a hot database for disposal first parks it and then seals its terminal head with the checked root. [Terminal head transition](https://github.com/bijectionhq/rtdb/commit/6d165ea926c42ebb28812e6152ef361c9cb0c455)
 
 **Activation and lineage.** A created database starts at a `Cold` head.

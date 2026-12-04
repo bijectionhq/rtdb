@@ -248,6 +248,8 @@ The earlier pool-cache fixture verifies missing-root refusal and adoption and wa
 The release case needs to open the pinned root after the parent advances and a new process starts with an empty cache. link:../../rust/crates/db/src/multi/parent_roots.rs[Parent-root fetcher]
 The live adapter must bind the proof's ciphertext to its authenticated opening at the same admitted cut before returning the original RTDB frame digest.
 The release cases need both an inherited frame after a parent advance and a valid frame below the caller's floor that refuses `HistoryWindow`. link:../../rust/crates/adapter/src/held.rs[Held-cut binding]
+A confirmed park can drop the old segment under its covering checkpoint.
+The joined release case must cover a live hold across that drop and a wake, including exact-frame evidence on a retained cut and the explicit refusal for an unavailable frame. link:https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255[Park and segment drop]
 
 G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
@@ -269,7 +271,9 @@ Bijection owns authorization, original effect submission and settlement.
 The funded cutoff and at-most-once laws imply this guarantee in Bijection’s Multi composition. link:https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L70[`Scope.g21`]
 RTDB applies Bijection's transaction records as ordinary batches and provides its transport retry receipts.
 Bijection's current funded decision compares the original authenticated Store commit time with the exclusive cutoff.
-The release gate still needs to exercise that exact authorization reference on the live adapter. link:https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md[Bijection funded timing decision]
+The authorization commit strictly follows the guarded basis in the same installation incarnation.
+Recovery checks the retained decision against the same act, cutoff and original commit before deriving the verdict.
+The release gate still needs to exercise that exact authorization reference on the live adapter. link:https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md[Bijection funded timing decision] · link:https://github.com/bijectionhq/bijection/commit/8a25929b8be297e02eb92f469d5fdb9a226cbdc3[Original authorization binding]
 
 G22 Legal holds and custody policy::
 Bijection owns legal holds, pins, custody permits and proof of destruction.
