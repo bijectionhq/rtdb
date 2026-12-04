@@ -12,16 +12,30 @@ use rtdb_keys::storage::{ObjectStore, sealing::Passthrough, versioned::delete_mi
 
 use rtdb_keys::storage::retirements::{self, Retirement};
 
-use crate::{
-    erasure_test::collection::{Collected, Family, Reclamation},
-    test_support::{Cell, CHILD, DATABASE},
-};
+use std::sync::Arc;
+use uuid::Uuid;
+use rtdb_testkit::{memory_store::MemoryStore, placed::{FixedWitnesses, TestCell}};
+use rtdb_types::Timestamp;
+use super::{Collected, Family, Reclamation};
+
+const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
+const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
+
+fn fixture() -> (TestCell, Arc<MemoryStore>) {
+    let store = Arc::new(MemoryStore::default());
+    let cell = TestCell::over(
+        store.clone(),
+        Arc::new(|| Timestamp(10)),
+        Arc::new(FixedWitnesses { lower: Timestamp(10), upper: Timestamp(10) }),
+    );
+    (cell, store)
+}
 
 #[tokio::test]
 async fn a_lost_head_fences_collection_before_the_release_marker() {
-    let cell = Cell::new();
+    let (cell, store) = fixture();
     cell.create(CHILD).await;
-    let store = cell.store.as_ref();
+    let store = store.as_ref();
     let object = Passthrough::collection("release-test/object").unwrap();
     object.write(store, Bytes::new()).await.unwrap();
     for at in [1, retirements::DISPOSED_AT] {
@@ -32,7 +46,7 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
         end: logkeeper_contract::Lsn(0), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
     };
-    let reclamation = Reclamation::over(&cell.storage);
+    let reclamation = Reclamation::over(cell.storage());
     assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost)).await.unwrap(), Collected::default());
     assert_eq!(retirements::pending(store, CHILD).await.unwrap().len(), 2);
     assert!(store.head_fresh(object.key()).await.is_ok());
@@ -40,24 +54,24 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
 
 #[tokio::test]
 async fn a_collection_pass_that_missed_the_lost_head_leaves_the_unmarked_final_record() {
-    let cell = Cell::new();
+    let (cell, store) = fixture();
     cell.create(CHILD).await;
-    let store = cell.store.as_ref();
+    let store = store.as_ref();
     let object = Passthrough::collection("release-test/object").unwrap();
     object.write(store, Bytes::new()).await.unwrap();
     let record = Retirement::new(retirements::DISPOSED_AT, [0; 32], BTreeSet::from([object.key().clone()]), BTreeSet::new());
     retirements::record(store, CHILD, &record).await.unwrap();
 
-    let reclamation = Reclamation::over(&cell.storage);
-    assert_eq!(reclamation.collect_db(&cell.logs.observer(CHILD)).await.unwrap().pending, 1);
+    let reclamation = Reclamation::over(cell.storage());
+    assert_eq!(reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap().pending, 1);
     assert_eq!(retirements::pending(store, CHILD).await.unwrap()[0].1, record);
     assert!(store.head_fresh(object.key()).await.is_ok());
 }
 
 #[tokio::test]
 async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
-    let cell = Cell::new();
-    let store = cell.store.as_ref();
+    let (cell, store) = fixture();
+    let store = store.as_ref();
     lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
     lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
     DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
@@ -67,34 +81,34 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     lineage::remove(store, CHILD).await.unwrap();
     lineage_secrets::forget_birth(store, CHILD).await.unwrap();
-    Reclamation::over(&cell.storage).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(cell.storage()).forget_ended(CHILD).await.unwrap();
     assert!(disposed(store, CHILD).await.unwrap());
 
     deregister_roots(store, DATABASE, &[pin]).await.unwrap();
-    Reclamation::over(&cell.storage).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(cell.storage()).forget_ended(CHILD).await.unwrap();
     assert!(!disposed(store, CHILD).await.unwrap());
 }
 
 #[tokio::test]
 async fn a_child_disposal_resumes_its_parents_sweep_after_the_loss_marker_goes() {
-    let cell = Cell::new();
-    let store = cell.store.as_ref();
+    let (cell, store) = fixture();
+    let store = store.as_ref();
     DisposalTombstone::write(store, DATABASE, None).await.unwrap();
     DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
 
-    Reclamation::over(&cell.storage).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(cell.storage()).forget_ended(CHILD).await.unwrap();
     assert!(!disposed(store, CHILD).await.unwrap());
     assert!(!disposed(store, DATABASE).await.unwrap());
 }
 
 #[tokio::test]
 async fn a_parent_disposal_recovers_the_child_tombstones_after_deregistering_its_roots() {
-    let cell = Cell::new();
-    let store = cell.store.as_ref();
+    let (cell, store) = fixture();
+    let store = store.as_ref();
     DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
     let pin = RegisteredPin { child: CHILD, root: (1, [1; 32]) };
     register_roots(store, DATABASE, 1, [], None, vec![pin]).await.unwrap();
-    let reclamation = Reclamation::over(&cell.storage);
+    let reclamation = Reclamation::over(cell.storage());
     let prefix = format!("released-pins/{}", DATABASE.simple());
     reclamation.deregister_disposal_roots(DATABASE, &prefix).await.unwrap();
     assert!(read_registry(store, DATABASE).await.unwrap().is_none());
@@ -107,10 +121,10 @@ async fn a_parent_disposal_recovers_the_child_tombstones_after_deregistering_its
 
 #[tokio::test]
 async fn a_family_refresh_skips_a_child_removed_after_it_read_the_tree() {
-    let cell = Cell::new();
-    let store = cell.store.as_ref();
+    let (cell, store) = fixture();
+    let store = store.as_ref();
     lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
-    let reclamation = Reclamation::over(&cell.storage);
+    let reclamation = Reclamation::over(cell.storage());
     let mut family = Family::of(&reclamation, DATABASE).await.unwrap();
     assert!(family.has_birth(CHILD));
     let tree = lineage::tree(store, DATABASE).await.unwrap();

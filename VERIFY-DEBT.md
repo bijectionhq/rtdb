@@ -1394,3 +1394,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(session): rebind cached Flight statements in the reached scope` (cut-query): built: no. Run `cargo test --locked -p rtdb-session --lib a_reused_statement_rebinds_in_the_reached_plan_cache` and `cargo check --locked -p rtdb-flight-sql`.
 
 - `refactor(cell): own custody retirement admission and receipts` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib custody_retirement`, `cargo test --locked -p rtdb-session --lib custody_release`, `cargo check --locked -p rtdb-flight-sql -p rtdb-host --all-features --tests`, and the erase_kernel Verus area.
+
+- `refactor(erasure): run reclamation tests in their owning crate` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-erasure --lib passes::collection::tests`.

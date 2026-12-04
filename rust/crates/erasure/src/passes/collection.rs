@@ -1257,3 +1257,6 @@ fn allocation_prefix(key: &ObjectKey) -> Option<String> {
     }
 }
 
+
+#[cfg(test)]
+mod tests;

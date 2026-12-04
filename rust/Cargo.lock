@@ -5178,6 +5178,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "futures",
+ "logkeeper-contract",
  "ring",
  "rtdb-columnar",
  "rtdb-fold",

@@ -4072,7 +4072,6 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
 
 mod adapter;
 mod erasure;
-mod reclamation;
 mod seated;
 mod source;
 mod suspension;
