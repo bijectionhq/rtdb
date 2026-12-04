@@ -404,6 +404,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(tx): collect ordinary operation decision inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-flight-sql --test flight rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts`.
 - `docs(crate-graph): drop fix 10 slice 4 after classic custody left serving` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
 
+- `refactor(tx): collect adapter submission resolution inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped`.
 
 ## Regressions
 

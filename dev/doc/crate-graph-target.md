@@ -226,6 +226,7 @@ The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` fo
 `PageProjection` is the passive value for a spatial page’s selected columns and its optional probe with deferred fields.
 `RangeSelection` is the passive value for the retained identities and document layout of a spatial range page.
 `OpsDecisionInput` is the passive value for judging an ordinary transaction’s requirements, guards and arms at its assigned cut.
+`AdapterResolve` is the passive value for resolving one adapter submission and its retained receipt at the reserved position.
 Functions elsewhere in the workspace with eight or more explicit parameters take their value types as each subsystem changes.
 
 ### SQL binding composes passive objects

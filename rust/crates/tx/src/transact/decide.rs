@@ -54,8 +54,10 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         {
             return Err(adapter_resolve::adapter_shape());
         }
-        return adapter_resolve::resolve_adapter(view, request, principal, submit, stored.as_ref(), position, now,
-            request.canonical_request()?, adapter_receipt_retention);
+        return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
+            request, principal, submit, stored: stored.as_ref(), position, now,
+            canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention,
+        });
     }
     if let Some(stored) = &stored {
         stored.require_comparable_body()?;

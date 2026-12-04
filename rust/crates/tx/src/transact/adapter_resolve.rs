@@ -246,13 +246,21 @@ fn answer(request: &Transact, cut: Cut, evidence: Evidence) -> Receipt {
     }
 }
 
+pub(super) struct AdapterResolve<'a> {
+    pub(super) request: &'a Transact,
+    pub(super) principal: &'a [u8; 32],
+    pub(super) submit: &'a adapter::Submit,
+    pub(super) stored: Option<&'a StoredReceipt>,
+    pub(super) position: u64,
+    pub(super) now: Timestamp,
+    pub(super) canonical_request: CanonicalRequest,
+    pub(super) receipt_retention: std::time::Duration,
+}
+
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`; everything else answers at the head.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_adapter(
-    view: &View<'_>, request: &Transact, principal: &[u8; 32], submit: &adapter::Submit, stored: Option<&StoredReceipt>,
-    position: u64, now: Timestamp, canonical_request: CanonicalRequest, receipt_retention: std::time::Duration,
-) -> Result<Decision> {
+pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
+    let AdapterResolve { request, principal, submit, stored, position, now, canonical_request, receipt_retention } = input;
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
         || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
         || !request.requires.is_empty() || request.custody_request_digest.is_some()
