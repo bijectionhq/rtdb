@@ -43,11 +43,14 @@ The adapter reply identifies the departing writer, its recorded applied cut and 
 The target compares the old writer and exact predecessor version before claiming the successor.
 If another transition has moved the head, the target follows the current head.
 The adapter preserves the head included in a definite `Moved` refusal from a lost compare-and-swap. [Moved reply control](https://github.com/bijectionhq/rtdb/commit/b72bd6a0cc1e889fcaa69293d5692e40a4712c3c)
-Parking seals an authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/db/src/multi/adapter_submit.rs) · [Park](../../rust/crates/db/src/multi/park.rs)
+The writer flushes and prepares the park root before fencing.
+If the fence recovers an end beyond that root, the park refuses with `rtdb/park-tail-moving` and the next writer handles the recovered tail.
+A successful park seals the authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/db/src/multi/adapter_submit.rs) · [Park and wake controls](https://github.com/bijectionhq/rtdb/commit/a6d46355066983fa9a4f36486fade42f3b6a98c0)
 Once the Cold head is confirmed, the parker asks Logkeeper to drop the fenced segment under that checkpoint.
 Logkeeper deletes the segment key before requesting keeper byte deletion, and wake continues from the checkpoint's end and chain.
 An uncertain seal leaves the segment for a later writer or collector. [Parker drop and wake controls](https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255)
 A wake accepts an empty birth at zero and checks the predecessor end and chain for a checkpoint or a published root.
+The waking node registers the exact `Cold` root before sealing `Hot`, and a placed query reads the restored files from the database’s own pool. [Placed query storage](https://github.com/bijectionhq/rtdb/commit/582c3c98c60b377b1a83407ea7ee7c6b5c8dbaff)
 The writer applies each committed transaction to the durable live index, and sealing that index carries the applied table registry into the flush. [Live write and wake paths](https://github.com/bijectionhq/rtdb/commit/2d3179c142a68ba865f4a452b9ba2f28917a5838)
 Closing a hot database for disposal first parks it and then seals its terminal head with the checked root. [Terminal head transition](https://github.com/bijectionhq/rtdb/commit/6d165ea926c42ebb28812e6152ef361c9cb0c455)
 
