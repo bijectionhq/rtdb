@@ -52,9 +52,14 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P7 Area rebinds owed by the crate-graph waves
 - status: todo (ongoing)
-- question: `index/src/fold_meta.rs` still holds the flat `FoldMeta` fields, and the writer and erasure code still resides in `rtdb-db`.
+- question: the writer and erasure code still resides in `rtdb-db`.
   The static scan finds the existing log mounts and their mutation sites.
   Which landed sub-fold interfaces and predecessor lifecycle areas should the new bindings preserve when the rest of the split lands?
+- FoldMeta sub-folds (landed `8daa5f988a`, `821e6a9609`, `bb1bc5bade`, `23e01417eb`, `f15a034fb2`, `495763d88e`, `1c1f83c00c`): `FoldMeta`'s state is now `Head` (cut, `witnessed_lo`), `Lineage` (`fold_meta/lineage.rs`), `StoreFence` (`fold_meta/store_fence.rs`), `Custody` (`fold_meta/custody.rs`), `Retention` (`fold_meta/retention.rs`) and `Erasure` (`fold_meta/erasure.rs`), plus the definitions, attached databases, format floor and source fields it still holds flat.
+  The root encoding goes through `FoldMetaWire` (`fold_meta.rs`), a field-for-field copy of the old layout, so the CBOR bytes are unchanged; `the_root_encoding_keeps_the_field_order` pins the key order.
+  No Verus area mounts `fold_meta` today (`check_verus_bindings.py` is clean), so nothing needed re-pointing.
+  The fold area's obligations should split along the sub-folds: each sub-fold's fold step preserves its own invariants (custody group lifecycle, erase deadline monotonicity, Store-fence epochs, pin and hold expiry, fork caps and restores), and `fork_child` and `restored` carry each sub-fold as their `(1)`/`(2)`/`(3)` annotations state.
+  The effects are still applied by `FoldMeta::apply`, not yet dispatched to methods on the sub-folds; that is the next source step.
 - files: every `verification/rtdb/*/area.json` whose mounts the wave-1 and wave-2 moves touched beyond a path re-point: the `fold` area against the FoldMeta sub-folds; the lifecycle areas against `CellLifecycle`'s pure decisions; areas mounting `rtdb-db` modules now in the writer, erasure and log crates.
 - obligation: each area's obligations hold over the moved code, split along the new boundaries where the code split.
 - maps-to: `dev/doc/crate-graph-target.md`
