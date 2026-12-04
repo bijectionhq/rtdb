@@ -13,7 +13,7 @@
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
 #   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete
 #   due/<cell>/retry/<hh>/...       retry-key expiry timers             the `control` role only; create-only, then delete
-#   keeper/<cell>/<zone>/...        self-written keeper hints           the keeper role (multi_keeper.tf)
+#   hint/<cell>/<zone>/<bucket>/...       self-written keeper hints           the keeper role (multi_keeper.tf)
 # Every grant is on `<kind>/<pool>/*` (or `<kind>/<cell>/*`). An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches
 # the sharded `head/<pool>/<hh>/<db>` (r4 Q8); the pool stays the first segment for IAM.
 # Readers (r4 §5.2): nodes read every pool's `head/` (pool moves and forks read another pool's head; the cell is the
@@ -55,7 +55,7 @@ locals {
   multi_pools          = local.multi_services ? keys(local.multi_config.pools) : []
   multi_registers_arn  = one(aws_s3_bucket.multi_registers[*].arn)
   multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/" : null
-  multi_keeper_prefix  = local.multi_services ? "keeper/${local.multi_config.cell}/" : null
+  multi_keeper_prefix  = local.multi_services ? "hint/${local.multi_config.cell}/" : null
   multi_pool_registers = ["head", "name", "member", "alias", "due", "domain"]
 
   # Per unit: the register prefixes it reads, creates (if-none-match), swaps (if-match) and deletes.

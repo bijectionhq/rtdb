@@ -2,7 +2,7 @@
 #
 # Keepers hold no keys (IDEAL §0.1): the writer seals every record payload under its segment's data key `K_S` before
 # `append`, so keepers store ciphertext only and never see plaintext. The keeper role has no access to the key home
-# (no key-bucket object, listing or SSE use) and no KMS. Its one grant is its own hints under `keeper/<cell>/` in the
+# (no key-bucket object, listing or SSE use) and no KMS. Its one grant is its own hints under `hint/<cell>/` in the
 # registers bucket (multi_registers.tf).
 
 resource "aws_iam_role" "multi_keeper" {

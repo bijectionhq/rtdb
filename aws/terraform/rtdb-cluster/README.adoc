@@ -100,7 +100,7 @@ The bucket uses SSE-S3: registers hold no user data and no keys, and KMS stays o
 | `domain/<pool>/` | that pool's nodes, create-only; the `control` role deletes only by break-glass | that pool's nodes, the `control` role
 | `due/<pool>/` | that pool's nodes, create-only, delete | that pool's nodes
 | `route/<cell>/` | the `control` role only, create-only or `If-Match` | the cell's nodes, ingress
-| `keeper/<cell>/` | the keeper role | the cell's nodes
+| `hint/<cell>/` | the keeper role | the cell's nodes
 |===
 
 IAM grants each write only with an `s3:if-none-match = "*"` or `s3:if-match` condition, and the bucket policy denies any `PutObject` under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/` and `retry/` that carries neither.
@@ -148,7 +148,7 @@ A KEK is never deleted.
 Workers read no Logkeeper log and open no custody group: they read only lineage keys, keyrings and token keys, and are denied `seg/*`, `kek/*` and `lineage/*/custody/*`.
 
 Keepers hold no keys: they store ciphertext only.
-The keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks, has no key-home or KMS access; it may only list, read and write its hints under `keeper/<cell>/` in the registers bucket (`multi_keeper.tf`).
+The keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks, has no key-home or KMS access; it may only list, read and write its hints under `hint/<cell>/` in the registers bucket (`multi_keeper.tf`).
 Pass the `multi_logkeeper` output (the role, the registers bucket and the hints prefix) to the Logkeeper module.
 Its `q_ms` is the nodes' `--q-cell-ms` (`multi.logkeeper.q_ms`, default 10000): set every keeper's `[segments].quiet_ms` to the same value, since the two must match.
 

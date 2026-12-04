@@ -126,7 +126,7 @@ locals {
       "--tls-certificate", "tls-certificate.pem",
       "--tls-private-key", "tls-private-key.pem",
       "--peer-cache-port", tostring(local.multi_cache_port),
-      # Keepers: chosen from the hints they publish under `keeper/<cell>/` in the registers bucket.
+      # Keepers: chosen from the hints they publish under `hint/<cell>/` in the registers bucket.
       # q: must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`).
       "--q-cell-ms", tostring(local.multi_config.logkeeper.q_ms),
       "--quota-bytes", tostring(local.multi_config.limits.quota_bytes),

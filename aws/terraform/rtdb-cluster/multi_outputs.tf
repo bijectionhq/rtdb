@@ -32,7 +32,7 @@ output "multi_identity" {
 }
 
 output "multi_registers" {
-  description = "Multi mode: the cell's registers bucket (`head/`, `name/`, `member/`, `due/` per pool, `route/<cell>/`, `keeper/<cell>/`) and the `control` role, the only writer of `route/<cell>/`."
+  description = "Multi mode: the cell's registers bucket (`head/`, `name/`, `member/`, `due/` per pool, `route/<cell>/`, `hint/<cell>/`) and the `control` role, the only writer of `route/<cell>/`."
   value = !local.multi_services ? null : {
     bucket_name      = aws_s3_bucket.multi_registers[0].bucket
     bucket_arn       = aws_s3_bucket.multi_registers[0].arn
