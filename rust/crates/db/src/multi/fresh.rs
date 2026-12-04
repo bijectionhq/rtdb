@@ -1,6 +1,6 @@
 //! Fresh reads on the head register (IDEAL §0.3, §2.3, SPEC r4 §4.1).
 //!
-//! **One reader rule.** A fresh read answers only from a [`Log::fresh`] round sent after the read was invoked, from a
+//! **One reader rule.** A fresh read answers only from a `Reads::fresh` round sent after the read was invoked, from a
 //! quorum that is all unfenced and shows `commit ≥ target`. Writer and reader alike answer by it; a writer's self-seal
 //! is hygiene, never a second rule.
 //!
@@ -14,10 +14,9 @@
 use std::sync::{Arc, Mutex};
 
 use futures::future::{BoxFuture, FutureExt, Shared};
-use rtdb_logkeeper::{
-    Lsn,
-    log::{DbId, Fresh, Head, Log, LogError, SegmentId},
-};
+use logkeeper_contract::{Fresh, Head, Lsn, Refusal, SegmentId};
+use rtdb_log::DatabaseLog;
+use uuid::Uuid;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::{MultiDatabase, QuorumHead, seat::{checked_head, log_anomaly}};
@@ -40,7 +39,7 @@ impl FreshCut {
     }
 }
 
-type Round = Shared<BoxFuture<'static, std::result::Result<Fresh, LogError>>>;
+type Round = Shared<BoxFuture<'static, std::result::Result<Fresh, Refusal>>>;
 
 /// One round and its identity: a round that finishes clears `sent` only while `sent` is still itself.
 #[derive(Clone)]
@@ -58,8 +57,7 @@ struct Rounds {
 }
 
 struct Inner {
-    log: Arc<dyn Log>,
-    db: DbId,
+    log: DatabaseLog,
     rounds: Mutex<Rounds>,
 }
 
@@ -88,7 +86,7 @@ impl Inner {
                     rounds.sent = rounds.next.take();
                 }
             }
-            let answered = inner.log.fresh(inner.db).await;
+            let answered = inner.log.reads.fresh(&inner.log.db).await;
             let mut rounds = inner.rounds();
             if rounds.sent.as_ref().is_some_and(|sent| Arc::ptr_eq(&sent.id, &own)) {
                 rounds.sent = None;
@@ -101,16 +99,16 @@ impl Inner {
     }
 }
 
-/// Passive, shared by clones: one database's head register, read through [`Log::fresh`] rounds its readers share.
+/// Passive, shared by clones: one database's head register, read through `Reads::fresh` rounds its readers share.
 #[derive(Clone)]
 pub struct FreshProbe(Arc<Inner>);
 
 impl FreshProbe {
-    pub fn new(log: Arc<dyn Log>, db: DbId) -> Self {
-        Self(Arc::new(Inner { log, db, rounds: Mutex::default() }))
+    pub fn new(log: DatabaseLog) -> Self {
+        Self(Arc::new(Inner { log, rounds: Mutex::default() }))
     }
 
-    pub fn db(&self) -> DbId { self.0.db }
+    pub fn db(&self) -> Uuid { self.0.log.database() }
 
     /// A handle that does not keep the probe's rounds alive, for a node's registry of probes.
     pub fn downgrade(&self) -> WeakFreshProbe { WeakFreshProbe(Arc::downgrade(&self.0)) }
@@ -125,8 +123,8 @@ impl FreshProbe {
                 Ok(FreshCut::Hot { segment: segment.id, target: query.target, last_masking: query.last_masking })
             }
             Fresh::Settled(head) => {
-                checked_head(self.0.log.as_ref(), self.0.db, &head.head)?;
-                match head.head {
+                checked_head(&self.0.log, &head.value)?;
+                match head.value {
                     Head::Cold { through, last_masking, .. } => Ok(FreshCut::Cold { through, last_masking }),
                     Head::End { .. } => Err(Anomaly::gone("The database has ended")),
                     Head::Hot { .. } => Err(Anomaly::fault("rtdb/fresh-settled-hot", "A settled fresh read named a Hot head")),
@@ -177,7 +175,7 @@ impl MultiDatabase {
     /// - **A reader** catches up to a `Hot` cut, and answers a `Cold` one only at the root it opened.
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<Lsn> {
         if self.writer.is_some() {
-            let own = self.db_log.seat().map(|seat| seat.segment.id);
+            let own = self.db_log.seat().map(|seat| seat.segment().id);
             match cut {
                 FreshCut::Hot { segment, target, .. } if Some(segment) == own => {
                     if self.state().head < target {
@@ -210,121 +208,116 @@ pub(super) fn unprobed() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::{Arc, Mutex}, time::Duration};
+
     use bytes::Bytes;
-    use rtdb_logkeeper::log::{HeadVersion, Next, Record, SegmentRef, WriterKey, memory::MemoryLog};
+    use logkeeper_contract::{
+        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, Lsn, Member, Next, NoRoots, NodeId, Page, PoolId, Query,
+        ReadResult, Reads, Record, Scope, SegmentId, SegmentRef, Sealed, Versioned, Writer, chain_base,
+    };
+    use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
+    use rtdb_log::DatabaseLog;
 
-    use super::*;
+    use super::{FreshCut, FreshProbe};
 
-    const KEY: WriterKey = WriterKey([1; 32]);
+    const KEY: [u8; 32] = [1; 32];
 
-    fn db() -> DbId { DbId(uuid::Uuid::from_u128(9)) }
+    fn scope() -> Scope {
+        Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+    }
 
-    async fn awake(log: &MemoryLog) -> (SegmentRef, HeadVersion) {
-        let handle = log.as_writer(KEY);
-        let born = handle.create(db(), Bytes::from_static(b"empty")).await.unwrap();
-        let won = handle.seal(db(), born.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
-        (won.head.segment().expect("a wake installs a Hot head"), won.version)
+    fn world() -> Arc<Mutex<MemoryLogWorld>> { MemoryLog::world(Duration::from_millis(100)) }
+
+    fn handle(world: &Arc<Mutex<MemoryLogWorld>>) -> MemoryLog {
+        let scope = scope();
+        MemoryLog::handle(world, KEY, NodeId(1), scope.cell, scope.pool, Arc::new(NoRoots))
+    }
+
+    /// Database 9's log through `reads`, the handle's own reads or a wrapper of them.
+    fn log_of(world: &Arc<Mutex<MemoryLogWorld>>, reads: Option<Arc<dyn Reads>>) -> DatabaseLog {
+        let identities = world.lock().unwrap().identities();
+        let log = DatabaseLog::open(Arc::new(handle(world)), identities, None, &scope(), uuid::Uuid::from_u128(9));
+        match reads {
+            Some(reads) => DatabaseLog { reads, ..log },
+            None => log,
+        }
+    }
+
+    async fn awake(log: &DatabaseLog) -> (Box<dyn Writer>, HeadVersion) {
+        let born = log.heads.create(&log.db, Bytes::from_static(b"empty")).await.unwrap();
+        match log.heads.seal(&log.db, born.version, Next::Hot { checkpoint: None }).await.unwrap() {
+            Sealed::Hot { head, writer } => (writer, head.version),
+            Sealed::Settled(head) => panic!("a wake installs a Hot head, not {head:?}"),
+        }
     }
 
     #[tokio::test]
     async fn a_fresh_read_answers_at_the_committed_target_with_its_last_masking_position() {
-        let log = MemoryLog::default();
-        let (segment, _) = awake(&log).await;
-        let handle = log.as_writer(KEY);
-        handle.append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a")), Record::masking(Bytes::from_static(b"b"))])
+        let world = world();
+        let log = log_of(&world, None);
+        let (writer, _) = awake(&log).await;
+        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a")), Record::masking(Bytes::from_static(b"b"))])
             .await.unwrap();
-        let probe = FreshProbe::new(Arc::new(handle), db());
-        assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: segment.id, target: Lsn(2), last_masking: Lsn(2) });
+        let probe = FreshProbe::new(log);
+        assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: writer.segment().id, target: Lsn(2), last_masking: Lsn(2) });
     }
 
     #[tokio::test]
     async fn a_target_accepted_by_one_keeper_only_is_never_answered() {
-        let log = MemoryLog::default();
-        let (segment, _) = awake(&log).await;
-        log.accept_on_minority(segment.id, Record::plain(Bytes::from_static(b"timed out")));
-        let probe = FreshProbe::new(Arc::new(log.as_writer(KEY)), db());
+        let world = world();
+        let log = log_of(&world, None);
+        let (writer, _) = awake(&log).await;
+        world.lock().unwrap().accept_on_minority(writer.segment().id, Record::plain(Bytes::from_static(b"timed out")));
+        let probe = FreshProbe::new(log);
         assert_eq!(probe.cut().await.unwrap_err().code, "rtdb/log-unavailable");
     }
 
     #[tokio::test]
     async fn a_fenced_segment_sends_the_reader_back_to_the_head() {
-        let log = MemoryLog::default();
-        let (segment, version) = awake(&log).await;
-        let handle = log.as_writer(KEY);
-        let probe = FreshProbe::new(Arc::new(handle.clone()), db());
+        let world = world();
+        let log = log_of(&world, None);
+        let (writer, version) = awake(&log).await;
+        let probe = FreshProbe::new(log.clone());
         assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
-        let chain = rtdb_logkeeper::log::chain_base(segment.id);
-        handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0), chain, leaves: Vec::new(), last_masking: Lsn(0) })
-            .await.unwrap();
+        let chain = chain_base(writer.segment().id);
+        let park = Next::Park { root: Bytes::from_static(b"root"), through: Lsn(0), chain, last_masking: Lsn(0) };
+        log.heads.seal(&log.db, version, park).await.unwrap();
         assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
     }
 
     /// Counts `fresh` rounds, and holds each one until the test releases it.
     struct Gated {
-        inner: rtdb_logkeeper::log::memory::MemoryLogHandle,
+        inner: MemoryLog,
         rounds: std::sync::atomic::AtomicUsize,
         gate: tokio::sync::Semaphore,
     }
 
-    impl Log for Gated {
-        fn fresh(&self, db: DbId) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<Fresh>> {
+    impl Reads for Gated {
+        fn fresh<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Fresh>> {
             Box::pin(async move {
                 self.rounds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 self.gate.acquire().await.expect("the gate stays open").forget();
                 self.inner.fresh(db).await
             })
         }
-        fn head(&self, db: DbId) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Versioned>> { self.inner.head(db) }
-        fn create(&self, db: DbId, root: Bytes) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Versioned>> { self.inner.create(db, root) }
-        #[allow(clippy::too_many_arguments)]
-        fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: rtdb_logkeeper::log::Digest32, basis: rtdb_logkeeper::log::RootBasis,
-            last_masking: Lsn, after: HeadVersion) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Versioned>>
-        {
-            self.inner.adopt(db, root, through, chain, basis, last_masking, after)
-        }
-        fn verifier(&self) -> &dyn rtdb_logkeeper::log::IdentityVerifier { self.inner.verifier() }
-        fn db_ref(&self, db: DbId) -> rtdb_logkeeper::log::DbRef { self.inner.db_ref(db) }
-        fn set_root_fetch(&self, roots: Arc<dyn rtdb_logkeeper::log::RootFetch>) { self.inner.set_root_fetch(roots) }
-        fn witness(&self, nonce: [u8; 32]) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Witnessed>> {
-            self.inner.witness(nonce)
-        }
-        fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: rtdb_logkeeper::log::Digest32, last_masking: Lsn)
-            -> rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Checkpoint>
-        {
-            self.inner.checkpoint(segment, through, root, last_masking)
-        }
-        fn committed_seal(&self, segment: &SegmentRef, through: Lsn) -> rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::BatchSeal> {
-            self.inner.committed_seal(segment, through)
-        }
-        fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Versioned>> {
-            self.inner.seal(db, expected, next)
-        }
-        fn reseal(&self, db: DbId, checkpoint: Option<rtdb_logkeeper::log::Checkpoint>) -> rtdb_logkeeper::log::BoxFuture<'_, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Versioned>> {
-            self.inner.reseal(db, checkpoint)
-        }
-        fn limits(&self) -> Option<rtdb_logkeeper::log::LogLimits> { self.inner.limits() }
-        fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
-        fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> rtdb_logkeeper::log::BoxFuture<'a, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Appended>> {
-            self.inner.append(segment, at, records)
-        }
-        fn query<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_logkeeper::log::BoxFuture<'a, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Query>> { self.inner.query(segment) }
-        fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [rtdb_logkeeper::log::Member]) -> rtdb_logkeeper::log::BoxFuture<'a, rtdb_logkeeper::log::LogResult<SegmentRef>> {
-            self.inner.genesis(segment, members)
-        }
-        fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_logkeeper::log::BoxFuture<'a, rtdb_logkeeper::log::LogResult<Option<SegmentRef>>> {
-            self.inner.predecessor(segment)
-        }
-        fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> rtdb_logkeeper::log::BoxFuture<'a, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::Page>> {
+        fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> { self.inner.head(db) }
+        fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> { self.inner.query(segment) }
+        fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
             self.inner.read(segment, from, max)
         }
-        fn fence<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_logkeeper::log::BoxFuture<'a, rtdb_logkeeper::log::LogResult<rtdb_logkeeper::log::FenceCertificate>> { self.inner.fence(segment) }
-        fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a rtdb_logkeeper::log::Checkpoint) -> rtdb_logkeeper::log::BoxFuture<'a, rtdb_logkeeper::log::LogResult<()>> {
-            self.inner.drop_segment(segment, coverage)
+        fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
+            self.inner.predecessor(segment)
+        }
+        fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
+            self.inner.genesis(segment, members)
+        }
+        fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
+            self.inner.feed(db, from, max)
         }
     }
 
-    fn gated(log: &MemoryLog) -> Arc<Gated> {
-        Arc::new(Gated { inner: log.as_writer(KEY), rounds: Default::default(), gate: tokio::sync::Semaphore::new(0) })
+    fn gated(world: &Arc<Mutex<MemoryLogWorld>>) -> Arc<Gated> {
+        Arc::new(Gated { inner: handle(world), rounds: Default::default(), gate: tokio::sync::Semaphore::new(0) })
     }
 
     async fn settle() {
@@ -333,15 +326,15 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_reads_invoked_while_a_round_is_in_flight_share_the_next_round() {
-        let log = MemoryLog::default();
-        let (segment, _) = awake(&log).await;
-        let gated = gated(&log);
-        let probe = FreshProbe::new(Arc::clone(&gated) as Arc<dyn Log>, db());
+        let world = world();
+        let (writer, _) = awake(&log_of(&world, None)).await;
+        let gated = gated(&world);
+        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn Reads>)));
         let first = tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } });
         settle().await;
         assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
         // Invoked after the first round was sent: neither may answer from it.
-        log.as_writer(KEY).append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"after"))]).await.unwrap();
+        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"))]).await.unwrap();
         let later: Vec<_> = (0..8).map(|_| tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } })).collect();
         settle().await;
         assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1, "the later reads wait for the round in flight to finish");
@@ -358,11 +351,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_after_every_round_finished_sends_a_round_of_its_own() {
-        let log = MemoryLog::default();
-        awake(&log).await;
-        let gated = gated(&log);
+        let world = world();
+        awake(&log_of(&world, None)).await;
+        let gated = gated(&world);
         gated.gate.add_permits(2);
-        let probe = FreshProbe::new(Arc::clone(&gated) as Arc<dyn Log>, db());
+        let probe = FreshProbe::new(log_of(&world, Some(Arc::clone(&gated) as Arc<dyn Reads>)));
         probe.cut().await.unwrap();
         probe.cut().await.unwrap();
         assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 2, "a finished round answers no later read");

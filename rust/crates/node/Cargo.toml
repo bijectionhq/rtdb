@@ -78,7 +78,6 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
-rtdb-logkeeper = { path = "../logkeeper" }
 
 [dev-dependencies]
 rtdb-index = { workspace = true, features = ["test-support"] }
@@ -87,7 +86,6 @@ rtdb-db = { workspace = true, features = ["test-util"] }
 rtdb-lineage.workspace = true
 rtdb-identity.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
 rtdb-node = { path = ".", features = ["testing"] }
 
 [[example]]

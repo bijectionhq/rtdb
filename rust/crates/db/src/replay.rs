@@ -10,7 +10,8 @@ use rtdb_index::{
 };
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
-use rtdb_logkeeper::{DbLogError, Lsn};
+use logkeeper_contract::Lsn;
+use rtdb_log::DbLogError;
 use rtdb_log::db_log::Epoch;
 use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
@@ -103,10 +104,10 @@ pub(crate) struct Committed {
     opened_before_publish: bool,
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
-    pub(crate) witnessed: Option<rtdb_logkeeper::log::TimeWitness>,
+    pub(crate) witnessed: Option<logkeeper_contract::TimeWitness>,
     /// The folded witnesses by the last position of the append each witnessed, kept while a before-T write is pending
     /// so its terminal is judged by its own append's witness; otherwise only the newest.
-    witnesses: std::collections::BTreeMap<Lsn, rtdb_logkeeper::log::TimeWitness>,
+    witnesses: std::collections::BTreeMap<Lsn, logkeeper_contract::TimeWitness>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
 }
@@ -120,7 +121,7 @@ pub(crate) struct PendingCut {
     pub(crate) hi: TransactionKey,
     pub(crate) meta: Arc<FoldMeta>,
     /// The cutting writer's committed seal over the tip: what any later writer builds the root's checkpoint from.
-    pub(crate) seal: rtdb_logkeeper::log::BatchSeal,
+    pub(crate) seal: logkeeper_contract::BatchSeal,
 }
 
 impl PendingCut {
@@ -684,7 +685,7 @@ impl Committed {
         for rtdb_log::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
-            self.witnessed = Some(rtdb_logkeeper::log::TimeWitness { lo, ..witness.clone() });
+            self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness.clone() });
             self.witnesses.insert(*through, witness.clone());
             self.transactions.fold_control(FoldMetaEffect::Witnessed { lo: Timestamp(witness.lo) })?;
         }
@@ -827,7 +828,7 @@ impl Committed {
                     if self.cut.is_some() || self.transactions.recover_pending().is_some() {
                         return Err(invalid("A flush cut begins while another is unpublished or a write is undecided"));
                     }
-                    let seal = rtdb_logkeeper::log::BatchSeal::decode(seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
+                    let seal = logkeeper_contract::BatchSeal::decode(seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
                     if next(seal.last)? != lsn {
                         return Err(invalid("A flush cut's seal is not over the tip it follows"));
                     }

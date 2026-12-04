@@ -1,4 +1,6 @@
-use rtdb_logkeeper::{Lsn, log::{DbId, Log, TimeWitness}};
+use std::sync::Arc;
+
+use logkeeper_contract::{Clock, IdentityVerifier, Lsn, Scope, TimeWitness};
 use rtdb_types::{Anomaly, Result, Timestamp};
 
 /// A time interval the keepers signed over `challenge`: the true time of the witness lies within `[lower, upper]`.
@@ -95,25 +97,26 @@ impl WitnessedTime {
     }
 }
 
-/// Keeper-witnessed time for one log, asked anew on every challenge (CONTRACT §2): `Log::witness` signed over the
-/// challenge by keepers in a quorum of zones, checked by `Witnessed::check`.
+/// Keeper-witnessed time for one log's cell, asked anew on every challenge (CONTRACT §2): `Clock::witness` signed over
+/// the challenge by keepers in a quorum of zones, checked by `Witnessed::check` under the cell CA's verifier.
 #[derive(Clone)]
 pub struct KeeperWitness {
-    log: std::sync::Arc<dyn Log>,
-    db: DbId,
+    clock: Arc<dyn Clock>,
+    scope: Scope,
+    verifier: Arc<dyn IdentityVerifier>,
 }
 
 impl KeeperWitness {
-    pub fn new(log: std::sync::Arc<dyn Log>, db: DbId) -> Self {
-        Self { log, db }
+    pub fn new(log: &crate::DatabaseLog) -> Self {
+        Self { clock: Arc::clone(&log.clock), scope: log.scope(), verifier: Arc::clone(&log.verifier) }
     }
 }
 
 #[async_trait::async_trait]
 impl WitnessSource for KeeperWitness {
     async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
-        let witnessed = self.log.witness(challenge).await.map_err(unwitnessed)?;
-        let time = witnessed.check(&self.log.db_ref(self.db).cell, &challenge, self.log.verifier()).map_err(unwitnessed)?;
+        let witnessed = self.clock.witness(&self.scope, challenge).await.map_err(unwitnessed)?;
+        let time = witnessed.check(&self.scope.cell, &challenge, self.verifier.as_ref()).map_err(unwitnessed)?;
         Ok(SignedTime { challenge, lower: Timestamp(time.lo), upper: Timestamp(time.hi) })
     }
 }
@@ -157,7 +160,7 @@ pub async fn fresh(time_witnesses: &dyn WitnessSource) -> Result<SignedTime> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_logkeeper::log::KeeperId;
+    use logkeeper_contract::KeeperId;
 
     use super::*;
 

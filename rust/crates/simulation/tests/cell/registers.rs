@@ -1,13 +1,9 @@
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use rtdb_logkeeper::{
-    log::{
-        BoxFuture,
-        logkeeper::{Condition, RegisterError, RegisterStore, Tag},
-    },
-    testing::dst::{Decision, Effect, Outcome},
-};
+use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
+use logkeeper_contract::BoxFuture;
+use rtdb_logkeeper::testing::dst::{Decision, Effect, Outcome};
 use rtdb_simulation::{registers::ScheduledRegisters, sched::run_seed};
 
 #[derive(Default)]
@@ -74,29 +70,23 @@ fn cell_head_register_can_lose_the_reply_to_a_committed_put() {
 fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
     use std::time::Duration;
 
-    use rtdb_logkeeper::{
-        LogId,
-        log::{
-            CellId, DbId, EMPTY_CHAIN, Head, HeadVersion, Log, LogError, LogLimits, Lsn,
-            MemorySegmentKeys, NodeId, PoolId, RootBasis, Versioned, db_ref,
-            logkeeper::{LogConfig, LogTier, MemoryKeepers},
-        },
+    use logkeeper::LogConfig;
+    use logkeeper_contract::{
+        CellId, EMPTY_CHAIN, Head, HeadVersion, Heads, Lsn, NoRoots, NodeId, PoolId, RootBasis, Scope, Versioned,
+        WriteError,
     };
+    use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+    use rtdb_log::address::db_ref;
+    use rtdb_logkeeper::LogTier;
 
     let run = run_seed(
         41,
         tape,
         |io| async move {
             let quiet = Duration::from_secs(1);
-            let limits = LogLimits {
-                quiet_ms: 1000,
-                quota_bytes: 64 << 20,
-                max_record_bytes: 1 << 20,
-                db_log: LogId(1),
-            };
             let cell = CellId::new("cell").unwrap();
             let pool = PoolId::new("pool").unwrap();
-            let keepers = MemoryKeepers::new(3, 3, limits.quiet_ms);
+            let keepers = MemoryKeepers::new(3, 3, 1000);
             let identities = keepers.identities();
             let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
             let registers = ScheduledRegisters::new(Arc::new(HeadRegister::default()), io);
@@ -105,18 +95,21 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
                 Arc::new(registers),
                 keepers.members(),
                 cell.clone(),
-                limits,
+                u64::try_from(quiet.as_millis()).unwrap(),
                 LogConfig::new(quiet),
                 identities.clone(),
                 Arc::new(MemorySegmentKeys::new()),
+                Arc::new(NoRoots),
             )
             .unwrap();
             let log = tier.log(&pool).unwrap();
-            let db = DbId("00000000-0000-0000-0000-000000000001".parse().unwrap());
-            let head = log.create(db, Bytes::from_static(b"empty")).await?;
-            head.head
-                .check_basis(&db_ref(cell, pool, db), identities.as_ref(), None)?;
-            Ok::<_, LogError>(head)
+            let db = db_ref(
+                &Scope { cell, pool },
+                "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+            );
+            let head = log.create(&db, Bytes::from_static(b"empty")).await?;
+            head.value.check_basis(&db, identities.as_ref(), None)?;
+            Ok::<_, WriteError>(head)
         },
         |ready, chosen| {
             assert!(tape.is_none(), "the recording chooser ran during replay");
@@ -130,7 +123,7 @@ fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
         run.result.unwrap(),
         Ok(Versioned {
             version: HeadVersion(1),
-            head: Head::Cold {
+            value: Head::Cold {
                 root: Bytes::from_static(b"empty"),
                 through: Lsn(0),
                 chain: EMPTY_CHAIN,

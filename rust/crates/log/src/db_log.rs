@@ -5,9 +5,56 @@
 
 use std::sync::Arc;
 
-use rtdb_logkeeper::{DbLogError, Lsn, Page, Record as DbLogRecord, Result as DbLogResult};
+use std::fmt;
+
+use bytes::Bytes;
+use logkeeper_contract::{Fresh, Lsn, Record as DbLogRecord, Refusal, SegmentRef, TimeWitness, WriteError};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
+
+pub type DbLogResult<T> = std::result::Result<T, DbLogError>;
+
+/// A committed slice of a database's history.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    /// The first position the history still holds.
+    pub floor: Lsn,
+    /// The highest position known committed when the page was read.
+    pub head: Lsn,
+    pub ended: bool,
+    pub records: Vec<(Lsn, Bytes)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DbLogError {
+    /// A successor writes the history.
+    Fenced,
+    /// Definite: the segment reached its lifetime and nothing of the batch was appended. The writer rolls onto a fresh
+    /// segment before it appends again, and is never withdrawn.
+    Expired,
+    Conflict { head: Lsn },
+    /// Below what the log retains: the first readable position is `base`.
+    Trimmed { base: Lsn },
+    TooLarge { max: usize },
+    Full,
+    /// Definite: nothing was accepted.
+    Unauthorized,
+    NotFound,
+    Ended { size: Lsn },
+    /// A mutation may have taken effect.
+    Unavailable,
+    /// Served data failed verification.
+    Corrupted,
+}
+
+impl fmt::Display for DbLogError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, formatter)
+    }
+}
+
+impl std::error::Error for DbLogError {}
+
 
 const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
@@ -37,13 +84,18 @@ pub struct DbLog {
 /// the root it opened from, oldest first.
 #[derive(Clone)]
 pub struct Seat {
-    pub log: Arc<dyn rtdb_logkeeper::log::Log>,
-    pub segment: rtdb_logkeeper::log::SegmentRef,
-    pub tail: Vec<rtdb_logkeeper::log::SegmentRef>,
+    pub log: crate::DatabaseLog,
+    pub writer: Arc<crate::SeatWriter>,
+    pub tail: Vec<SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub epoch: Epoch,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
     pub witnessed: Arc<crate::WitnessedTime>,
+}
+
+impl Seat {
+    /// The segment this writer alone appends to.
+    pub fn segment(&self) -> &SegmentRef { self.writer.segment() }
 }
 
 /// A fresh round's answer to a seated database (SPEC §5).
@@ -134,8 +186,8 @@ impl DbLog {
     }
 
     /// The cell's limits the seat's log names: none without a seat, or on a log given none.
-    fn log_limits(&self) -> Option<rtdb_logkeeper::log::LogLimits> {
-        self.seat.as_ref().and_then(|seat| seat.log.limits())
+    fn log_limits(&self) -> Option<crate::LogLimits> {
+        self.seat.as_ref().and_then(|seat| seat.log.limits)
     }
 
     /// How long a silent writer may go on acting before another node's fence is admitted: the cell's `q`, or 0 when
@@ -155,7 +207,7 @@ impl DbLog {
     }
 
     /// The application log a timed Store append is checked against.
-    pub fn db_log(&self) -> Option<rtdb_logkeeper::LogId> {
+    pub fn db_log(&self) -> Option<crate::LogId> {
         self.log_limits().map(|limits| limits.db_log)
     }
 
@@ -174,7 +226,7 @@ impl DbLog {
     pub async fn head(&self) -> DbLogResult<Lsn> {
         match self.fresh_head().await? {
             FreshHead::Held { head, .. } => Ok(head),
-            FreshHead::Fenced => Err(log_error(rtdb_logkeeper::log::LogError::Fenced)),
+            FreshHead::Fenced => Err(DbLogError::Fenced),
             FreshHead::Uncommitted => Err(DbLogError::Unavailable),
         }
     }
@@ -182,20 +234,19 @@ impl DbLog {
     /// The head by the one reader rule: a `Log::fresh` round sent after this call began, answered by an all-unfenced
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
     pub async fn fresh_head(&self) -> DbLogResult<FreshHead> {
-        use rtdb_logkeeper::log::{DbId, Fresh, LogError};
         let seat = self.seated_on()?;
-        match seat.log.fresh(DbId(self.database)).await {
-            Ok(Fresh::Hot { segment, query, .. }) if segment.id == seat.segment.id => {
+        match seat.log.reads.fresh(&seat.log.db).await {
+            Ok(Fresh::Hot { segment, query, .. }) if segment.id == seat.segment().id => {
                 if !query.committed() {
                     return Ok(FreshHead::Uncommitted);
                 }
                 Ok(FreshHead::Held { head: query.target, last_masking: query.last_masking.min(query.target), epoch: seat.epoch })
             }
-            Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(LogError::Fenced) => Ok(FreshHead::Fenced),
+            Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(Refusal::Fenced) => Ok(FreshHead::Fenced),
             // No round answers while the head still names a fenced segment no successor has replaced yet, nor while the
             // seat's own segment holds records above its commit. The seat's own fence is final, so it settles that this
             // seat no longer writes, though it answers no head; records above the commit are the tail moving.
-            Err(LogError::Unavailable) => match seat.log.query(&seat.segment).await {
+            Err(Refusal::Unreachable) => match seat.log.reads.query(seat.segment()).await {
                 Ok(query) if query.fenced => Ok(FreshHead::Fenced),
                 Ok(query) if !query.committed() => Ok(FreshHead::Uncommitted),
                 Ok(_) | Err(_) => Err(DbLogError::Unavailable),
@@ -212,24 +263,24 @@ impl DbLog {
         let seat = self.seated_on()?;
         // Only the writer drops a segment, and only under a checkpoint through its end, so the oldest segment it names is
         // the floor a page reports.
-        let floor = seat.tail.first().unwrap_or(&seat.segment).genesis.base;
-        let segments: Vec<_> = std::iter::once(&seat.segment).chain(seat.tail.iter().rev()).collect();
+        let floor = seat.tail.first().unwrap_or(seat.segment()).genesis.base;
+        let segments: Vec<_> = std::iter::once(seat.segment()).chain(seat.tail.iter().rev()).collect();
         for (newer, segment) in segments.iter().enumerate() {
             if from < segment.genesis.base {
                 continue;
             }
-            let page = match seat.log.read(segment, from, limit).await {
+            let page = match seat.log.reads.read(segment, from, limit).await {
                 Ok(page) => page,
                 // Dropped under a checkpoint through its end.
-                Err(rtdb_logkeeper::log::LogError::NotFound) if newer > 0 => {
+                Err(Refusal::NotFound) if newer > 0 => {
                     return Err(DbLogError::Trimmed { base: segments[newer - 1].genesis.base });
                 }
                 // Its segment key went with a drop, so it is below a checkpoint's root: a reader falls back to that root.
-                Err(rtdb_logkeeper::log::LogError::Punctured) => {
+                Err(Refusal::Punctured) => {
                     return Err(DbLogError::Trimmed { base: Lsn(from.0.saturating_add(1)) });
                 }
                 // Trimmed under a covering checkpoint: the keepers retain the segment from `base`.
-                Err(rtdb_logkeeper::log::LogError::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
+                Err(Refusal::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
                 Err(error) => return Err(log_error(error)),
             };
             let records = page.records.into_iter().map(|(at, record)| (at, record.bytes)).collect();
@@ -280,17 +331,17 @@ impl DbLog {
 
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    pub async fn drop_covered(&mut self, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
+    pub async fn drop_covered(&mut self, coverage: &logkeeper_contract::Checkpoint) -> DbLogResult<()> {
         let seat = self.seated_on()?;
-        let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
+        let bases = seat.tail.iter().skip(1).chain(std::iter::once(seat.segment())).map(|segment| segment.genesis.base);
         let mut dropped = 0;
         for (segment, next) in seat.tail.iter().zip(bases) {
             if next.0.saturating_sub(1) > coverage.through.0 {
                 break;
             }
-            match seat.log.drop_segment(segment, coverage).await {
-                Err(rtdb_logkeeper::log::LogError::Needed { .. }) => break,
-                result => result.map_err(log_error)?,
+            match seat.log.maintenance.drop_segment(segment, coverage).await {
+                Err(WriteError::Definite(Refusal::Needed { .. })) => break,
+                result => result.map_err(write_error)?,
             }
             dropped += 1;
         }
@@ -328,8 +379,8 @@ impl DbLog {
     /// `hi`, so `hi` bounds the instant the last of them was acknowledged.
     pub async fn append_witnessed(
         &self, records: Vec<(Lsn, DbLogRecord)>,
-    ) -> DbLogResult<(Lsn, Option<rtdb_logkeeper::log::TimeWitness>)> {
-        let mut witnessed: Option<rtdb_logkeeper::log::TimeWitness> = None;
+    ) -> DbLogResult<(Lsn, Option<TimeWitness>)> {
+        let mut witnessed: Option<TimeWitness> = None;
         let seat = self.seated_on()?;
         let first = records.first().ok_or(DbLogError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
@@ -353,7 +404,7 @@ impl DbLog {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            let appended = seat.log.append(&seat.segment, at, group).await.map_err(log_error)?;
+            let appended = seat.writer.append(at, group).await.map_err(write_error)?;
             seat.witnessed.committed(at, appended.end);
             seat.witnessed.witnessed(appended.end, appended.witnessed.clone());
             witnessed = Some(match witnessed.take() {
@@ -374,40 +425,53 @@ impl DbLog {
     }
 }
 
-/// A seated append's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
-pub fn log_error(error: rtdb_logkeeper::log::LogError) -> DbLogError {
-    use rtdb_logkeeper::log::LogError;
+/// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
+pub fn log_error(error: Refusal) -> DbLogError {
     match error {
-        LogError::Fenced => DbLogError::Fenced,
-        LogError::Expired => DbLogError::Expired,
-        LogError::Gap { accepted } => DbLogError::Conflict { head: accepted },
-        LogError::NotWriter | LogError::NotInScope => DbLogError::Unauthorized,
-        LogError::Ended => DbLogError::Ended { size: Lsn(0) },
-        LogError::NotFound => DbLogError::NotFound,
+        Refusal::Fenced => DbLogError::Fenced,
+        Refusal::Expired => DbLogError::Expired,
+        Refusal::Gap { accepted } => DbLogError::Conflict { head: accepted },
+        Refusal::NotWriter | Refusal::NotInScope => DbLogError::Unauthorized,
+        Refusal::Ended { current } => DbLogError::Ended { size: current.value.recorded() },
+        Refusal::NotFound => DbLogError::NotFound,
         // A read maps them in `page`, which knows the position; no other call meets them.
-        LogError::Punctured => DbLogError::Unavailable,
-        LogError::Trimmed { base } => DbLogError::Trimmed { base },
-        LogError::TooLarge { max } => DbLogError::TooLarge { max },
-        LogError::Full => DbLogError::Full,
-        LogError::Corrupted => DbLogError::Corrupted,
-        LogError::NotSilent { .. }
-        | LogError::FormatUnsupported
-        | LogError::Moved { .. }
-        | LogError::TailBeyondRoot { .. }
-        | LogError::RootBeyondTail { .. }
-        | LogError::UnprovenLoss
-        | LogError::StaleRoot { .. }
-        | LogError::ChainMismatch { .. }
-        | LogError::InvalidFence
-        | LogError::InvalidBasis
-        | LogError::ForkParent
-        | LogError::RootUnavailable
-        | LogError::NotLost
-        | LogError::Exists
-        | LogError::NotFenced
-        | LogError::Needed { .. }
-        | LogError::Busy
-        | LogError::Unavailable => DbLogError::Unavailable,
+        Refusal::Punctured => DbLogError::Unavailable,
+        Refusal::Trimmed { base } => DbLogError::Trimmed { base },
+        Refusal::TooLarge { max } => DbLogError::TooLarge { max },
+        Refusal::Full => DbLogError::Full,
+        Refusal::Corrupted => DbLogError::Corrupted,
+        Refusal::NotSilent { .. }
+        | Refusal::FormatUnsupported
+        | Refusal::HeadMoved { .. }
+        | Refusal::TailBeyondRoot { .. }
+        | Refusal::RootBeyondTail { .. }
+        | Refusal::UnprovenLoss
+        | Refusal::StaleRoot { .. }
+        | Refusal::ChainMismatch { .. }
+        | Refusal::InvalidFence
+        | Refusal::InvalidBasis
+        | Refusal::ForkParent
+        | Refusal::RootUnavailable
+        | Refusal::NotLost
+        | Refusal::Exists
+        | Refusal::NotFenced
+        | Refusal::Needed { .. }
+        | Refusal::Busy
+        | Refusal::EndMismatch { .. }
+        | Refusal::Exhausted
+        | Refusal::Uncommitted { .. }
+        | Refusal::Unreachable => DbLogError::Unavailable,
+    }
+}
+
+/// A seated write's failure. A definite refusal maps as [`log_error`]: nothing was applied, so a `Fenced` is a
+/// successor's promise. An unknown outcome (Logkeeper's `Fenced` after the batch was sent, among others) is
+/// `Unavailable`, never `Fenced`: the batch may be in the recovered end, which the writer's reseal settles before anything
+/// is re-sent.
+pub fn write_error(error: WriteError) -> DbLogError {
+    match error {
+        WriteError::Definite(refusal) => log_error(refusal),
+        WriteError::Unknown(_) => DbLogError::Unavailable,
     }
 }
 
@@ -435,7 +499,7 @@ fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -
 }
 
 fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])> {
-    use rtdb_logkeeper::log::{KeeperId, TimeWitness};
+    use logkeeper_contract::{KeeperId, TimeWitness};
     let malformed = || Anomaly::fault("rtdb/log-entry", "A log entry's header is malformed");
     let (epoch, rest) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::fault("rtdb/log-entry", "A log entry has no writer epoch"))?;
@@ -523,7 +587,7 @@ pub struct CellLimits {
     pub max_record_bytes: usize,
     pub quota_bytes: u64,
     pub quiet_micros: u64,
-    pub db_log: rtdb_logkeeper::LogId,
+    pub db_log: crate::LogId,
 }
 
 pub const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
@@ -636,7 +700,7 @@ mod tests {
 
     #[test]
     fn an_entry_folds_each_witnessed_interval_with_its_position_and_acks_into_its_header() {
-        use rtdb_logkeeper::log::{KeeperId, TimeWitness};
+        use logkeeper_contract::{KeeperId, TimeWitness};
         let witnessed = vec![
             crate::FoldedWitness { through: Lsn(3), witness: TimeWitness { lo: 700, hi: 1_000, acks: vec![(KeeperId(1), 1_000), (KeeperId(2), 700)] } },
             crate::FoldedWitness { through: Lsn(5), witness: TimeWitness { lo: 1_100, hi: 1_100, acks: vec![(KeeperId(3), 1_100)] } },

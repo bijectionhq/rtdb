@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Mutex};
 
-use rtdb_logkeeper::log::{KeeperId, Lsn, Record, SegmentId};
+use logkeeper_contract::{KeeperId, Lsn, Record, SegmentId};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeeperCopy {

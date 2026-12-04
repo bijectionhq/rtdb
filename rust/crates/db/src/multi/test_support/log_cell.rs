@@ -3,17 +3,18 @@
 //! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
 
-use std::sync::Arc;
-
-use rtdb_storage::ObjectStore;
-use rtdb_log::db_log::Epoch;
-use rtdb_logkeeper::{
-    Lsn,
-    log::{
-        CellId, DbId, Feed, Head, Log, Next, PoolId, Record, RootBasis, Versioned, WriterKey, db_ref,
-        memory::{MemoryLog, MemoryLogHandle},
-    },
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
 };
+
+use logkeeper_contract::{
+    CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, NodeId, PoolId,
+    Reads, Record, RootBasis, Scope, Sealed, Versioned,
+};
+use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
+use rtdb_log::{DatabaseLog, LogLimits, SeatWriter, db_log::{Epoch, Seat}};
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -21,9 +22,8 @@ use crate::multi::{
     FreshProbe, MultiDatabase, Won, no_writer,
     fork::adopt_child,
     roots::{self, ColdImage, ColdRoot, ForkCut, ForkRoot},
-    seat::{checked_head, log_anomaly},
+    seat::{checked_head, log_anomaly, write_anomaly},
 };
-use rtdb_log::db_log::Seat;
 
 use crate::{DomainStorage, replay::Committed};
 
@@ -33,11 +33,15 @@ const OBSERVER: u8 = 0;
 /// The node [`LogCell::end`] parks an awake database through.
 const ENDING_NODE: u8 = 250;
 
+/// How long the register's keepers wait on a silent writer.
+const QUIET: Duration = Duration::from_millis(100);
+
 /// Passive: one cell's head register and the storage domain its databases live in, as the cell's nodes act on them.
 /// Node `n` writes under the key `[n; 32]`.
 #[derive(Clone)]
 pub struct LogCell {
-    log: MemoryLog,
+    world: Arc<Mutex<MemoryLogWorld>>,
+    limits: Option<LogLimits>,
     storage: DomainStorage,
     store: Arc<dyn ObjectStore>,
 }
@@ -46,54 +50,81 @@ impl LogCell {
     /// `store` is the store `storage` was opened over, which holds every database's root objects. The register fetches
     /// the roots its checkpoints name from `storage`'s root objects, as a node's log does.
     pub fn new(storage: DomainStorage, store: Arc<dyn ObjectStore>) -> Self {
-        let log = MemoryLog::default();
-        log.as_writer(Self::key(OBSERVER)).set_root_fetch(storage.parent_roots());
-        Self { log, storage, store }
+        Self { world: MemoryLog::world(QUIET), limits: None, storage, store }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
     pub fn with_storage(&self, storage: DomainStorage) -> Self {
-        Self { log: self.log.clone(), storage, store: Arc::clone(&self.store) }
+        Self { storage, ..self.clone() }
     }
 
-    /// The register itself, for its fault hooks (`accept_on_minority`, `silence`, `lose_member`, `lose_quorum`), its
-    /// keepers' clock (`set_time`) and the cell's limits it names (`set_limits`).
-    pub fn log(&self) -> &MemoryLog {
-        &self.log
+    /// The same log, whose databases open from here on under the cell's `limits`.
+    pub fn with_limits(self, limits: Option<LogLimits>) -> Self {
+        Self { limits, ..self }
+    }
+
+    /// The register itself, for its fault hooks (`accept_on_minority`, `silence`, `lose_member`, `lose_quorum`) and its
+    /// keepers' clock (`set_time`).
+    pub fn log(&self) -> &Arc<Mutex<MemoryLogWorld>> {
+        &self.world
     }
 
     pub fn storage(&self) -> &DomainStorage {
         &self.storage
     }
 
-    pub fn key(node: u8) -> WriterKey {
-        WriterKey([node; 32])
+    pub fn key(node: u8) -> KeyDigest {
+        [node; 32]
+    }
+
+    /// The cell and pool every database of this register lives in.
+    pub fn scope() -> Scope {
+        Scope { cell: CellId::new("cell").expect("a valid cell name"), pool: PoolId::new("pool").expect("a valid pool name") }
+    }
+
+    /// The verifier of the register's keepers' identities, as the cell CA's.
+    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+        self.world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities()
     }
 
     /// The register as node `node` calls it.
-    pub fn handle(&self, node: u8) -> MemoryLogHandle {
-        self.log.as_writer(Self::key(node))
+    pub fn handle(&self, node: u8) -> MemoryLog {
+        let scope = Self::scope();
+        MemoryLog::handle(&self.world, Self::key(node), NodeId(u128::from(node)), scope.cell, scope.pool, self.storage.parent_roots())
     }
 
-    pub async fn head(&self, db_id: Uuid) -> Result<Versioned> {
-        self.handle(OBSERVER).head(DbId(db_id)).await.map_err(log_anomaly)
+    /// `db_id`'s log, as node `node` calls the register through `log`.
+    pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
+    where
+        L: Heads + Reads + Maintenance + Clock + 'static,
+    {
+        DatabaseLog::open(log, self.verifier(), self.limits, &Self::scope(), db_id)
+    }
+
+    fn observer(&self, db_id: Uuid) -> DatabaseLog {
+        self.database_log(Arc::new(self.handle(OBSERVER)), db_id)
+    }
+
+    pub async fn head(&self, db_id: Uuid) -> Result<Versioned<Head>> {
+        self.observer(db_id).head().await.map_err(log_anomaly)
     }
 
     /// Creates `db_id`'s head, born `Cold` on the empty root with the default window.
-    pub async fn create(&self, db_id: Uuid) -> Result<Versioned> {
+    pub async fn create(&self, db_id: Uuid) -> Result<Versioned<Head>> {
         self.create_windowed(db_id, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await
     }
 
     /// Creates `db_id`'s head, born `Cold` on the empty root keeping `window`, as its creator does: its root object
     /// first, then its head.
-    pub async fn create_windowed(&self, db_id: Uuid, window: std::time::Duration) -> Result<Versioned> {
+    pub async fn create_windowed(&self, db_id: Uuid, window: std::time::Duration) -> Result<Versioned<Head>> {
         self.bear(db_id, &ColdImage::empty(window)?).await
     }
 
     /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
-    pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned> {
+    pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned<Head>> {
         roots::put_birth_root(self.store.as_ref(), child, cold).await?;
-        self.handle(OBSERVER).create(DbId(child), cold.root.clone()).await.map_err(log_anomaly)
+        let log = self.observer(child);
+        log.heads.create(&log.db, cold.root.clone()).await.map_err(write_anomaly)
     }
 
     /// Creates `child` parked on `parent`'s root published through `at` with top-page digest `root`, read as `cut`, one
@@ -109,24 +140,26 @@ impl LogCell {
         let fork = ForkRoot { parent, at, root, cut, depth, window: roots::birth_window(window)? };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
         roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
-        adopt_child(&self.handle(OBSERVER), DbId(child), cold.root.clone(), basis).await.map_err(log_anomaly)?;
+        adopt_child(&self.observer(child), cold.root.clone(), basis).await.map_err(write_anomaly)?;
         Ok(cold)
     }
 
     /// Ends `db_id`'s log as a drop does, parking it first through a writer of node `ENDING_NODE` while it is awake, and
-    /// answers the witness its disposal takes; once ended, the witness of that end.
+    /// answers the witness its disposal takes; once ended, the witness of that end. A drop is the terminal seal with
+    /// an empty memo, at the parked head's `through`.
     pub async fn end(&self, db_id: Uuid) -> Result<crate::LogEnded> {
         let mut current = self.head(db_id).await?;
-        if let Head::Hot { .. } = current.head {
+        if let Head::Hot { .. } = current.value {
             let mut writer = self.writer(db_id, ENDING_NODE).await?;
             writer.park().await?;
             current = self.head(db_id).await?;
         }
-        if let Head::Cold { .. } = current.head {
-            let end = Next::End { root: None, successor: None, lost: false, evidence: None, durable: None };
-            current = self.handle(OBSERVER).seal(DbId(db_id), current.version, end).await.map_err(log_anomaly)?;
+        if let Head::Cold { through, .. } = current.value {
+            let log = self.observer(db_id);
+            let end = Next::End(Ending::Terminal { expected_end: through, memo: bytes::Bytes::new() });
+            current = log.heads.seal(&log.db, current.version, end).await.map_err(write_anomaly)?.into_head();
         }
-        crate::LogEnded::checked(db_id, &current.head)
+        crate::LogEnded::checked(db_id, &current.value)
     }
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
@@ -145,17 +178,17 @@ impl LogCell {
     }
 
     /// Where `db` lives in this cell, as Logkeeper names it.
-    pub fn parent_ref(&self, db: Uuid) -> rtdb_logkeeper::log::DbRef {
-        db_ref(CellId::new("cell").expect("a valid cell name"), PoolId::new("pool").expect("a valid pool name"), DbId(db))
+    pub fn parent_ref(&self, db: Uuid) -> DbRef {
+        self.observer(db).db
     }
 
     /// What `db_id`'s history has committed: its segment's committed end while it is awake, what its head records
     /// otherwise.
     pub async fn committed(&self, db_id: Uuid) -> Result<Lsn> {
         let head = self.head(db_id).await?;
-        match head.head.segment() {
+        match head.value.segment() {
             Some(segment) => Ok(self.handle(OBSERVER).query(&segment).await.map_err(log_anomaly)?.commit),
-            None => Ok(head.head.recorded()),
+            None => Ok(head.value.recorded()),
         }
     }
 
@@ -167,25 +200,28 @@ impl LogCell {
     }
 
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
-    pub async fn writer_on(&self, db_id: Uuid, node: u8, log: Arc<dyn Log>) -> Result<MultiDatabase> {
-        let db = DbId(db_id);
-        let key = Self::key(node);
-        let current = log.head(db).await.map_err(log_anomaly)?;
-        checked_head(log.as_ref(), db, &current.head)?;
-        let won = match current.head.clone() {
+    pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<MultiDatabase>
+    where
+        L: Heads + Reads + Maintenance + Clock + 'static,
+    {
+        let log = self.database_log(log, db_id);
+        let current = log.head().await.map_err(log_anomaly)?;
+        checked_head(&log, &current.value)?;
+        let won = match current.value.clone() {
             Head::Cold { .. } => {
-                let sealed = log.seal(db, current.version, Next::Hot { writer: key, checkpoint: None }).await.map_err(log_anomaly)?;
-                let segment = sealed.head.segment().ok_or_else(no_writer)?;
-                let root = ColdImage::of_cold_head(&current.head).ok_or_else(no_writer)?;
-                Won { log, db, version: sealed.version, segment, root, tail: Vec::new() }
+                let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None }).await.map_err(write_anomaly)?;
+                let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
+                let root = ColdImage::of_cold_head(&current.value).ok_or_else(no_writer)?;
+                Won { log, writer, version: head.version, root, tail: Vec::new() }
             }
             Head::Hot { writer, segment, .. } => {
-                if writer != key {
-                    self.log.silence(writer);
+                if writer != Self::key(node) {
+                    self.world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).silence(writer);
                 }
                 let checkpoint = roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
-                let sealed = log.seal(db, current.version, Next::Hot { writer: key, checkpoint }).await.map_err(log_anomaly)?;
-                Won::failover(log, self.store.as_ref(), db, sealed).await?
+                let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint }).await.map_err(write_anomaly)?;
+                let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
+                Won::failover(log, writer, self.store.as_ref(), head).await?
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
@@ -196,7 +232,8 @@ impl LogCell {
 
     /// The committed record at `at`, from the change feed of `db_id`; `None` past the committed end.
     pub async fn record(&self, db_id: Uuid, at: Lsn) -> Result<Option<Record>> {
-        match self.handle(OBSERVER).feed(DbId(db_id), at, 1).await.map_err(log_anomaly)? {
+        let log = self.observer(db_id);
+        match log.reads.feed(&log.db, at, 1).await.map_err(log_anomaly)? {
             Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
             Feed::History { .. } => {
                 Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.log-cell/below-root", "The position lies under a root"))
@@ -218,21 +255,22 @@ impl LogCell {
     }
 
     async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<MultiDatabase> {
-        let db = DbId(db_id);
-        let log: Arc<dyn Log> = Arc::new(self.handle(OBSERVER));
-        let head = log.head(db).await.map_err(log_anomaly)?;
-        checked_head(log.as_ref(), db, &head.head)?;
+        let log = self.observer(db_id);
+        let head = log.head().await.map_err(log_anomaly)?;
+        checked_head(&log, &head.value)?;
         let mut database = self.storage.reader_database(db_id).await?;
-        let root = match head.head.clone() {
+        let root = match head.value.clone() {
             cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(no_writer)?,
             Head::Hot { .. } => {
-                let won = Won::failover(Arc::clone(&log), self.store.as_ref(), db, head).await?;
+                // A reader holds no capability: its seat names the writer's segment to read, and appends nothing.
+                let segment = head.value.segment().ok_or_else(no_writer)?;
+                let (root, tail) = crate::multi::seat::walk(&log, self.store.as_ref(), &segment).await?;
                 let seat = Seat {
-                    log: Arc::clone(&log), segment: won.segment, tail: won.tail, epoch: Epoch(won.version.0),
+                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment)), tail, epoch: Epoch(head.version.0),
                     witnessed: Arc::clone(&database.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);
-                won.root
+                root
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
@@ -242,7 +280,7 @@ impl LogCell {
         };
         let state = Committed::from_cold(db_id, &database.catalogs, &root).await?;
         database.install_committed(state);
-        database.read_fresh(FreshProbe::new(log, db));
+        database.read_fresh(FreshProbe::new(log));
         if database.db_log.seat().is_some() {
             database.refresh().await?;
         }

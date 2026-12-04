@@ -4,7 +4,7 @@
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::FoldMetaEffect;
 use rtdb_log::{FoldedWitness, db_log::{DbLog, Epoch, retained_charge, unframe}};
-use rtdb_logkeeper::{Lsn, Record as DbLogRecord};
+use logkeeper_contract::{Lsn, Record as DbLogRecord};
 use rtdb_tx::transact::{Effect, TransactionRecord};
 use rtdb_types::{Anomaly, Result};
 

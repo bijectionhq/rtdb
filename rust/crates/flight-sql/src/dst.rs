@@ -20,11 +20,9 @@ use bytes::Bytes;
 use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_format::db_log::ObjectId;
-use rtdb_logkeeper::{
-    Lsn,
-    log::{LogError, memory::{FaultLog, LogCall}},
-    testing::dst::{Effect, Io, Owner},
-};
+use logkeeper_contract::{Lsn, WriteError};
+use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
+use rtdb_logkeeper::testing::dst::{Effect, Io, Owner};
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{
     ApplicationPlacement, Clock, Membership, MultiServing, NativeResources, Node, NodeOptions,
@@ -134,9 +132,9 @@ impl Fixture {
     }
 
     /// The writer mount of node `placement`, which seals the head through a log that first faults `faults`.
-    async fn open(&self, placement: u64, faults: &[(LogCall, LogError)]) -> Result<(Mount, Writer)> {
+    async fn open(&self, placement: u64, faults: &[(LogCall, WriteError)]) -> Result<(Mount, Writer)> {
         let node = u8::try_from(placement)?;
-        let log = Arc::new(FaultLog::new(Arc::new(self.cell.logs().handle(node))));
+        let log = Arc::new(FaultLog::new(self.cell.logs().handle(node)));
         for (call, error) in faults {
             log.inject(*call, error.clone());
         }
@@ -190,7 +188,7 @@ impl Fixture {
     }
 
     /// Faults the writer's next `call` to the log with `error`.
-    pub fn inject(&self, call: LogCall, error: LogError) -> Result<()> {
+    pub fn inject(&self, call: LogCall, error: WriteError) -> Result<()> {
         self.mount
             .as_ref()
             .context("RTDB mount is closed")?
@@ -224,7 +222,7 @@ impl Fixture {
 
     /// Mounts a successor on the other node, whose seal goes through a log that first faults `faults`. A successor
     /// that fails to seal leaves the head as it was, so a retry seals over the same version.
-    pub async fn mount_successor(&mut self, faults: &[(LogCall, LogError)]) -> Result<()> {
+    pub async fn mount_successor(&mut self, faults: &[(LogCall, WriteError)]) -> Result<()> {
         ensure!(self.mount.is_none(), "the writer is still mounted");
         let (mount, successor) = self.open(3 - self.db_writer.placement, faults).await?;
         self.mount = Some(mount);
@@ -252,7 +250,7 @@ impl Fixture {
 }
 
 struct Mount {
-    log: Arc<FaultLog>,
+    log: Arc<FaultLog<MemoryLog>>,
     multi: Arc<MultiServing>,
     node: Node,
     node_task: JoinHandle<rtdb_types::Result<()>>,
@@ -265,7 +263,7 @@ impl Mount {
     async fn start(
         database: Uuid,
         db_writer: Writer,
-        log: Arc<FaultLog>,
+        log: Arc<FaultLog<MemoryLog>>,
         multi: Arc<MultiServing>,
         deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
         clock: Arc<VirtualClock>,

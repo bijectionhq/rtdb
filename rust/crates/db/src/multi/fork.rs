@@ -17,7 +17,8 @@ use bytes::Bytes;
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, LineageDbId};
-use rtdb_logkeeper::log::{Checkpoint, DbId, HeadVersion, Log, LogResult, RootBasis, Versioned, fork_child, root_digest};
+use logkeeper_contract::{Checkpoint, Head, HeadVersion, Refusal, RootBasis, Versioned, WriteResult, root_digest};
+use rtdb_log::{DatabaseLog, fork_child};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
@@ -59,10 +60,11 @@ impl ForkOrigin {
 
 /// Creates `child`'s head, `Cold` with root bytes `root` on `basis`, a fork's ([`ForkOrigin::basis`]) or a declared-loss
 /// successor's: at the cap, on the chain `fork_chain` seeds there, at version one, since the child is a new database id.
-pub async fn adopt_child(log: &dyn Log, child: DbId, root: Bytes, basis: RootBasis) -> LogResult<Versioned> {
-    let RootBasis::Fork { parent, cap } = &basis else { return Err(rtdb_logkeeper::log::LogError::InvalidBasis) };
+/// `child` is the child's log, as its creator opened it.
+pub async fn adopt_child(child: &DatabaseLog, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
+    let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
     let (through, chain, last_masking) = fork_child(parent, *cap);
-    log.adopt(child, root, through, chain, basis.clone(), last_masking, HeadVersion(0)).await
+    child.heads.adopt(&child.db, root, through, chain, basis.clone(), last_masking, HeadVersion(0)).await
 }
 
 /// Closes the edge from `parent` to `child` once the child's own pin or its abort has settled the fork, from `parent`'s

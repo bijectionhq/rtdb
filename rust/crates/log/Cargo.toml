@@ -8,12 +8,17 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+bytes.workspace = true
+logkeeper-contract.workspace = true
 ring = "0.17"
-rtdb-logkeeper = { path = "../logkeeper" }
 rtdb-types.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 zstd.workspace = true
+
+[dev-dependencies]
+logkeeper-testkit.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -1169,7 +1169,8 @@ async fn dst_append(client: &mut Client, request: &rtdb_flight_sql::rtdb::store:
 #[test]
 fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_replays_the_original() {
     use rtdb_flight_sql::dst::Fixture;
-    use rtdb_logkeeper::log::{LogError, memory::LogCall};
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::LogCall;
 
     replays_identically(41, |io| async move {
         let mut fixture = Fixture::start(41, io).await.unwrap();
@@ -1182,7 +1183,7 @@ fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_repla
         drop(client);
 
         fixture.crash().await.unwrap();
-        fixture.mount_successor(&[(LogCall::Seal, LogError::Unavailable)]).await.unwrap_err();
+        fixture.mount_successor(&[(LogCall::Seal, WriteError::Definite(Refusal::Unreachable))]).await.unwrap_err();
         assert_eq!(fixture.writer_epoch(), epoch);
         fixture.channel().await.unwrap_err();
         assert_eq!(fixture.log_head().await.unwrap(), head);
@@ -1201,7 +1202,8 @@ fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_repla
 #[test]
 fn shared_scheduler_writer_fenced_at_append_refuses_and_the_successor_commits_above_its_head() {
     use rtdb_flight_sql::dst::Fixture;
-    use rtdb_logkeeper::log::{LogError, memory::LogCall};
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::LogCall;
 
     replays_identically(43, |io| async move {
         let mut fixture = Fixture::start(43, io).await.unwrap();
@@ -1211,7 +1213,7 @@ fn shared_scheduler_writer_fenced_at_append_refuses_and_the_successor_commits_ab
         let head = fixture.log_head().await.unwrap();
         let witness = fixture.witness(head).await.unwrap();
 
-        fixture.inject(LogCall::Append, LogError::Fenced).unwrap();
+        fixture.inject(LogCall::Append, WriteError::Definite(Refusal::Fenced)).unwrap();
         let mut refused = dst_write(&fixture, 2);
         refused.since = committed.0;
         assert_eq!(dst_append(&mut client, &refused).await, None);

@@ -10,7 +10,7 @@ use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Datab
 
 use crate::log_entry::RecordLog;
 
-use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, log_anomaly}};
+use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, write_anomaly}};
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,10 +109,11 @@ impl MultiDatabase {
         }
         self.park().await?;
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
-        fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
+        fenced_end(seat.log.verifier.as_ref(), seat.segment(),
+            seat.log.maintenance.fence(seat.segment()).await.map_err(write_anomaly)?)?;
         let cut = self.head().cut();
         let version = self.seat.held().ok_or_else(no_writer)?.version.0;
-        let last_writer = seat.segment.genesis.writer;
+        let last_writer = seat.segment().genesis.writer;
         self.writer_epoch = None;
         self.withdraw_writer();
         self.seat = Seating::HandedOff;

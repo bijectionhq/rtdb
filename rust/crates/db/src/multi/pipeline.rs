@@ -5,7 +5,8 @@ use std::{
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use rtdb_logkeeper::{DbLogError, Lsn};
+use logkeeper_contract::Lsn;
+use rtdb_log::DbLogError;
 use rtdb_log::db_log::Epoch;
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
@@ -23,7 +24,7 @@ use rtdb_index::{
 use rtdb_maintenance::CapRewrite;
 use rtdb_query::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
-use rtdb_logkeeper::Lsn as LogPosition;
+use logkeeper_contract::Lsn as LogPosition;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},

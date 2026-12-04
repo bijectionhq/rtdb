@@ -7,27 +7,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-bytes.workspace = true
 logkeeper-contract.workspace = true
-logkeeper-history.workspace = true
 rtdb-identity = { path = "../identity" }
 tokio = { workspace = true, features = ["sync"] }
-uuid.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
 logkeeper-net = { workspace = true, features = ["tls"] }
 logkeeper-proto.workspace = true
-logkeeper-testkit = { workspace = true, optional = true }
 
 [features]
-# Logkeeper's in-process keepers for RTDB tests, and its history checker.
-testing = ["dep:logkeeper-testkit"]
+# Test support for RTDB's log callers.
+testing = []
 # The scheduled-effect queue of the deterministic Flight tests.
 dst = ["testing"]
 
 [dev-dependencies]
-logkeeper-contract = { workspace = true, features = ["serde"] }
-logkeeper-testkit = { workspace = true, features = ["serde"] }
-serde_json.workspace = true
+bytes.workspace = true
+logkeeper-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

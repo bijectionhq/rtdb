@@ -7,11 +7,10 @@ use rtdb_db::{ByReachability, Collector, DomainOptions, DomainStorage, MultiData
 use rtdb_index::{artefact::ArtefactKind, catalog::Limits};
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
 use rtdb_storage::{MemoryStore, ObjectStore};
-use rtdb_logkeeper::{LogId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 
-use rtdb_log::WitnessSource;
+use rtdb_log::{LogId, LogLimits, WitnessSource};
 
 use crate::FixedWitnesses;
 
@@ -72,8 +71,7 @@ impl TestCell {
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options, Arc::new(ByReachability),
         ).unwrap().with_witnesses(time_witnesses).with_in_memory_masking_marks();
-        let logs = LogCell::new(storage, store);
-        logs.log().set_limits(Some(LIMITS));
+        let logs = LogCell::new(storage, store).with_limits(Some(LIMITS));
         Self { memory, buffers: logs.storage().buffers(), logs, lease }
     }
 

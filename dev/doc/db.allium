@@ -3518,7 +3518,8 @@ rule ForkDepthBounded {
 }
 
 rule WriterOpensOnWonHead {
-    -- The control plane installs a writer on a `Hot{segment, writer}` head it won by CAS, with the root it opens from and the fenced segments that hold the records above that root.
+    -- The control plane installs a writer on a `Hot{segment, writer}` head it won by CAS, with the root it opens from, the fenced segments that hold the records above that root, and the writer capability Logkeeper's seal returned with the head (`Sealed::Hot`).
+    -- The capability is the only way to append to the segment: it is not `Clone`, the seat holds it in one monitor its appender and flusher share (`SeatWriter`), and only a reseal takes it out, consuming it.
     -- The writer reads the head first and appends nothing unless the head names its segment at the version its CAS produced.
     -- Every reader of a `Cold` or `End` head checks its `RootBasis` against the position and chain it records (`checked_head`, Logkeeper's `Head::check_basis`), under the verifier of the cell CA that issued the keepers' identities.
     -- A wake from a `Cold` head whose basis does not admit its recorded end, a head stripped of its basis, a minority certificate on a head that declares no loss, and the adopt of a moved database's `End` failing the same check, are refused `rtdb/fence-certificate`.
@@ -3539,13 +3540,13 @@ rule WriterOpensOnWonHead {
 
 rule ParkSealsColdRoot {
     -- Park stops admission, flushes, fences the writer's own segment and recovers its end E and the log's chain digest there from the fence certificate.
-    -- A writer whose segment is due to roll (`Log::needs_reseal`) rolls before it parks, since the log refuses the appends of a segment `D_SEG` old, and parks from the fresh segment; the flush a writer runs at once after it opens above a rolled segment takes the same turn on the node, so it never runs inside a park.
+    -- A writer whose segment is due to roll (`Writer::needs_reseal`) rolls before it parks, since the log refuses the appends of a segment `D_SEG` old, and parks from the fresh segment; the flush a writer runs at once after it opens above a rolled segment takes the same turn on the node, so it never runs inside a park.
     -- Before it seals, it drops every rolled segment, cutting a root at its head first where no checkpoint covers them, and refuses `rtdb/park-tail-retained` while one stays, as a drop the log answers `Needed` leaves it: the Cold head names no segment, so no later writer could reach one to drop it.
     -- The segment the Hot head named is dropped by the parker once the Cold seal is confirmed; one a crash left undropped is found by the next writer from its genesis's Sealed checkpoint, joins its tail, and drops at its next covered drop or park, or is dropped by a cold restore before it re-roots.
     -- If no record followed the root the writer opened from, it orders a witness beacon before cutting a new root, leaving the old root and the data cut intact.
     -- A certificate short of a quorum of replies signed by keeper identities the cell CA issued is refused `rtdb/fence-certificate` before anything is sealed.
     -- It folds the log up to E, writes any rows recovery adopted past the flush as files folded into the catalog, and cuts a root exact at E with nothing appended.
-    -- It seals the head to `Cold{root, through: E, chain}` with no leaves, and Logkeeper records the basis `Segment` with the seal's quorum certificate; when the seal's own fence recovers a larger end, the log refuses `TailBeyondRoot{end}`, and park fences again for that end's certificate, folds up to it, cuts again and seals again, a bounded number of times.
+    -- It seals the head with `Next::Park{root, through: E, chain}`, and Logkeeper records the basis `Segment` with the seal's quorum certificate; when the seal's own fence recovers a larger end, the log refuses `TailBeyondRoot{end}`, and park fences again for that end's certificate, folds up to it, cuts again and seals again, a bounded number of times.
     -- A seal whose chain is not the one the log recovered is refused `ChainMismatch`, which park reports as `rtdb/chain-mismatch`.
     -- A recovered timed write with no terminal record cannot park: only a writer decides it, so the database fails over instead.
     -- What the parked database owes is returned as `due/` timers: `Erasure` at each key deadline, `Sweep` a week out while any is owed, and `Collect` when the writer cut a root past the one it opened from.
@@ -3558,7 +3559,7 @@ rule ParkSealsColdRoot {
 
 rule ColdRestore {
     -- A parked database restores in place with one CAS and nothing woken.
-    -- From its `Cold` root, `Restored{cap: c}` is folded at the position after the root's `through` into a catalog-only root exact there, whose `last_masking` is that position, and the head is sealed from `Cold{R}` to it.
+    -- From its `Cold` root, `Restored{cap: c}` is folded at the position after the root's `through` into a catalog-only root exact there, whose `last_masking` is that position, and the head is sealed from `Cold{R}` to it with `Next::Reroot`.
     -- The seal names the folded record's leaf digest, as a masking record of its plaintext, and the head's chain extended by it, so Logkeeper's basis is `Reroot` over the parked root and its `through` and chain are the parked ones with that leaf folded on.
     -- A head whose basis does not admit its end is refused `rtdb/fence-certificate`.
     -- The restore marker reports the system time of the batch at its cap (`MultiDatabase::restore_cap_time`).
@@ -3586,7 +3587,9 @@ rule FreshRead {
 }
 
 rule WriterCoversRolledSegments {
-    -- The log rolls a writer's segment `ROLL_LEAD` before `D_SEG`, or near `MAX_SEGMENT_RECORDS` records, whichever comes first (`Log::needs_reseal`), and the writer reseals onto a fresh segment, handing over its old segment's newest checkpoint.
+    -- The log rolls a writer's segment `ROLL_LEAD` before `D_SEG`, or near `MAX_SEGMENT_RECORDS` records, whichever comes first (`Writer::needs_reseal`), and the writer reseals onto a fresh segment, handing over its old segment's newest checkpoint.
+    -- An append whose outcome Logkeeper could not settle (`WriteError::Unknown`, which includes a member answering `Fenced` after the batch was sent while another may hold it) is never read as not applied: the writer reseals, and the recovered end decides whether the batch landed.
+    -- Only a definite refusal (`WriteError::Definite`) says nothing of the batch was appended.
     -- The lead is a writer tick and a margin, so the log does not refuse a writer's appends `Expired` at `D_SEG` in the steady state; an `Expired` refusal (`rtdb/segment-expired`) is definite, since the log appended nothing of the batch, leaves the writer installed, and wakes the writer tick, which rolls the segment at once, so the client's retry lands on the fresh one.
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
     -- Nothing holds a covered segment back: a Store watch reads its changes from the roots and the fold, never from the log below them.

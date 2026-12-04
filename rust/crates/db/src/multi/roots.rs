@@ -24,10 +24,10 @@ use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_storage::sealing::Passthrough;
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_logkeeper::{
-    Lsn,
-    log::{Checkpoint, DurablePoint, Digest32, EMPTY_CHAIN, Next, RootBasis, chain_fold_leaves, fork_child, root_digest},
+use logkeeper_contract::{
+    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
 };
+use rtdb_log::fork_child;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
@@ -223,18 +223,17 @@ impl ColdImage {
         RootObject { root: self.root.clone(), basis: self.basis.clone() }
     }
 
-    /// The seal that parks the head on this root at `chain`, the log's chain digest at `through`, folding `leaves`, the
-    /// leaf digests of the records the root holds past the parked root it replaces: none for a park from `Hot`, whose
-    /// fence recovered `chain`; the folded records' for a cold re-root, so Logkeeper's basis checks `through` and
-    /// `chain` as the parked root's with them folded on.
-    pub fn next(&self, chain: Digest32, leaves: Vec<Digest32>) -> Next {
-        Next::Cold { root: self.root.clone(), through: self.through, chain, leaves, last_masking: self.last_masking }
+    /// The seal that re-roots the parked head on this root at `chain`, the log's chain digest at `through`, folding
+    /// `leaves`, the leaf digests of the records the root holds past the parked root it replaces, so Logkeeper's basis
+    /// checks `through` and `chain` as the parked root's with them folded on.
+    pub fn reroot(&self, chain: Digest32, leaves: Vec<Digest32>) -> Next {
+        Next::Reroot { root: self.root.clone(), through: self.through, chain, leaves, last_masking: self.last_masking }
     }
 
     /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
-    pub fn of_cold_head(head: &rtdb_logkeeper::log::Head) -> Option<Self> {
+    pub fn of_cold_head(head: &Head) -> Option<Self> {
         match head {
-            rtdb_logkeeper::log::Head::Cold { root, through, basis, last_masking, .. } => {
+            Head::Cold { root, through, basis, last_masking, .. } => {
                 Some(Self::of_head(root.clone(), basis.clone(), *through, *last_masking))
             }
             _ => None,
@@ -370,10 +369,17 @@ fn take_uuid(bytes: &mut &[u8]) -> Uuid {
 }
 
 impl RootRef {
-    /// The seal that parks the head on this root, as [`ColdImage::next`] seals it; the log gives the root its basis.
-    pub fn next(&self, chain: Digest32, leaves: Vec<Digest32>) -> Result<Next> {
+    /// The seal that parks the `Hot` head on this root at `chain`, the chain digest its fence recovered at `through`;
+    /// the log gives the root its basis.
+    pub fn park(&self, chain: Digest32) -> Result<Next> {
         let root = ColdRoot::Root(self.clone()).encode()?;
-        Ok(Next::Cold { root, through: self.through, chain, leaves, last_masking: self.last_masking })
+        Ok(Next::Park { root, through: self.through, chain, last_masking: self.last_masking })
+    }
+
+    /// The seal that re-roots the parked head on this root, as [`ColdImage::reroot`] seals it.
+    pub fn reroot(&self, chain: Digest32, leaves: Vec<Digest32>) -> Result<Next> {
+        let root = ColdRoot::Root(self.clone()).encode()?;
+        Ok(Next::Reroot { root, through: self.through, chain, leaves, last_masking: self.last_masking })
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -565,7 +571,7 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
 
 /// The newest checkpoint `db`'s root objects carry in `segment`, the coverage a drop of an older segment or the handover
 /// checkpoint a seal from `segment` names; `None` when no root was flushed in it.
-pub async fn newest_checkpoint_in(store: &dyn ObjectStore, db: Uuid, segment: rtdb_logkeeper::log::SegmentId) -> Result<Option<Checkpoint>> {
+pub async fn newest_checkpoint_in(store: &dyn ObjectStore, db: Uuid, segment: SegmentId) -> Result<Option<Checkpoint>> {
     let mut objects = root_images(store, db).await?;
     objects.reverse();
     Ok(objects.into_iter().find_map(|(_, image)| match image.basis {
@@ -744,11 +750,11 @@ mod tests {
 
     #[test]
     fn a_head_parks_on_the_chain_and_leaves_its_caller_names() {
-        let rooted = ColdImage::of(&ColdRoot::Root(RootRef {
-            root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0,
-        }), RootBasis::Empty).unwrap();
-        assert!(matches!(rooted.next([6; 32], vec![[7; 32]]), Next::Cold { chain: [6, ..], through: Lsn(10), leaves, .. }
+        let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0 };
+        let rooted = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Empty).unwrap();
+        assert!(matches!(rooted.reroot([6; 32], vec![[7; 32]]), Next::Reroot { chain: [6, ..], through: Lsn(10), leaves, .. }
             if leaves == vec![[7; 32]]));
+        assert!(matches!(root.park([6; 32]).unwrap(), Next::Park { chain: [6, ..], through: Lsn(10), last_masking: Lsn(8), .. }));
     }
 
     #[test]

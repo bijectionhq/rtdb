@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_logkeeper::log::{DbId, HeadVersion, Log, Next};
+use logkeeper_contract::{HeadVersion, Heads, Next, Reads, Sealed};
 use rtdb_tx::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_types::ADAPTER_FENCED;
@@ -200,14 +200,14 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert!(writer.handed_off());
     let head = cell.logs.head(DATABASE).await.unwrap();
     assert_eq!(head.version, HeadVersion(handed.version), "the head still names the handed-off writer");
-    let segment = head.head.segment().expect("awake");
+    let segment = head.value.segment().expect("awake");
     assert!(cell.logs.handle(1).query(&segment).await.unwrap().fenced, "the old writer fenced its own segment");
     assert!(writer.transact(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
 
     let claimed = cell.logs.handle(2)
-        .seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(2), checkpoint: None }).await
+        .seal(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
-    assert_eq!(claimed.version, HeadVersion(handed.version + 1));
+    assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
     assert!(writer.handed_off(), "a successor's seal elsewhere leaves this database handed off");
 }
 
@@ -218,9 +218,10 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
 
-    let log: Arc<dyn Log> = Arc::new(cell.logs.handle(1));
-    let sealed = log.seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(1), checkpoint: None }).await.unwrap();
-    let won = Won::failover(log, cell.store.as_ref(), DbId(DATABASE), sealed).await.unwrap();
+    let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
+    let Sealed::Hot { head: sealed, writer } = log.heads.seal(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await.unwrap()
+    else { panic!("a seal to Hot returns the writer") };
+    let won = Won::failover(log, writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.open_writer(won).await.unwrap();
     assert!(!writer.handed_off());
     assert_eq!(writer.role(), Role::Writer(rtdb_log::db_log::Epoch(handed.version + 1)));

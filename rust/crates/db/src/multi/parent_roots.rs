@@ -1,5 +1,5 @@
-//! Root objects, served to Logkeeper's `Checkpoint::verify` as its `RootFetch` (IDEAL §0.2), and installed on the log at
-//! connect ([`rtdb_logkeeper::log::Log::set_root_fetch`]).
+//! Root objects, served to Logkeeper's `Checkpoint::verify` as its `RootFetch` (IDEAL §0.2), which the log client is
+//! constructed with.
 //!
 //! Logkeeper's verifier calls `fetch_root` synchronously, from inside a checkpoint check: a drop's coverage, a fork's or
 //! a move's adopted basis, a handover or declared-loss checkpoint, and the basis of every parked head a seal moves.
@@ -24,15 +24,15 @@ use std::{
 };
 
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_logkeeper::log::{DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, root_digest};
+use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Reads, RootFetch, root_digest};
 use rtdb_types::Result;
 
 use super::roots::{ColdImage, RootObject};
 use tokio::runtime::RuntimeFlavor;
 use uuid::Uuid;
 
-/// The `Log` a parent's head is read through, for the pool `DbRef` names, or `None` for a pool this node cannot reach.
-pub type ParentLogs = Arc<dyn Fn(&DbRef) -> Option<Arc<dyn Log>> + Send + Sync>;
+/// The log a parent's head is read through, for the pool `DbRef` names, or `None` for a pool this node cannot reach.
+pub type ParentLogs = Arc<dyn Fn(&DbRef) -> Option<Arc<dyn Reads>> + Send + Sync>;
 
 /// How long a fetch waits on the store's reads of one database's root objects.
 pub const STORE_BOUND: Duration = Duration::from_secs(10);
@@ -47,6 +47,8 @@ pub struct ParentRoots {
 struct Read {
     runtime: tokio::runtime::Handle,
     logs: ParentLogs,
+    /// The cell CA's verifier, which a head read for its root is checked under.
+    verifier: Arc<dyn IdentityVerifier>,
     bound: Duration,
 }
 
@@ -57,9 +59,9 @@ impl ParentRoots {
     }
 
     /// Also reads a root that neither the cache nor the store holds from its database's current head on `runtime`,
-    /// waiting at most `bound`.
-    pub fn reading(runtime: tokio::runtime::Handle, logs: ParentLogs, bound: Duration) -> Self {
-        Self { read: Some(Read { runtime, logs, bound }), ..Self::cached() }
+    /// checked under `verifier` and waiting at most `bound`.
+    pub fn reading(runtime: tokio::runtime::Handle, logs: ParentLogs, verifier: Arc<dyn IdentityVerifier>, bound: Duration) -> Self {
+        Self { read: Some(Read { runtime, logs, verifier, bound }), ..Self::cached() }
     }
 
     /// Reads root objects from `store`, the domain's object store as its databases write through it.
@@ -117,12 +119,12 @@ impl ParentRoots {
             return None;
         }
         let log = (read.logs)(parent)?;
+        let verifier = Arc::clone(&read.verifier);
         let parent = parent.clone();
-        let db = DbId(Uuid::from_u128(parent.db.0));
         let (sent, received) = mpsc::sync_channel(1);
         read.runtime.spawn(async move {
-            let head = log.head(db).await.ok().map(|versioned| versioned.head);
-            let root = head.and_then(|head| fetched(&parent, &head, log.verifier()));
+            let head = log.head(&parent).await.ok().flatten().map(|versioned| versioned.value);
+            let root = head.and_then(|head| fetched(&parent, &head, verifier.as_ref()));
             let _ = sent.send(root);
         });
         let (found, root) = received.recv_timeout(read.bound).ok()??;
@@ -173,20 +175,32 @@ fn fetched(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Opti
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_logkeeper::log::{RootBasis, WriterKey, memory::{MemoryLog, scoped}};
+    use logkeeper_contract::{CellId, Heads, NoRoots, NodeId, PoolId, RootBasis, Scope};
+    use logkeeper_testkit::MemoryLog;
 
     use super::*;
 
+    fn scope() -> Scope {
+        Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+    }
+
     fn parent() -> DbRef {
-        scoped(DbId(Uuid::from_u128(7)))
+        rtdb_log::address::db_ref(&scope(), Uuid::from_u128(7))
+    }
+
+    /// A handle on a fresh register, and the verifier of its keepers' identities.
+    fn log() -> (MemoryLog, Arc<dyn IdentityVerifier>) {
+        let world = MemoryLog::world(Duration::from_millis(100));
+        let verifier: Arc<dyn IdentityVerifier> = world.lock().unwrap().identities();
+        (MemoryLog::handle(&world, [1; 32], NodeId(1), scope().cell, scope().pool, Arc::new(NoRoots)), verifier)
     }
 
     #[tokio::test]
     async fn a_remembered_parent_root_is_fetched_by_its_digest_and_no_other() {
-        let log = MemoryLog::default().as_writer(WriterKey([1; 32]));
-        let created = log.create(DbId(Uuid::from_u128(7)), Bytes::from_static(b"root")).await.unwrap();
+        let (log, verifier) = log();
+        let created = log.create(&parent(), Bytes::from_static(b"root")).await.unwrap();
         let roots = ParentRoots::cached();
-        roots.remember(parent(), &created.head, log.verifier());
+        roots.remember(parent(), &created.value, verifier.as_ref());
 
         let fetched = roots.fetch_root(&parent(), &root_digest(b"root")).unwrap();
         assert_eq!(fetched.bytes, Bytes::from_static(b"root"));
@@ -197,11 +211,12 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_missed_root_is_read_from_the_parents_current_head() {
-        let log = Arc::new(MemoryLog::default().as_writer(WriterKey([1; 32])));
-        log.create(DbId(Uuid::from_u128(7)), Bytes::from_static(b"root")).await.unwrap();
-        let reader: Arc<dyn Log> = log.clone();
+        let (log, verifier) = log();
+        let log = Arc::new(log);
+        log.create(&parent(), Bytes::from_static(b"root")).await.unwrap();
+        let reader: Arc<dyn Reads> = log.clone();
         let logs: ParentLogs = Arc::new(move |_| Some(reader.clone()));
-        let roots = ParentRoots::reading(tokio::runtime::Handle::current(), logs, Duration::from_secs(5));
+        let roots = ParentRoots::reading(tokio::runtime::Handle::current(), logs, verifier, Duration::from_secs(5));
 
         let fetched = tokio::task::spawn_blocking(move || roots.fetch_root(&parent(), &root_digest(b"root"))).await.unwrap();
         assert_eq!(fetched.map(|root| root.bytes), Some(Bytes::from_static(b"root")));
@@ -209,11 +224,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_miss_on_a_current_thread_runtime_fetches_nothing_without_waiting_out_the_bound() {
-        let log = Arc::new(MemoryLog::default().as_writer(WriterKey([1; 32])));
-        log.create(DbId(Uuid::from_u128(7)), Bytes::from_static(b"root")).await.unwrap();
-        let reader: Arc<dyn Log> = log.clone();
+        let (log, verifier) = log();
+        let log = Arc::new(log);
+        log.create(&parent(), Bytes::from_static(b"root")).await.unwrap();
+        let reader: Arc<dyn Reads> = log.clone();
         let logs: ParentLogs = Arc::new(move |_| Some(reader.clone()));
-        let roots = ParentRoots::reading(tokio::runtime::Handle::current(), logs, Duration::from_secs(60));
+        let roots = ParentRoots::reading(tokio::runtime::Handle::current(), logs, verifier, Duration::from_secs(60));
 
         let started = std::time::Instant::now();
         assert!(roots.fetch_root(&parent(), &root_digest(b"root")).is_none());
@@ -234,7 +250,7 @@ mod tests {
         assert_eq!((fetched.bytes, fetched.db, fetched.through, fetched.chain, fetched.basis),
             (image.root.clone(), parent(), image.through, image.chain(), RootBasis::Empty));
         assert!(roots.fetch_root(&parent(), &root_digest(b"other")).is_none(), "no root object has that digest");
-        assert!(roots.fetch_root(&scoped(DbId(Uuid::from_u128(8))), &root_digest(&image.root)).is_none(),
+        assert!(roots.fetch_root(&rtdb_log::address::db_ref(&scope(), Uuid::from_u128(8)), &root_digest(&image.root)).is_none(),
             "another database's root objects are its own");
     }
 

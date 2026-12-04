@@ -1,32 +1,22 @@
-//! RTDB's adapter over Logkeeper's virtual logs (SPEC r4).
+//! RTDB's wiring of Logkeeper's log client: one client per pool of the node's cell ([`LogTier`]), over the keepers its
+//! hints place and the transport its node identity presents.
 //!
-//! Databases are written through the head register ([`log::Log`], SPEC r4 §2), where authority over a log is the
-//! segment a writer's own seal installed. [`db_log`] is the error and page vocabulary RTDB's log readers and
-//! writers speak over it.
+//! Every log type is Logkeeper's own, named at its crate root (`logkeeper_contract`, `logkeeper`, `logkeeper_proto`,
+//! `logkeeper_net`); RTDB's database addressing, limits and refusal mapping are `rtdb_log`'s.
 
 use std::io;
 
-use signed_logkeeper::stream::transport;
+pub use tier::{HintDiscovery, LogTier, ca_verifier, connect, renew};
 
-pub use logkeeper_contract::{BoxFuture, CellId, KeyDigest, Lsn, NodeId, PoolId, Record};
-
-/// An application log a timed Store append is checked against.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LogId(pub u128);
-
-pub use db_log::{DbLogError, Page, Result};
-pub use log::{SignedWitness, TimeWitness, Witnessed};
-
-pub mod db_log;
-pub mod log;
+mod tier;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
 /// The keepers' transport identity for an identity-lane node identity: its
 /// chain and key as they stand now, and the cell's trust anchors.
-pub(crate) fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<transport::NodeIdentity> {
-    transport::NodeIdentity::new(
+pub(crate) fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<logkeeper_net::NodeIdentity> {
+    logkeeper_net::NodeIdentity::new(
         identity.chain(),
         identity.private_key(),
         identity.trust().root_store(),

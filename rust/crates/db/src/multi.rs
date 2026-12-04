@@ -9,7 +9,8 @@ use rtdb_index::{
     store::{KeyRange, StoreWriterHandoff},
 };
 use rtdb_storage::{IoClass, IoRegion};
-use rtdb_logkeeper::{DbLogError, Lsn};
+use logkeeper_contract::Lsn;
+use rtdb_log::DbLogError;
 use rtdb_store::{DatabaseKeys, StoredTokenKeys};
 use rtdb_storage::ObjectStore;
 use rtdb_tx::transact::{
@@ -49,7 +50,7 @@ pub mod backup;
 pub mod restore;
 pub mod roots;
 mod seat;
-pub use seat::{FENCE_CERTIFICATE, Won, checked_head};
+pub use seat::{ResealRefused, Withdrawn, Won, checked_head};
 pub mod parent_roots;
 mod park;
 pub use park::ColdParked;
@@ -1264,7 +1265,7 @@ impl MultiDatabase {
     /// `upper < T`.
     async fn keeper_time(&self) -> Result<rtdb_log::SignedTime> {
         let seat = self.db_log.seat().ok_or_else(no_writer)?;
-        let keepers = rtdb_log::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_logkeeper::log::DbId(self.db_log.database));
+        let keepers = rtdb_log::KeeperWitness::new(&seat.log);
         rtdb_log::signed_time::fresh(&keepers).await
     }
 }

@@ -3,10 +3,7 @@
 
 use std::sync::Arc;
 
-use rtdb_logkeeper::{
-    Lsn,
-    log::{Digest32, FenceCertificate, Log, LogError, SegmentRef, Versioned},
-};
+use logkeeper_contract::{Digest32, FenceCertificate, Head, IdentityVerifier, Lsn, Refusal, SegmentRef, Versioned, WriteError};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
@@ -14,7 +11,7 @@ use super::{
     flush::Trigger,
     no_writer,
     roots::{ColdImage, RootRef, put_cold},
-    seat::{Seating, log_anomaly},
+    seat::{Seating, write_anomaly},
 };
 
 fn tail_moving() -> Anomaly {
@@ -73,8 +70,8 @@ impl MultiDatabase {
             let last_masking = self.last_masking().await?.min(end);
             let root = self.cut_root(writer_epoch, end, chain, last_masking).await?;
             let owing = self.owing(root.through != opened).await?;
-            let (fenced, recovered) = fenced_end(seat.log.as_ref(), &seat.segment,
-                seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
+            let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), seat.segment(),
+                seat.log.maintenance.fence(seat.segment()).await.map_err(write_anomaly)?)?;
             self.writer_epoch = None;
             self.withdraw_writer();
             if fenced != end {
@@ -96,7 +93,8 @@ impl MultiDatabase {
         self.refresh().await?;
         self.authority()?;
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
-        let (end, _) = fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
+        let (end, _) = fenced_end(seat.log.verifier.as_ref(), seat.segment(),
+            seat.log.maintenance.fence(seat.segment()).await.map_err(write_anomaly)?)?;
         self.writer_epoch = None;
         self.withdraw_writer();
         self.seat = Seating::Unseated;
@@ -107,20 +105,21 @@ impl MultiDatabase {
     /// recovers an end past the root, which a keeper that accepted a record after this writer's fence can cause, refuses
     /// `rtdb/park-tail-moving`, and one the log refuses for a chain digest other than the recovered one
     /// `rtdb/chain-mismatch`.
-    pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
+    pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned<Head>> {
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.held().ok_or_else(no_writer)?;
         let writer_epoch = WriterEpoch { epoch: rtdb_log::db_log::Epoch(writer.version.0) };
-        match seat.log.seal(writer.db, writer.version, parked.root.next(parked.chain, Vec::new())?).await {
-            Ok(head) => {
+        match seat.log.heads.seal(&seat.log.db, writer.version, parked.root.park(parked.chain)?).await {
+            Ok(sealed) => {
                 self.seat = Seating::Unseated;
-                let image = ColdImage::of_cold_head(&head.head)
+                let head = sealed.into_head();
+                let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
                 put_cold(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &image).await?;
                 Ok(head)
             }
-            Err(LogError::TailBeyondRoot { .. }) => Err(tail_moving()),
-            Err(error) => Err(log_anomaly(error)),
+            Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),
+            Err(error) => Err(write_anomaly(error)),
         }
     }
 
@@ -129,7 +128,7 @@ impl MultiDatabase {
     /// Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered `Needed` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let rolled_end = match self.db_log.seat() {
-            Some(seat) if !seat.tail.is_empty() => Lsn(seat.segment.genesis.base.0.saturating_sub(1)),
+            Some(seat) if !seat.tail.is_empty() => Lsn(seat.segment().genesis.base.0.saturating_sub(1)),
             Some(_) => return Ok(()),
             None => return Err(no_writer()),
         };
@@ -178,11 +177,11 @@ impl MultiDatabase {
 }
 
 /// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper
-/// identities `log`'s verifier admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum
-/// signed could drop a record.
-pub(super) fn fenced_end(log: &dyn Log, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
+/// identities `verifier` admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum signed
+/// could drop a record.
+pub(super) fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum of signed replies");
-    match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, log.verifier()) {
+    match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),
     }

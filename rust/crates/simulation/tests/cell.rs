@@ -28,7 +28,7 @@ mod durable_keepers;
 #[test]
 fn cell_copies_match_the_segment_and_record_at_each_acknowledged_position() {
     use bytes::Bytes;
-    use rtdb_logkeeper::log::{KeeperId, Lsn, Record, SegmentId};
+    use logkeeper_contract::{KeeperId, Lsn, Record, SegmentId};
     use rtdb_simulation::keepers::{KeeperCopy, KeeperMedia, RecordCopies, acknowledged_copies};
 
     let segment = SegmentId(71);

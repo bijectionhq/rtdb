@@ -15,7 +15,8 @@ use rtdb_query::{ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 #[cfg(feature = "multi")]
-pub use rtdb_db::{LogId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+pub use rtdb_log::LogId;
+pub use rtdb_db::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use rtdb_replication::{NativeCheckpointAuthority, NativeServingAuthority};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp, Value,

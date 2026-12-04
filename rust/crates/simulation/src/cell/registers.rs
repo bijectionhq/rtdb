@@ -1,13 +1,9 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_logkeeper::{
-    log::{
-        BoxFuture,
-        logkeeper::{Condition, RegisterError, RegisterStore, Tag},
-    },
-    testing::dst::{Effect, Io, Owner},
-};
+use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
+use logkeeper_contract::BoxFuture;
+use rtdb_logkeeper::testing::dst::{Effect, Io, Owner};
 
 pub struct ScheduledRegisters {
     store: Arc<dyn RegisterStore>,

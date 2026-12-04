@@ -3,14 +3,12 @@
 
 use std::sync::Arc;
 
-use rtdb_storage::ObjectStore;
-use rtdb_log::db_log::Epoch;
-use rtdb_logkeeper::{
-    Lsn,
-    log::{
-        Checkpoint, CheckpointEvidence, DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, root_digest,
-    },
+use logkeeper_contract::{
+    Checkpoint, CheckpointEvidence, Head, HeadVersion, IdentityVerifier, Lsn, Predecessor, Refusal, RootBasis, SegmentRef,
+    Versioned, WriteError, Writer, root_digest,
 };
+use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE, LOG_UNKNOWN, SeatWriter, db_log::Epoch};
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
 
@@ -19,89 +17,127 @@ use rtdb_log::db_log::Seat;
 
 use crate::replay::Committed;
 
-/// A `Hot` head this node's CAS installed: `segment` is the one this writer alone appends to.
-#[derive(Clone)]
+/// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
+/// writer that appends to it.
 pub struct Won {
-    pub log: Arc<dyn Log>,
-    pub db: DbId,
+    pub log: DatabaseLog,
+    pub writer: Box<dyn Writer>,
     /// The head's version after the CAS, which the writer's next seal expects.
     pub version: HeadVersion,
-    pub segment: SegmentRef,
     /// The root the writer opens from: on a wake, the `Cold` head the CAS replaced; on a failover or a move, what
     /// [`Won::failover`] finds.
     pub root: ColdImage,
-    /// The fenced segments that hold the records between `root` and `segment`, oldest first: empty on a wake.
+    /// The fenced segments that hold the records between `root` and the writer's segment, oldest first: empty on a wake.
     pub tail: Vec<SegmentRef>,
 }
 
 impl Won {
-    /// The `Won` of a failover, a move or a reseal onto new members, where the CAS that returned `won` replaced a `Hot`
-    /// head: walks the genesis predecessors from the genesis `won` carries down to the newest root object, and takes
-    /// every fenced segment above that root as the tail. Each step checks the recorded end against the fence
-    /// certificate the predecessor's members signed, and refuses `rtdb/predecessor-unsigned` otherwise.
+    /// The segment this writer alone appends to.
+    pub fn segment(&self) -> &SegmentRef { self.writer.segment() }
+
+    /// The `Won` of a failover, a move or a reseal onto new members, where the CAS that returned `won` and `writer`
+    /// replaced a `Hot` head: walks the genesis predecessors from the genesis `won` carries down to the newest root
+    /// object, and takes every fenced segment above that root as the tail. Each step checks the recorded end against the
+    /// fence certificate the predecessor's members signed, and refuses `rtdb/predecessor-unsigned` otherwise.
     /// A walk that reaches the genesis of a woken root opens from that root's object. Refuses `rtdb/root-missing` when
     /// no root object covers the walk, and `rtdb/root-mismatch` when the object at the woken root's position is not
-    /// the root its genesis names by digest.
-    pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, won: Versioned) -> Result<Self> {
-        let Some(current) = won.head.segment() else { return Err(super::no_writer()) };
-        let version = won.version;
-        let newest = super::roots::newest_object(store, db.0).await?;
-        let mut tail = Vec::new();
-        let mut segment = current.clone();
-        let root = loop {
-            let covering = newest.as_ref().filter(|image| image.through >= segment.genesis.predecessor_end());
-            match (&segment.genesis.predecessor, covering) {
-                (predecessor, Some(image)) => {
-                    if names(predecessor, image).is_some_and(|named| !named) {
-                        return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
-                    }
-                    // The segments below the one this walk stops at are covered by the root but still in the head
-                    // chain. Each an earlier writer has not dropped (its K_S live, so its genesis and records still read)
-                    // joins the tail, so this writer's drop sweep deletes its K_S under the next covering checkpoint.
-                    let mut above = segment.clone();
-                    while let Predecessor::Segment { .. } = &above.genesis.predecessor
-                        && let Ok(Some(older)) = log.predecessor(&above).await
-                        && continues(&older, &above.genesis.predecessor, log.verifier())
-                        && !matches!(log.read(&older, older.genesis.base, 1).await, Err(LogError::Punctured))
-                    {
-                        tail.push(older.clone());
-                        above = older;
-                    }
-                    break image.clone();
+    /// the root its genesis names by digest. Refuses `rtdb/no-writer` unless `writer` writes the segment `won` names.
+    pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &dyn ObjectStore, won: Versioned<Head>) -> Result<Self> {
+        let Some(current) = won.value.segment() else { return Err(super::no_writer()) };
+        if current.id != writer.segment().id {
+            return Err(super::no_writer());
+        }
+        let (root, tail) = walk(&log, store, &current).await?;
+        Ok(Self { log, writer, version: won.version, root, tail })
+    }
+}
+
+/// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
+pub(super) async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentRef) -> Result<(ColdImage, Vec<SegmentRef>)> {
+    let reads = log.reads.as_ref();
+    let verifier = log.verifier.as_ref();
+    let newest = super::roots::newest_object(store, log.database()).await?;
+    let mut tail = Vec::new();
+    let mut segment = current.clone();
+    let root = loop {
+        let covering = newest.as_ref().filter(|image| image.through >= segment.genesis.predecessor_end());
+        match (&segment.genesis.predecessor, covering) {
+            (predecessor, Some(image)) => {
+                if names(predecessor, image).is_some_and(|named| !named) {
+                    return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
                 }
-                (Predecessor::Segment { .. }, None) => {
-                    let older = log.predecessor(&segment).await.map_err(log_anomaly)?
-                        .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
-                    if !continues(&older, &segment.genesis.predecessor, log.verifier()) {
-                        return Err(Anomaly::fault("rtdb/predecessor-unsigned",
-                            "A segment's recorded predecessor end is not what that predecessor's members fenced"));
-                    }
+                // The segments below the one this walk stops at are covered by the root but still in the head
+                // chain. Each an earlier writer has not dropped (its K_S live, so its genesis and records still read)
+                // joins the tail, so this writer's drop sweep deletes its K_S under the next covering checkpoint.
+                let mut above = segment.clone();
+                while let Predecessor::Segment { .. } = &above.genesis.predecessor
+                    && let Ok(Some(older)) = reads.predecessor(&above).await
+                    && continues(&older, &above.genesis.predecessor, verifier)
+                    && !matches!(reads.read(&older, older.genesis.base, 1).await, Err(Refusal::Punctured))
+                {
                     tail.push(older.clone());
-                    segment = older;
+                    above = older;
                 }
-                // A database's birth root carries its window, so only its root object, written before its first append,
-                // can stand for it.
-                (Predecessor::Root { .. } | Predecessor::Checkpoint(_) | Predecessor::Empty, None) => {
-                    return Err(Anomaly::fault("rtdb/root-missing", "The root a genesis continues has no root object"));
+                break image.clone();
+            }
+            (Predecessor::Segment { .. }, None) => {
+                let older = reads.predecessor(&segment).await.map_err(log_anomaly)?
+                    .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
+                if !continues(&older, &segment.genesis.predecessor, verifier) {
+                    return Err(Anomaly::fault("rtdb/predecessor-unsigned",
+                        "A segment's recorded predecessor end is not what that predecessor's members fenced"));
                 }
+                tail.push(older.clone());
+                segment = older;
+            }
+            // A database's birth root carries its window, so only its root object, written before its first append,
+            // can stand for it.
+            (Predecessor::Root { .. } | Predecessor::Checkpoint(_) | Predecessor::Empty, None) => {
+                return Err(Anomaly::fault("rtdb/root-missing", "The root a genesis continues has no root object"));
+            }
+        }
+    };
+    tail.reverse();
+    Ok((root, tail))
+}
+
+/// A writer withdrawn from its database, with the capability to write its segment ([`MultiDatabase::withdraw`]): what
+/// its self-seal consumes.
+pub struct Withdrawn {
+    pub log: DatabaseLog,
+    pub writer: Box<dyn Writer>,
+}
+
+/// A self-seal that did not install a segment. `withdrawn` is the capability back when Logkeeper refused before it sent
+/// any fence, so the old segment is still writable; `None` once it may have been fenced.
+pub struct ResealRefused {
+    pub anomaly: Anomaly,
+    pub withdrawn: Option<Withdrawn>,
+}
+
+impl From<Anomaly> for ResealRefused {
+    fn from(anomaly: Anomaly) -> Self { Self { anomaly, withdrawn: None } }
+}
+
+impl Withdrawn {
+    /// The writer's self-seal (SPEC r4 Q1(a)): seals its segment onto fresh members and a fresh key through the
+    /// capability, handing over `checkpoint`, the newest one a root object carries in that segment, and returns the
+    /// `Won` a fresh database opens with.
+    pub async fn reseal(self, store: &dyn ObjectStore) -> std::result::Result<Won, ResealRefused> {
+        let checkpoint = match super::roots::newest_checkpoint_in(store, self.log.database(), self.writer.segment().id).await {
+            Ok(checkpoint) => checkpoint,
+            Err(anomaly) => return Err(ResealRefused { anomaly, withdrawn: Some(self) }),
+        };
+        let Withdrawn { log, writer } = self;
+        let writer = match writer.reseal(checkpoint).await {
+            Ok(writer) => writer,
+            Err(failed) => {
+                let withdrawn = failed.writer.map(|writer| Withdrawn { log: log.clone(), writer });
+                return Err(ResealRefused { anomaly: write_anomaly(failed.error), withdrawn });
             }
         };
-        tail.reverse();
-        Ok(Self { log, db, version, segment: current, root, tail })
-    }
-
-    /// The writer's self-seal (SPEC r4 Q1(a)): seals the head, which names this key's segment, onto fresh members with
-    /// this key as writer, handing over `checkpoint`, the newest one a root object carries in that segment, and returns
-    /// the `Won` a fresh database opens with. The database writing the old segment withdraws first
-    /// ([`MultiDatabase::needs_reseal`] says when).
-    pub async fn reseal(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId) -> Result<Self> {
-        let head = log.head(db).await.map_err(log_anomaly)?;
-        let checkpoint = match head.head.segment() {
-            Some(segment) => super::roots::newest_checkpoint_in(store, db.0, segment.id).await?,
-            None => None,
-        };
-        let won = log.reseal(db, checkpoint).await.map_err(log_anomaly)?;
-        Self::failover(log, store, db, won).await
+        let won = log.head().await.map_err(log_anomaly)?;
+        Ok(Won::failover(log, writer, store, won).await?)
     }
 }
 
@@ -109,18 +145,18 @@ impl Won {
 /// park's `Sealed` checkpoint names it, and no head does. A woken writer takes it into its tail, and a cold restore drops
 /// it before re-rooting. `None` once it is dropped, or for a checkpoint of another database's log, such as a fork
 /// parent's.
-pub(super) async fn parked_undropped(log: &dyn Log, db: DbId, checkpoint: &Checkpoint) -> Result<Option<SegmentRef>> {
+pub(super) async fn parked_undropped(log: &DatabaseLog, checkpoint: &Checkpoint) -> Result<Option<SegmentRef>> {
     let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };
-    if genesis.db != log.db_ref(db) {
+    if genesis.db != log.db {
         return Ok(None);
     }
-    let segment = match log.genesis(genesis.id(), &genesis.members).await {
+    let segment = match log.reads.genesis(genesis.id(), &genesis.members).await {
         Ok(segment) => segment,
-        Err(LogError::NotFound) => return Ok(None),
+        Err(Refusal::NotFound) => return Ok(None),
         Err(error) => return Err(log_anomaly(error)),
     };
-    Ok(match log.read(&segment, segment.genesis.base, 1).await {
-        Err(LogError::Punctured) => None,
+    Ok(match log.reads.read(&segment, segment.genesis.base, 1).await {
+        Err(Refusal::Punctured) => None,
         _ => Some(segment),
     })
 }
@@ -145,7 +181,6 @@ fn continues(older: &SegmentRef, predecessor: &Predecessor, verifier: &dyn Ident
 /// The head this database writes under: its database and the version its next seal expects.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WriterSeat {
-    pub(crate) db: DbId,
     pub(crate) version: HeadVersion,
     /// The `through` of the root this writer opened from.
     pub(crate) opened: Lsn,
@@ -195,42 +230,42 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
                 "An active writer reopens only through a fresh database"));
         }
-        let head = won.log.head(won.db).await.map_err(log_anomaly)?;
-        match head.head {
-            Head::Hot { segment, .. } if segment == won.segment.id && head.version == won.version => {}
+        let head = won.log.head().await.map_err(log_anomaly)?;
+        match head.value {
+            Head::Hot { segment, .. } if segment == won.segment().id && head.version == won.version => {}
             _ => return Err(super::no_writer()),
         }
         let cold = won.root.decode()?;
         let opened = won.root.through;
-        let named = match &won.segment.genesis.predecessor {
+        let named = match &won.segment().genesis.predecessor {
             Predecessor::Root { digest, through, chain, basis } if root_digest(&won.root.root) == *digest => {
                 if *through != opened {
                     return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from is not exact where its genesis names it"));
                 }
-                basis.check(&won.log.db_ref(won.db), *through, chain, won.root.last_masking, Some(&won.root.root), won.log.verifier(), None)
+                basis.check(&won.log.db, *through, chain, won.root.last_masking, Some(&won.root.root), won.log.verifier.as_ref(), None)
                     .map_err(|_| fence_certificate())?;
                 Some(basis.clone())
             }
             _ => None,
         };
-        let mut tail = won.tail;
+        let Won { log, writer, version, root, mut tail } = won;
         if tail.is_empty()
-            && let Predecessor::Checkpoint(checkpoint) = &won.segment.genesis.predecessor
-            && let Some(parked) = parked_undropped(won.log.as_ref(), won.db, checkpoint).await?
+            && let Predecessor::Checkpoint(checkpoint) = &writer.segment().genesis.predecessor
+            && let Some(parked) = parked_undropped(&log, checkpoint).await?
         {
             tail.push(parked);
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
-        let writer_epoch = WriterEpoch { epoch: Epoch(won.version.0) };
+        let writer_epoch = WriterEpoch { epoch: Epoch(version.0) };
+        self.keepers.seat(rtdb_log::KeeperWitness::new(&log));
+        if self.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
+            self.fresh = Some(super::FreshProbe::new(log.clone()));
+        }
         self.db_log = self.db_log.seated(Seat {
-            log: Arc::clone(&won.log), segment: won.segment, tail, epoch: writer_epoch.epoch,
+            log, writer: Arc::new(SeatWriter::new(writer)), tail, epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.witnessed),
         });
-        self.seat = Seating::Seated(WriterSeat { db: won.db, version: won.version, opened });
-        self.keepers.seat(rtdb_log::signed_time::KeeperWitness::new(Arc::clone(&won.log), won.db));
-        if self.fresh.as_ref().is_none_or(|probe| probe.db() != won.db) {
-            self.fresh = Some(super::FreshProbe::new(Arc::clone(&won.log), won.db));
-        }
+        self.seat = Seating::Seated(WriterSeat { version, opened });
         self.clear_exact_mirror();
         let state = Committed::from_cold(self.options.database, &self.catalogs, &cold).await?;
         self.install_committed(state);
@@ -251,10 +286,10 @@ impl MultiDatabase {
         let unwritten = self.state().head == opened;
         if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
-            super::roots::put_birth_root(self.store.as_ref(), self.options.database, &won.root).await?;
+            super::roots::put_birth_root(self.store.as_ref(), self.options.database, &root).await?;
         }
-        if matches!(cold, ColdRoot::Root(_)) && matches!(won.root.basis, RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }) {
-            super::roots::put_cold_if_missing(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &won.root).await?;
+        if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }) {
+            super::roots::put_cold_if_missing(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let first = match cold {
             ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {
@@ -308,9 +343,21 @@ impl MultiDatabase {
         }
     }
 
-    /// A member of this writer's segment fenced or expired it, or was lost: the writer must self-seal ([`Won::reseal`]).
+    /// A member of this writer's segment fenced or expired it, or was lost, or the segment nears its lifetime: the writer
+    /// must self-seal ([`MultiDatabase::withdraw`], then [`Withdrawn::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.db_log.seat().is_some_and(|seat| seat.log.needs_reseal(seat.segment.id))
+        self.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
+    }
+
+    /// Withdraws the writer, as a fence of its segment does, and takes the capability to write the segment out of its
+    /// seat once every append and checkpoint in flight has returned: what the writer's self-seal consumes. `None` when
+    /// no writer is seated here, or its capability was already taken.
+    pub async fn withdraw(&mut self) -> Option<Withdrawn> {
+        self.writer_epoch = None;
+        self.withdraw_writer();
+        let seat = self.db_log.seat()?.clone();
+        let writer = seat.writer.withdraw().await?;
+        Some(Withdrawn { log: seat.log, writer })
     }
 
     /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.
@@ -339,10 +386,6 @@ impl MultiDatabase {
     }
 }
 
-/// The code of a head whose fence certificate does not admit the end it records, or a log refusal of one
-/// (`LogError::InvalidFence`).
-pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
-
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
 pub const FORK_ROOT_BASIS: &str = "rtdb/fork-basis";
 
@@ -355,17 +398,17 @@ pub const REROOT_LEAVES: &str = "rtdb/reroot-leaves";
 /// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
 /// answering `Gone` or `Elsewhere` from it, waking, restoring, reading or forking from it, a timer settling on it. The
 /// register's compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the
-/// `RootBasis` a `Cold` or `End` carries rather than trust whoever wrote it: the log's [`Log::check_head`] for `db`,
-/// under the cell CA's verifier. Refuses [`FENCE_CERTIFICATE`] when:
+/// `RootBasis` a `Cold` or `End` carries rather than trust whoever wrote it: [`DatabaseLog::check_head`], under the cell
+/// CA's verifier. Refuses [`FENCE_CERTIFICATE`] when:
 /// - the basis does not admit the position and chain the head records: a fence certificate whose replies are not from
 ///   distinct members of the sealed segment under keeper identities the cell CA issued, a quorum's certificate on a
 ///   declared loss or a minority's anywhere else, a re-root whose leaves do not fold the previous chain to this one, or
 ///   an `Empty` basis off position zero. A head stripped of its basis has none of these to show;
-/// - an `End` is `lost` and its basis is not a declared loss's, or the other way round.
+/// - an `End`'s cause is `Lost` and its basis is not a declared loss's, or the other way round.
 ///
 /// A `Hot` value passes: keepers and the genesis walk check its genesis.
-pub fn checked_head(log: &dyn Log, db: DbId, head: &Head) -> Result<()> {
-    log.check_head(db, head).map_err(|_| fence_certificate())
+pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
+    log.check_head(head).map_err(|_| fence_certificate())
 }
 
 /// The position a database's own root is exact at.
@@ -381,38 +424,53 @@ pub(super) fn fence_certificate() -> Anomaly {
 }
 
 /// A log refusal as the anomaly a caller of the writer's entry points sees.
-pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
+pub(crate) fn log_anomaly(error: Refusal) -> Anomaly {
     match error {
-        LogError::Moved { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved",
+        Refusal::HeadMoved { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved",
             "The head moved since it was read"),
-        LogError::TailBeyondRoot { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/tail-beyond-root",
+        Refusal::TailBeyondRoot { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/tail-beyond-root",
             "The log recovered records past the root"),
-        LogError::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
-        LogError::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
-        LogError::ChainMismatch { .. } => Anomaly::fault("rtdb/chain-mismatch",
+        Refusal::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
+        Refusal::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
+        Refusal::ChainMismatch { .. } => Anomaly::fault("rtdb/chain-mismatch",
             "A park names a log chain digest other than the one its fence recovered"),
-        LogError::InvalidFence | LogError::InvalidBasis => Anomaly::fault(FENCE_CERTIFICATE,
+        Refusal::EndMismatch { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/end-mismatch",
+            "The log recovered an end other than the one the terminal seal expected"),
+        Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::fault(FENCE_CERTIFICATE,
             "A fence certificate or root basis does not admit the recorded end and chain"),
-        LogError::ForkParent => Anomaly::fault(FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
-        LogError::RootUnavailable => Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
+        Refusal::ForkParent => Anomaly::fault(FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
+        Refusal::RootUnavailable => Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
             "The fork's parent root could not be read"),
-        LogError::NotLost => Anomaly::new(AnomalyCategory::Conflict, "rtdb/not-lost",
+        Refusal::NotLost => Anomaly::new(AnomalyCategory::Conflict, "rtdb/not-lost",
             "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
-        LogError::Fenced | LogError::Expired | LogError::NotWriter | LogError::NotSilent { .. } => super::no_writer(),
-        LogError::NotInScope => Anomaly::fault("rtdb/log-scope", "The log refused this node's certificate for the database's cell and pool"),
-        LogError::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
-        LogError::Ended => Anomaly::gone("The database has ended"),
-        LogError::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
-        LogError::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
-        LogError::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
-        LogError::FormatUnsupported | LogError::Corrupted => Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read"),
-        LogError::NotFenced | LogError::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
+        Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => super::no_writer(),
+        Refusal::NotInScope => Anomaly::fault("rtdb/log-scope", "The log refused this node's certificate for the database's cell and pool"),
+        Refusal::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
+        Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
+        Refusal::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
+        Refusal::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
+        Refusal::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
+        Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::Exhausted => {
+            Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read")
+        }
+        Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
             "The database still needs the segment"),
-        LogError::Trimmed { .. } => Anomaly::incorrect(rtdb_types::HISTORY_WINDOW,
+        Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_types::HISTORY_WINDOW,
             "The read is below what the log retains; its records are in the root a trim was covered by"),
-        LogError::Gap { .. } | LogError::Full | LogError::Punctured | LogError::TooLarge { .. }
-        | LogError::Unavailable => {
+        Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
+        | Refusal::Uncommitted { .. } => {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")
         }
+    }
+}
+
+/// A log write's failure as the anomaly a caller of the writer's entry points sees: a definite refusal as
+/// [`log_anomaly`] maps it, and an outcome nobody settled as [`LOG_UNKNOWN`], which the caller settles by re-reading
+/// the head before it acts on the write.
+pub(crate) fn write_anomaly(error: WriteError) -> Anomaly {
+    match error {
+        WriteError::Definite(refusal) => log_anomaly(refusal),
+        WriteError::Unknown(unknown) => Anomaly::new(AnomalyCategory::Unavailable, LOG_UNKNOWN,
+            format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }

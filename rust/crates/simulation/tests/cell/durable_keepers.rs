@@ -7,14 +7,18 @@ use std::{
 };
 
 use bytes::Bytes;
+use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
+use logkeeper_contract::{
+    BoxFuture, Caller, CellId, Clock, DbRef, DurablePoint, EMPTY_CHAIN, EndCause, Ending, Head, HeadVersion, Heads,
+    KeeperId, KeyDigest, LossEvidence, Lsn, Member, Next, NoRoots, NodeId, PoolId, Reads, Record, Refusal, RootBasis,
+    Scope, Sealed, SegmentId, TimeWitness, WriteError, chain_base, chain_fold,
+};
+use logkeeper_keeper::{SegmentStore, StoreSettings};
+use logkeeper_proto::{SegReply, SegRequest};
+use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
+use rtdb_log::address::{db_ref, successor_ref};
 use rtdb_logkeeper::{
-    KeyDigest, LogId,
-    log::{
-        BoxFuture, CellId, DbId, DurablePoint, EMPTY_CHAIN, Head, HeadVersion, KeeperId, Log,
-        LogError, LogLimits, LossEvidence, Lsn, Member, MemorySegmentKeys, Next, NodeId, PoolId,
-        Record, RootBasis, SegmentId, TimeWitness, WriterKey, chain_base, chain_fold, db_ref,
-        logkeeper::{KeeperPort, LogConfig, LogTier},
-    },
+    LogTier,
     testing::dst::{Effect, Io, Outcome, Owner},
 };
 use rtdb_simulation::{
@@ -24,16 +28,13 @@ use rtdb_simulation::{
     sched::run_seed,
 };
 use rtdb_types::Timestamp;
-use signed_logkeeper::stream::log::{
-    identity::TestIdentities,
-    keeper::{Caller, SegReply, SegRequest},
-    port::PortError,
-    register::MemoryRegisters,
-    store::{SegmentStore, StoreSettings},
-};
 use tokio::time::Instant;
 
 const QUIET_MS: u64 = 1_000;
+
+fn database(caller: &Caller, id: &str) -> DbRef {
+    db_ref(&caller.scope, id.parse().unwrap())
+}
 
 struct MountedKeeper {
     store: SegmentStore,
@@ -68,7 +69,7 @@ impl ScheduledKeepers {
             let mut settings = StoreSettings::new(keeper, &member.zone, QUIET_MS);
             settings.identity = Some(Arc::new(identities.issue(keeper)));
             settings.verifier = Some(identities.clone());
-            settings.cell = Some(caller.cell.clone());
+            settings.cell = Some(caller.scope.cell.clone());
             let clock = VirtualClock::new(
                 Instant::now(),
                 Timestamp(boot_wall(keeper)),
@@ -200,8 +201,8 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
         .collect();
     let caller = Caller {
         key: [1; 32],
-        cell: CellId::new("cell").unwrap(),
-        pool: PoolId::new("pool").unwrap(),
+        node: NodeId(1),
+        scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
     };
     let submitted = [
         Record::plain(Bytes::from_static(b"plain")),
@@ -225,24 +226,20 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
                         io,
                     )),
                     members.clone(),
-                    caller.cell.clone(),
-                    LogLimits {
-                        quiet_ms: QUIET_MS,
-                        quota_bytes: 64 << 20,
-                        max_record_bytes: 1 << 20,
-                        db_log: LogId(1),
-                    },
+                    caller.scope.cell.clone(),
+                    QUIET_MS,
                     LogConfig::new(Duration::from_millis(QUIET_MS)),
                     identities.clone(),
                     keys.clone(),
+                    Arc::new(NoRoots),
                 )
                 .unwrap();
-                let log = tier.log(&caller.pool).unwrap();
+                let log = tier.log(&caller.scope.pool).unwrap();
 
                 let nonce = [7; 32];
-                let witness = log.witness(nonce).await.unwrap();
+                let witness = log.witness(&caller.scope, nonce).await.unwrap();
                 let witness_time = witness
-                    .check(&caller.cell, &nonce, identities.as_ref())
+                    .check(&caller.scope.cell, &nonce, identities.as_ref())
                     .unwrap();
                 let expected_time = TimeWitness::of(
                     members
@@ -253,7 +250,7 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
                 assert_eq!(witness_time, expected_time);
                 assert!(
                     witness
-                        .check(&caller.cell, &[8; 32], identities.as_ref())
+                        .check(&caller.scope.cell, &[8; 32], identities.as_ref())
                         .is_err()
                 );
                 assert!(
@@ -263,24 +260,17 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
                         .all(|mounted| mounted.store.live() == 0)
                 );
 
-                let db = DbId("00000000-0000-0000-0000-000000000001".parse().unwrap());
-                let cold = log.create(db, Bytes::from_static(b"empty")).await.unwrap();
-                let hot = log
-                    .seal(
-                        db,
-                        cold.version,
-                        Next::Hot {
-                            writer: WriterKey(caller.key),
-                            checkpoint: None,
-                        },
-                    )
+                let db = database(caller, "00000000-0000-0000-0000-000000000001");
+                let cold = log.create(&db, Bytes::from_static(b"empty")).await.unwrap();
+                let Sealed::Hot { writer, .. } = log
+                    .seal(&db, cold.version, Next::Hot { checkpoint: None })
                     .await
-                    .unwrap();
-                let segment = hot.head.segment().unwrap();
-                let mut appended = log
-                    .append(&segment, Lsn(1), submitted.to_vec())
-                    .await
-                    .unwrap();
+                    .unwrap()
+                else {
+                    panic!("a wake returns the writer");
+                };
+                let segment = writer.segment().clone();
+                let mut appended = writer.append(Lsn(1), submitted.to_vec()).await.unwrap();
                 assert_eq!(appended.end, Lsn(2));
                 appended.witnessed.acks.sort_by_key(|(keeper, _)| keeper.0);
                 assert_eq!(
@@ -386,7 +376,7 @@ fn cell_durable_keeper_append_survives_a_lost_reply_and_reopen() {
 }
 
 #[test]
-fn cell_declared_loss_without_checkpoint_retains_birth_root() {
+fn cell_declared_loss_without_checkpoint_ends_on_its_birth_basis() {
     let media_dir = tempfile::tempdir().unwrap();
     let members: Vec<_> = (1..=3)
         .map(|id| Member {
@@ -397,8 +387,8 @@ fn cell_declared_loss_without_checkpoint_retains_birth_root() {
     let identities = Arc::new(TestIdentities::new());
     let caller = Caller {
         key: [1; 32],
-        cell: CellId::new("cell").unwrap(),
-        pool: PoolId::new("pool").unwrap(),
+        node: NodeId(1),
+        scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
     };
     let run = run_seed(
         41,
@@ -418,48 +408,34 @@ fn cell_declared_loss_without_checkpoint_retains_birth_root() {
                     io,
                 )),
                 members,
-                caller.cell.clone(),
-                LogLimits {
-                    quiet_ms: QUIET_MS,
-                    quota_bytes: 64 << 20,
-                    max_record_bytes: 1 << 20,
-                    db_log: LogId(1),
-                },
+                caller.scope.cell.clone(),
+                QUIET_MS,
                 LogConfig::new(Duration::from_millis(QUIET_MS)),
                 identities.clone(),
                 Arc::new(MemorySegmentKeys::new()),
+                Arc::new(NoRoots),
             )
             .unwrap()
-            .log(&caller.pool)
+            .log(&caller.scope.pool)
             .unwrap();
 
-            let db = DbId("00000000-0000-0000-0000-000000000001".parse().unwrap());
-            let successor = DbId("00000000-0000-0000-0000-000000000002".parse().unwrap());
+            let db = database(&caller, "00000000-0000-0000-0000-000000000001");
+            let successor = database(&caller, "00000000-0000-0000-0000-000000000002");
             let root = Bytes::from_static(b"birth root");
-            let cold = log.create(db, root.clone()).await.unwrap();
-            let hot = log
-                .seal(
-                    db,
-                    cold.version,
-                    Next::Hot {
-                        writer: WriterKey(caller.key),
-                        checkpoint: None,
-                    },
-                )
+            let cold = log.create(&db, root.clone()).await.unwrap();
+            let (hot, writer) = log
+                .seal(&db, cold.version, Next::Hot { checkpoint: None })
                 .await
-                .unwrap();
-            let segment = hot.head.segment().unwrap();
-            let appended = log
-                .append(
-                    &segment,
-                    Lsn(1),
-                    vec![Record::plain(Bytes::from_static(b"unflushed"))],
-                )
+                .unwrap()
+                .into_parts();
+            let writer = writer.expect("a wake returns the writer");
+            let appended = writer
+                .append(Lsn(1), vec![Record::plain(Bytes::from_static(b"unflushed"))])
                 .await
                 .unwrap();
             assert_eq!(appended.end, Lsn(1));
             let successor_head = log
-                .create(successor, Bytes::from_static(b"successor root"))
+                .create(&successor, Bytes::from_static(b"successor root"))
                 .await
                 .unwrap();
 
@@ -467,16 +443,13 @@ fn cell_declared_loss_without_checkpoint_retains_birth_root() {
                 keepers: vec![KeeperId(2), KeeperId(3)],
                 statement: Bytes::from_static(b"keeper retirement"),
             };
-            let next = |evidence| Next::End {
-                root: Some(root.clone()),
-                successor: Some((caller.pool.clone(), successor)),
-                lost: true,
-                evidence: Some(evidence),
-                durable: None,
+            let named = successor_ref(caller.scope.pool.clone(), rtdb_log::address::database(&successor));
+            let next = |evidence| {
+                Next::End(Ending::Lost { evidence, durable: None, successor: Some(named.clone()) })
             };
             assert_eq!(
                 log.seal(
-                    db,
+                    &db,
                     hot.version,
                     next(LossEvidence {
                         keepers: vec![KeeperId(2)],
@@ -484,40 +457,33 @@ fn cell_declared_loss_without_checkpoint_retains_birth_root() {
                     }),
                 )
                 .await,
-                Err(LogError::UnprovenLoss),
+                Err(WriteError::Definite(Refusal::UnprovenLoss)),
             );
-            assert_eq!(log.head(db).await.unwrap(), hot);
+            assert_eq!(log.head(&db).await.unwrap(), Some(hot.clone()));
 
             let ended = log
-                .seal(db, hot.version, next(evidence.clone()))
+                .seal(&db, hot.version, next(evidence.clone()))
                 .await
-                .unwrap();
+                .unwrap()
+                .into_head();
             assert_eq!(ended.version, HeadVersion(hot.version.0 + 1));
             assert_eq!(
-                ended.head,
+                ended.value,
                 Head::End {
                     end: Lsn(0),
-                    root: Some(root),
+                    root: None,
                     chain: EMPTY_CHAIN,
                     basis: RootBasis::Lost {
                         durable: DurablePoint::Empty,
                         evidence,
                     },
-                    successor: Some((caller.pool.clone(), successor)),
-                    lost: true,
+                    cause: EndCause::Lost { successor: Some(named.clone()) },
                     last_masking: Lsn(0),
                 },
             );
-            ended
-                .head
-                .check_basis(
-                    &db_ref(caller.cell.clone(), caller.pool.clone(), db),
-                    identities.as_ref(),
-                    None,
-                )
-                .unwrap();
-            assert_eq!(log.head(db).await.unwrap(), ended);
-            assert_eq!(log.head(successor).await.unwrap(), successor_head);
+            ended.value.check_basis(&db, identities.as_ref(), None).unwrap();
+            assert_eq!(log.head(&db).await.unwrap(), Some(ended));
+            assert_eq!(log.head(&successor).await.unwrap(), Some(successor_head));
         },
         |ready, chosen| {
             let effect = &ready[chosen];

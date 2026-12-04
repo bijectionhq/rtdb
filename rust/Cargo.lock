@@ -3482,17 +3482,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "logkeeper-history"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=4251b865c8ab1fc58a09fcefdb7e1b72c1662a16#4251b865c8ab1fc58a09fcefdb7e1b72c1662a16"
-dependencies = [
- "bytes",
- "logkeeper-contract",
- "ring",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
 source = "git+https://github.com/bijectionhq/logkeeper.git?rev=4251b865c8ab1fc58a09fcefdb7e1b72c1662a16#4251b865c8ab1fc58a09fcefdb7e1b72c1662a16"
@@ -3551,7 +3540,6 @@ dependencies = [
  "logkeeper-law",
  "logkeeper-proto",
  "parking_lot",
- "serde",
  "tokio",
 ]
 
@@ -5226,6 +5214,8 @@ dependencies = [
  "ciborium",
  "futures",
  "keyhome",
+ "logkeeper-contract",
+ "logkeeper-testkit",
  "prost",
  "ring",
  "rtdb-crypt",
@@ -5237,7 +5227,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-query",
  "rtdb-replication",
@@ -5430,6 +5419,8 @@ dependencies = [
  "hmac 0.12.1",
  "http-body 1.1.0",
  "hyper-util",
+ "logkeeper-contract",
+ "logkeeper-testkit",
  "lz4_flex",
  "prost",
  "prost-build",
@@ -5707,8 +5698,10 @@ name = "rtdb-log"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bytes",
+ "logkeeper-contract",
+ "logkeeper-testkit",
  "ring",
- "rtdb-logkeeper",
  "rtdb-types",
  "tokio",
  "uuid",
@@ -5722,14 +5715,11 @@ dependencies = [
  "bytes",
  "logkeeper",
  "logkeeper-contract",
- "logkeeper-history",
  "logkeeper-net",
  "logkeeper-proto",
  "logkeeper-testkit",
  "rtdb-identity",
- "serde_json",
  "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -5852,7 +5842,6 @@ dependencies = [
  "rtdb-kafka-connect",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-node",
  "rtdb-observe",
@@ -6260,9 +6249,11 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "logkeeper",
+ "logkeeper-contract",
  "logkeeper-keeper",
  "logkeeper-proto",
  "logkeeper-testkit",
+ "rtdb-log",
  "rtdb-logkeeper",
  "rtdb-types",
  "serde_json",

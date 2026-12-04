@@ -16,7 +16,7 @@ use rtdb_index::{
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
-use rtdb_logkeeper::Lsn;
+use logkeeper_contract::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
     TableRef,
@@ -244,7 +244,7 @@ impl MultiDatabase {
         if seat.tail.is_empty() {
             return Ok(());
         }
-        let end = Lsn(seat.tail.get(1).unwrap_or(&seat.segment).genesis.base.0.saturating_sub(1));
+        let end = Lsn(seat.tail.get(1).unwrap_or(seat.segment()).genesis.base.0.saturating_sub(1));
         let covered = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
             .is_some_and(|checkpoint| checkpoint.through >= end);
         if !covered {
@@ -359,12 +359,12 @@ impl MultiDatabase {
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
     /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
     async fn seal_tip(&mut self, writer_epoch: WriterEpoch) -> Result<[u8; rtdb_format::db_log::BATCH_SEAL_BYTES]> {
-        let base = self.db_log.seat().ok_or_else(no_writer)?.segment.genesis.base;
+        let base = self.db_log.seat().ok_or_else(no_writer)?.segment().genesis.base;
         if self.state().head < base {
             self.append_group(writer_epoch, vec![Record::Beacon]).await?;
         }
         let seat = self.db_log.seat().ok_or_else(no_writer)?;
-        let seal = seat.log.committed_seal(&seat.segment, self.state().head)
+        let seal = seat.writer.committed_seal(self.state().head).await
             .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_format::db_log::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
@@ -564,15 +564,15 @@ impl MultiDatabase {
         let through = self.state().coordinates.lsn(root_publish_through)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = super::roots::RootRef { root_publish, through, last_masking, depth };
-        let digest = rtdb_logkeeper::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
+        let digest = logkeeper_contract::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.db_log.seat().ok_or_else(no_writer)?;
         // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
         let sealed = self.state().cut.as_ref().filter(|cut| cut.through() == root_publish_through).map(|cut| cut.seal);
         let predecessor = seat.tail.iter().rev().find(|segment| segment.genesis.base <= through);
         let checkpoint = match (sealed, predecessor) {
-            (Some(seal), Some(predecessor)) if through < seat.segment.genesis.base => rtdb_logkeeper::log::Checkpoint::committed_from(
+            (Some(seal), Some(predecessor)) if through < seat.segment().genesis.base => logkeeper_contract::Checkpoint::committed_from(
                 predecessor.genesis.header(), through, seal.chain, digest, last_masking, seal),
-            _ => seat.log.checkpoint(&seat.segment, through, digest, last_masking)
+            _ => seat.writer.checkpoint(through, digest, last_masking).await
                 .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?,
         };
         super::roots::put_root(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &root, checkpoint).await
@@ -749,7 +749,7 @@ impl MultiDatabase {
         };
         self.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        self.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
+        self.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_log::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
         self.refresh().await
     }
 }

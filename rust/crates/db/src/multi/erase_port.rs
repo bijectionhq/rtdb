@@ -57,9 +57,9 @@ impl MultiDatabase {
         if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }
         let mut next = start.0.saturating_add(1);
         while next <= head.0 {
-            let page = match self.db_log.read(rtdb_logkeeper::Lsn(next)).await {
+            let page = match self.db_log.read(logkeeper_contract::Lsn(next)).await {
                 Ok(page) => page,
-                Err(rtdb_logkeeper::DbLogError::Trimmed { .. }) => return Ok(None),
+                Err(rtdb_log::DbLogError::Trimmed { .. }) => return Ok(None),
                 Err(error) => return Err(rtdb_log::db_log::db_log_error(error)),
             };
             let mut read = None;

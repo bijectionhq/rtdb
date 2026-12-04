@@ -37,7 +37,7 @@ Status:
 | `db/src/multi/timed_store.rs:125` | `tokio::time::Instant::now` | pacing | Bounds the wait for the Kernel's authorization; every admission is judged again by `admit_timed` on a fresh witness. | runtime clock |
 | `log/src/signed_time.rs:49` | `Instant::now` | pacing | When a witness started waiting unfolded, so the writer appends a `Beacon` (`beacon_due`). | runtime clock |
 | `directory/src/lib.rs:39` | `SystemTime::now` (`now_ms`) | pacing | Member, keeper-hint and retry-record TTLs in the registers: routing, failover candidacy and the format gate are hints a keeper fence or an install refusal backs (`writer_silent`, `format_gate.rs` module doc). | kept: the registers' TTLs are wall-clock by contract between nodes |
-| `logkeeper/src/log/logkeeper.rs:180` | `Instant::now` | pacing | When a segment was installed, so the writer reseals one `roll_lead` before its lifetime (`needs_reseal`); lateness is judged by witness (ER-11). | runtime clock |
+| `log/src/seat_writer.rs` (`SeatWriter::holding`) | `Instant::now` | pacing | When a segment's writer was seated, so the writer reseals one `roll_lead` before its lifetime (`needs_reseal`); lateness is judged by witness (ER-11). | runtime clock |
 | `multi/src/agent.rs:124` | `Instant::now` | pacing | A tenancy's last use, for parking an idle database (`watch.rs`). | runtime clock |
 | `multi/src/agent.rs:278` | `Instant::now` | pacing | Same. | runtime clock |
 | `multi/src/agent.rs:329` | `Instant::now` | pacing | Same. | runtime clock |

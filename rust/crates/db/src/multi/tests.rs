@@ -138,10 +138,9 @@ impl Cell {
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
             .with_masking_marks(rtdb_directory::Registers::new(marks.clone()));
-        let logs = LogCell::new(storage.clone(), store.clone());
-        logs.log().set_limits(Some(LIMITS));
+        let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
-        logs.log().set_time(time.load(Ordering::SeqCst));
+        logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
         Self { time_witnesses, logs, store, time, keyrings, storage, marks, lease }
     }
 
@@ -190,7 +189,7 @@ impl Cell {
 
     fn at(&self, micros: i64) {
         self.time.store(micros, Ordering::SeqCst);
-        self.logs.log().set_time(micros);
+        self.logs.log().lock().unwrap().set_time(micros);
     }
 
     /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
@@ -349,7 +348,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     writer.transact(&put(1, 1, "witnessed")).await.unwrap();
     assert!(writer.witnessed.latest().is_some_and(|append| append.lo < 5_000));
 
-    cell.logs.log().set_time(5_000);
+    cell.logs.log().lock().unwrap().set_time(5_000);
     let signed = rtdb_log::signed_time::fresh(writer.keepers.as_ref()).await.unwrap();
     assert_eq!((signed.lower, signed.upper), (Timestamp(5_000), Timestamp(5_000)));
 
@@ -417,8 +416,8 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     assert!(matches!(first.db_log.fresh_head().await.unwrap(), rtdb_log::db_log::FreshHead::Fenced));
     assert!(first.db_log.head().await.is_err());
     assert!(first.last_masking().await.is_err());
-    let log = std::sync::Arc::clone(&first.db_log.seat().unwrap().log);
-    let probe = ExactQuorumHeadProbe { fresh: super::fresh::FreshProbe::new(log, rtdb_logkeeper::log::DbId(DATABASE)) };
+    let log = first.db_log.seat().unwrap().log.clone();
+    let probe = ExactQuorumHeadProbe { fresh: super::fresh::FreshProbe::new(log) };
     let head = probe.head().await.unwrap();
     assert!(head.head >= after.basis.position() && head.head > fenced_at.0, "the successor's head, never {fenced_at:?}");
 }
@@ -1520,16 +1519,16 @@ async fn an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no
 async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pins_roots_on_a_parked_database() {
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
-    let log: Arc<dyn rtdb_logkeeper::log::Log> = Arc::new(cell.logs.handle(0));
-    let collector = cell.storage.clone().with_collection_witnesses(Arc::new(rtdb_log::KeeperWitness::new(log, rtdb_logkeeper::log::DbId(DATABASE))));
+    let log = cell.logs.database_log(Arc::new(cell.logs.handle(0)), DATABASE);
+    let collector = cell.storage.clone().with_collection_witnesses(Arc::new(rtdb_log::KeeperWitness::new(&log)));
     let held = root_objects(&cell, DATABASE).await;
     let committed = cell.committed(DATABASE).await;
 
-    cell.logs.log().set_time(expires.0 - 1);
+    cell.logs.log().lock().unwrap().set_time(expires.0 - 1);
     Collector::over(&collector).collect_db(DATABASE).await.unwrap();
     assert_eq!(root_objects(&cell, DATABASE).await.len(), held.len(), "the keepers have not passed the expiry");
 
-    cell.logs.log().set_time(expires.0);
+    cell.logs.log().lock().unwrap().set_time(expires.0);
     Collector::over(&collector).collect_db(DATABASE).await.unwrap();
     assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "the log's witness past the expiry lets the pin's roots go");
     assert_eq!(cell.committed(DATABASE).await, committed, "nothing was written to the log");
@@ -4035,14 +4034,14 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
 }
 
-const LIMITS: rtdb_logkeeper::log::LogLimits = rtdb_logkeeper::log::LogLimits {
-    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_logkeeper::LogId(1),
+const LIMITS: rtdb_log::LogLimits = rtdb_log::LogLimits {
+    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1),
 };
 
 /// A cell whose head register names no cell limits.
 fn unlimited() -> Cell {
-    let cell = Cell::new();
-    cell.logs.log().set_limits(None);
+    let mut cell = Cell::new();
+    cell.logs = cell.logs.clone().with_limits(None);
     cell
 }
 
@@ -4056,7 +4055,7 @@ async fn booked(cell: &Cell, writer: &mut MultiDatabase) -> rtdb_tx::transact::F
     let predecessor = writer.transact(&put(1, 1, "predecessor")).await.unwrap().basis;
     cell.at(1_000_000);
     cell.time_witnesses.sign(&[(1_000_000, 1_000_010)]);
-    cell.logs.log().set_time(1_000_010);
+    cell.logs.log().lock().unwrap().set_time(1_000_010);
     let booking = writer.transact_funded_serial(&funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] }, None)
         .await.unwrap();
     assert!(matches!(booking.outcome, rtdb_tx::transact::Outcome::Then), "{booking:?}");
@@ -4074,7 +4073,7 @@ async fn a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutof
     let consume = booked(&cell, &mut writer).await;
 
     cell.time_witnesses.sign(&[IN_OFFER]);
-    cell.logs.log().set_time(IN_OFFER.1);
+    cell.logs.log().lock().unwrap().set_time(IN_OFFER.1);
     let head = writer.state().head;
     let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
     assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
@@ -4091,7 +4090,7 @@ async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
 
     // Observed and admitted in time; the keepers witness the original's own append at the cutoff.
     cell.time_witnesses.sign(&[IN_OFFER]);
-    cell.logs.log().set_time(OFFER_CUTOFF);
+    cell.logs.log().lock().unwrap().set_time(OFFER_CUTOFF);
     let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
     let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
     assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
@@ -4108,7 +4107,7 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
     let consume = booked(&cell, &mut writer).await;
 
     cell.time_witnesses.sign(&[IN_OFFER]);
-    cell.logs.log().set_time(IN_OFFER.1);
+    cell.logs.log().lock().unwrap().set_time(IN_OFFER.1);
     let ordered = writer.order_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
     assert!(matches!(ordered, super::funded::Ordered::Pending(_)), "a consumption waits for its terminal");
     drop(writer);

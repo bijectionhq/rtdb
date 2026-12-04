@@ -7,7 +7,8 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_format::db_log::Record;
 use rtdb_query::{ReadSet, prefetch};
-use rtdb_logkeeper::{BoxFuture, LogId};
+use logkeeper_contract::BoxFuture;
+use rtdb_log::LogId;
 use rtdb_tx::transact::{Decision, Outcome, Receipt, Transact, TransactionRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedLogCutoff, Timestamp};
 use sha2::{Digest, Sha256};

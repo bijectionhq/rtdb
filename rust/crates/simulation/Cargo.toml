@@ -16,6 +16,7 @@ dst = [
     "dep:rtdb-logkeeper",
     "dep:serde_json",
     "dep:logkeeper",
+    "dep:logkeeper-contract",
     "tokio/test-util",
 ]
 
@@ -25,12 +26,14 @@ rtdb-logkeeper = { path = "../logkeeper", features = ["dst"], optional = true }
 rtdb-types = { path = "../types", default-features = false }
 serde_json = { workspace = true, optional = true }
 logkeeper = { workspace = true, features = ["stream"], optional = true }
+logkeeper-contract = { workspace = true, optional = true }
 tokio.workspace = true
 
 [dev-dependencies]
 logkeeper-keeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
+rtdb-log.workspace = true
 tempfile.workspace = true
 
 [lints]

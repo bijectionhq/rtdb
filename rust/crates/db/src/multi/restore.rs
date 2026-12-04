@@ -11,9 +11,10 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use rtdb_logkeeper::log::{DbId, Digest32, Head, Log, Record as LogRecord, Versioned, chain_step, leaf_digest};
+use logkeeper_contract::{Digest32, Head, Lsn, Record as LogRecord, Versioned, chain_step, leaf_digest};
+use rtdb_log::DatabaseLog;
 
-use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly}};
+use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly, write_anomaly}};
 use rtdb_log::db_log::next;
 
 use crate::replay::Committed;
@@ -113,22 +114,22 @@ impl MultiDatabase {
     /// was read. A kept fork of the undone head is the control plane's to take first, from the same `Cold` root.
     /// Refuses `rtdb/history-window` below [`MultiDatabase::restorable_range`]; at or past the head's own time it
     /// changes nothing and returns the head as it was.
-    pub async fn restore_cold(&mut self, log: &dyn Log, db: DbId, time: Timestamp) -> Result<(Versioned, Restored)> {
+    pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp) -> Result<(Versioned<Head>, Restored)> {
         Box::pin(async move {
             if self.writer.is_some() {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
-            let head = log.head(db).await.map_err(log_anomaly)?;
-            checked_head(log, db, &head.head)?;
-            let Head::Cold { root, through, chain: log_chain, basis: parked_basis, last_masking } = head.head.clone() else {
+            let head = log.head().await.map_err(log_anomaly)?;
+            checked_head(log, &head.value)?;
+            let Head::Cold { root, through, chain: log_chain, basis: parked_basis, last_masking } = head.value.clone() else {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
                     "The database is awake; its writer restores it"));
             };
             // A re-root leaves no checkpoint naming the parked segment, so one a crashed parker left is dropped here.
-            if let Some(checkpoint) = head.head.checkpoint()
-                && let Some(segment) = super::seat::parked_undropped(log, db, checkpoint).await?
+            if let Some(checkpoint) = head.value.checkpoint()
+                && let Some(segment) = super::seat::parked_undropped(log, checkpoint).await?
             {
-                log.drop_segment(&segment, checkpoint).await.map_err(log_anomaly)?;
+                log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
             }
             let ColdRoot::Root(parked) = ColdImage::of_head(root, parked_basis.clone(), through, last_masking).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
@@ -168,8 +169,9 @@ impl MultiDatabase {
             let restored_chain = chain_step(&log_chain, &folded);
             let writer_epoch = super::WriterEpoch { epoch: rtdb_log::db_log::Epoch(head.version.0) };
             let root = self.cut_root(writer_epoch, at, chain, at).await?;
-            let sealed = log.seal(db, head.version, root.next(restored_chain, vec![leaf_digest(&folded)])?).await.map_err(log_anomaly)?;
-            let image = ColdImage::of_cold_head(&sealed.head)
+            let sealed = log.heads.seal(&log.db, head.version, root.reroot(restored_chain, vec![leaf_digest(&folded)])?).await
+                .map_err(write_anomaly)?.into_head();
+            let image = ColdImage::of_cold_head(&sealed.value)
                 .ok_or_else(|| Anomaly::fault("rtdb/restore-head", "A cold restore's seal installed no Cold head"))?;
             super::roots::put_cold(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &image).await?;
             Ok((sealed, Restored { cap: time, ..unchanged }))
@@ -186,7 +188,7 @@ impl MultiDatabase {
 
     /// [`MultiDatabase::load_newest_root`] for the birth root this database was created with.
     pub async fn load_birth_root(&mut self) -> Result<()> {
-        let image = super::roots::object_at(self.store.as_ref(), self.options.database, rtdb_logkeeper::log::Lsn(0)).await?;
+        let image = super::roots::object_at(self.store.as_ref(), self.options.database, Lsn(0)).await?;
         self.install_cold(&image).await
     }
 
