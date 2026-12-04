@@ -205,7 +205,7 @@ async fn build_batches_at(
                 let input = BatchDistinct::new(input, runtime.output(), execution, projected)?;
                 return Ok(Some((Box::new(input), projected)));
             }
-            let seen = crate::set_keys::BatchKeyIndex::new(&execution.context)?;
+            let seen = rtdb_query_set_keys::BatchKeyIndex::new(&execution.context)?;
             let input = BatchSet { left, right: Some((right, right_projected)), left_projected, operator: *operator,
                 all: *all, seen, built: None, runtime, execution };
             Ok(Some((Box::new(input), left_projected)))
@@ -1142,7 +1142,7 @@ impl rtdb_query_columnar::BatchCursor for BatchUnion {
 /// when the query budget cannot hold them rather than spilling.
 struct BatchDistinct {
     input: Option<rtdb_query_columnar::BoxBatchCursor>,
-    seen: crate::set_keys::BatchKeyIndex,
+    seen: rtdb_query_set_keys::BatchKeyIndex,
     schema: Arc<RuntimeSchema>,
     execution: Execution,
     projected: bool,
@@ -1150,7 +1150,7 @@ struct BatchDistinct {
 
 impl BatchDistinct {
     fn new(input: rtdb_query_columnar::BoxBatchCursor, schema: Arc<RuntimeSchema>, execution: Execution, projected: bool) -> Result<Self> {
-        let seen = crate::set_keys::BatchKeyIndex::new(&execution.context)?;
+        let seen = rtdb_query_set_keys::BatchKeyIndex::new(&execution.context)?;
         Ok(Self { input: Some(input), seen, schema, execution, projected })
     }
 }
@@ -1175,10 +1175,6 @@ impl rtdb_query_columnar::BatchCursor for BatchDistinct {
     }
 }
 
-pub(crate) fn validate_distinct_types(schema: &Schema) -> Result<()> {
-    for field in schema.fields() { rtdb_plan::validate_equality_types(&field.data_type, &field.data_type)?; }
-    Ok(())
-}
 fn validate_set_types(runtime: &EmittedRelation) -> Result<()> {
     let left = runtime.child(0)?;
     let right = runtime.child(1)?;
@@ -1194,8 +1190,8 @@ struct BatchSet {
     left_projected: bool,
     operator: SetOperator,
     all: bool,
-    seen: crate::set_keys::BatchKeyIndex,
-    built: Option<crate::set_keys::BatchKeyIndex>,
+    seen: rtdb_query_set_keys::BatchKeyIndex,
+    built: Option<rtdb_query_set_keys::BatchKeyIndex>,
     runtime: Arc<EmittedRelation>,
     execution: Execution,
 }
@@ -1206,7 +1202,7 @@ impl rtdb_query_columnar::BatchCursor for BatchSet {
         let context = &self.execution.context;
         let memory = &context.memory;
         if let Some((mut right, projected)) = self.right.take() {
-            let mut built = crate::set_keys::BatchKeyIndex::new(context)?;
+            let mut built = rtdb_query_set_keys::BatchKeyIndex::new(context)?;
             while let Some(batch) = crate::columnar::poll_nested_batch(right.as_mut()).await? {
                 built.build(batch, projected, context)?;
             }

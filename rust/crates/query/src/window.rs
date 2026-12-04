@@ -6,7 +6,7 @@ use rtdb_types::{LogicalType, Result, ScalarType};
 use crate::{context::Execution, invalid};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column}, crate::columnar::poll_nested_batch};
 use rtdb_query_columnar::{WindowSpan, lend_window_spans};
-use crate::{set_keys::{BatchKeyIndex, KeyColumns}};
+use rtdb_query_set_keys::{BatchKeyIndex, KeyColumns};
 use rtdb_query_set_keys::ScalarKey;
 use crate::sort::batches::BatchSort;
 
@@ -259,7 +259,7 @@ impl WindowPartitions {
     }
 
     fn validate(&self) -> Result<()> {
-        crate::operators::validate_distinct_types(&self.keys)
+        rtdb_query_set_keys::validate_distinct_types(&self.keys)
     }
 
     fn identify(&mut self, batch: &ColumnBatch, projected: bool, context: &crate::QueryContext,

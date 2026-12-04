@@ -350,7 +350,7 @@ async fn borrowed_join_list_keys_keep_typed_matches_and_null_semantics_across_sp
 
 #[test]
 fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
-    use {rtdb_query_columnar::Column, crate::join_key::hash_join_row, crate::set_keys::{JoinHash, Key}};
+    use {rtdb_query_columnar::Column, crate::join_key::hash_join_row, rtdb_query_set_keys::{JoinHash, Key}};
     use rtdb_query_set_keys::hash_values;
     use rtdb_types::TimeUnit;
 
@@ -386,7 +386,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     assert_eq!(key.equal_at(&key, 0, false, context, None).unwrap(), Some(true));
     assert_eq!(key.equal_at(&key, 3, false, context, None).unwrap(), None);
     let seed = rtdb_types::StatsSeed::for_tests();
-    let bloom = crate::set_keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
+    let bloom = rtdb_query_set_keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
     assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&timestamp, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&timestamp, seed.bloom.1).unwrap()));
     drop(key);
     assert_eq!(memory.used_bytes(), before);
@@ -394,7 +394,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
 
 #[test]
 fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
-    use {rtdb_query_columnar::Column, crate::join_key::hash_join_row, crate::set_keys::JoinHash};
+    use {rtdb_query_columnar::Column, crate::join_key::hash_join_row, rtdb_query_set_keys::JoinHash};
 
     let execution = execution(32, 0);
     let context = &execution.context;
@@ -409,7 +409,7 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
 
 #[test]
 fn mixed_list_hash_collision_compares_children_without_decoding_either_list() {
-    use {rtdb_query_columnar::Column, crate::set_keys::Key};
+    use {rtdb_query_columnar::Column, rtdb_query_set_keys::Key};
 
     let execution = execution(32, 0);
     let context = &execution.context;

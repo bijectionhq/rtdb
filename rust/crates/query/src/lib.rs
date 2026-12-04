@@ -19,7 +19,6 @@ pub use claim_reads::ClaimReads;
 mod runtime_schema;
 mod compiled;
 mod operators;
-mod set_keys;
 mod limit_bounds;
 mod list;
 mod column_table;

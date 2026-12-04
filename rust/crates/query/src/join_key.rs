@@ -2,7 +2,7 @@ use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_types::Result;
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::ColumnBatch, crate::context::Execution, crate::set_keys::{JoinHash, Key}};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::ColumnBatch, crate::context::Execution, rtdb_query_set_keys::{JoinHash, Key}};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], projected: bool, hashing: JoinHash, context: &QueryContext,

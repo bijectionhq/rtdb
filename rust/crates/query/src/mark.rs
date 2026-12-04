@@ -5,7 +5,7 @@ use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use crate::{context::Execution, invalid};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::columnar::poll_nested_batch};
-use crate::set_keys::BatchKeyIndex;
+use rtdb_query_set_keys::BatchKeyIndex;
 use crate::batch_join::ProbeInput;
 use crate::join_spill::ReplayStats;
 
@@ -220,7 +220,7 @@ impl MembershipSpill {
 }
 
 fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &crate::QueryContext) -> Result<u32> {
-    crate::set_keys::Key::for_columns(batch, row, false, &[key], context)?.vector_hash()
+    rtdb_query_set_keys::Key::for_columns(batch, row, false, &[key], context)?.vector_hash()
 }
 
 fn mark_size() -> rtdb_types::Anomaly {
@@ -315,7 +315,7 @@ async fn compare_page(
             candidate: crate::columnar::BatchRow { batch: page, row, admit_dates: true },
         };
         let direct = keys.and_then(|(left, right)| {
-            crate::set_keys::direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, false)
+            rtdb_query_set_keys::direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, false)
         });
         let equal = if let Some(equal) = direct {
             equal
@@ -630,7 +630,7 @@ mod facts_tests {
 
         assert_eq!(membership_hash(&batch, 0, 0, &context).unwrap(), hash_values([&value]).unwrap());
         let seed = rtdb_types::StatsSeed::for_tests();
-        let crate::set_keys::BloomKey { hashes: actual, scalar, .. } = crate::set_keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
+        let rtdb_query_set_keys::BloomKey { hashes: actual, scalar, .. } = rtdb_query_set_keys::direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap();
         assert_eq!(actual, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
         assert!(scalar.is_none());
     }

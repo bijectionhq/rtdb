@@ -22,7 +22,7 @@ use rtdb_query_aggregate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_query_cursor::EmissionMode;
 use crate::runtime_schema::{EmittedRelation};
-use crate::set_keys::{BatchKeyIndex, KeyColumns};
+use rtdb_query_set_keys::{BatchKeyIndex, KeyColumns};
 use crate::sort::NativeKeyKind;
 use crate::invalid;
 
@@ -243,7 +243,7 @@ impl AggregateCursor {
         let (mut columns, reservation) = self.accumulators()?;
         while let Some(batch) = crate::columnar::poll_nested_batch(batches.as_mut()).await? {
             context.check_cancelled()?;
-            crate::operators::validate_distinct_types(&key_schema)?;
+            rtdb_query_set_keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>())
                 .ok_or_else(|| invalid("aggregate-size", "Group mapping exceeds addressable memory"))?)?;

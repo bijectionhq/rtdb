@@ -889,6 +889,10 @@ impl rtdb_query_columnar::BatchWork for QueryContext {
     fn check_cancelled(&self) -> Result<()> { self.check_cancelled() }
 }
 
+impl rtdb_query_set_keys::KeyWork for QueryContext {
+    fn timezone(&self) -> &str { &self.timezone }
+}
+
 pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled") }
 
 #[derive(Clone)]

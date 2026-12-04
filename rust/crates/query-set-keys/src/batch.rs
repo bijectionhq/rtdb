@@ -6,11 +6,13 @@ use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, StatsSeed, TimeUnit, Value};
 
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{Column, ColumnBatch}};
+use rtdb_query_columnar::{Column, ColumnBatch};
+
+use crate::KeyWork;
 use rtdb_query_columnar::{FloatVector, nonnull};
-use rtdb_query_set_keys::combine_cell_hash;
-use rtdb_query_set_keys::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
-use rtdb_query_set_keys::{ScalarColumn, ScalarKey, plain_key_metadata};
+use crate::combine_cell_hash;
+use crate::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
+use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
@@ -20,7 +22,7 @@ struct ArrowKey<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct KeyColumns<'a> {
+pub struct KeyColumns<'a> {
     batch: &'a ColumnBatch,
     positions: Option<&'a [usize]>,
 }
@@ -30,7 +32,7 @@ impl<'a> KeyColumns<'a> {
         Self { batch, positions: Some(positions) }
     }
 
-    pub(crate) fn bind_typed(self, context: &QueryContext) -> Result<Option<TypedKeys<'a>>> {
+    pub fn bind_typed(self, context: &dyn KeyWork) -> Result<Option<TypedKeys<'a>>> {
         if self.positions.is_some_and(|positions| positions.iter().any(|&p| p >= self.batch.columns.len())) {
             return Err(invalid("column-gather", "Row position is outside its source batch"));
         }
@@ -42,7 +44,7 @@ impl<'a> KeyColumns<'a> {
             return Ok(None);
         }
         let bytes = width.checked_mul(size_of::<TypedKeyColumn<'_>>()).ok_or_else(size_error)?;
-        let reservation = context.memory.reserve(bytes)?;
+        let reservation = context.memory().reserve(bytes)?;
         let readers = columns
             .map(|column| TypedKeyColumn::bind(column).expect("The key layout was bound"))
             .collect();
@@ -100,22 +102,22 @@ impl<'a> TypedKeyColumn<'a> {
     }
 }
 
-pub(crate) struct TypedKeys<'a> {
+pub struct TypedKeys<'a> {
     source: KeyColumns<'a>,
     readers: Vec<TypedKeyColumn<'a>>,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl TypedKeys<'_> {
-    pub(crate) fn hash_vector_into(&self, hashes: &mut [u32], context: &QueryContext) -> Result<()> {
+    pub fn hash_vector_into(&self, hashes: &mut [u32], context: &dyn KeyWork) -> Result<()> {
         self.hash_join_into(hashes, context, JoinHash::Vector)
     }
 
-    pub(crate) fn hash_join_into(&self, hashes: &mut [u32], context: &QueryContext, hashing: JoinHash) -> Result<()> {
+    pub fn hash_join_into(&self, hashes: &mut [u32], context: &dyn KeyWork, hashing: JoinHash) -> Result<()> {
         self.hash_into(hashes, context, |key| hashing.scalar(key), |hash, cell| combine_cell_hash(hash, cell as i32))
     }
 
-    fn hash_for_index(&self, hashes: &mut [u32], context: &QueryContext, hashing: KeyHash) -> Result<()> {
+    fn hash_for_index(&self, hashes: &mut [u32], context: &dyn KeyWork, hashing: KeyHash) -> Result<()> {
         match hashing {
             KeyHash::Set => self.hash_into(hashes, context, |key| key.hash(), combine_equality_hash),
             KeyHash::Vector => self.hash_vector_into(hashes, context),
@@ -123,7 +125,7 @@ impl TypedKeys<'_> {
     }
 
     fn hash_into(
-        &self, hashes: &mut [u32], context: &QueryContext, hash_cell: impl Fn(ScalarKey<'_>) -> u32,
+        &self, hashes: &mut [u32], context: &dyn KeyWork, hash_cell: impl Fn(ScalarKey<'_>) -> u32,
         combine: impl Fn(u32, u32) -> u32,
     ) -> Result<()> {
         let len = self.source.batch.len;
@@ -141,7 +143,7 @@ impl TypedKeys<'_> {
         Ok(())
     }
 
-    pub(crate) fn key(&self, row: usize, projected: bool) -> Key<'_> {
+    pub fn key(&self, row: usize, projected: bool) -> Key<'_> {
         Key {
             source: ArrowKey { columns: &self.source.batch.columns, row, projected },
             positions: self.source.positions,
@@ -158,7 +160,7 @@ impl TypedKeys<'_> {
     }
 }
 
-pub(crate) struct Key<'a> {
+pub struct Key<'a> {
     source: ArrowKey<'a>,
     positions: Option<&'a [usize]>,
     typed: Option<&'a [TypedKeyColumn<'a>]>,
@@ -175,13 +177,13 @@ enum KeyHash {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum JoinHash {
+pub enum JoinHash {
     Vector,
     CanonicalZero,
 }
 
 impl JoinHash {
-    pub(crate) fn scalar(self, key: ScalarKey<'_>) -> u32 {
+    pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
         match key {
             ScalarKey::Float(value) if self == Self::CanonicalZero && value == 0.0 => ScalarKey::Float(0.0).hash(),
             _ => key.hash(),
@@ -447,11 +449,11 @@ impl<'a> DirectKey<'a> {
     }
 }
 
-pub(crate) fn direct_key_equal(left: &Column, l: usize, right: &Column, r: usize, nulls_equal: bool) -> Option<Option<bool>> {
+pub fn direct_key_equal(left: &Column, l: usize, right: &Column, r: usize, nulls_equal: bool) -> Option<Option<bool>> {
     DirectKey::read_with_temporals(left, l, true)?.equal(DirectKey::read_with_temporals(right, r, true)?, nulls_equal)
 }
 
-pub(crate) struct BloomKey<'a> {
+pub struct BloomKey<'a> {
     pub hashes: (i32, i32),
     pub scalar: Option<ScalarKey<'a>>,
     pub retain_iid_limit: bool,
@@ -459,7 +461,7 @@ pub(crate) struct BloomKey<'a> {
 
 /// The hashes a persisted value bloom written under `seed` holds for the key at `row`, apart from the hash a join
 /// keys its table by.
-pub(crate) fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Option<BloomKey<'_>> {
+pub fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Option<BloomKey<'_>> {
     let key = DirectKey::read_with_temporals(column, row, true)?;
     let scalar = match key { DirectKey::Scalar(scalar) => Some(scalar), _ => None };
     let retain_iid_limit = matches!(key, DirectKey::ScalarList(_) | DirectKey::Timestamp(_) | DirectKey::Date(_));
@@ -467,14 +469,14 @@ pub(crate) fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) 
     Some(BloomKey { hashes, scalar, retain_iid_limit })
 }
 
-pub(crate) fn borrowed_key_value(column: &Column, row: usize, projected: bool) -> Option<&Value> {
+pub fn borrowed_key_value(column: &Column, row: usize, projected: bool) -> Option<&Value> {
     let Column::Values(values) = column else { return None; };
     let value = values.get(row)?;
     (!projected || !value.has_calendar_object()).then_some(value)
 }
 
 impl<'a> Key<'a> {
-    fn read(source: ArrowKey<'a>, positions: Option<&'a [usize]>, index_temporals: bool, context: &QueryContext) -> Result<Self> {
+    fn read(source: ArrowKey<'a>, positions: Option<&'a [usize]>, index_temporals: bool, context: &dyn KeyWork) -> Result<Self> {
         let mut key = Self { source, positions, typed: None, values: Vec::new(), has_uri: false, index_temporals, _reservation: None };
         let mut bound = 256usize;
         for index in 0..key.len() {
@@ -488,7 +490,7 @@ impl<'a> Key<'a> {
                     .ok_or_else(size_error)?;
                 match &mut key._reservation {
                     Some(reservation) => Arc::get_mut(reservation).expect("A key owns its scratch").grow_to(bound)?,
-                    None => key._reservation = Some(context.memory.reserve(bound)?),
+                    None => key._reservation = Some(context.memory().reserve(bound)?),
                 }
                 let value = match borrowed {
                     Some(value) => Cow::Borrowed(value),
@@ -501,8 +503,8 @@ impl<'a> Key<'a> {
         Ok(key)
     }
 
-    pub(crate) fn for_columns(batch: &'a ColumnBatch, row: usize, projected: bool, positions: &'a [usize],
-        context: &QueryContext) -> Result<Self> {
+    pub fn for_columns(batch: &'a ColumnBatch, row: usize, projected: bool, positions: &'a [usize],
+        context: &dyn KeyWork) -> Result<Self> {
         Self::read(ArrowKey { columns: &batch.columns, row, projected }, Some(positions), true, context)
     }
 
@@ -520,7 +522,7 @@ impl<'a> Key<'a> {
         Ok(value)
     }
 
-    pub(crate) fn cached(&self, index: usize) -> Option<&Value> {
+    pub fn cached(&self, index: usize) -> Option<&Value> {
         let position = self.values.binary_search_by_key(&index, |(column, _)| *column).ok()?;
         Some(self.values[position].1.as_ref())
     }
@@ -536,7 +538,7 @@ impl<'a> Key<'a> {
     }
 
     fn bind(
-        columns: impl Into<KeyColumns<'a>>, row: usize, projected: bool, context: &QueryContext,
+        columns: impl Into<KeyColumns<'a>>, row: usize, projected: bool, context: &dyn KeyWork,
         hashing: KeyHash, index_temporals: bool,
     ) -> Result<(u32, Self)> {
         let KeyColumns { batch, positions } = columns.into();
@@ -544,8 +546,8 @@ impl<'a> Key<'a> {
         let hash = match hashing {
             KeyHash::Set => (0..key.len()).fold(0, |hash, index| {
                 let cell = match key.cached(index) {
-                    Some(value) => equality_cell_hash(value, &context.timezone),
-                    None => key.direct(index).expect("An unread key has a direct reader").set_hash(&context.timezone),
+                    Some(value) => equality_cell_hash(value, context.timezone()),
+                    None => key.direct(index).expect("An unread key has a direct reader").set_hash(context.timezone()),
                 };
                 combine_equality_hash(hash, cell)
             }),
@@ -561,11 +563,11 @@ impl<'a> Key<'a> {
         (0..self.len()).map(|index| self.direct(index))
     }
 
-    pub(crate) fn vector_hash(&self) -> Result<u32> {
+    pub fn vector_hash(&self) -> Result<u32> {
         self.join_hash(JoinHash::Vector)
     }
 
-    pub(crate) fn join_hash(&self, hashing: JoinHash) -> Result<u32> {
+    pub fn join_hash(&self, hashing: JoinHash) -> Result<u32> {
         (0..self.len()).try_fold(0, |hash, index| {
             let cell = match self.cached(index) {
                 Some(value) => {
@@ -586,12 +588,12 @@ impl<'a> Key<'a> {
         })
     }
 
-    fn equals(&self, other: ArrowKey<'_>, positions: Option<&[usize]>, context: &QueryContext) -> Result<bool> {
+    fn equals(&self, other: ArrowKey<'_>, positions: Option<&[usize]>, context: &dyn KeyWork) -> Result<bool> {
         if self.len() != positions.map_or(other.columns.len(), <[usize]>::len) { return Ok(false); }
         let right = Key::read(other, positions, self.index_temporals, context)?;
         // URI preflight can raise a hash error in a later cell even if an earlier cell compares unequal.
         if self.has_uri || right.has_uri {
-            let _scratch = context.memory.reserve(4096)?;
+            let _scratch = context.memory().reserve(4096)?;
             if self.vector_hash()? != right.vector_hash()? { return Ok(false); }
         }
         for index in 0..self.len() {
@@ -600,7 +602,7 @@ impl<'a> Key<'a> {
         Ok(true)
     }
 
-    pub(crate) fn equal_at(&self, right: &Key<'_>, index: usize, nulls_equal: bool, context: &QueryContext,
+    pub fn equal_at(&self, right: &Key<'_>, index: usize, nulls_equal: bool, context: &dyn KeyWork,
         scope: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<bool>> {
         let direct = match (self.direct(index), right.direct(index)) {
             (Some(a), Some(b)) => a.equal(b, nulls_equal),
@@ -613,20 +615,20 @@ impl<'a> Key<'a> {
         let r = right.cached(index).or_else(|| borrowed_key_value(right.column(index), right.source.row, right.source.projected));
         let left_bytes = if self.cached(index).is_some() { 0 } else { self.column(index).bound(self.source.row)? };
         let right_bytes = if right.cached(index).is_some() { 0 } else { right.column(index).bound(right.source.row)? };
-        let _scratch = context.memory.reserve(left_bytes.checked_add(right_bytes).ok_or_else(size_error)?)?;
+        let _scratch = context.memory().reserve(left_bytes.checked_add(right_bytes).ok_or_else(size_error)?)?;
         let l = match l { Some(value) => Cow::Borrowed(value), None => Cow::Owned(self.read_value(index)?) };
         let r = match r { Some(value) => Cow::Borrowed(value), None => Cow::Owned(right.read_value(index)?) };
         let local;
         let scope = match scope {
             Some(scope) => scope,
-            None => { local = rtdb_expr::EvaluationScope::new(&context.memory)?; &local }
+            None => { local = rtdb_expr::EvaluationScope::new(context.memory())?; &local }
         };
         if nulls_equal {
             if matches!(l.as_ref(), Value::Null | Value::Undefined) || matches!(r.as_ref(), Value::Null | Value::Undefined) {
                 return Ok(Some(matches!(l.as_ref(), Value::Null | Value::Undefined) && matches!(r.as_ref(), Value::Null | Value::Undefined)));
             }
         }
-        let equal = rtdb_expr::sql_eq_in_timezone(&l, &r, &context.timezone, scope)?;
+        let equal = rtdb_expr::sql_eq_in_timezone(&l, &r, context.timezone(), scope)?;
         scope.reset()?;
         Ok(equal)
     }
@@ -711,7 +713,7 @@ impl Positions {
         &mut self,
         bucket: u64,
         all: bool,
-        context: &QueryContext,
+        context: &dyn KeyWork,
         mut equal: impl FnMut(usize, Position) -> Result<bool>,
     ) -> Result<Option<usize>> {
         let Some(&tail) = self.tails.get(&bucket) else { return Ok(None); };
@@ -735,7 +737,7 @@ impl Positions {
     }
 }
 
-pub(crate) struct BatchKeyIndex {
+pub struct BatchKeyIndex {
     batches: Vec<(ColumnBatch, bool)>,
     positions: Positions,
     reservation: Arc<MemoryReservation>,
@@ -861,19 +863,19 @@ fn decoded_equal<'a>(probe: impl ExactSizeIterator<Item = Option<DirectKey<'a>>>
 }
 
 impl BatchKeyIndex {
-    pub fn new(context: &QueryContext) -> Result<Self> {
+    pub fn new(context: &dyn KeyWork) -> Result<Self> {
         Self::with_hash(context, KeyHash::Set)
     }
 
-    pub fn vector_hashing(context: &QueryContext) -> Result<Self> {
+    pub fn vector_hashing(context: &dyn KeyWork) -> Result<Self> {
         Self::with_hash(context, KeyHash::Vector)
     }
 
-    fn with_hash(context: &QueryContext, hashing: KeyHash) -> Result<Self> {
+    fn with_hash(context: &dyn KeyWork, hashing: KeyHash) -> Result<Self> {
         Ok(Self {
             batches: Vec::new(),
             positions: Positions::default(),
-            reservation: context.memory.reserve(0)?,
+            reservation: context.memory().reserve(0)?,
             hashing,
             decoded: DecodedKeys::default(),
         })
@@ -888,7 +890,7 @@ impl BatchKeyIndex {
         self.batches.len() - 1
     }
 
-    pub fn into_group_keys(self, width: usize, context: &QueryContext) -> Result<Option<ColumnBatch>> {
+    pub fn into_group_keys(self, width: usize, context: &dyn KeyWork) -> Result<Option<ColumnBatch>> {
         if self.len() == 0 {
             return Ok(None);
         }
@@ -914,13 +916,13 @@ impl BatchKeyIndex {
                     .and_then(|width| bytes.checked_add(width))
             })
             .ok_or_else(size_error)?;
-        let _scratch = context.memory.reserve(bytes)?;
+        let _scratch = context.memory().reserve(bytes)?;
         let rows: Vec<_> = positions.iter().map(|position| (position.batch, position.row)).collect();
         drop(positions);
         lease.shrink_to(batch_bytes)?;
         let sources: Vec<_> = batches.iter().map(|(batch, _)| batch).collect();
         let columns: Vec<_> = (0..width).collect();
-        ColumnBatch::take_rows_with_custody(&sources, &rows, &columns, true, &context.memory)
+        ColumnBatch::take_rows_with_custody(&sources, &rows, &columns, true, context.memory())
             .map(Some)
     }
 
@@ -958,7 +960,7 @@ impl BatchKeyIndex {
         &mut self,
         batch: ColumnBatch,
         projected: bool,
-        context: &QueryContext,
+        context: &dyn KeyWork,
     ) -> Result<()> {
         if batch.len == 0 {
             return Ok(());
@@ -991,23 +993,23 @@ impl BatchKeyIndex {
         row: usize,
         projected: bool,
         all: bool,
-        context: &QueryContext,
+        context: &dyn KeyWork,
     ) -> Result<bool> {
         let (hash, key) = Key::bind(batch, row, projected, context, self.hashing, true)?;
         self.matches_key(hash, &key, all, context)
     }
 
-    pub fn matches_key(&mut self, hash: u32, key: &Key<'_>, all: bool, context: &QueryContext) -> Result<bool> {
+    pub fn matches_key(&mut self, hash: u32, key: &Key<'_>, all: bool, context: &dyn KeyWork) -> Result<bool> {
         self.find(hash, key, all, context).map(|found| found.is_some())
     }
 
-    pub(crate) fn mark_column(
+    pub fn mark_column(
         &mut self,
         batch: &ColumnBatch,
         position: usize,
         row: usize,
         projected: bool,
-        context: &QueryContext,
+        context: &dyn KeyWork,
     ) -> Result<Option<bool>> {
         let null = batch.columns[position].null_at(row);
         if null == Some(true) { return Ok(None); }
@@ -1027,7 +1029,7 @@ impl BatchKeyIndex {
         hash: u32,
         key: &Key<'_>,
         all: bool,
-        context: &QueryContext,
+        context: &dyn KeyWork,
     ) -> Result<Option<usize>> {
         let batches = &self.batches;
         let decoded = &mut self.decoded;
@@ -1035,7 +1037,7 @@ impl BatchKeyIndex {
         self.positions.find(u64::from(hash), all, context, |index, position| {
             let (batch, projected) = &batches[position.batch];
             if direct
-                && let Some(Decoded::Scalars(stored)) = decoded.get(index, batch.columns.iter(), position.row, key.index_temporals, &context.memory)?
+                && let Some(Decoded::Scalars(stored)) = decoded.get(index, batch.columns.iter(), position.row, key.index_temporals, context.memory())?
                 && let Some(equal) = decoded_equal(key.direct_parts(), stored)
             {
                 return Ok(equal);
@@ -1046,7 +1048,7 @@ impl BatchKeyIndex {
 
     pub fn insert_distinct_argument(
         &mut self, batch: &ColumnBatch, column: usize, row: usize, group: usize, projected: bool,
-        typed: Option<&TypedKeys<'_>>, retained_source: &mut Option<(usize, usize)>, context: &QueryContext,
+        typed: Option<&TypedKeys<'_>>, retained_source: &mut Option<(usize, usize)>, context: &dyn KeyWork,
     ) -> Result<bool> {
         let columns = std::slice::from_ref(&batch.columns[column]);
         let key = match typed {
@@ -1073,7 +1075,7 @@ impl BatchKeyIndex {
         let page = match *retained_source {
             Some((page, _)) => page,
             None => {
-                let source = batch.key_projection(&[column], &context.memory)?;
+                let source = batch.key_projection(&[column], context.memory())?;
                 let page = self.push_page(source, projected);
                 *retained_source = Some((page, self.positions.rows.len()));
                 page
@@ -1083,7 +1085,7 @@ impl BatchKeyIndex {
         Ok(true)
     }
 
-    pub fn finish_distinct_argument(&mut self, retained_source: Option<(usize, usize)>, context: &QueryContext) -> Result<()> {
+    pub fn finish_distinct_argument(&mut self, retained_source: Option<(usize, usize)>, context: &dyn KeyWork) -> Result<()> {
         let Some((page, start)) = retained_source else { return Ok(()); };
         let source = &mut self.batches[page].0;
         let positions = &mut self.positions.rows[start..];
@@ -1091,7 +1093,7 @@ impl BatchKeyIndex {
             return Ok(());
         }
         let bytes = positions.len().checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
-        let _scratch = match context.memory.reserve(bytes) {
+        let _scratch = match context.memory().reserve(bytes) {
             Ok(scratch) => scratch,
             Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => return Ok(()),
             Err(error) => return Err(error),
@@ -1101,7 +1103,7 @@ impl BatchKeyIndex {
             context.check_cancelled_at(index)?;
             picks.push((0, position.row));
         }
-        match source.select_keys(&picks, &context.memory) {
+        match source.select_keys(&picks, context.memory()) {
             Ok(keys) => {
                 *source = keys;
                 for (row, position) in positions.iter_mut().enumerate() {
@@ -1119,7 +1121,7 @@ impl BatchKeyIndex {
         batch: &ColumnBatch,
         projected: bool,
         bits: &mut BooleanBufferBuilder,
-        context: &QueryContext,
+        context: &dyn KeyWork,
         schema: &rtdb_plan::Schema,
         mut select: impl FnMut(u32, &Key<'_>) -> Result<bool>,
     ) -> Result<()> {
@@ -1133,7 +1135,7 @@ impl BatchKeyIndex {
         &mut self,
         columns: impl Into<KeyColumns<'a>>,
         projected: bool,
-        context: &QueryContext,
+        context: &dyn KeyWork,
         schema: &rtdb_plan::Schema,
         mut visit: impl FnMut(usize, usize, bool) -> Result<()>,
     ) -> Result<()> {
@@ -1144,7 +1146,7 @@ impl BatchKeyIndex {
         &mut self,
         columns: impl Into<KeyColumns<'a>>,
         projected: bool,
-        context: &QueryContext,
+        context: &dyn KeyWork,
         schema: &rtdb_plan::Schema,
         mut visit: impl FnMut(usize, usize, bool, u32, &Key<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -1156,7 +1158,7 @@ impl BatchKeyIndex {
             .checked_mul(size_of::<u32>())
             .and_then(|bytes| width.checked_mul(size_of::<usize>()).and_then(|columns| bytes.checked_add(columns)))
             .ok_or_else(size_error)?;
-        let mut scratch = context.memory.reserve(bytes)?;
+        let mut scratch = context.memory().reserve(bytes)?;
         let mut admitted = 0usize;
         let mut current = Positions::default();
         let mut current_decoded = DecodedKeys::default();
@@ -1164,7 +1166,7 @@ impl BatchKeyIndex {
         let mut hashes = Vec::with_capacity(batch.len);
         if let Some(typed) = &typed && batch.len != 0 {
             context.check_cancelled()?;
-            crate::operators::validate_distinct_types(schema)?;
+            validate_distinct_types(schema)?;
             hashes.resize(batch.len, 0);
             typed.hash_for_index(&mut hashes, context, self.hashing)?;
         }
@@ -1174,7 +1176,7 @@ impl BatchKeyIndex {
                 Some(typed) => (hashes[row], Key { index_temporals: true, ..typed.key(row, projected) }),
                 None => {
                     let pair = Key::bind(columns, row, projected, context, self.hashing, true)?;
-                    if row == 0 { crate::operators::validate_distinct_types(schema)?; }
+                    if row == 0 { validate_distinct_types(schema)?; }
                     pair
                 }
             };
@@ -1189,7 +1191,7 @@ impl BatchKeyIndex {
                 }
                 if direct {
                     let columns = (0..key.len()).map(|index| key.column(index));
-                    if let Some(Decoded::Scalars(stored)) = current_decoded.get(index, columns, position.row, true, &context.memory)?
+                    if let Some(Decoded::Scalars(stored)) = current_decoded.get(index, columns, position.row, true, context.memory())?
                         && let Some(equal) = decoded_equal(key.direct_parts(), stored)
                     {
                         return Ok(equal);
@@ -1230,8 +1232,8 @@ impl BatchKeyIndex {
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
         Arc::get_mut(&mut scratch).expect("The grouping page owns its scratch").shrink_to(remaining)?;
         let compact = match (positions, self.hashing) {
-            (None, KeyHash::Set) => batch.select_keys(&picks, &context.memory)?,
-            _ => batch.compact_group_key_columns(&picks, positions, &context.memory)?,
+            (None, KeyHash::Set) => batch.select_keys(&picks, context.memory())?,
+            _ => batch.compact_group_key_columns(&picks, positions, context.memory())?,
         };
         hashes.truncate(picks.len());
         self.append(compact, projected, &hashes)
@@ -1242,38 +1244,43 @@ fn size_error() -> rtdb_types::Anomaly {
     invalid("set-size", "Set key index exceeds addressable memory")
 }
 
+pub fn validate_distinct_types(schema: &rtdb_plan::Schema) -> Result<()> {
+    for field in schema.fields() { rtdb_plan::validate_equality_types(&field.data_type, &field.data_type)?; }
+    Ok(())
+}
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}
+
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, Int32Array, Int64Array, RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
     use rtdb_columnar::{MemoryBudget, OwnedBatch};
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
-    use rtdb_types::Timestamp;
-    use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions}, rtdb_query_columnar::SelectedColumn};
+    use rtdb_query_columnar::SelectedColumn;
     use rtdb_query_columnar::PredicateSelection;
 
-    fn context() -> Arc<QueryContext> {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
-        let catalog =
-            CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)
-                .unwrap();
-        QueryContext::new(
-            catalog,
-            MemoryBudget::new(1 << 20),
-            Timestamp(0),
-            "UTC",
-            QueryOptions::default(),
-            &CancellationToken::new(),
-        )
-        .unwrap()
+    struct TestContext {
+        memory: Arc<MemoryBudget>,
+        timezone: &'static str,
     }
 
-    fn batch(numbers: ArrayRef, texts: Vec<Option<&str>>, context: &QueryContext) -> ColumnBatch {
+    impl rtdb_query_columnar::BatchWork for TestContext {
+        fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+        fn check_cancelled(&self) -> Result<()> { Ok(()) }
+    }
+
+    impl KeyWork for TestContext {
+        fn timezone(&self) -> &str { self.timezone }
+    }
+
+    fn context() -> TestContext {
+        TestContext { memory: MemoryBudget::new(1 << 20), timezone: "UTC" }
+    }
+
+    fn batch(numbers: ArrayRef, texts: Vec<Option<&str>>, context: &TestContext) -> ColumnBatch {
         let schema = Arc::new(Schema::new(vec![
             Field::new("n", numbers.data_type().clone(), true),
             Field::new("s", DataType::Utf8, true),
@@ -1314,8 +1321,8 @@ mod tests {
             let number = number.map_or(Value::Null, Value::F64);
             let text = text.map_or(Value::Null, |value| Value::Utf8(value.into()));
             let values = [text.clone(), number, text];
-            assert_eq!(vector[row], rtdb_query_set_keys::hash_values(&values).unwrap());
-            assert_eq!(set[row], rtdb_query_set_keys::equality_hash(&values, &context.timezone));
+            assert_eq!(vector[row], crate::hash_values(&values).unwrap());
+            assert_eq!(set[row], crate::equality_hash(&values, context.timezone));
             assert_eq!(typed.key(row, false).vector_hash().unwrap(), vector[row]);
         }
 
@@ -1542,14 +1549,14 @@ mod tests {
             let cells = std::slice::from_ref(&value);
 
             let (set, _) = Key::bind(&batch, 0, false, &context, KeyHash::Set, true).unwrap();
-            assert_eq!(set, rtdb_query_set_keys::equality_hash(cells, &context.timezone), "set hash of {value:?}");
+            assert_eq!(set, crate::equality_hash(cells, context.timezone), "set hash of {value:?}");
             let (vector, key) = Key::bind(&batch, 0, false, &context, KeyHash::Vector, true).unwrap();
-            assert_eq!(vector, rtdb_query_set_keys::hash_values(cells).unwrap(), "vector hash of {value:?}");
+            assert_eq!(vector, crate::hash_values(cells).unwrap(), "vector hash of {value:?}");
             assert_eq!(key.vector_hash().unwrap(), vector);
             if let Some(direct) = DirectKey::from_value(&value) {
                 let cell = direct.clone().hash();
                 assert_eq!(cell, rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
-                assert_eq!(cell as u32, rtdb_query_set_keys::equality_cell_hash(&value, &context.timezone), "direct and set cell hash of {value:?}");
+                assert_eq!(cell as u32, crate::equality_cell_hash(&value, context.timezone), "direct and set cell hash of {value:?}");
                 let seed = StatsSeed::for_tests();
                 assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).map(|key| key.hashes),
                     Some((rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap())),
@@ -1586,8 +1593,8 @@ mod tests {
                 let value = decorated.columns[0].value(row).unwrap();
                 let (hash, key) = Key::bind(&decorated, row, true, &context, KeyHash::Set, true).unwrap();
                 assert!(key.cached(0).is_none());
-                assert_eq!(hash, rtdb_query_set_keys::equality_hash(std::slice::from_ref(&value), &context.timezone));
-                assert_eq!(key.vector_hash().unwrap(), rtdb_query_set_keys::hash_values([&value]).unwrap());
+                assert_eq!(hash, crate::equality_hash(std::slice::from_ref(&value), context.timezone));
+                assert_eq!(key.vector_hash().unwrap(), crate::hash_values([&value]).unwrap());
                 let seed = StatsSeed::for_tests();
                 let bloom = direct_bloom_hashes(&decorated.columns[0], row, seed).unwrap();
                 assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
@@ -1635,9 +1642,9 @@ mod tests {
             let (right_hash, r) = Key::bind(&probe, row, false, &context, KeyHash::Set, true).unwrap();
             assert!(l.cached(0).is_none() && r.cached(0).is_none());
             assert_eq!(hash, right_hash);
-            assert_eq!(hash, rtdb_query_set_keys::equality_hash(&days[row..=row], &context.timezone));
-            assert_eq!(l.vector_hash().unwrap(), rtdb_query_set_keys::hash_values(&days[row..=row]).unwrap());
-            assert_eq!(r.vector_hash().unwrap(), rtdb_query_set_keys::hash_values(&millis[row..=row]).unwrap());
+            assert_eq!(hash, crate::equality_hash(&days[row..=row], context.timezone));
+            assert_eq!(l.vector_hash().unwrap(), crate::hash_values(&days[row..=row]).unwrap());
+            assert_eq!(r.vector_hash().unwrap(), crate::hash_values(&millis[row..=row]).unwrap());
             let seed = StatsSeed::for_tests();
             let bloom = direct_bloom_hashes(&probe.columns[0], row, seed).unwrap();
             assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&millis[row], seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&millis[row], seed.bloom.1).unwrap()));
@@ -1669,7 +1676,7 @@ mod tests {
         let before = context.memory.used_bytes();
         let (hash, key) = Key::bind(&page, 0, true, &context, KeyHash::Set, true).unwrap();
         assert!(std::ptr::eq(key.cached(0).unwrap(), &values[0]));
-        assert_eq!(hash, rtdb_query_set_keys::equality_hash(values, &context.timezone));
+        assert_eq!(hash, crate::equality_hash(values, context.timezone));
         assert!(context.memory.used_bytes() > before);
         drop(key);
         assert_eq!(context.memory.used_bytes(), before);
@@ -1712,8 +1719,8 @@ mod tests {
             for (row, value) in [Value::Null, value, Value::Null].iter().enumerate() {
                 let (set, key) = Key::bind(&selected, row, true, &context, KeyHash::Set, true).unwrap();
                 assert!(key.values.is_empty());
-                assert_eq!(set, rtdb_query_set_keys::equality_hash(std::slice::from_ref(value), &context.timezone));
-                assert_eq!(key.vector_hash().unwrap(), rtdb_query_set_keys::hash_values(std::slice::from_ref(value)).unwrap());
+                assert_eq!(set, crate::equality_hash(std::slice::from_ref(value), context.timezone));
+                assert_eq!(key.vector_hash().unwrap(), crate::hash_values(std::slice::from_ref(value)).unwrap());
             }
         }
         assert_eq!(context.memory.used_bytes(), 0);
@@ -2027,8 +2034,8 @@ mod tests {
         let (hash, key) = Key::bind(&left_batch, 0, false, &context, KeyHash::Set, true).unwrap();
         assert_eq!(key.values.len(), 1);
         assert_eq!(key.cached(0), Some(&left[0]));
-        assert_eq!(hash, rtdb_query_set_keys::equality_hash(&left, &context.timezone));
-        assert_eq!(hash, rtdb_query_set_keys::equality_hash(&right, &context.timezone));
+        assert_eq!(hash, crate::equality_hash(&left, context.timezone));
+        assert_eq!(hash, crate::equality_hash(&right, context.timezone));
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(left_batch, false, &context).unwrap();
         assert!(index.matches(&right_batch, 0, false, true, &context).unwrap());
@@ -2037,7 +2044,7 @@ mod tests {
         let join = Key::for_columns(&right_batch, 0, false, &[0, 1], &context).unwrap();
         assert_eq!(join.values.len(), 1);
         assert_eq!(join.cached(0), Some(&right[0]));
-        assert_eq!(join.vector_hash().unwrap(), rtdb_query_set_keys::hash_values(&right).unwrap());
+        assert_eq!(join.vector_hash().unwrap(), crate::hash_values(&right).unwrap());
         assert!(matches!(join.direct(1), Some(DirectKey::FloatList(_))));
     }
 
@@ -2067,8 +2074,8 @@ mod tests {
         let expected = [Value::Uri(texts[0].into())];
         assert!(first.values.is_empty());
         assert!(second.values.is_empty());
-        assert_eq!(hash, rtdb_query_set_keys::equality_hash(&expected, &context.timezone));
-        assert_eq!(first.vector_hash().unwrap(), rtdb_query_set_keys::hash_values(&expected).unwrap());
+        assert_eq!(hash, crate::equality_hash(&expected, context.timezone));
+        assert_eq!(first.vector_hash().unwrap(), crate::hash_values(&expected).unwrap());
         assert_eq!(first.equal_at(&second, 0, false, &context, None).unwrap(), Some(true));
         assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, projected: false }, None, &context).unwrap());
         let seed = StatsSeed::for_tests();
