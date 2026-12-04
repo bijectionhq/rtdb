@@ -9,15 +9,13 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
-use rtdb_sql::PreparedDml;
-use rtdb_tx::ScheduledOperation;
-use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionAuthorization};
+use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, rtdb_v1::At};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_session::{
-    CatalogReadCut, NativeSession, NativeSessionService, OpenWrite, PlacedSessionHost, PlacedWrite,
+    CatalogReadCut, NativeSession, NativeSessionService, PlacedSessionHost,
     QueryBasis, QueryCapture, QueryHead, REOPEN_WAIT, lost_placement, open_log_sql,
 };
 
@@ -360,34 +358,6 @@ impl Node {
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 
-    /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
-    /// ([`rtdb_session::submit_placed_write`]).
-    #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Database>>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
-        let database = self.writable_database(database, placement)?;
-        options.user = identity.user().map(str::to_owned);
-        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
-        let result = rtdb_session::submit_placed_write(&database, operations, options, open, || self.now(), cancellation).await?;
-        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
-    }
-
-    /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
-    async fn open_write(&self, database: &str, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite<Database>>> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
-        let database = self.writable_database(database, placement)?;
-        options.user = identity.user().map(str::to_owned);
-        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
-        rtdb_session::open_placed_write(&database, options, self.now(), cancellation).await
-    }
-
-    fn writable_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
-        let database = self.attached_database(database, placement)?;
-        database.require_writable()?;
-        Ok(database)
-    }
-
     /// Attaches the exact serving database selected by a placed node's host.
     pub async fn attach_multi(
         &self, name: String, driver: Arc<rtdb_session::serving::MultiServing>, placement: PlacementAt,
@@ -517,16 +487,7 @@ impl PlacedSessionHost for Node {
     ) -> Result<Arc<QueryContext>> {
         Node::query_context_in_placement(self, database, basis, identity, placement, cut, cancellation).await
     }
-    async fn open_write(
-        &self, database: &str, options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
-    ) -> Result<OpenWrite<PlacedWrite<Database>>> {
-        Node::open_write(self, database, options, identity, placement, cancellation).await
-    }
-    async fn submit(
-        &self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Database>>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
-    ) -> Result<SubmittedTx> {
-        Node::submit(self, database, operations, options, open, identity, placement, cancellation).await
-    }
+
 }
 
 fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/node-closed", "Node is closed") }

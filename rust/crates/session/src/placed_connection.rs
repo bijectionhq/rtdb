@@ -93,14 +93,33 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>>;
-    async fn open_write(
-        &self, database: &str, options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken,
-    ) -> Result<OpenWrite<PlacedWrite<Self::Attachment>>>;
-    async fn submit(
-        &self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions,
-        open: Option<OpenWrite<PlacedWrite<Self::Attachment>>>, identity: &dyn SessionIdentity,
-        placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken,
-    ) -> Result<SubmittedTx>;
+    /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
+    /// ([`crate::submit_placed_write`]).
+    #[allow(clippy::too_many_arguments)]
+    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Self::Attachment>>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
+        let database = self.writable_database(database, placement)?;
+        options.user = identity.user().map(str::to_owned);
+        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
+        let result = crate::submit_placed_write(&database, operations, options, open, || self.now(), cancellation).await?;
+        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
+    }
+
+    /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
+    async fn open_write(&self, database: &str, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite<Self::Attachment>>> {
+        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+        self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
+        let database = self.writable_database(database, placement)?;
+        options.user = identity.user().map(str::to_owned);
+        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
+        crate::open_placed_write(&database, options, self.now(), cancellation).await
+    }
+
+    fn writable_database(&self, database: &str, placement: Option<&Weak<Self::Attachment>>) -> Result<Arc<Self::Attachment>> {
+        let database = self.attached_database(database, placement)?;
+        database.require_writable()?;
+        Ok(database)
+    }
 }
 
 pub struct NativeSessionService<H: PlacedSessionHost> {

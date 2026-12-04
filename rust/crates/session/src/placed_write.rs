@@ -26,6 +26,7 @@ pub trait PlacedWriteHost: Send + Sync + 'static {
     type Batch: Send + Sync + 'static;
 
     fn serving_driver(&self) -> &dyn ServingDriver;
+    fn require_writable(&self) -> Result<()>;
     fn memory(&self) -> &Arc<MemoryBudget>;
     fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]>;
     fn open_batch(&self, read: Read, now: Timestamp, options: SubmitOptions) -> Result<Self::Batch>;

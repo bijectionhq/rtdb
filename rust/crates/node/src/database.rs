@@ -84,7 +84,7 @@ impl Database {
         self.custody_provider.close(&self.cancellation);
     }
 
-    pub(crate) fn require_writable(&self) -> Result<()> {
+    fn require_writable(&self) -> Result<()> {
         if self.cancellation.is_cancelled() { return Err(closed()); }
         Ok(())
     }
@@ -123,6 +123,8 @@ impl rtdb_session::AdapterAttachment for Database {
 #[async_trait::async_trait]
 impl rtdb_session::PlacedWriteHost for Database {
     type Batch = rtdb_resolve::WriterBatch;
+
+    fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
 
     fn serving_driver(&self) -> &dyn ServingDriver { Database::serving_driver(self) }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
