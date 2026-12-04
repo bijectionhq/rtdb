@@ -85,7 +85,7 @@ The multiplication accumulator is at most(10^9-1)*2^32+(2^32-1), which fits u64.
 Decimal text needs at most9*chunk_count+1 bytes including a possible sign.
 All integer slot, byte and envelope arithmetic is checked.
 
-TokenBuffer admits sixteen times its requested UTF16 storage plus4096 before allocating and captures that lease through recycler residence.
+TokenBuffer admits sixteen times its requested UTF16 storage plus4096 before allocating and captures that lease while the recycler owns it.
 Decoder vector growth uses the existing checked growth admission before allocation.
 At publication, actual retained array/member capacity is independently admitted into the existing JsonNode/Members owner; this lease coexists with the earlier scratch reservations.
 Text, child nodes and member indexes retain their existing separate owners.

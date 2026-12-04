@@ -23,6 +23,10 @@ excluded=(
 
 failed=0
 
+# The allowlist: one `NAME<TAB>REGEX<TAB>why` per line, `#` for comments. A hit (`path:line:match`) of the check
+# NAME that REGEX matches is an unrelated meaning of the word and passes.
+allow_file=dev/lint-vocabulary.allow
+
 # check NAME PATTERN ALLOWED [rg flags...]: every whole-word match of PATTERN, less the matches ALLOWED names in full.
 check() {
   local name=$1 pattern=$2 allowed=$3
@@ -36,6 +40,11 @@ check() {
     exit 2
   fi
   hits=$(printf '%s' "$raw" | { if [[ -n $allowed ]]; then rg -v -e ":($allowed)\$"; else cat; fi; })
+  local listed
+  listed=$(awk -F'\t' -v name="$name" '$1 == name && $2 != "" { print $2 }' "$allow_file")
+  if [[ -n $hits && -n $listed ]]; then
+    hits=$(printf '%s\n' "$hits" | rg -v -f <(printf '%s\n' "$listed"))
+  fi
   if [[ -n $hits ]]; then
     echo "Banned word '$name' (IDEAL §12):"
     echo "$hits"
@@ -54,6 +63,18 @@ check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.all
 check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
   --glob '!rust/crates/fold/src/kafka.rs' --glob '!rust/crates/kafka/src/barrier.rs' --glob '!dev/doc/control-plane-cutover.md'
 check q_W 'q_W|qW|q_w' '' --glob '!dev/doc/control-plane-cutover.md'
+# residence -> writer (IDEAL §12). The writer meaning: `rtdb_multi::residence` -> `rtdb_multi::databases`,
+# `Residences` -> `WriterDatabases`, `residence(db)`/`scratch(db)` -> `writer_database(db)`/`reader_database(db)`,
+# `AgentParts::residences`/`Agent::residences()` -> `databases`, `MultiServing::*_residence*` -> `*_writer*`. No new
+# name is a bare `writer`, so none reads as Logkeeper's segment writer (`open_writer`, `NodeWriter`, the writer key and
+# tick). Other meanings: `LocalErasureResidence` -> `LocalErasureEnrollment`, `FragmentResidence` -> `FragmentOrigin`,
+# `residence_trace` -> `authority_trace`. Memory residency (`resident`, `residency`) is not this word.
+check residence '[A-Za-z0-9_]*residences?[A-Za-z0-9_]*' '' -i
+# tenure -> writer epoch and upload tag (IDEAL §0.3): `Tenure` -> `WriterEpoch`, `TenureTag` -> `WriterUploadTag`,
+# `TagWriter::Tenure` -> `TagWriter::Epoch`, `KeyFamily::TenureTag` -> `KeyFamily::UploadTag`, kernel `TenureKind` ->
+# `AuthorityKind`.
+check tenure '[A-Za-z0-9_]*tenure[A-Za-z0-9_]*' '' -i
+check shred '[A-Za-z0-9_]*shred[A-Za-z0-9_]*' '' -i
 check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|KeeperStamps|NoStamps|FixedStamps|VirtualStamps|with_stamps|STAMP_DRIFT_MICROS' ''
 
 # `drift_micros` is an ordering hint for the Store ordering clock: visibility, expiry, deletion and admission take

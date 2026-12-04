@@ -66,7 +66,7 @@ On startup, `inspect` walks every frame to validate the custody profile and 2^48
 On an append write error, RTDB truncates the partial batch and re-syncs the file.
 
 **Why.**
-Crypto-shredding erasure and lineage-bound native logs need per-frame retirement/sealing markers and identity verification.
+Erasure by key deletion and lineage-bound native logs need per-frame retirement/sealing markers and identity verification.
 Rolling back partial appends and validating frames on startup prevent torn tails from corrupting recovery.
 
 **What a user sees.**
@@ -122,7 +122,7 @@ S3-compatible object stores that do not support conditional `ETagMatch` puts or 
 
 **What differs.**
 Upstream XTDB stores objects and spill files in plaintext and implements `ERASE` logically by writing erase events that wait for GC.
-RTDB adds opt-in AES-256-GCM object sealing (`RTDB_CLASSIC_KEY_VAULT`), opt-in crypto-shredding default erasure (`RTDB_DEFAULT_LOCAL_ERASURE`, `RTDB_DEFAULT_KAFKA_ERASURE`, sealed Kafka topics) that writes sealed successor roots and destroys key slots (while disabling compaction, artefacts, GC, and export), per-file AES-128-CTR encrypted query spill files under local erasure custody, and `rtdb-store`, a KMS-encrypted immutable writer store.
+RTDB adds opt-in AES-256-GCM object sealing (`RTDB_CLASSIC_KEY_VAULT`), opt-in key-deletion default erasure (`RTDB_DEFAULT_LOCAL_ERASURE`, `RTDB_DEFAULT_KAFKA_ERASURE`, sealed Kafka topics) that writes sealed successor roots and destroys key slots (while disabling compaction, artefacts, GC, and export), per-file AES-128-CTR encrypted query spill files under local erasure custody, and `rtdb-store`, a KMS-encrypted immutable writer store.
 
 **Why.**
 Regulated deployments require cryptographic deletion of erased data across logs, storage, and temporary query spill files.
