@@ -5,7 +5,7 @@ mod visibility;
 
 use self::{basis::bounds, visibility::covers_history};
 use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
-use rtdb_query_scan::{id_selection, Head, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
+use rtdb_query_scan::{id_selection, Head, IdentityParameters, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
@@ -726,9 +726,16 @@ use rtdb_query_cursor::ScanCounts;
 const LOCATED_IID_FRACTION: usize = 8;
 
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
+struct ScanParameters<'a>(rtdb_expr::Parameters<'a>);
+
+impl IdentityParameters for ScanParameters<'_> {
+    fn known(&self, index: usize) -> Option<&Value> { self.0.known(index) }
+    fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { self.0.arrow_cell(index) }
+}
+
 pub(crate) fn catalog_id_selection(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Option<std::collections::BTreeSet<Iid>> {
     let table_iids = context.catalog.database(&scan.table.name.database).ok()?.iids(&scan.table.name.table).ok()?;
-    id_selection(scan, parameters, &table_iids)
+    id_selection(scan, &ScanParameters(parameters), &table_iids)
 }
 
 pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Vec<rtdb_types::rtdb_v1::ClaimRegion> {
@@ -868,7 +875,7 @@ impl ScanCursor {
         let fixed_iids = scan.iids.is_some() || restricted_iids.is_some();
         if !fixed_iids && let Some(snapshot) = database_partitions.first() {
             scan.iids = snapshot.id_iids(&scan.table.name.table).ok()
-                .and_then(|iids| id_selection(&scan, execution.parameters.evaluator(), &iids));
+                .and_then(|iids| id_selection(&scan, &ScanParameters(execution.parameters.evaluator()), &iids));
         }
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;

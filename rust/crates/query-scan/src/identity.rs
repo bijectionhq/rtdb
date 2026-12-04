@@ -2,13 +2,20 @@ use std::collections::BTreeSet;
 
 use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
+use rtdb_columnar::ArrowCell;
 use rtdb_plan::{Expr, Scan};
 use rtdb_types::{EntityId, Iid, TableIids, Value};
+
+/// A scan's borrowed parameter cells for narrowing an identity lookup.
+pub trait IdentityParameters {
+    fn known(&self, index: usize) -> Option<&Value>;
+    fn arrow_cell(&self, index: usize) -> Option<ArrowCell<'_>>;
+}
 
 /// The IIDs an `_id` predicate selects, as the reference's scan narrows to them: `_id = v`, or an OR of such, with every
 /// `v` a literal or parameter of an ID type. `None` where some `v` can't be proven to name known IIDs — `_id = 7.0` still
 /// matches the integer ID 7 — so the scan reads every IID; the predicate itself is applied either way.
-pub fn id_selection(scan: &Scan, parameters: rtdb_expr::Parameters<'_>, table_iids: &TableIids) -> Option<std::collections::BTreeSet<Iid>> {
+pub fn id_selection(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized), table_iids: &TableIids) -> Option<std::collections::BTreeSet<Iid>> {
     let id = scan.columns.iter().find(|field| field.name == "_id")?.id;
     let eid = |expr: &Expr| -> Option<EntityId> {
         if let Some(uuid) = uuid_constant(expr, parameters) { return Some(EntityId::Uuid(uuid)); }
@@ -51,7 +58,7 @@ pub fn id_selection(scan: &Scan, parameters: rtdb_expr::Parameters<'_>, table_ii
     })
 }
 
-fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, table_iids: &TableIids, iids: &mut BTreeSet<Iid>) -> Option<()> {
+fn collect_array_iids(parameters: &(impl IdentityParameters + ?Sized), index: usize, table_iids: &TableIids, iids: &mut BTreeSet<Iid>) -> Option<()> {
     const LIMIT: usize = 4096;
     if let Some(array) = parameters.arrow_cell(index) {
         if array.is_null().ok()? { return Some(()); }
@@ -74,8 +81,8 @@ fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, table
     Some(())
 }
 /// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
-fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[u8; 16]> {
-    fn constant<'v>(expr: &'v Expr, parameters: rtdb_expr::Parameters<'v>) -> Option<&'v Value> {
+fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -> Option<[u8; 16]> {
+    fn constant<'v>(expr: &'v Expr, parameters: &'v (impl IdentityParameters + ?Sized)) -> Option<&'v Value> {
         match expr { Expr::Literal(value) => Some(value), Expr::Parameter { index, .. } => parameters.known(*index), _ => None }
     }
     let uuid = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uuid);
@@ -98,7 +105,7 @@ fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[
     }
     let value = match expr {
         Expr::Cast { expr, target: rtdb_plan::CastTarget::Fixed(target) } if *target == uuid => match constant(expr, parameters)? {
-            text @ Value::Utf8(_) => return match rtdb_expr::cast(text, &uuid, "UTC").ok()? { Value::Uuid(bytes) => Some(bytes), _ => None },
+            Value::Utf8(text) => return match EntityId::uuid(text).ok()? { EntityId::Uuid(bytes) => Some(bytes), _ => None },
             value => value,
         },
         expr => constant(expr, parameters)?,
@@ -106,7 +113,7 @@ fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[
     match value { Value::Uuid(bytes) => Some(*bytes), _ => None }
 }
 
-fn identity_parameter_cell(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<rtdb_expr::ArrowParameterCell<'_>> {
+fn identity_parameter_cell(cell: ArrowCell<'_>) -> Option<ArrowCell<'_>> {
     if let DataType::RunEndEncoded(_, child) = cell.field.data_type()
         && child.data_type() == &DataType::Utf8
         && cell.field.metadata().is_empty() && child.metadata().is_empty()
@@ -116,7 +123,7 @@ fn identity_parameter_cell(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<rt
     Some(cell)
 }
 
-fn arrow_parameter_id(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<EntityId> {
+fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
     let cell = identity_parameter_cell(cell)?;
     if cell.array.is_null(cell.row) { return None; }
     let extension = cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str);
@@ -132,6 +139,11 @@ fn arrow_parameter_id(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<EntityI
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl IdentityParameters for [Value] {
+        fn known(&self, index: usize) -> Option<&Value> { self.get(index) }
+        fn arrow_cell(&self, _: usize) -> Option<ArrowCell<'_>> { None }
+    }
     use rtdb_plan::{ColumnId, Field, QualifiedTable, TemporalFilter};
     use rtdb_types::{LogicalType, ScalarType, TableRef};
 
@@ -145,7 +157,7 @@ mod tests {
         let equals = |value: Expr| Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value);
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) };
         let iid = |value: Value| iids.of(&value.entity_id().unwrap());
-        let select = |scan: &Scan, parameters: &[Value]| id_selection(scan, rtdb_expr::Parameters::Values(parameters), &iids);
+        let select = |scan: &Scan, parameters: &[Value]| id_selection(scan, parameters, &iids);
         assert_eq!(select(&scan(equals(Expr::Literal(Value::I64(7)))), &[]), Some([iid(Value::I64(7))].into()));
         let either = Expr::binary(rtdb_plan::BinaryOp::Or, equals(Expr::Literal(Value::I64(7))), Expr::binary(rtdb_plan::BinaryOp::Eq, parameter.clone(), id.expression()));
         assert_eq!(select(&scan(either.clone()), &[Value::Utf8("seven".into())]), Some([iid(Value::I64(7)), iid(Value::Utf8("seven".into()))].into()));
@@ -175,18 +187,18 @@ mod tests {
         };
         let solo = iids.of(&EntityId::Keyword(rtdb_types::Keyword::from_name("solo")));
         let keyword = scan(ScalarType::Keyword, Expr::Literal(Value::Keyword(rtdb_types::Keyword::from_name("solo"))));
-        assert_eq!(id_selection(&keyword, rtdb_expr::Parameters::Values(&[]), &iids), Some([solo].into()));
+        assert_eq!(id_selection(&keyword, &[] as &[Value], &iids), Some([solo].into()));
 
         let field = arrow_schema::Field::new("?_0", DataType::Utf8, false)
             .with_metadata([(rtdb_columnar::EXTENSION_NAME_KEY.into(), "xt/clj-keyword".into())].into());
         let array = arrow_array::StringArray::from(vec!["solo"]);
-        let cell = rtdb_expr::ArrowParameterCell { field: &field, array: &array, row: 0 };
+        let cell = ArrowCell { field: &field, array: &array, row: 0 };
         assert_eq!(arrow_parameter_id(cell).map(|id| iids.of(&id)), Some(solo));
 
         let uuid = LogicalType::Scalar(ScalarType::Uuid);
         let typed = Expr::Cast { expr: Box::new(Expr::Literal(Value::Utf8("00000000-0000-0000-0000-00000000000a".into()))), target: rtdb_plan::CastTarget::Fixed(uuid) };
         let selected = iids.of(&EntityId::Uuid(10u128.to_be_bytes()));
-        assert_eq!(id_selection(&scan(ScalarType::Uuid, typed), rtdb_expr::Parameters::Values(&[]), &iids), Some([selected].into()));
+        assert_eq!(id_selection(&scan(ScalarType::Uuid, typed), &[] as &[Value], &iids), Some([selected].into()));
         assert_ne!(selected, Iid(10u128.to_be_bytes()), "a UUID is hashed like every other ID");
     }
 }

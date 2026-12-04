@@ -6343,7 +6343,6 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "rtdb-columnar",
- "rtdb-expr",
  "rtdb-format",
  "rtdb-plan",
  "rtdb-types",
