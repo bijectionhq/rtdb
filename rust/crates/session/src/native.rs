@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_types::{Anomaly, LogicalType, Result, StructFields, TimeBasis, TransactionKey, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, StructFields, TimeBasis, TransactionKey, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{QueryBasis, Session, SessionCapture, SessionService, TransactionWrite, prepare_query};
