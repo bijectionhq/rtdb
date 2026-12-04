@@ -23,7 +23,7 @@ use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef, TimeUnit as A
 use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{PreparedStreamRow, RowStreamEncoder};
-use rtdb_fold::meta::RestoreMark;
+use rtdb_types::applied_cut::RestoreMark;
 use rtdb_session::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};

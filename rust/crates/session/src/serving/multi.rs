@@ -3,7 +3,7 @@ use std::future::Future;
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_fold::store::{StoreChangedKeys, StoreChanges};
+use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;

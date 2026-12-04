@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES};
-use crate::meta::RestoreMark;
+use rtdb_types::applied_cut::RestoreMark;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 const MAX_RANGES: usize = 256;
@@ -143,4 +143,24 @@ impl StoreChangedKeys {
 
 fn invalid_continuation() -> Anomaly {
     Anomaly::incorrect("rtdb.store/change-continuation", "The changed-keys continuation does not name a key in the adjacent Store version")
+}
+
+#[cfg(test)]
+#[test]
+fn a_split_store_change_page_covers_the_prior_version_until_resumed() {
+    let database = [7; 16];
+    let after = Basis::new(database, 3);
+    let version = Basis::new(database, 4);
+    let ranges = vec![KeyRange { start: b"a".to_vec(), end: Some(b"z".to_vec()) }];
+    let page = StoreChanges::new(ranges.clone(), after, version, None, 1).unwrap()
+        .page(after, version, version, [(version, 2, [b"a".as_slice(), b"b".as_slice()].into_iter())]).unwrap();
+    assert_eq!(page.keys, [b"a".to_vec()]);
+    assert_eq!(page.covered_through, after);
+    assert!(page.more_in_version);
+
+    let resumed = StoreChanges::new(ranges, after, version, Some(page.keys[0].clone()), 1).unwrap()
+        .page(after, version, version, [(version, 2, [b"a".as_slice(), b"b".as_slice()].into_iter())]).unwrap();
+    assert_eq!(resumed.keys, [b"b".to_vec()]);
+    assert_eq!(resumed.covered_through, version);
+    assert!(!resumed.more_in_version);
 }

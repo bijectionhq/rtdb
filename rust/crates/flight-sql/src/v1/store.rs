@@ -21,8 +21,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter};
-use rtdb_fold::store::{closure_fence::needs_closure_check};
-use rtdb_fold::store::StoreChanges;
+use rtdb_session::StoreChanges;
 use rtdb_session::StoreWatch;
 use rtdb_session::serving::StoreSurface;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity, ServingGrantRoute, VerifiedWorkloadGrant};
@@ -144,7 +143,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                     }
                 }
                 observation.oldest = Some(observation.oldest.map_or(batch.basis, |prior| prior.min(batch.basis)));
-                for range in read_ranges.into_iter().filter(needs_closure_check) {
+                for range in rtdb_session::closure_sensitive_store_ranges(read_ranges) {
                     if !observation.ranges.contains(&range) { observation.ranges.push(range); }
                 }
             }
@@ -780,7 +779,7 @@ mod read_batch_tests {
     }
 }
 
-fn store_restored(mark: rtdb_fold::meta::RestoreMark) -> proto::StoreRestored {
+fn store_restored(mark: rtdb_types::applied_cut::RestoreMark) -> proto::StoreRestored {
     proto::StoreRestored { cap: mark.position, at: mark.at, cap_micros: mark.cap.0 }
 }
 

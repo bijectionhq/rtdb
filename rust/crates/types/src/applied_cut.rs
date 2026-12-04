@@ -8,6 +8,15 @@ pub struct Cut {
     pub system_time: Timestamp,
 }
 
+/// What a change feed reports of a restore it reads across: the batch at `position` at system time `cap` it went back
+/// to, and the position `at` of its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreMark {
+    pub position: u64,
+    pub cap: Timestamp,
+    pub at: u64,
+}
+
 pub fn history_window(floor: Timestamp) -> Anomaly {
     Anomaly::incorrect(crate::HISTORY_WINDOW,
         format!("The read's system time is before the database's retained history; the earliest readable system time is {} microseconds since the epoch", floor.0))

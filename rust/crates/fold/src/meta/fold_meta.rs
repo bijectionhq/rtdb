@@ -40,7 +40,7 @@ pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
-pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreMark, RestoreRecord, RestoreScopeChange, RestoredCutSeal};
+pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord, RestoreScopeChange, RestoredCutSeal};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory};
 pub use custody::Custody;
@@ -61,7 +61,7 @@ pub use source::{
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
 pub use store_fence::StoreFence;
-use rtdb_types::applied_cut::Cut;
+use rtdb_types::applied_cut::{Cut, RestoreMark};
 use crate::store_writer::WriterHistory;
 use rtdb_types::store::writer::{StoreWriterFence, StoreWriterHandoff};
 

@@ -1,3 +1,4 @@
+use rtdb_types::applied_cut::RestoreMark;
 //! Restoring a database in place, to a time in its own history.
 //!
 //! A restore keeps the database id, its log, its keys and every piece of monotone or erasure state: erase
@@ -57,15 +58,6 @@ pub struct RestoredCutSeal {
 pub struct KeptFork {
     pub child: [u8; 16],
     pub name: String,
-}
-
-/// What a change feed reports of a restore it reads across: the batch at `position` at system time `cap` it went back
-/// to, and the position `at` of its record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoreMark {
-    pub position: u64,
-    pub cap: Timestamp,
-    pub at: u64,
 }
 
 /// The restores a change-feed cursor below the floor missed.

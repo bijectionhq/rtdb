@@ -985,6 +985,4 @@ mod tests {
 }
 
 pub mod holds;
-mod store_changes;
 pub mod store_watch_window;
-pub use store_changes::{StoreChangedKeys, StoreChanges};

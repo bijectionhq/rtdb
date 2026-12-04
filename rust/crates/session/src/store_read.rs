@@ -7,7 +7,7 @@ use rtdb_format::data::StoredEvent;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::meta::{FoldMeta, store_rows::StoreReads};
 use rtdb_fold::store::{
-    KeyRange, StoreChangedKeys, StoreChanges, StorePage, StoreRead, StoreView,
+    StoreView,
     closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check},
     sizes::{StorageSizes, store_sizes_table},
 };
@@ -15,7 +15,9 @@ use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, Iid, MemoryBudget, Result, TableRef, rtdb_v1::Basis};
 
-use crate::{StoreTouches, batch_store_touches, read_applied_batches};
+use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
+
+use crate::{StoreChangedKeys, StoreChanges, StoreTouches, batch_store_touches, read_applied_batches};
 
 /// The bytes one read of the balances may take: one small row per bucket.
 const SIZES_READ_BYTES: u64 = 8 << 20;
@@ -42,6 +44,11 @@ pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, re
         .collect();
     let reads = rtdb_fold::persisted::read_with_limit(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
+}
+
+/// Retains the ranges of a Store answer whose closure fences must be rechecked at delivery.
+pub fn closure_sensitive_store_ranges(ranges: impl IntoIterator<Item = KeyRange>) -> impl Iterator<Item = KeyRange> {
+    ranges.into_iter().filter(needs_closure_check)
 }
 
 /// Refuses while a store closure over `ranges` is still building at `served`.

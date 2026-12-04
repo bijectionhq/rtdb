@@ -10,7 +10,7 @@ use rtdb_fold::store::{sizes::StorageSizes};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
-use rtdb_fold::store::{StoreChangedKeys, StoreChanges};
+use crate::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
 use rtdb_fold::meta::CustodyGroupId;

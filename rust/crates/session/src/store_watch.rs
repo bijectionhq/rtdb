@@ -3,7 +3,7 @@ use std::{future::Future, sync::Arc};
 use rtdb_fold::HeadState;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_cell::read_progress::AppliedProgress;
-use rtdb_fold::meta::RestoreMark;
+use rtdb_types::applied_cut::RestoreMark;
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold::store::{store_watch_window, watch::StoreWatchIndex};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, rtdb_v1::Basis};
