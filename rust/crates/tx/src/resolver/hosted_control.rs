@@ -406,7 +406,7 @@ impl OpenTransaction<'_> {
             }
             return Ok(());
         };
-        let attempt = self.placed_attempt.filter(|attempt| Some(attempt.scope()) == self.context.owned_witness_scope)
+        let attempt = self.attempt.placed.filter(|attempt| Some(attempt.scope()) == self.context.owned_witness_scope)
             .ok_or_else(invalid)?;
         if replay || controls.next().is_some() { return Err(invalid()); }
         let archive = self.context.world_constraints.as_ref().ok_or_else(invalid)?;
@@ -513,7 +513,7 @@ impl OpenTransaction<'_> {
         &self, owner: &str, operations: &[Operation], world: Iid, id: &EntityId, winner: rtdb_types::Position,
     ) -> Result<OwnedBatch> {
         let invalid = invalid_family_fence;
-        let (record, _) = self.owned_worlds.get(&world).ok_or_else(invalid)?;
+        let (record, _) = self.footprint.worlds.get(&world).ok_or_else(invalid)?;
         let relation = OwnedRelation::new("fact_unit_column_payloads")?.in_world(world)?;
         if winner.line_generation != world.0 || record.dropped || !record.mode.is_writable()
             || !operations.iter().any(|operation| matches!(operation,
@@ -578,13 +578,13 @@ impl OpenTransaction<'_> {
             )) {
                 return Err(crate::hosted_control::authority_required());
             }
-            return if self.clock_slot.is_some_and(|slot| slot.funded) {
+            return if self.attempt.clock_slot.is_some_and(|slot| slot.funded) {
                 Err(funded_booking_missing())
             } else {
                 Ok(())
             };
         }
-        let funded = self.clock_slot.filter(|slot| slot.funded).map(|slot| {
+        let funded = self.attempt.clock_slot.filter(|slot| slot.funded).map(|slot| {
             let mut terminals = controls.clone().filter(|control| {
                 control.name() == rtdb_types::HOSTED_ROOT_RECEIPTS_TABLE && !control.is_check()
             });
@@ -644,7 +644,7 @@ impl OpenTransaction<'_> {
         {
             return Err(unavailable());
         }
-        let validating_world = !self.owned_worlds.is_empty();
+        let validating_world = !self.footprint.worlds.is_empty();
         let hosted_world_reads = validating_world && crate::hosted_control::hosted_root_world_reads(operations);
         if operations.iter().any(|operation| matches!(operation, Operation::Public(TxOp::OwnedDeclareCapacity { .. })))
             && (validating_world || !controls.clone().any(|control| {
