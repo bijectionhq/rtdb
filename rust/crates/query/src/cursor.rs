@@ -344,7 +344,6 @@ impl PreparedQuery {
         let schema = self.emit_result_schema(&context, &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         let arguments = rtdb_expr::Parameters::Values(&parameters);
-        self.require_read_admission(&context, arguments)?;
         let context = self.expose_snapshot_token(context.apply_settings(&self.settings, arguments)?)?;
         self.open_bound(context, schema, text, batching, move |memory| {
             let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
@@ -366,7 +365,6 @@ impl PreparedQuery {
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
         let context = context.reopen_sql_snapshot(&self.settings, parameters.evaluator()).await?;
         let context = context.resident_for(&dependencies(&self.relation)).await?;
-        self.require_read_admission(&context, parameters.evaluator())?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.evaluator()); }
         self.check_dependencies(&context)?;
         let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
@@ -397,13 +395,6 @@ impl PreparedQuery {
     fn declared(&self, width: usize, mode: EmissionMode) -> Result<Arc<[Option<LogicalType>]>> { self.compiled.declared(&self.relation, width, mode) }
 
     fn allocation_bound(&self) -> Result<usize> { self.compiled.allocation_bound(&self.relation) }
-
-    fn require_read_admission(&self, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Result<()> {
-        if context.catalog.has_read_admission() && !matches!(&self.output, QueryOutput::Plan(_)) {
-            crate::scan::admission::require_query(&self.relation, context, parameters)?;
-        }
-        Ok(())
-    }
 
     fn check_dependencies(&self, context: &QueryContext) -> Result<()> {
         for dependency in dependencies(&self.relation) {

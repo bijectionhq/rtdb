@@ -59,8 +59,8 @@
       "mutate": [
         {
           "file": "rust/crates/temporal/src/event_step.rs",
-          "find": "    } else if time > cut && erase {\n        Admission::Refuse\n",
-          "replace": "    } else if time > cut && erase {\n        Admission::Skip\n"
+          "find": "    } else if erase {\n        Admission::Apply\n",
+          "replace": "    } else if erase {\n        Admission::Skip\n"
         }
       ],
       "expect": [
@@ -80,8 +80,8 @@
       "mutate": [
         {
           "file": "rust/crates/temporal/src/event_step.rs",
-          "find": "if time > seen {",
-          "replace": "if time > seen && !erase {"
+          "find": "if time > seen || already_erased {",
+          "replace": "if (time > seen && !erase) || already_erased {"
         }
       ],
       "expect": [
@@ -106,8 +106,8 @@
       "mutate": [
         {
           "file": "rust/crates/temporal/src/event_step.rs",
-          "find": "(!erase && time >= cap)",
-          "replace": "time >= cap"
+          "find": "    } else if erase {\n",
+          "replace": "    } else if erase && time < cap {\n"
         }
       ],
       "expect": [

@@ -1,4 +1,3 @@
-pub(crate) mod admission;
 pub(crate) mod basis;
 pub(crate) mod erase_gate;
 mod heap_key;
@@ -1928,7 +1927,6 @@ impl ScanCursor {
         if !execution.context.catalog.permits_table(&scan.table.name) {
             return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
         }
-        admission::require_scan(&scan, &execution.context, execution.parameters.evaluator())?;
         let archive_history = projects_archive_history(&scan);
         if archive_history && (!execution.context.catalog.admits_archive_history(&scan.table.name)
             || !matches!(&scan.system_time, TemporalFilter::All)

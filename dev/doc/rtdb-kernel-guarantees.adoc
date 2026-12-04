@@ -6,7 +6,7 @@ See link:../../verification/kernel/README.md[unified design], link:../../verific
 
 G4 Reference answers::
 For any representation, a read at a chosen cut returns the reference answer over the label-projected fold at that cut or issues the applicable typed refusal.
-A touching historical view can refuse with `rtdb/erased-under-view`, and a basis below the history floor can refuse with `rtdb/basis-retired{cause}`.
+An erased entity reads as absent at every cut, and a basis below the history floor can refuse with `rtdb/basis-retired{cause}`.
 At an admissible cut and cap, changes of representation preserve the reference rows and their exposed temporal bounds.
 A recorded history floor is scoped to its table and bounds both the cut and an explicit time cap for reads of that table.
 
@@ -39,8 +39,7 @@ A cursor strictly inside the undone interval rebuilds from the cap first. link:h
 For a table selection, it refuses with `cursor-expired` if `after` lies below the greater of the log trim floor and that table's logical history floor.
 A page is a read at cut `through` admitted with `seen` set to the applied head.
 It uses the same label projection and erasure rules as Query.
-An erasure at or below `through` hides the erased events at every page position.
-An erasure in `(through, seen]` causes a touching page to refuse with `rtdb/erased-under-view`.
+An erasure at or below `seen` hides the erased events at every page position.
 An explicit feed hold protects the log suffix required by a starting cut from trimming, including after the consumer's session ends.
 In Multi, the fold expires the hold when the keeper-witnessed lower bound reaches its recorded deadline. link:../../rust/crates/index/src/fold_meta/pins.rs[Multi hold expiry]
 See link:../../verification/rtdb/RTDB/Read/Changes.lean[change-feed laws] and link:../../verification/rtdb/RTDB/Reclaim/Policy.lean[hold and floor laws].
@@ -107,7 +106,7 @@ A view admitted before `e` committed keeps its original answers until `δₑ`, s
 With the complete captured prefix and live rooted key coverage, the `held_view_exact_before_deadline` law preserves the answer and protects its required keys.
 The paired control observes a different answer when a fresh cut includes an intervening erase and write. link:../../verification/rtdb/evidence/W7-held-cut-proof-landed.md[Held-view proof and control]
 At and after `δₑ`, a touching read at a cut below `e` refuses with `rtdb/erased-under-view`.
-A new admission at cut `c` with `c < e ≤ seen` refuses touching reads immediately.
+A new admission at cut `c` with `c < e ≤ seen` hides the erased rows immediately.
 At and after the deadline, a server that has yet to apply `e` or has a pending inherited erasure also refuses touching reads.
 A sharing descendant retains the earliest observed refusal cutoff for that exact inherited erasure.
 A later observation keeps a due refusal in force.

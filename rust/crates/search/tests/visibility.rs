@@ -86,7 +86,7 @@ async fn label_visibility_precedes_expression_errors_and_refuses_ranking() -> Re
 }
 
 #[tokio::test]
-async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Result<()> {
+async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Result<()> {
     use rtdb_index::fold_meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
     use rtdb_search::{HeldVectorOverlay, NearestQuery, nearest::NativeNearest};
@@ -163,11 +163,55 @@ async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Res
         .err()
         .unwrap();
     assert_eq!(uncovered.code, "rtdb.vector/native-uncovered");
-    let error = nearest
+    let masked = nearest
         .query_mounted(context(true)?, &params, &overlay, &mounted)
         .await
         .err()
         .unwrap();
-    assert_eq!(error.code, "rtdb/erased-under-view");
+    assert_eq!(masked.code, "rtdb.vector/native-uncovered");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
+    use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
+    use rtdb_types::kernel::{Cut, DatabaseId, Pos};
+
+    let snapshot = history(false)?;
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let cut = Cut { database_id: DatabaseId([3; 32]), through: Pos(2) };
+    let erased = ErasureWitness {
+        table: docs(),
+        iid: rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(1)),
+        at: Pos(3),
+        time: SYSTEM,
+    };
+    let sql = "SELECT _id FROM docs WHERE MATCH(body, 'report')";
+    let run = |erasures: Arc<[ErasureWitness]>| {
+        let snapshot = snapshot.clone();
+        let storage = Arc::clone(&storage);
+        async move {
+            let memory = MemoryBudget::new(1 << 24);
+            let admission = ReadAdmission::from_capture(cut, Some(Timestamp(2)), Pos(3), Some(SYSTEM), erasures)?;
+            let database = DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(snapshot)], storage);
+            let catalog = CatalogSnapshot::new_admitted(
+                "xtdb",
+                BTreeMap::from([("xtdb".into(), AdmittedDatabase::from_capture(database, admission))]),
+            )?;
+            let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
+            let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+            let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
+            let mut ids = Vec::new();
+            while let Some(page) = cursor.next_batch().await? {
+                let batch = page.batch();
+                for row in 0..batch.num_rows() {
+                    ids.push(rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row)?);
+                }
+            }
+            Result::Ok(ids)
+        }
+    };
+    assert_eq!(run(Arc::from([])).await?, vec![Value::I64(1)]);
+    assert!(run(Arc::from([erased])).await?.is_empty());
     Ok(())
 }

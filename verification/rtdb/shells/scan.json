@@ -2,20 +2,22 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/query/src/cursor.rs"
+        "rust/crates/query/src/read_capture.rs"
       ],
       "require": {
-        "value parameters gate the reopened admission with execution values": "(?s)async fn open_retained\\b.*?reopen_sql_snapshot\\(.*?parameters\\.iter_mut\\(\\)\\.try_for_each\\(rtdb_columnar::admit_execution_value\\)\\?.*?self\\.require_read_admission\\(&context,\\s*arguments\\)\\?.*?self\\.open_bound\\(",
-        "Arrow parameters gate the reopened admission before dependency reads": "(?s)reopen_sql_snapshot\\(&self\\.settings,\\s*parameters\\.evaluator\\(\\)\\).*?self\\.require_read_admission\\(&context,\\s*parameters\\.evaluator\\(\\)\\)\\?.*?self\\.check_dependencies\\(&context\\)\\?"
+        "a captured database is masked by the erasures its admission admits": "(?s)pub fn from_capture\\(mut snapshot: DatabaseSnapshot,.*?snapshot\\.mask\\(&admission\\.admitted_erasures\\(\\)\\);",
+        "a residency re-read keeps the admitted masks": "(?s)fn set_reads\\(.*?database\\.snapshot\\.set_reads\\(reads\\);\\s*database\\.snapshot\\.mask\\(&database\\.admission\\.admitted_erasures\\(\\)\\);"
+      },
+      "forbid": {
+        "an erasure refusal at read admission": "rtdb/erased-under-view"
       }
     },
     {
       "paths": [
-        "rust/crates/query/src/read_capture.rs",
-        "rust/crates/query/src/scan/admission.rs"
+        "rust/crates/query/src/read_capture.rs"
       ],
       "require": {
-        "erasure intersects the frozen admission through the temporal decision": "\\.admit\\(erase\\.time,\\s*true,\\s*false\\)\\s*==\\s*Admission::Refuse"
+        "only erasures within the admission head mask": "\\.filter\\(\\|erase\\| erase\\.at <= self\\.seen\\)"
       },
       "forbid": {
         "admission-time observation during replay": "\\b(?:SystemTime|Instant|Utc|OffsetDateTime)::now(?:_utc)?\\("
@@ -26,7 +28,7 @@
         "rust/crates/search/src/nearest/native.rs"
       ],
       "require": {
-        "native nearest checks the full table before reading the shortlist": "(?s)async fn rank\\b.*?\\.require_table_admission\\(&name\\)\\?;.*?\\.system_limit\\(snapshot\\.system_time_cap\\(\\)\\).*?Shortlist::open_"
+        "native nearest reads under the captured admission before the shortlist": "(?s)async fn rank\\b.*?\\.require_table_admission\\(&name\\)\\?;.*?\\.system_limit\\(snapshot\\.system_time_cap\\(\\)\\).*?Shortlist::open_"
       }
     },
     {
@@ -46,7 +48,6 @@
         "rust/crates/query/src/scan.rs"
       ],
       "require": {
-        "direct scan checks admission before selecting accelerators": "(?s)async fn over_with_queries\\b.*?admission::require_scan\\(.*?\\)\\?;.*?\\.accelerators_for\\(",
         "range scan uses the shared admitted fold": "\\bHistoryResolver::new_with_basis\\(bounds,"
       }
     }

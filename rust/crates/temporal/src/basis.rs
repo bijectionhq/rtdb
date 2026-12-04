@@ -146,12 +146,13 @@ mod tests {
     }
 
     #[test]
-    fn a_basis_refuses_later_erases_only_through_its_admission_head() {
+    fn a_basis_applies_later_erases_only_through_its_admission_head() {
         let basis = Basis::new(Timestamp(20), Timestamp(30), Timestamp(15)).unwrap();
         assert_eq!(basis.admit(Timestamp(15), false, false), Admission::Skip);
         assert_eq!(basis.admit(Timestamp(15), true, false), Admission::Apply);
         assert_eq!(basis.admit(Timestamp(20), true, false), Admission::Apply);
-        assert_eq!(basis.admit(Timestamp(21), true, true), Admission::Refuse);
+        assert_eq!(basis.admit(Timestamp(21), true, false), Admission::Apply);
+        assert_eq!(basis.admit(Timestamp(21), true, true), Admission::Skip);
         assert_eq!(basis.admit(Timestamp(30), false, false), Admission::Skip);
         assert_eq!(basis.admit(Timestamp(31), true, false), Admission::Skip);
     }
@@ -165,7 +166,7 @@ mod tests {
         assert_eq!(prior.cut(), None);
         assert_eq!(applied.cut(), Some(first));
         assert_eq!(unseen.admit(first, true, false), Admission::Skip);
-        assert_eq!(prior.admit(first, true, false), Admission::Refuse);
+        assert_eq!(prior.admit(first, true, false), Admission::Apply);
         assert_eq!(prior.admit(first, false, false), Admission::Skip);
         assert_eq!(applied.admit(first, false, false), Admission::Apply);
         assert_eq!(applied.admit(first, true, false), Admission::Apply);

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_index::{Snapshot, read::Read};
+use rtdb_index::{LineageErasures, Snapshot, footprint::ErasedSubjects, read::Read};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_storage::{cache::{BufferPool, CatalogAdmission}, sealing::{PlaintextDelivery, PlaintextView}};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, TableRef, TransactionKey, Value};
@@ -54,6 +54,16 @@ impl DatabaseSnapshot {
     /// The same database read through `reads`.
     pub(crate) fn set_reads(&mut self, reads: Vec<Read>) {
         self.partitions = reads.into_iter().map(Read::into_snapshot).collect();
+    }
+
+    /// The same database with each of `erasures` masking its iids in every partition.
+    pub(crate) fn mask(&mut self, erasures: &[ErasedSubjects]) {
+        if erasures.is_empty() { return; }
+        for partition in &mut self.partitions {
+            let mut masks = LineageErasures::clone(partition.lineage_erasures());
+            for erasure in erasures { masks.add(erasure); }
+            *partition = partition.clone().with_lineage_erasures(Arc::new(masks));
+        }
     }
 
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
@@ -221,24 +231,15 @@ impl CatalogSnapshot {
     pub fn read_admission(&self, database: &str) -> Result<Option<&ReadAdmission>> {
         Ok(self.database_capture(database)?.admission())
     }
-    /// Checks the entire table's captured erasure footprint before an access path narrows it.
     pub fn require_table_admission(&self, name: &QualifiedTable) -> Result<Option<&ReadAdmission>> {
         let read = self.read_admission(&name.database)?;
-        if let Some(read) = read {
-            if !self.permits_table(name) {
-                return Err(invalid(
-                    "scan-iid-scope",
-                    "The held catalog does not admit this table",
-                ));
-            }
-            crate::read_capture::refuse_if_erased(
-                read.crossing_erasures(&name.table).next().is_some(),
-            )?;
+        if read.is_some() && !self.permits_table(name) {
+            return Err(invalid(
+                "scan-iid-scope",
+                "The held catalog does not admit this table",
+            ));
         }
         Ok(read)
-    }
-    pub(crate) fn has_read_admission(&self) -> bool {
-        self.databases.values().any(|capture| capture.admission().is_some())
     }
     #[cfg(test)]
     pub(crate) fn shares_database_snapshots(&self, other: &Self) -> bool {
@@ -801,7 +802,7 @@ impl QueryContext {
         let catalog = &mut Arc::make_mut(&mut self).catalog;
         for (database, partitions) in resident {
             let Some(partitions) = partitions else { continue };
-            if let Some(capture) = catalog.database_capture_mut(database) { capture.snapshot_mut().set_reads(partitions); }
+            if let Some(capture) = catalog.database_capture_mut(database) { capture.set_reads(partitions); }
         }
         catalog.read_view = Arc::default();
         Ok(self)

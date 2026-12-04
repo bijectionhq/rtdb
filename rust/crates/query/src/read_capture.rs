@@ -1,8 +1,9 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_temporal::basis::{Admission, Basis};
+use rtdb_index::{footprint::ErasedSubjects, read::Read};
+use rtdb_temporal::basis::Basis;
 use rtdb_types::{
-    Anomaly, Iid, Result, TableRef,
+    Iid, Result, TableRef,
     kernel::{Cut, Pos, Time},
 };
 
@@ -100,24 +101,20 @@ impl ReadAdmission {
         }
     }
 
-    pub(crate) fn crossing_erasures<'a>(
-        &'a self,
-        table: &'a TableRef,
-    ) -> impl Iterator<Item = &'a ErasureWitness> {
-        self.erasures.iter().filter(move |erase| {
-            &erase.table == table && self.basis.admit(erase.time, true, false) == Admission::Refuse
-        })
+    /// The erases this read admits, each of which masks its iids at every cut.
+    fn admitted_erasures(&self) -> Vec<ErasedSubjects> {
+        let mut by_time = BTreeMap::<Time, ErasedSubjects>::new();
+        for erase in self.erasures.iter().filter(|erase| erase.at <= self.seen) {
+            by_time
+                .entry(erase.time)
+                .or_insert_with(|| ErasedSubjects { t_e: erase.time, tables: BTreeMap::new() })
+                .tables
+                .entry(erase.table.clone())
+                .or_default()
+                .insert(erase.iid);
+        }
+        by_time.into_values().collect()
     }
-}
-
-pub(crate) fn refuse_if_erased(touched: bool) -> Result<()> {
-    if touched {
-        return Err(Anomaly::incorrect(
-            "rtdb/erased-under-view",
-            "An erasure after the cut touches this read",
-        ));
-    }
-    Ok(())
 }
 
 #[derive(Clone)]
@@ -127,7 +124,8 @@ pub struct AdmittedDatabase {
 }
 
 impl AdmittedDatabase {
-    pub fn from_capture(snapshot: DatabaseSnapshot, admission: ReadAdmission) -> Self {
+    pub fn from_capture(mut snapshot: DatabaseSnapshot, admission: ReadAdmission) -> Self {
+        snapshot.mask(&admission.admitted_erasures());
         Self {
             snapshot,
             admission,
@@ -164,6 +162,17 @@ impl DatabaseCapture {
         match self {
             Self::Legacy(snapshot) => snapshot,
             Self::Admitted(database) => &mut database.snapshot,
+        }
+    }
+
+    /// The same database read through `reads`, still under the erases its admission admits.
+    pub(crate) fn set_reads(&mut self, reads: Vec<Read>) {
+        match self {
+            Self::Legacy(snapshot) => snapshot.set_reads(reads),
+            Self::Admitted(database) => {
+                database.snapshot.set_reads(reads);
+                database.snapshot.mask(&database.admission.admitted_erasures());
+            }
         }
     }
 }

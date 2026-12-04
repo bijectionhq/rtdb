@@ -167,8 +167,8 @@ fn replay_kernel_fixture(input: &str) {
                         })
                     });
                 if refused {
-                    assert_eq!(result.unwrap_err().code, "rtdb/erased-under-view", "{name}");
-                    assert!(actual.is_empty(), "{name}");
+                    result.unwrap();
+                    assert!(actual.is_empty(), "a later erase through the admission head masks the entity: {name}");
                 } else {
                     result.unwrap();
                     assert_eq!(actual, expected, "{name}");
@@ -206,7 +206,7 @@ fn replay_kernel_fixture(input: &str) {
 }
 
 #[test]
-fn exact_point_cell_refuses_erasure_between_cut_and_admission_head() {
+fn exact_point_cell_masks_erasure_between_cut_and_admission_head() {
     use rtdb_temporal::{basis::Basis, repr::PointCell};
     use std::ops::ControlFlow;
 
@@ -226,10 +226,7 @@ fn exact_point_cell_refuses_erasure_between_cut_and_admission_head() {
     let mut admitted = PointCell::new_with_basis(bounds, false, basis)
         .unwrap()
         .unwrap();
-    assert_eq!(
-        admitted.resolve(erase).unwrap_err().code,
-        "rtdb/erased-under-view"
-    );
+    assert!(matches!(admitted.resolve(erase).unwrap(), ControlFlow::Break(None)));
 
     let held = Basis::new(Timestamp(10), Timestamp(10), bounds.system_time.upper()).unwrap();
     let mut held = PointCell::new_with_basis(bounds, false, held)
@@ -299,7 +296,7 @@ fn recency_at_cut_keeps_history_visible_to_a_read_with_a_later_clock() {
 }
 
 #[test]
-fn an_erase_of_a_later_iid_refuses_the_whole_basis_read() {
+fn an_erase_of_a_later_iid_masks_that_iid_and_keeps_the_others() {
     use rtdb_temporal::{basis::Basis, resolve_ordered_at_basis};
 
     let memory = MemoryBudget::new(1 << 20);
@@ -322,12 +319,9 @@ fn an_erase_of_a_later_iid_refuses_the_whole_basis_read() {
         ..first
     };
     let basis = Basis::new(Timestamp(10), Timestamp(15), Timestamp(11)).unwrap();
-    let error = resolve_ordered_at_basis([(&first, 1), (&erase, 2)], bounds, false, Arc::clone(&memory), basis)
-        .err().unwrap();
-    assert_eq!(error.code, "rtdb/erased-under-view");
-    assert_eq!(memory.used_bytes(), 0);
-    let rows = resolve_ordered_at_basis([(&first, 1)], bounds, false, memory, basis).unwrap();
-    assert_eq!(rows.as_slice()[0].source, 1);
+    let rows = resolve_ordered_at_basis([(&first, 1), (&erase, 2)], bounds, false, memory, basis).unwrap();
+    let [row] = rows.as_slice() else { panic!("only the unerased iid answers") };
+    assert_eq!(row.source, 1);
 }
 
 #[test]
@@ -539,7 +533,7 @@ fn rectangles_never_overlap_within_an_entity() {
 }
 
 #[test]
-fn a_new_admission_refuses_a_later_erase_before_emitting_the_prior_value() {
+fn a_new_admission_masks_the_prior_value_of_a_later_erase() {
     use rtdb_temporal::basis::Basis;
 
     let cut = Timestamp(20);
@@ -559,10 +553,9 @@ fn a_new_admission_refuses_a_later_erase_before_emitting_the_prior_value() {
         op: EventOp::Erase,
     };
 
-    let refusal = resolver
-        .resolve_fragments(&erase, |_, _| panic!("the erasure cannot emit a row"))
-        .unwrap_err();
-    assert_eq!(refusal.code, "rtdb/erased-under-view");
+    let prior = EventHeader { system_from: Timestamp(10), op: EventOp::Put, ..erase };
+    resolver.resolve_fragments(&erase, |_, _| panic!("the erasure emits no row")).unwrap();
+    resolver.resolve_fragments(&prior, |_, _| panic!("the erased prior value reads absent")).unwrap();
 }
 
 #[test]

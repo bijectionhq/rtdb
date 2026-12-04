@@ -198,7 +198,6 @@ impl<C> CalculatorState<C> {
             match basis.admit(header.system_from, is_erase, erased) {
                 Admission::Skip => false,
                 Admission::Apply => true,
-                Admission::Refuse => return Err(erased_under_view()),
             }
         } else {
             event_step::applies(
@@ -239,13 +238,6 @@ fn validate_basis_cap(bounds: TemporalBounds, basis: Basis) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-fn erased_under_view() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb/erased-under-view",
-        "An erasure after the cut touches this read",
-    )
 }
 
 pub struct PolygonCalculator {

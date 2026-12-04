@@ -9,7 +9,7 @@ use rtdb_sql::PrepareOptions;
 use rtdb_storage::{cache::BufferPool, object_store::MemoryStore};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    AnomalyCategory, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp,
+    EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,
     kernel::{Cut, DatabaseId, Pos},
 };
@@ -54,7 +54,7 @@ fn erased_under_view_admission_allows_control_positions_without_batch_times() ->
 }
 
 #[tokio::test]
-async fn erased_under_view_uses_admission_before_any_union_rows() -> Result<()> {
+async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() -> Result<()> {
     let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?;
     let table = TableRef::new("public", "docs");
     let iids = rtdb_types::LineageKeys::for_tests().table(&table);
@@ -170,12 +170,37 @@ async fn erased_under_view_uses_admission_before_any_union_rows() -> Result<()> 
         Value::I64(1)
     );
     let capped = after.with_wire_cut(Timestamp(90), Timestamp(100).into())?;
-    let refused = query.execute(capped, Vec::new()).await.err().unwrap();
-    assert_eq!(refused.category, AnomalyCategory::Incorrect);
-    assert_eq!(refused.code, "rtdb/erased-under-view");
+    assert_eq!(
+        first_column(query.execute(capped, Vec::new()).await?).await?,
+        vec![Value::I64(1)],
+        "the capped union omits the erased row"
+    );
+    let table_scan = PreparedQuery::new(Arc::new(Relation::scan(scan.clone())?))?;
+    assert_eq!(first_column(table_scan.execute(Arc::clone(&after), Vec::new()).await?).await?, vec![Value::I64(1)]);
+    for (sql, parameters) in [
+        ("SELECT v FROM docs WHERE v = 2", vec![]),
+        ("SELECT v FROM docs WHERE _id = ?", vec![Value::I64(2)]),
+    ] {
+        let prepared = rtdb_sql::prepare_in(sql, &after.catalog, &PrepareOptions::default(), &after.memory)?;
+        let matched = PreparedQuery::from_prepared(prepared, &after.memory)?
+            .execute(Arc::clone(&after), parameters)
+            .await?;
+        assert!(first_column(matched).await?.is_empty(), "{sql} matches the erased value");
+    }
     assert!(before.next_batch().await?.is_some());
     assert!(before.next_batch().await?.is_none());
     Ok(())
+}
+
+async fn first_column(mut rows: crate::QueryCursor) -> Result<Vec<Value>> {
+    let mut values = Vec::new();
+    while let Some(batch) = rows.next_batch().await? {
+        let batch = batch.batch();
+        for row in 0..batch.num_rows() {
+            values.push(rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row)?);
+        }
+    }
+    Ok(values)
 }
 
 #[tokio::test]

@@ -285,7 +285,6 @@ These are not on the erase path of §4, but contradict IDEAL §6 and M `CustodyK
 - `reclaim/src/erase.rs` and `storage/src/reclaim/erase.rs` keep `arm`, `should_withhold`, `pull_inherited`, rotation and disposal plans.
 - `replication/src/serving.rs` `require_armed_erase_receipt` still refuses `rtdb/erasure-pending` while "waiting for durable key retirement".
 - `rtdb/erased-under-view` survives as `storage::Error::ErasedUnderView` and `crypt::erased_under_view`, which the custody-group open path maps a revoked key to.
-  It is also the captured-read refusal of an erase after the read's cut and at or before its captured head (`query/src/read_capture.rs`, `temporal/src/basis.rs` `Basis::admit`; `dev/doc/fts.allium` `CapturedReadAdmission`, `dev/doc/tx.allium`), where ER-2 masks the rows instead.
 - `index/src/fold_meta/erasure.rs` documents `EraseBy::Passed` as "its generation is due for destruction".
 - IDEAL §6.2 itself still says a descendant's unflushed versions "die with the daily epoch key"; under §0.1 they die with `K_S`.
 
