@@ -1,4 +1,4 @@
-use rtdb_filesystem_observer::validate_workload;
+use crate::workload::validate_workload;
 use serde_json::json;
 
 fn proof(kind:&str,sql:&str)->Result<serde_json::Value,Box<dyn std::error::Error+Send+Sync>> {

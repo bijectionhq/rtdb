@@ -1,7 +1,7 @@
 #![cfg(target_os="linux")]
 
 use std::{fs, sync::{Arc,atomic::AtomicBool}};
-use rtdb_filesystem_observer::{Config,driver};
+use crate::{Config,driver};
 
 #[test]
 #[ignore="requires an explicitly provisioned Linux /dev/fuse worker with mount and allow_other privileges"]

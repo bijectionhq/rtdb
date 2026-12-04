@@ -1,7 +1,7 @@
 #![cfg(target_os="linux")]
 
 use std::{fs::{self,File,OpenOptions}, io::{Read,Write}, os::{fd::AsRawFd,unix::fs::{DirBuilderExt,FileExt,MetadataExt,OpenOptionsExt,PermissionsExt}}, sync::{Arc,atomic::{AtomicBool,Ordering}}, thread::{self,JoinHandle}, time::{Duration,Instant}};
-use rtdb_filesystem_observer::{Config,driver};
+use crate::{Config,driver};
 
 struct Mounted { directory:tempfile::TempDir,config:Config,stop:Arc<AtomicBool>,worker:Option<JoinHandle<std::io::Result<()>>> }
 impl Mounted {

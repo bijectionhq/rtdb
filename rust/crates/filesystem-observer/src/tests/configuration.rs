@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_filesystem_observer::validate_configuration;
+use crate::configuration::validate_configuration;
 
 fn config(storage:&str,log:&str)->String {format!("nodeId: measured\nlog: !Local {{path: '{log}'}}\nstorage: !Local {{path: '{storage}'}}\nserver: null\nflightSql: null\n")}
 
