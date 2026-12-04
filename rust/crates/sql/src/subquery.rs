@@ -1,16 +1,11 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, ColumnId, Expr, Field, Identifier, JoinKind, NamedExpr, Relation, RelationNode, Schema, UnaryOp, Unresolved};
+use std::{collections::BTreeMap, sync::Arc};
+use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, Identifier, JoinKind, NamedExpr, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
 use sqlparser::ast;
-use crate::bind::{Context, HiddenColumn, aggregate_relation, error};
+use crate::bind::{Context, aggregate_relation, error};
+use crate::column_bindings::{ColumnBindings, HiddenColumn};
+use crate::plan_ids::PlanIds;
 use crate::expression::Replacements;
-
-pub(crate) struct CorrelationScope { schema: Schema, captures: BTreeMap<ColumnId, (usize, Expr)>, visible: bool }
-impl CorrelationScope {
-    pub fn new(schema: Schema) -> Self { Self { schema, captures: BTreeMap::new(), visible: true } }
-    fn from(schema: Schema) -> Self { Self { schema, captures: BTreeMap::new(), visible: false } }
-    pub fn arguments(self) -> Vec<(usize, Expr)> { self.captures.into_values().collect() }
-}
 
 pub(crate) enum SubqueryValue {
     Scalar,
@@ -27,9 +22,9 @@ pub(crate) enum ExpressionScope<'a> {
 }
 impl ExpressionScope<'_> {
     /// The column a name refers to, or `None` when no visible scope has it.
-    pub(crate) fn resolve(self, context: &mut Context<'_>, names: &[Identifier]) -> Result<Option<Expr>> {
+    pub(crate) fn resolve(self, columns: &mut ColumnBindings, ids: &mut PlanIds, names: &[Identifier]) -> Result<Option<Expr>> {
         match self {
-            Self::Columns(schema) => context.resolve_column(names, schema),
+            Self::Columns(schema) => columns.resolve_column(names, schema, ids),
             Self::TablePeriod => {
                 let column = names.last().ok_or_else(|| error("Missing column reference"))?.normalized();
                 Err(Anomaly::incorrect("xtdb.sql/no-column-refs-allowed", format!("No column reference allowed in table period specification: {column}")))
@@ -154,114 +149,41 @@ impl ExpressionAttachment {
 }
 
 impl Context<'_> {
-    /// The column `names` refers to in `schema` or a visible outer scope, or `None` when none has it; an ambiguous name is an error.
-    pub(crate) fn resolve_column(&mut self, names: &[Identifier], schema: &Schema) -> Result<Option<Expr>> {
-        let schema = Schema::new(schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
-        match schema.lookup(names) {
-            Ok(field) => {
-                self.record_column_demand(field.id);
-                return Ok(Some(field.expression()));
-            }
-            Err(Unresolved::Missing) => {}
-            Err(unresolved) => return Err(unresolved.into_anomaly(names)),
-        }
-        for scope in (0..self.outer_scopes.len()).rev() {
-            if !self.outer_scopes[scope].visible { continue; }
-            let schema = Schema::new(self.outer_scopes[scope].schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
-            match schema.lookup(names) {
-                Ok(field) => return self.capture_outer(scope, field).map(Some),
-                Err(Unresolved::Missing) => {}
-                Err(unresolved) => return Err(unresolved.into_anomaly(names)),
-            }
-        }
-        Ok(None)
-    }
-
-    fn capture_outer(&mut self, scope: usize, field: &Field) -> Result<Expr> {
-        self.record_column_demand(field.id);
-        let index = match self.outer_scopes[scope].captures.get(&field.id) {
-            Some((index, _)) => *index,
-            None => {
-                let index = self.ids.internal_parameter()?;
-                self.ids.allocate_symbol()?;
-                self.outer_scopes[scope].captures.insert(field.id, (index, field.expression()));
-                index
-            }
-        };
-        Ok(Expr::Parameter { index, data_type: field.data_type.clone() })
-    }
-
-    pub(crate) fn wildcard_columns(&mut self, schema: &Schema, qualifier: Option<&str>, excludes: &BTreeSet<String>) -> Result<Vec<(Field, Expr)>> {
-        let selected = wildcard_fields(schema, qualifier, excludes, &self.hidden_columns);
-        if !selected.is_empty() {
-            return Ok(selected.into_iter().map(|field| {
-                self.record_column_demand(field.id);
-                let expr = field.expression();
-                (field, expr)
-            }).collect());
-        }
-        for scope in (0..self.outer_scopes.len()).rev() {
-            if !self.outer_scopes[scope].visible { continue; }
-            let selected = wildcard_fields(&self.outer_scopes[scope].schema, qualifier, excludes, &self.hidden_columns);
-            if !selected.is_empty() { return selected.into_iter().map(|field| { let expr = self.capture_outer(scope, &field)?; Ok((field, expr)) }).collect(); }
-        }
-        Ok(Vec::new())
-    }
-
-    pub(crate) fn wildcard_source_id(&mut self, names: &[Identifier], schema: &Schema) -> Result<Option<ColumnId>> {
-        let find = |schema: &Schema| -> Result<Option<ColumnId>> {
-            let schema = Schema::new(schema.fields().iter().filter(|field| self.hidden_columns.get(&field.id) != Some(&HiddenColumn::Internal)).cloned().collect())?;
-            match schema.lookup(names) { Ok(field) => Ok(Some(field.id)), Err(Unresolved::Missing) => Ok(None), Err(unresolved) => Err(unresolved.into_anomaly(names)) }
-        };
-        let mut id = find(schema)?;
-        if id.is_none() {
-            for scope in self.outer_scopes.iter().rev().filter(|scope| scope.visible) {
-                id = find(&scope.schema)?;
-                if id.is_some() { break; }
-            }
-        }
-        if let Some(id) = id {
-            self.record_column_demand(id);
-        }
-        Ok(id)
-    }
-
     pub(crate) fn from_scope<T>(&mut self, schema: Schema, bind: impl FnOnce(&mut Self, usize) -> Result<T>) -> Result<(T, Vec<(usize, Expr)>)> {
-        let start = self.outer_scopes.len();
-        self.outer_scopes.push(CorrelationScope::from(schema));
+        let start = self.columns.outer_depth();
+        self.columns.push_lateral(schema);
         let result = bind(self, start);
-        let arguments = self.outer_scopes.pop().ok_or_else(|| error("FROM correlation scope is unavailable"))?.arguments();
+        let arguments = self.columns.take_captures("FROM correlation scope is unavailable")?;
         Ok((result?, arguments))
     }
 
     pub(crate) fn lateral_scope<T>(&mut self, start: usize, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        if start == self.outer_scopes.len() { return bind(self); }
+        if start == self.columns.outer_depth() { return bind(self); }
         self.with_visible_outer_scopes(start, bind)
     }
 
     pub(crate) fn with_projection_scope<T>(&mut self, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        self.with_visible_outer_scopes(self.outer_scopes.len(), bind)
+        self.with_visible_outer_scopes(self.columns.outer_depth(), bind)
     }
 
     fn with_visible_outer_scopes<T>(&mut self, start: usize, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let previous = self.outer_scopes.iter().map(|scope| scope.visible).collect::<Vec<_>>();
-        for (index, scope) in self.outer_scopes.iter_mut().enumerate() { scope.visible = index >= start; }
+        let previous = self.columns.show_outer_from(start);
         let result = bind(self);
-        for (scope, visible) in self.outer_scopes.iter_mut().zip(previous) { scope.visible = visible; }
+        self.columns.restore_outer_visibility(previous);
         result
     }
 
     fn hidden_field(&mut self, data_type: LogicalType) -> Result<Field> {
         let mut field = self.ids.field("", None, data_type)?;
         field.name = format!("_sq_{}", field.id.0);
-        self.hidden_columns.insert(field.id,HiddenColumn::Internal);
+        self.columns.hide(field.id, HiddenColumn::Internal);
         Ok(field)
     }
 
     fn dependent(&mut self, query: &ast::Query, input: &ExpressionInput<'_>) -> Result<(Arc<Relation>, Vec<(usize, Expr)>)> {
-        self.outer_scopes.push(CorrelationScope::new(input.relational_schema()?.clone()));
+        self.columns.push_correlated(input.relational_schema()?.clone());
         let relation = self.query(query);
-        let arguments = self.outer_scopes.pop().ok_or_else(|| error("Subquery correlation scope is unavailable"))?.arguments();
+        let arguments = self.columns.take_captures("Subquery correlation scope is unavailable")?;
         Ok((relation?, arguments))
     }
 
@@ -334,12 +256,12 @@ impl Context<'_> {
             }
         }
         let needle = self.materialize(needle, input)?;
-        self.outer_scopes.push(CorrelationScope::new(input.relational_schema()?.clone()));
+        self.columns.push_correlated(input.relational_schema()?.clone());
         let rows = values.iter().zip(constructors).map(|(value, constructor)| {
             let value = constructor.unwrap_or(value);
             self.expr(value, &Schema::default(), &Replacements::new()).map(|expr| vec![expr])
         }).collect::<Result<Vec<_>>>();
-        let arguments = self.outer_scopes.pop().ok_or_else(|| error("IN correlation scope is unavailable"))?.arguments();
+        let arguments = self.columns.take_captures("IN correlation scope is unavailable")?;
         let rows = rows?;
         let candidate = self.hidden_field(LogicalType::join_all(&rows.iter().map(|row| row[0].data_type()).collect::<Vec<_>>()))?;
         let comparison = Expr::binary(BinaryOp::Eq, needle.expression(), candidate.expression());
@@ -482,11 +404,6 @@ fn in_row(value: &ast::Expr) -> Result<Option<&ast::Expr>> {
         }
         _ => Ok(None),
     }
-}
-
-fn wildcard_fields(schema: &Schema, qualifier: Option<&str>, excludes: &BTreeSet<String>, hidden: &BTreeMap<ColumnId, HiddenColumn>) -> Vec<Field> {
-    schema.fields().iter().filter(|field| !hidden.contains_key(&field.id) && !excludes.contains(&field.name)
-        && qualifier.is_none_or(|qualifier| field.qualifier.as_ref().is_some_and(|scope| scope.alias() == qualifier))).cloned().collect()
 }
 
 pub(crate) fn negated_operator(op: BinaryOp) -> Result<BinaryOp> {

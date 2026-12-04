@@ -6,6 +6,7 @@ use rtdb_plan::*;
 use rtdb_types::{Anomaly, AnomalyKind, LogicalType, MemoryBudget, Result, ScalarType, TableRef, Value};
 use sqlparser::ast as ast;
 
+use crate::column_bindings::{ColumnBindings, HiddenColumn};
 use crate::parse::{ParsedStatement, Syntax, TemporalClause};
 use crate::PrepareOptions;
 use crate::planning_diagnostic::{PlanningDiagnostic, PlanningReport};
@@ -13,9 +14,6 @@ use crate::expression::{ReplacementKey, Replacements};
 use crate::plan_ids::PlanIds;
 use crate::settings::TemporalSettings;
 use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HiddenColumn { ExplicitOnly, Internal }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TablePurpose { Query, Mutation, Erase }
@@ -82,9 +80,7 @@ pub(crate) struct Context<'a> {
     pub(crate) ids: PlanIds,
     temporal: TemporalSettings<'a>,
     ctes: BTreeMap<String, Cte>,
-    pub(crate) hidden_columns: BTreeMap<ColumnId, HiddenColumn>,
-    pub(crate) outer_scopes: Vec<crate::subquery::CorrelationScope>,
-    inferred_group_scopes: Vec<InferredGroupScope>,
+    pub(crate) columns: ColumnBindings,
     pub(crate) report: PlanningReport,
 }
 
@@ -96,11 +92,6 @@ struct SelectProjection<'a> {
     group_by: Option<&'a ast::GroupByExpr>,
     having: Option<&'a ast::Expr>,
     distinct: bool,
-}
-
-struct InferredGroupScope {
-    source: BTreeSet<ColumnId>,
-    required: BTreeSet<ColumnId>,
 }
 
 pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: &PrepareOptions, forms: FormAllocation<'_>) -> Result<Expr> {
@@ -268,7 +259,7 @@ impl Catalog for TransactionCatalog<'_> {
 impl<'a> Context<'a> {
     fn new(input: BindInput<'a>, next_parameter: usize) -> Self {
         Self { input, literals: crate::literal_admission::LiteralAdmission::new(input.temporal), ids: PlanIds::new(next_parameter), temporal: TemporalSettings::new(input.temporal), ctes: BTreeMap::new(),
-            hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), report: PlanningReport::default() }
+            columns: ColumnBindings::default(), report: PlanningReport::default() }
     }
 }
 
@@ -280,24 +271,13 @@ impl Context<'_> {
         Ok(value)
     }
 
-    pub(crate) fn record_column_demand(&mut self, id: ColumnId) {
-        for scope in &mut self.inferred_group_scopes {
-            if scope.source.contains(&id) {
-                scope.required.insert(id);
-            }
-        }
-    }
-
     fn with_inferred_group_scope<T>(
         &mut self, source: &Schema, bind: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<(T, BTreeSet<ColumnId>)> {
-        self.inferred_group_scopes.push(InferredGroupScope {
-            source: source.ids(),
-            required: BTreeSet::new(),
-        });
+        self.columns.push_inferred_group(source);
         let result = bind(self);
-        let scope = self.inferred_group_scopes.pop().expect("Inference scope installed by caller");
-        Ok((result?, scope.required))
+        let demand = self.columns.take_inferred_group_demand();
+        Ok((result?, demand))
     }
 
     fn row_count(&mut self,expression: &ast::Expr) -> Result<Expr> {
@@ -759,7 +739,7 @@ impl Context<'_> {
     fn table_input(&mut self, tables: &[ast::TableWithJoins]) -> Result<Arc<Relation>> {
         let mut input = Arc::new(Relation::unit());
         for (index, table) in tables.iter().enumerate() {
-            let (right, arguments) = if index == 0 { (self.joined_table(table, self.outer_scopes.len())?, Vec::new()) }
+            let (right, arguments) = if index == 0 { (self.joined_table(table, self.columns.outer_depth())?, Vec::new()) }
                 else { self.from_scope(input.schema().clone(), |context, start| context.joined_table(table, start))? };
             input = if arguments.is_empty() && input.schema().is_empty() && matches!(input.node(), RelationNode::Values { rows } if rows == &vec![vec![]]) {
                 right
@@ -827,7 +807,7 @@ impl Context<'_> {
         let (mut input, projected, names) = if let Some(source) = inferred_scope {
             let aggregate_fields = aggregates.iter().map(|aggregate| aggregate.field.clone()).collect();
             for aggregate in &aggregates {
-                self.hidden_columns.insert(aggregate.field.id, HiddenColumn::Internal);
+                self.columns.hide(aggregate.field.id, HiddenColumn::Internal);
             }
             let mut deferred = DeferredExpressionInput::new(source.concat(&Schema::new(aggregate_fields)?)?);
             let ((projected, names), demand) = self.with_inferred_group_scope(&source, |context| {
@@ -972,7 +952,7 @@ impl Context<'_> {
                     .filter_map(|name| name.0.first().and_then(ast::ObjectNamePart::as_ident))
                     .map(|name| identifier(name).normalized()).collect::<BTreeSet<_>>()),
                 Some(ast::JoinConstraint::Natural) => {
-                    let names = |input: &Relation| input.schema().fields().iter().filter(|field| !self.hidden_columns.contains_key(&field.id)).map(|field| field.name.clone()).collect::<BTreeSet<_>>();
+                    let names = |input: &Relation| input.schema().fields().iter().filter(|field| self.columns.hidden(field.id).is_none()).map(|field| field.name.clone()).collect::<BTreeSet<_>>();
                     Some(names(&left).intersection(&names(&right)).cloned().collect())
                 }
                 _ => None,
@@ -1007,9 +987,9 @@ impl Context<'_> {
                     let original_order = schema.fields().iter().map(|field| field.id).collect::<Vec<_>>();
                     let (outer, mut dependent) = if kind == JoinKind::Right { (right, left) } else { (left, right) };
                     let fields = dependent.schema().fields().to_vec();
-                    self.outer_scopes.push(crate::subquery::CorrelationScope::new(outer.schema().clone()));
+                    self.columns.push_correlated(outer.schema().clone());
                     let predicate = self.relational_expr(predicate, &mut dependent, &BTreeMap::new());
-                    arguments.extend(self.outer_scopes.pop().ok_or_else(|| error("Join correlation scope is unavailable"))?.arguments());
+                    arguments.extend(self.columns.take_captures("Join correlation scope is unavailable")?);
                     dependent = Arc::new(dependent.filter(predicate?)?);
                     dependent = Arc::new(dependent.project(fields.into_iter().map(|field| NamedExpr { expr: field.expression(), field }).collect())?);
                     let nullable = kind != JoinKind::Inner;
@@ -1074,7 +1054,7 @@ impl Context<'_> {
 
         let name = self.ids.rewrite_symbol()?;
         let staged_field = self.ids.field(name, None, collection.data_type())?;
-        self.hidden_columns.insert(staged_field.id, HiddenColumn::Internal);
+        self.columns.hide(staged_field.id, HiddenColumn::Internal);
         let staged = Arc::new(Arc::clone(input).extend(vec![NamedExpr { field: staged_field.clone(), expr: collection }])?);
         let element = dependent.schema().fields()[0].clone();
         let ordinal = dependent.schema().fields().get(1).cloned().map(|mut field| {
@@ -1172,7 +1152,7 @@ impl Context<'_> {
                     if purpose == TablePurpose::Query {
                         field.qualifier = Some(ColumnQualifier::BaseTable { database: binding.name.database.clone(), schema: binding.name.table.schema.clone(), alias: qualifier.clone() });
                     }
-                    if !visible.contains(&name) { self.hidden_columns.insert(field.id, HiddenColumn::ExplicitOnly); }
+                    if !visible.contains(&name) { self.columns.hide(field.id, HiddenColumn::ExplicitOnly); }
                     if period && purpose == TablePurpose::Query { periods.push(field.clone()); }
                     else { columns.push(field.clone()); }
                     output.push(field);
@@ -1457,7 +1437,7 @@ impl Context<'_> {
     }
 
     fn mutation_table(&mut self, table: &ast::TableFactor, erase: bool) -> Result<Arc<Relation>> {
-        let input = self.table_for(table, if erase { TablePurpose::Erase } else { TablePurpose::Mutation }, self.outer_scopes.len())?;
+        let input = self.table_for(table, if erase { TablePurpose::Erase } else { TablePurpose::Mutation }, self.columns.outer_depth())?;
         let RelationNode::Scan(source) = input.node() else { return Err(error("Mutation target must be a base table")); };
         let mut scan = source.clone();
         if scan.system_time != TemporalFilter::Default { return Err(error("Mutation targets do not accept SYSTEM_TIME clauses")); }
@@ -1517,7 +1497,7 @@ impl Context<'_> {
             }
             _ => input,
         };
-        let visible = input.schema().fields().iter().filter(|field| !self.hidden_columns.contains_key(&field.id)).count();
+        let visible = input.schema().fields().iter().filter(|field| self.columns.hidden(field.id).is_none()).count();
         if let Some(columns) = &columns
             && columns.len() != visible {
             self.report.push(PlanningDiagnostic::column_count(columns.len(), visible));
@@ -1526,7 +1506,7 @@ impl Context<'_> {
         let mut index = 0;
         let mut expressions = Vec::new();
         for field in input.schema().fields() {
-            let hidden = self.hidden_columns.get(&field.id).copied();
+            let hidden = self.columns.hidden(field.id);
             let name = if hidden.is_some() { field.name.clone() } else {
                 let name = columns.as_ref().map(|columns| columns[index].clone()).unwrap_or_else(|| field.name.clone());
                 index += 1;
@@ -1534,7 +1514,7 @@ impl Context<'_> {
             };
             let mut renamed = self.ids.field(name, qualifier.clone(), field.data_type.clone())?;
             renamed.unnamed = field.unnamed && (hidden.is_some() || columns.is_none());
-            if let Some(hidden) = hidden { self.hidden_columns.insert(renamed.id,hidden); }
+            if let Some(hidden) = hidden { self.columns.hide(renamed.id,hidden); }
             expressions.push(NamedExpr { field: renamed, expr: field.expression() });
         }
         Ok(Arc::new(Relation::new(Schema::new(expressions.iter().map(|expression| expression.field.clone()).collect())?, RelationNode::Rename { input, prefix, expressions })?))

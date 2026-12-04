@@ -57,7 +57,7 @@ impl Context<'_> {
                 } else if let Some(constant) = catalog_constant(std::slice::from_ref(&name), None)? {
                     constant
                 } else {
-                    match input.scope().resolve(self, std::slice::from_ref(&name))? {
+                    match input.scope().resolve(&mut self.columns, &mut self.ids, std::slice::from_ref(&name))? {
                         Some(column) => column,
                         None if name.normalized() == "user" => call("current_user".into(), Vec::new())?,
                         None => self.report.missing_column(std::slice::from_ref(&name))?,
@@ -71,7 +71,7 @@ impl Context<'_> {
                 } else if let Some(constant) = catalog_constant(&names, None)? {
                     constant
                 } else {
-                    match input.scope().resolve(self, &names)? {
+                    match input.scope().resolve(&mut self.columns, &mut self.ids, &names)? {
                         Some(column) => column,
                         None => self.report.missing_column(&names)?,
                     }

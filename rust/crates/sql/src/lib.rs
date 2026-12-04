@@ -1,4 +1,5 @@
 mod bind;
+mod column_bindings;
 mod plan_ids;
 mod dialect;
 mod period;

@@ -122,13 +122,13 @@ impl Context<'_> {
             excludes.insert(names[0].normalized());
         }
         let (selected, renames) = if let Some(qualifier) = &qualifier {
-            let selected = self.wildcard_columns(schema, Some(&qualifier.normalized()), &excludes)?;
+            let selected = self.columns.wildcard_columns(schema, Some(&qualifier.normalized()), &excludes, &mut self.ids)?;
             if selected.is_empty() { return Err(error(format!("Table not found: {}", qualifier.normalized()))); }
             let renames = self.wildcard_rename_map(schema, Some(qualifier), options)?;
             (selected, renames)
         } else {
             let renames = self.wildcard_rename_map(schema, None, options)?;
-            (self.wildcard_columns(schema, None, &excludes)?, renames)
+            (self.columns.wildcard_columns(schema, None, &excludes, &mut self.ids)?, renames)
         };
         selected.into_iter().enumerate().map(|(index, (field, expr))| {
             let name = renames.get(&field.id).cloned().unwrap_or_else(|| if field.unnamed { format!("_column_{}", index + 1) } else { field.name });
@@ -145,7 +145,7 @@ impl Context<'_> {
                 if columns.len() != 1 { return Err(error("A qualified wildcard renames unqualified columns")); }
                 columns.insert(0, qualifier.clone());
             }
-            if let Some(id) = self.wildcard_source_id(&columns, schema)? { renames.insert(id, identifier(&pair.alias).normalized()); }
+            if let Some(id) = self.columns.wildcard_source_id(&columns, schema)? { renames.insert(id, identifier(&pair.alias).normalized()); }
         }
         Ok(renames)
     }

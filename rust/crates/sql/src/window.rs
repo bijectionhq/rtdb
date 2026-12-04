@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_types::{Anomaly, Result};
 use sqlparser::ast;
-use crate::bind::{Context, HiddenColumn, error, grammar_rejected, identifiers, unsupported};
+use crate::column_bindings::HiddenColumn;
+use crate::bind::{Context, error, grammar_rejected, identifiers, unsupported};
 use crate::expression::Replacements;
 
 pub(crate) struct BoundWindow {
@@ -79,13 +80,13 @@ impl Context<'_> {
             let descending = crate::bind::sort_descending(&order.options)?;
             let name = format!("_ob{}", self.ids.allocate_symbol()?);
             let field = self.ids.field(name, None, expr.data_type())?;
-            self.hidden_columns.insert(field.id,HiddenColumn::Internal);
+            self.columns.hide(field.id, HiddenColumn::Internal);
             let key = field.expression();
             keys.push(NamedExpr { field,expr });
             Ok(SortExpr { expr: key, descending, nulls_first: order.options.nulls_first.unwrap_or(descending) })
         }).collect::<Result<Vec<_>>>()?;
         let field = self.ids.field(result_name, None, function.result_type(schema)?)?;
-        self.hidden_columns.insert(field.id,HiddenColumn::Internal);
+        self.columns.hide(field.id, HiddenColumn::Internal);
         Ok(BoundWindow { keys, partition_by, order_by, expression: WindowExpr { field, function } })
     }
 }
