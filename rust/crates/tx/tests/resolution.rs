@@ -7,6 +7,7 @@ use rtdb_index::PartitionState;
 use rtdb_query::QueryOptions;
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_tx::*;
+use rtdb_tx::writer::{TransactionWriter, WriterPublication, WriterResult};
 use rtdb_types::{Anomaly, Interval, Result, SourcePosition, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 

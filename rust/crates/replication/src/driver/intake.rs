@@ -1,3 +1,5 @@
+use rtdb_tx::writer::WriterPublication;
+
 use super::*;
 
 impl ReplicationDriver {

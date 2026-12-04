@@ -1033,8 +1033,8 @@ struct WaitingWriter {
 }
 impl Drop for WaitingWriter { fn drop(&mut self) { self.dropped.store(true, std::sync::atomic::Ordering::Release); } }
 #[async_trait]
-impl rtdb_tx::TransactionWriter for WaitingWriter {
-    async fn write(&mut self, _: &mut rtdb_tx::OpenTransaction<'_>) -> Result<rtdb_tx::WriterResult> {
+impl rtdb_tx::writer::TransactionWriter for WaitingWriter {
+    async fn write(&mut self, _: &mut rtdb_tx::OpenTransaction<'_>) -> Result<rtdb_tx::writer::WriterResult> {
         if let Some(started) = self.started.take() { let _ = started.send(()); }
         futures::future::pending().await
     }
@@ -1637,9 +1637,9 @@ async fn own_attach_readback_applies_before_the_effect_and_awaits_it_before_prog
 
 struct CommitExternal;
 #[async_trait]
-impl rtdb_tx::TransactionWriter for CommitExternal {
-    async fn write(&mut self, _: &mut rtdb_tx::OpenTransaction<'_>) -> Result<rtdb_tx::WriterResult> {
-        Ok(rtdb_tx::WriterResult::Committed { user_metadata: None })
+impl rtdb_tx::writer::TransactionWriter for CommitExternal {
+    async fn write(&mut self, _: &mut rtdb_tx::OpenTransaction<'_>) -> Result<rtdb_tx::writer::WriterResult> {
+        Ok(rtdb_tx::writer::WriterResult::Committed { user_metadata: None })
     }
 }
 

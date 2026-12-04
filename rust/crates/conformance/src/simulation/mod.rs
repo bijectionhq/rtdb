@@ -10,7 +10,8 @@ use rtdb_format::{data::{StoredEvent, StoredOperation}, envelope::{ReplicaBody, 
 use rtdb_index::{PartitionState, catalog::pages::read::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_replication::{DatabaseEffects, ExternalReceipt, PartitionLogs, ProgressMonitor, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, TermFence, Verdict};
 use rtdb_storage::{MemoryStore, cache::BufferPool, log::{Log, LogOffset, MemoryLog}, object_store::ReadReservation};
-use rtdb_tx::{OpenTransaction, ResolveContext, TransactionAuthorization, TransactionWriter, WriterResult};
+use rtdb_tx::{OpenTransaction, ResolveContext, TransactionAuthorization};
+use rtdb_tx::writer::{TransactionWriter, WriterResult};
 use rtdb_types::{Anomaly, EntityId, Interval, ReplicaPosition, SourcePosition, StorageEpoch, TableRef, Term, Timestamp, TransactionKey, TxId, Value};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};

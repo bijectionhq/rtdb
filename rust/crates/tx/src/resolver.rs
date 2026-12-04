@@ -26,6 +26,7 @@ use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, Res
 use crate::source_failure::{self, SourceFailure};
 use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
+use crate::writer::{TransactionWriter, WriterPublication, WriterResult};
 use crate::{
     ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp,
     UserMetadata,
@@ -272,12 +273,6 @@ impl ResolvedTx {
         });
         Ok(OwnedReplicaBody { body, _reservation: reservation, _table_reservations: table_reservations })
     }
-}
-
-pub struct WriterPublication<'a> {
-    pub clock: &'a (dyn Fn() -> Timestamp + Send + Sync),
-    pub maximum_inline_bytes: Option<usize>,
-    pub maximum_timed_original_bytes: Option<usize>,
 }
 
 struct ResolvedHead {
@@ -1097,12 +1092,6 @@ impl Resolving<'_> {
         Ok(Err(error))
     }
 }
-
-#[async_trait]
-pub trait TransactionWriter: Send {
-    async fn write(&mut self, transaction: &mut OpenTransaction<'_>) -> Result<WriterResult>;
-}
-pub enum WriterResult { Committed { user_metadata: Option<UserMetadata> }, Aborted { error: Anomaly, user_metadata: Option<UserMetadata> } }
 
 fn independent_world_observations(operations: &[Operation], publishing: &BTreeSet<Iid>) -> BTreeSet<Iid> {
     operations.iter().filter_map(|operation| match operation {
