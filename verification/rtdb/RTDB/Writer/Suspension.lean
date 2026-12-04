@@ -96,10 +96,10 @@ def suspensionReply (record : Record) (request : Request) : SuspendReply :=
   | .suspended receipt .. => if receipt.request = request then .receipt receipt else otherwise
   | _ => otherwise
 
-def resumeDecision (record : Record) (request : Request) (key : Nat) : Option Resume :=
+def resumeDecision (record : Record) (epoch key : Nat) : Option Resume :=
   match record with
   | .resuming resume _ | .resumed resume _ _ =>
-      if resume.suspension.request = request ∧ resume.key = key then some resume else none
+      if resume.suspension.request.epoch = epoch ∧ resume.key = key then some resume else none
   | _ => none
 
 theorem verification_preserves_the_suspend_reply (receipt : Receipt) (request : Request)
@@ -121,9 +121,22 @@ theorem clearing_retires_the_original_suspend_request (resume : Resume)
   simp [suspensionReply, Record.retiredThrough, retiredEpoch]
 
 theorem installing_the_successor_preserves_the_resume_decision (resume : Resume)
-    (request : Request) (key successor retired : Nat) :
-    resumeDecision (.resuming resume retired) request key =
-      resumeDecision (.resumed resume successor retired) request key := rfl
+    (epoch key successor retired : Nat) :
+    resumeDecision (.resuming resume retired) epoch key =
+      resumeDecision (.resumed resume successor retired) epoch key := rfl
+
+def retryResume (retained : Option Resume) (record : Record) (epoch key : Nat) : Option Resume :=
+  retained.or (resumeDecision record epoch key)
+
+theorem a_retained_resume_receipt_precedes_redriving
+    (receipt : Resume) (record : Record) (epoch key : Nat) :
+    retryResume (some receipt) record epoch key = some receipt := rfl
+
+theorem a_matching_resume_can_recover_its_retained_register_decision
+    (resume : Resume) (successor retired : Nat) :
+    retryResume none (.resumed resume successor retired) resume.suspension.request.epoch resume.key =
+      some resume := by
+  simp [retryResume, resumeDecision]
 
 inductive ScopeDecision where
   | allowed | suspended | gone

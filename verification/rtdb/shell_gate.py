@@ -1250,6 +1250,12 @@ class ShellTests(unittest.TestCase):
         terminal = "registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended()?;"
         observed = "let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;"
         for law, original, replacement in (
+            ("a retained retry outcome is returned before the lifecycle request drives again",
+             "return unhex(&outcome).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()));",
+             "return Err(unavailable());"),
+            ("a matching resume retry reuses its register decision",
+             "ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }",
+             "ResumeStep::Busy"),
             ("the suspend retry uses its register decision after reserving the key",
              guard + "            return self.suspend(caller, suspend).await.unwrap_or_else(|error| Err(refusal(&error)));",
              ""),
