@@ -49,7 +49,6 @@ rtdb-index-artefact = { path = "crates/index-artefact" }
 rtdb-index-meta = { path = "crates/index-meta" }
 rtdb-index-writer = { path = "crates/index-writer" }
 rtdb-index-store = { path = "crates/index-store" }
-rtdb-index-contract = { path = "crates/index-contract" }
 rtdb-index-catalog = { path = "crates/index-catalog" }
 rtdb-index-pages = { path = "crates/index-pages" }
 rtdb-index-inventory = { path = "crates/index-inventory" }

@@ -21,6 +21,7 @@ mod cursor_decision;
 pub mod digest;
 pub mod history;
 pub mod install;
+pub mod sketch;
 #[allow(unexpected_cfgs)]
 pub mod intake;
 #[cfg(test)]

@@ -13,7 +13,7 @@ use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key}
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
-use rtdb_index_contract::SketchCatalog;
+use rtdb_fold::sketch::SketchCatalog;
 use rtdb_index_mask::ErasedSubjects;
 
 /// The kinds of page a database's publications hold.

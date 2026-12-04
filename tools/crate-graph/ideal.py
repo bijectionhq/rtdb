@@ -45,7 +45,6 @@ MAP = {
     'rtdb-trie': ('base', 2, 'trie config, memory trie, persisted trie'),
     'rtdb-format': ('base', 3, 'file formats: keys, pages, catalog, IPC, envelopes'),
     'rtdb-index-io': ('fold', 2, 'passive page and artefact file adapters'),
-    'rtdb-index-contract': ('fold', 2, 'passive index component contracts'),
     'rtdb-index-footprint': ('fold', 2, 'erased version and page locators'),
     'rtdb-index-ledger': ('fold', 2, 'erase ledger storage adapter and masking marks'),
     'rtdb-index-mask': ('fold', 2, 'lineage erase and revocation masks'),

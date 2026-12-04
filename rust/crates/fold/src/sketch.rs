@@ -1,5 +1,3 @@
-//! Passive contracts shared by index components.
-
 use rtdb_types::kernel::{DatabaseId, Pos};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Result, TableRef, Timestamp};
