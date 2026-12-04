@@ -912,13 +912,23 @@ impl DomainStorage {
     {
         let store = self.store.as_ref();
         let (mut condemned, mut incidents) = (None::<Timestamp>, Vec::new());
-        let now = (self.options.clock)();
+        // Asked once, and only once a condemned file is still reached. With no witness nothing is judged past its
+        // deadline: the file is kept, so the next pass, which runs by the earliest `erase_by`, judges it again.
+        let mut witnessed: Option<Option<Timestamp>> = None;
         for key in keys {
             if self.seal_of(&key).await?.is_none() { continue; }
             family.refresh(db_id).await?;
             if !family.reaches(&key, None).await? { continue; }
             let Some(erase_by) = super::erasure::condemned_until(store, &self.units, self.domain.as_str(), &key).await? else { continue };
-            if now > erase_by
+            let lower = match witnessed {
+                Some(lower) => lower,
+                None => *witnessed.insert(self.witnessed_lower(db_id).await),
+            };
+            if lower.is_none() {
+                tracing::warn!(database = %db_id, object = %key,
+                    "No keeper witness judges whether a condemned file is reached past its erase_by; the next pass judges it");
+            }
+            if lower.is_some_and(|lower| lower > erase_by)
                 && let Some(reader) = family.live_reader(&key).await?
             {
                 let incident = super::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };

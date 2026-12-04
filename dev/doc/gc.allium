@@ -309,6 +309,7 @@ rule DisposalPass {
     -- Once no pin is needed and every record is carried out, the pass sweeps the database's own prefixes, keeping what a lineage member's current root reaches.
     -- A kept file an erase condemned, one whose keyring names a successor on any of its pages, sets the next pass no later than that erase's `erase_by`, read from the ledger entry its patch's name gives.
     -- Past that deadline a kept condemned file raises an `ErasureIncident::ReachedPastDeadline` naming the live member whose own roots, or birth root, reach it, counted as `rtdb_erasure_reached_past_deadline_total`, and the pass fails with it.
+    -- Past is judged by the lower bound of a fresh keeper witness, never by the node's clock; a pass that gets none judges nothing, and the kept file is judged again by the next pass.
     -- The swept database then leaves its parent's children, and a disposed parent left childless and swept leaves its own parent's in turn.
     -- A database's lineage manifest and its BirthRecord go together, once it is swept and childless.
     when: DisposalPass(database)

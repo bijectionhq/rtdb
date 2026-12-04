@@ -815,6 +815,10 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
 
     let before = erasure_incidents::reached_past_deadline();
     cell.at(erase_by.0 + 1);
+    cell.time_witnesses.sign(&[(erase_by.0 - 10, erase_by.0 - 5)]);
+    assert!(cell.storage.collect_disposed(DATABASE).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
+    cell.at(erase_by.0 - 1_000);
+    cell.time_witnesses.sign(&[(erase_by.0 + 1, erase_by.0 + 5)]);
     let raised = cell.storage.collect_disposed(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
