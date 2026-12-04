@@ -25,8 +25,6 @@ pub use owned_changes::{ChangeEdgeOrder, OwnedChangeEdge, archived_changes_at_cu
 pub use owned_changes::{TypedExpiryCandidate, TypedExpiryCandidatePage};
 
 use rtdb_types::StructFields;
-#[cfg(feature = "checkpoint-bench")]
-use rtdb_metrics::write_path_trace;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -41,7 +39,7 @@ use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_storage::cache::{BufferPool, CacheBudget};
-use rtdb_tx::{IDEMPOTENCY_GUARD_RESULT, RetainedAnomaly, ScheduledOperation, SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp, prepare_scheduled_submission};
+use rtdb_tx::{IDEMPOTENCY_GUARD_RESULT, RetainedAnomaly, ScheduledOperation, SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, CatalogCut, EntityId, Interval, LogicalType, ReplicaPosition, Result, ScalarType, SourcePosition, TimeBasis, TimeUnit, Timestamp, TransactionKey, TxBasis, TxId, Value};
 use rtdb_format::PlacedAttempt;
 use rtdb_tx::PlacedDecision;
@@ -49,7 +47,6 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::session::CommitMode;
 use crate::{AwaitAuthority, Clock, Database, DatabaseAccess, DatabaseCatalog, ExternalSources, Membership, NativeResources, NodeOptions, PreparedSql, QueryBasis, ResourceFactory, ResultSignaturePolicy, Session, SessionIdentity, SessionService, SystemClock,
     catalog::CatalogCommand, database::{DatabaseDriver, DatabaseFactory, OpenedDatabase}, placed_receipts::{PlacedToken, invalid_token, is_placed_token}, statement::prepare_query};
 
@@ -745,105 +742,21 @@ impl Node {
         rtdb_storage::IoRegion::leased(lease, rtdb_query::evaluate_fragment_retained(context, fragment)).await
     }
 
-    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, permit: Option<crate::ReplaySubmissionPermit>, mode: CommitMode, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        #[cfg(feature = "checkpoint-bench")]
-        let admitted_at = write_path_trace::start(database);
+    /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it ([`crate::sql_write`]).
+    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
-        if self.factory.resources.log_native_sql() {
-            return Err(Anomaly::unsupported("rtdb.multi/sql-write", "Multi writes use rtdb.v1.Transact"));
-        }
         if !self.factory.options.owned_relations
             && operations.iter().any(|operation| operation.operation().is_owned())
         {
             return Err(owned_relations_disabled());
         }
         let database = self.attached_database(database, placement)?;
-        if database.log_native_sql {
-            return Err(Anomaly::unsupported("rtdb.multi/sql-write", "Multi writes use rtdb.v1.Transact"));
-        }
-        if mode == CommitMode::Async && database.logs.uses_volatile_intake()
-            && matches!(database.await_authority, AwaitAuthority::SourcePosition)
-        {
-            return Err(Anomaly::unsupported("rtdb/single-log-async", "Asynchronous submission requires durable intake"));
-        }
-        let admission = if self.catalog.is_placed() {
-            Some(cancellation.run_until_cancelled(database.admit_transaction()).await.ok_or_else(cancelled)??)
-        } else { None };
-        // Enter broker custody while holding the local submission gate. After
-        // the broker closes, pausing this gate drains every admitted submit.
-        let replay = permit.map(|permit| {
-            let key = options.user_metadata.as_ref().and_then(|metadata| idempotency_key(metadata.value()));
-            if key.is_some_and(|key| key != permit.key) {
-                return Err(Anomaly::incorrect("rtdb.node/conflicting-replay-key", "Application key conflicts with the private replay permit"));
-            }
-            let submitted_at = self.now();
-            let replay = rtdb_tx::ReplaySubmission::admit(&permit.key, submitted_at, permit.not_after)?;
-            Ok((replay, submitted_at))
-        }).transpose()?;
         database.require_writable()?;
         if database.external_source() { return Err(Anomaly::incorrect("xtdb/submit-tx-to-external-source-db", "Cannot submit transactions to an external-source database").with_context("db-name", database.name().into())); }
         options.user = identity.user().map(str::to_owned);
         options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
-        let sql_options = rtdb_sql::PrepareOptions { generate_series_end_exclusive: self.factory.options.query.generate_series_end_exclusive, ..Default::default() };
-        let authority = match &database.await_authority {
-            AwaitAuthority::Live { codec, .. } => Some(codec.as_ref()),
-            _ => None,
-        };
-        let seed = authority.map(|authority| rtdb_tx::issue_placed_attempt(authority.scope()));
-        let source = prepare_scheduled_submission(operations, options, database.name(), &self.factory.memory, &sql_options)?
-            .with_placed_seed(seed);
-        let (source, submitted_at) = match replay {
-            Some((replay, submitted_at)) => (source.with_replay_submission(replay), Some(submitted_at)),
-            None => (source, None),
-        };
-        let source = if mode == CommitMode::Sync && matches!(&database.await_authority,
-            AwaitAuthority::Live { admits_direct_commits: true, .. })
-        {
-            source.with_direct_placed_commit()
-        } else {
-            source
-        };
-        let direct_placed_commit = source.direct_placed_commit();
-        let prepared_clock = source.proposal_generation_reading()?;
-        let payload = source.encode()?.into_bytes();
-        drop(source);
-        if let Some(reading) = prepared_clock {
-            let delay = rtdb_tx::clock_slot_wait(reading, self.now()).ok_or_else(|| {
-                Anomaly::incorrect("rtdb.owned/clock-slot-missed", "The offered transaction clock is unavailable")
-            })?;
-            if !delay.is_zero() {
-                let wait = tokio::time::sleep(delay);
-                cancellation.run_until_cancelled(wait).await.ok_or_else(cancelled)?;
-            }
-        }
-        let submitted_bytes = payload.len() as u64;
-        let append_time = submitted_at.unwrap_or_else(|| self.now());
-        let position = {
-            let _append = rtdb_plan::ExecutionSample::new(self.execution_observer(), rtdb_observe::ExecutionTimer::SourceAppend);
-            cancellation.run_until_cancelled(database.replication.submit_source_encoded(payload, append_time)).await.ok_or_else(cancelled)??
-        };
-        #[cfg(feature = "checkpoint-bench")]
-        write_path_trace::record(database.name(), position.0, "node_admission", admitted_at);
-        if let Some(admission) = &admission {
-            database.record_submission(submitted_bytes);
-            let mut latest = admission.lock();
-            *latest = (*latest).max(Some(position));
-        }
-        let placed_receipt = match authority.zip(seed) {
-            Some((authority, seed)) => {
-                let attempt = seed.identify(position, identity.user())?;
-                if !direct_placed_commit
-                    && !database.progress().await_placed_admission(attempt, append_time, cancellation).await?
-                    && self.placed_outcome(database.name(), attempt, identity, placement, cancellation).await?.is_none()
-                {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/attempt-unresolved",
-                        "The receiver could not confirm admission of the original transaction"));
-                }
-                Some(PlacedToken::Pending { attempt, submitted_at: append_time }.seal(authority)?)
-            }
-            None => None,
-        };
-        Ok(SubmittedTx { tx_id: TxId(position.0), placed_receipt })
+        let result = crate::sql_write::submit(&database, operations, options, || self.now(), cancellation).await?;
+        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
     }
 
     fn outcome_query(&self, query: OutcomeQuery, context: &Arc<QueryContext>, arguments: &[Value]) -> Result<PreparedQuery> {
@@ -2803,7 +2716,6 @@ pub struct NativeSession {
     pub(crate) service: Arc<NativeSessionService>,
 }
 impl NativeSession {
-    pub fn is_interactive_write(&self) -> bool { self.state.is_interactive_write() }
 
     /// Waits up to [`REOPEN_WAIT`] for a reopen of the session's database ([`Node::reopen`]) to attach the replacement, so
     /// that a command arriving while the reopen has no attachment runs on the replacement.
@@ -2811,30 +2723,6 @@ impl NativeSession {
         self.service.node.reopen_settled(self.state.database()).await;
     }
 
-    pub(crate) async fn interactive_query_context(
-        &self, database: &str, timezone: Option<&str>, cancellation: &CancellationToken,
-    ) -> Result<Option<Arc<QueryContext>>> {
-        let Some(transaction) = self.state.interactive()? else { return Ok(None); };
-        if database != self.state.database() { return Err(crate::session::interactive_unavailable()); }
-        self.state.revalidate().await?;
-        let timezone = rtdb_expr::normalize_timezone(timezone.unwrap_or_else(|| self.state.effective_timezone()))?;
-        let attachment = self.service.interactive_database(database)?;
-        if !transaction.belongs_to(&attachment.resolve) { return Err(lost_placement(database)); }
-        let placement = Arc::downgrade(&attachment);
-        let current_time = transaction.system_time()?.into();
-        let basis = QueryBasis {
-            snapshot: TimeBasis { databases: BTreeMap::from([(database.to_owned(), vec![Some(current_time)])]) },
-            capture: Some(crate::QueryCapture::Replica(crate::ReplicaQueryCapture {
-                attachment: placement.clone(), snapshot: Arc::new(transaction.snapshot()?),
-            })),
-            resume_token: None, has_await_floor: false, snapshot_time: None,
-            current_time, timezone,
-        };
-        let context = self.service.node.query_context_in_placement(
-            database, &basis, self.service.identity.as_ref(), Some(&placement), CatalogReadCut::Single, cancellation,
-        ).await?;
-        Ok(Some(self.instrument_query_context(context)))
-    }
     pub fn state(&self) -> &Session { &self.state }
     pub fn state_mut(&mut self) -> &mut Session { &mut self.state }
     /// Identifies the placed replica history of this authenticated attachment.
@@ -3469,7 +3357,6 @@ impl NativeSession {
     }
 
     pub async fn query_context(&mut self) -> Result<Arc<QueryContext>> {
-        if let Some(context) = self.interactive_query_context(self.state.database(), None, self.state.cancellation()).await? { return Ok(context); }
         let basis = self.state.read_basis().await?;
         Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, self.state.cancellation()).await?))
     }
@@ -3617,19 +3504,6 @@ impl NativeSessionService {
 
     fn database(&self) -> Result<Arc<Database>> {
         self.node.attached_database(&self.database, self.placement().as_ref())
-    }
-
-    fn interactive_database(&self, name: &str) -> Result<Arc<Database>> {
-        let database = self.node.attached_database(name, self.placement().as_ref())?;
-        if self.node.catalog.is_placed() || self.node.factory.resources.log_native_sql()
-            || !database.logs.uses_volatile_intake()
-            || !database.prepares_local_interactive
-            || !matches!(database.await_authority, AwaitAuthority::SourcePosition)
-            || database.external_source()
-        {
-            return Err(crate::session::interactive_unavailable());
-        }
-        Ok(database)
     }
 
     async fn confirm_placed_token(&self, db: &Database, token: PlacedToken, timeout: Duration, cancellation: &CancellationToken) -> Result<Option<(TransactionResult, String)>> {
@@ -3870,6 +3744,8 @@ impl SessionService for NativeSessionService {
         if !self.node.catalog.is_placed() { return self.node.await_basis(basis, timeout, cancellation).await; }
         let Some(basis) = basis else { return Ok(()); };
         let db = self.database()?;
+        // A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
+        if db.log_native_sql { return Ok(()); }
         if !matches!(db.await_authority, AwaitAuthority::SourcePosition) { return Err(invalid_token()); }
         let Some(position) = basis.databases.get(&self.database).and_then(|positions| positions.first()) else { return Ok(()); };
         self.node.ensure_indexing()?;
@@ -3907,67 +3783,19 @@ impl SessionService for NativeSessionService {
     async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.submit_scheduled_async(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, cancellation).await
     }
-    async fn submit_replay(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, permit: crate::ReplaySubmissionPermit, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.submit_scheduled(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, Some(permit), cancellation).await
-    }
-
-    fn supports_interactive(&self, database: &str) -> bool {
-        self.interactive_database(database).is_ok()
-    }
-    async fn open_interactive(
-        &self, database: &str, options: SubmitOptions, cancellation: &CancellationToken,
-    ) -> Result<rtdb_tx::InteractiveTransaction> {
-        self.node.admit(database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
-        self.node.admit(database, DatabaseAccess::Write, self.identity.as_ref(), cancellation).await?;
-        let attachment = self.interactive_database(database)?;
-        attachment.require_writable()?;
-        self.node.ensure_indexing()?;
-        rtdb_tx::InteractiveTransaction::open(
-            attachment.snapshot(), self.node.now(), options, Arc::clone(&attachment.resolve),
-        )
-    }
-    async fn commit_interactive(
-        &self, database: &str, transaction: rtdb_tx::InteractiveTransaction, cancellation: &CancellationToken,
-    ) -> Result<(SubmittedTx, TransactionResult)> {
-        self.node.admit(database, DatabaseAccess::Write, self.identity.as_ref(), cancellation).await?;
-        let attachment = self.interactive_database(database)?;
-        if !transaction.belongs_to(&attachment.resolve) { return Err(lost_placement(database)); }
-        attachment.require_writable()?;
-        let request = transaction.into_source()?;
-        let observer = self.node.execution_observer();
-        let position = {
-            let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::SourceAppend);
-            cancellation.run_until_cancelled(attachment.replication.submit_source_interactive(request, self.node.now()))
-                .await.ok_or_else(cancelled)??
-        };
-        let submitted = SubmittedTx { tx_id: TxId(position.0), placed_receipt: None };
-        let placement = Arc::downgrade(&attachment);
-        let _await = rtdb_plan::ExecutionSample::new(observer, rtdb_observe::ExecutionTimer::TxAwait);
-        let result = self.node.await_source_submission(
-            database, position, self.identity.as_ref(), Some(&placement), cancellation,
-        ).await?;
-        Ok((submitted, result))
-    }
 
     async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, permit: Option<crate::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, permit, CommitMode::Sync, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        if permit.is_some() { return Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay")); }
+        self.node.submit(database, operations, options, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
     }
     async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, CommitMode::Async, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        self.node.submit(database, operations, options, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
     }
     async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult> { self.node.await_transaction_result(database, tx_id, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await }
-    async fn await_submission(&self, database: &str, submitted: &SubmittedTx, cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
-        let Some(receipt) = &submitted.placed_receipt else {
-            let result = self.node.await_source_submission(
-                database, SourcePosition(submitted.tx_id.0), self.identity.as_ref(), self.placement().as_ref(), cancellation,
-            ).await?;
-            return Ok((result, None));
-        };
-        let db = self.node.attached_database(database, self.placement().as_ref())?;
-        let authority = db.await_authority.codec().ok_or_else(invalid_token)?;
-        let token = PlacedToken::open(receipt, authority, self.identity.user())?;
-        self.confirm_placed_token(&db, token, Duration::from_secs(60), cancellation).await?
-            .map(|(result, applied)| (result, Some(applied))).ok_or_else(invalid_token)
+    async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
+        let result = submitted.settled.clone()
+            .ok_or_else(|| Anomaly::fault("rtdb.node/submission", "A database's writer returned no outcome"))?;
+        Ok((result, None))
     }
 }
 

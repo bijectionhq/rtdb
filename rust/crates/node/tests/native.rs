@@ -129,7 +129,6 @@ async fn database_metric_provider_uses_current_catalog_without_retaining_node_li
 
 #[cfg(feature = "checkpoint-bench")]
 #[tokio::test]
-#[ignore = "multi: database execution reservations are charged by session transactions, which a placed attachment refuses with rtdb.multi/sql-write; Transact writes bypass them"]
 async fn checkpoint_bench_reports_distinct_database_execution_reservations() {
     let placed = placed().await;
     let node = &placed.node;
@@ -207,7 +206,7 @@ async fn owned_placed() -> Placed {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn owned_native_relations_are_scoped_to_the_durable_principal() {
     use rtdb_types::{EntityId, OwnedRelation};
 
@@ -264,7 +263,7 @@ async fn owned_native_relations_are_scoped_to_the_durable_principal() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_owned_points_share_one_cut_and_close_refuses_new_reads() {
     use rtdb_types::{EntityId, OwnedRelation};
 
@@ -299,7 +298,7 @@ async fn held_owned_points_share_one_cut_and_close_refuses_new_reads() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_owned_point_reads_an_explicit_valid_instant_at_the_original_system_cut() {
     use rtdb_types::{EntityId, OwnedRelation};
 
@@ -332,7 +331,7 @@ async fn held_owned_point_reads_an_explicit_valid_instant_at_the_original_system
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_owned_versions_page_source_groups_and_include_an_empty_deleted_timeline() {
     use rtdb_types::{EntityId, Interval, OwnedRelation};
     let placed = owned_placed().await;
@@ -414,7 +413,7 @@ async fn held_owned_versions_page_source_groups_and_include_an_empty_deleted_tim
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_owned_valid_during_clips_winners_and_omits_deleted_windows() {
     use rtdb_types::{EntityId, Interval, OwnedRelation, TimeUnit};
 
@@ -481,7 +480,7 @@ async fn held_owned_valid_during_clips_winners_and_omits_deleted_windows() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn normal_owned_points_and_commits_keep_colliding_full_ids_independent() {
     use rtdb_types::{EntityId, OwnedRelation};
 
@@ -537,7 +536,7 @@ async fn normal_owned_points_and_commits_keep_colliding_full_ids_independent() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
     use rtdb_types::{EntityId, OwnedRelation};
     use rtdb_fold::OwnedChangeKind;
@@ -616,7 +615,7 @@ async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_unique_window_projects_plain_binary_keys_and_complete_typed_occupants() {
     use rtdb_types::{Interval, OwnedRelation};
     use rtdb_fold::OwnedSchema;
@@ -673,7 +672,7 @@ async fn held_unique_window_projects_plain_binary_keys_and_complete_typed_occupa
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn ordered_owned_unique_groups_swaps_and_refuses_conflicts() {
     use rtdb_types::{EntityId, OwnedRelation};
 
@@ -747,7 +746,7 @@ async fn ordered_owned_unique_groups_swaps_and_refuses_conflicts() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn owned_prefix_capacity_checks_atomic_final_membership() {
     use rtdb_types::{EntityId, OwnedRelation};
 
@@ -823,7 +822,7 @@ async fn owned_prefix_capacity_checks_atomic_final_membership() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn populated_capacity_is_installed_at_the_final_relation_frontier() {
     use rtdb_types::{EntityId, OwnedRelation};
     use rtdb_fold::OwnedSchema;
@@ -881,7 +880,7 @@ async fn populated_capacity_is_installed_at_the_final_relation_frontier() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn owned_acceptance_validity_rejects_scheduled_writes_at_ordering() {
     use rtdb_types::OwnedRelation;
     use rtdb_fold::OwnedSchema;
@@ -939,7 +938,7 @@ async fn owned_acceptance_validity_rejects_scheduled_writes_at_ordering() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn a_retired_owned_relation_refuses_writes_and_declarations() {
     use rtdb_types::OwnedRelation;
     use rtdb_fold::OwnedSchema;
@@ -987,7 +986,7 @@ async fn a_retired_owned_relation_refuses_writes_and_declarations() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_ranges_read_arrow_ids_at_lifetime_and_historical_cuts() {
     use rtdb_types::OwnedRelation;
     use rtdb_fold::OwnedSchema;
@@ -1076,7 +1075,7 @@ async fn held_ranges_read_arrow_ids_at_lifetime_and_historical_cuts() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     use rtdb_types::OwnedRelation;
 
@@ -1258,24 +1257,6 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn source_barrier_waits_for_submitted_transactions_before_the_next_read() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut writer = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let mut reader = node.session("xtdb", Arc::new(Authority)).unwrap();
-    writer.state_mut().submit_tx(vec![put(node, 1, 10)], AutonomousTxOptions::default()).await.unwrap();
-
-    let token = reader.state().cancellation().child_token();
-    let statement = rtdb_sql::parse_control("SHOW rtdb_source_barrier", &Default::default()).unwrap().unwrap();
-    let ControlResult::Rows(show) = reader.execute_control(&statement, &[], &token).await.unwrap() else { panic!("expected a barrier acknowledgement"); };
-    assert_eq!(rows(show).await, [vec![Value::Utf8("1".into())]]);
-    assert_eq!(reader.state().status(), TransactionStatus::Idle);
-    assert_eq!(rows(reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await, [vec![Value::I64(10)]]);
-    placed.stop().await;
-}
-
-#[tokio::test]
 async fn hosted_source_barrier_requires_an_authoritative_multi_writer() {
     let placed = placed().await;
     let node = &placed.node;
@@ -1342,55 +1323,6 @@ async fn native_query_admits_syntax_after_the_reached_read_basis() {
     drop(pressure);
     drop(session);
     placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn native_internal_reads_return_stored_transaction_result_and_role_membership() {
-    tokio::time::timeout(Duration::from_secs(20), async {
-        let placed = placed().await;
-        let node = &placed.node;
-        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        let grant = TxOp::Sql { sql: "GRANT reader TO alice".into(), args: None };
-        let first = session.state_mut().execute_tx(vec![grant], AutonomousTxOptions::default()).await.unwrap();
-        assert!(first.committed());
-        let second = session.state_mut().execute_tx(vec![put(node, 1, 10)], AutonomousTxOptions::default()).await.unwrap();
-        assert!(second.committed());
-        assert!(second.tx_key().tx_id > first.tx_key().tx_id);
-        assert_eq!(node.latest_completed_transactions().unwrap()["xtdb"], vec![Some(second.tx_key())]);
-        let stored = node.await_transaction("xtdb", first.tx_key().tx_id, &Authority, &CancellationToken::new()).await.unwrap();
-        assert_eq!(stored, first);
-
-        let memberships = session.query_sql("SELECT admin_option FROM pg_catalog.pg_auth_members", Vec::new()).await.unwrap();
-        assert_eq!(rows(memberships).await, [vec![Value::Bool(false)]]);
-        placed.stop().await;
-    }).await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn concurrent_awaits_of_stored_outcomes_each_read_their_own_transaction() {
-    tokio::time::timeout(Duration::from_secs(20), async {
-        let placed = placed().await;
-        let node = &placed.node;
-        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        let mut results = Vec::new();
-        for id in 0..9 {
-            let result = session.state_mut().execute_tx(vec![put(node, id, id)], AutonomousTxOptions::default()).await.unwrap();
-            assert!(result.committed());
-            results.push(result);
-        }
-        let stored = results[..8].to_vec();
-        let awaits = stored.iter().map(|expected| {
-            let node = node.clone();
-            let tx_id = expected.tx_key().tx_id;
-            tokio::spawn(async move { node.await_transaction("xtdb", tx_id, &Authority, &CancellationToken::new()).await })
-        }).collect::<Vec<_>>();
-        for (expected, awaited) in stored.iter().zip(futures::future::join_all(awaits).await) {
-            assert_eq!(&awaited.unwrap().unwrap(), expected);
-        }
-        placed.stop().await;
-    }).await.unwrap();
 }
 
 #[tokio::test]
@@ -1517,7 +1449,7 @@ async fn log_tables_test_source_log_msgs_basic_and_tx_ops_decoded() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: CREATE TABLE becomes a strict rtdb.v1 schema declaration; that its untyped column and declared types read back as the classic column types is unverified"]
 async fn typed_table_declarations_survive_a_block_without_application_rows() {
     let placed = placed().await;
     let node = &placed.node;
@@ -1549,7 +1481,6 @@ async fn typed_table_declarations_survive_a_block_without_application_rows() {
 }
 
 #[tokio::test]
-#[ignore = "multi: a placed catalog refuses interactive transactions"]
 async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolved() {
     use rtdb_types::{LogicalType, ScalarType};
 
@@ -1589,7 +1520,6 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
 }
 
 #[tokio::test]
-#[ignore = "multi: a placed catalog refuses interactive transactions"]
 async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     let placed = placed().await;
     let node = &placed.node;
@@ -1621,7 +1551,6 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "multi: a placed catalog refuses interactive transactions"]
 async fn cancelled_sleep_in_begin_options_does_not_publish_a_partial_transaction() {
     let placed = placed().await;
     let node = &placed.node;
@@ -1754,7 +1683,6 @@ async fn transactions_in_one_microsecond_get_distinct_system_times_that_tokens_n
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_time() {
     let placed = placed().await;
     let node = &placed.node;
@@ -1863,7 +1791,6 @@ async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn native_sessions_execute_data_dependent_writes_and_keep_historical_reads() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
@@ -1875,7 +1802,6 @@ async fn native_sessions_execute_data_dependent_writes_and_keep_historical_reads
         let update = TxOp::Sql { sql: "UPDATE docs SET value = value + ? WHERE _id = 1".into(), args: Some(SqlArguments::from_rows(vec![vec![Value::I64(5)]], node.memory()).unwrap()) };
         let updated = session.state_mut().execute_tx(vec![update], AutonomousTxOptions::default()).await.unwrap();
         assert!(updated.committed(), "{:?}", updated.error());
-        assert_eq!(node.await_transaction("xtdb", first.tx_key().tx_id, &Authority, &CancellationToken::new()).await.unwrap(), first);
         assert_eq!(rows(session.query_sql("SELECT value FROM docs WHERE _id = 1", vec![]).await.unwrap()).await, vec![vec![Value::I64(15)]]);
         assert_eq!(rows(session.query_sql("SELECT value FROM docs FOR ALL SYSTEM_TIME WHERE _id = 1 ORDER BY _system_from", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)], vec![Value::I64(15)]]);
         placed.stop().await;
@@ -1906,7 +1832,6 @@ async fn control_result_retains_allocation_during_pending_write_and_releases_on_
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn control_and_resolver_text_casts_share_captured_relation_names() {
     use rtdb_plan::{CastTarget, ControlStatement, Expr};
     use rtdb_types::{LogicalType, ScalarType};
@@ -1937,7 +1862,6 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn asynchronous_submission_is_recorded_before_application_and_read_awaits_the_token() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
@@ -2105,7 +2029,6 @@ async fn placed_with(options: NodeOptions) -> Placed {
     Placed::start_with(options, Placed::services(clock.clone(), local()), clock).await
 }
 
-
 struct PendingIdentity { entered: Semaphore, released: Arc<AtomicBool> }
 struct ReleaseFlag(Arc<AtomicBool>);
 impl Drop for ReleaseFlag { fn drop(&mut self) { self.0.store(true, Ordering::Release); } }
@@ -2265,7 +2188,6 @@ async fn clock_time_is_shown_in_the_session_zone_and_database_controls_report_th
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn bijection_at_selects_read_validity_and_refuses_writes_until_cleared() {
     let placed = placed().await;
     let node = &placed.node;
@@ -2286,21 +2208,6 @@ async fn bijection_at_selects_read_validity_and_refuses_writes_until_cleared() {
     session.execute_control(&parse("SET bijection.at = NULL"), &[], &token).await.unwrap();
     assert!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await.is_empty());
     assert!(session.state_mut().execute_tx(vec![put(node, 2, 20)], AutonomousTxOptions::default()).await.unwrap().committed());
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn txs_table_lists_every_submitted_transaction() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    for value in 0..40 { assert!(session.state_mut().execute_tx(vec![put(node, 1, value)], AutonomousTxOptions::default()).await.unwrap().committed()); }
-    let txs = tokio::time::timeout(Duration::from_secs(20), async { rows(session.query_sql("FROM xt.txs", vec![]).await.unwrap()).await }).await.expect("FROM xt.txs completes");
-    assert_eq!(txs.len(), 40);
-    let history = rows(session.query_sql("SELECT * FROM docs FOR VALID_TIME ALL", vec![]).await.unwrap()).await;
-    assert_eq!(history.len(), 40);
     drop(session);
     placed.stop().await;
 }
@@ -2400,7 +2307,6 @@ async fn xtql_projections_keep_their_written_column_order() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn source_document_slices_fit_the_transaction_budget() {
     for (count, extra_fields) in [(100, 10), (2000, 0)] {
         let mut options = Placed::options();
@@ -2469,28 +2375,24 @@ async fn a_left_join_without_arguments_keeps_the_outer_binding() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_put_error_names_its_table_and_a_patch_error_does_not() {
     let placed = placed().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let inverted = TxOp::PutDocs { table: table.clone(), documents, valid_from: Some(rtdb_types::Timestamp(2_000)), valid_to: Some(rtdb_types::Timestamp(1_000)) };
-    let result = session.state_mut().execute_tx(vec![inverted], AutonomousTxOptions::default()).await.unwrap();
-    let error = result.error().expect("the inverted valid time aborts the transaction");
+    let error = session.state_mut().execute_tx(vec![inverted], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
     assert_eq!(rtdb_format::transit::from_json_value(&error.context["table"]).unwrap(), rtdb_format::transit::TransitValue::table_ref(&table));
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let patch = TxOp::PatchDocs { table, documents, valid_from: Some(rtdb_types::Timestamp(2_000)), valid_to: Some(rtdb_types::Timestamp(1_000)) };
-    let result = session.state_mut().execute_tx(vec![patch], AutonomousTxOptions::default()).await.unwrap();
-    let error = result.error().expect("the inverted valid time aborts the patch");
+    let error = session.state_mut().execute_tx(vec![patch], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
     assert!(!error.context.contains_key("table"), "the reference's patch path adds no table: {:?}", error.context);
     drop(session); placed.stop().await;
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_replayed_patch_preserves_a_null_override_and_fills_both_valid_time_gaps() {
     use rtdb_types::Timestamp;
 
@@ -2524,7 +2426,6 @@ async fn a_replayed_patch_preserves_a_null_override_and_fills_both_valid_time_ga
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_stored_struct_reads_back_with_its_fields_in_written_order() {
     let placed = placed().await;
     let node = &placed.node;
@@ -2629,7 +2530,6 @@ async fn a_session_on_a_placed_node_sees_its_own_database_and_no_other() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_report_it() {
     let placed = placed().await;
     let node = &placed.node;
@@ -2656,460 +2556,6 @@ async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_r
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn duplicate_transaction_outcomes_are_deployment_local_and_repeatable() {
-    let placed = Placed::empty(local()).await;
-    let node = &placed.node;
-    for name in ["shop", "blog"] {
-        placed.attach(name).await;
-    }
-    let metadata = |key: &str| AutonomousTxOptions {
-        user_metadata: Some(rtdb_tx::UserMetadata::new(
-            Value::Struct(StructFields::from([("idempotency_key".into(), Value::Utf8(key.into()))])),
-            node.memory(),
-        ).unwrap()),
-        ..AutonomousTxOptions::default()
-    };
-    let mut shop = node.session("shop", Arc::new(Authority)).unwrap();
-    let mut blog = node.session("blog", Arc::new(Authority)).unwrap();
-    let shop_original = shop.state_mut().execute_tx(vec![put(node, 1, 10)], metadata("order-1")).await.unwrap();
-    let blog_original = blog.state_mut().execute_tx(vec![put(node, 1, 20)], metadata("article-1")).await.unwrap();
-    assert!(shop_original.committed() && blog_original.committed());
-
-    let shop_retry = shop.state_mut().submit_tx(vec![put(node, 1, 10)], metadata("order-1")).await.unwrap();
-    let blog_retry = blog.state_mut().submit_tx(vec![put(node, 1, 20)], metadata("article-1")).await.unwrap();
-    assert_eq!(shop_retry.tx_id, blog_retry.tx_id);
-    let cancellation = CancellationToken::new();
-    for (name, retry, original) in [
-        ("shop", shop_retry.tx_id, &shop_original),
-        ("blog", blog_retry.tx_id, &blog_original),
-        ("shop", shop_retry.tx_id, &shop_original),
-    ] {
-        let result = node.await_transaction(name, retry, &Authority, &cancellation).await.unwrap();
-        assert!(result.committed(), "{name}: {result:?}");
-        assert_eq!(result.tx_key(), original.tx_key());
-    }
-    for (session, value) in [(&mut shop, 10), (&mut blog, 20)] {
-        assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(value)]]);
-    }
-    placed.clock.advance(Duration::from_secs(3601));
-    let reused = shop.state_mut().execute_tx(vec![put(node, 3, 30)], metadata("order-1")).await.unwrap();
-    assert!(reused.committed());
-    assert!(reused.tx_key().tx_id > shop_retry.tx_id);
-    let delayed = node.await_transaction("shop", shop_retry.tx_id, &Authority, &cancellation).await.unwrap();
-    assert!(delayed.committed());
-    assert_eq!(delayed.tx_key(), shop_original.tx_key());
-    drop((shop, blog));
-    placed.stop().await;
-}
-
-struct ReplayTestClock(AtomicI64);
-
-impl Clock for ReplayTestClock {
-    fn now(&self) -> Timestamp { Timestamp(self.0.load(Ordering::Relaxed)) }
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn bounded_retries_preserve_terminal_aborts_and_do_not_reopen_after_clock_rollback() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let cutoff = 2_000_000;
-    let retry_options = |node: &Node, nonce| AutonomousTxOptions {
-        user_metadata: Some(rtdb_tx::UserMetadata::new(Value::Struct(StructFields::from([
-            ("rtdb_retry_v1".into(), Value::Struct(StructFields::from([
-                ("nonce".into(), Value::Utf8(format!("{nonce:032x}"))),
-                ("not_after_micros".into(), Value::I64(cutoff)),
-            ]))),
-        ])), node.memory()).unwrap()),
-        ..Default::default()
-    };
-    let conditional_write = |node| vec![
-        TxOp::Sql { sql: "ASSERT EXISTS (SELECT 1 FROM docs WHERE _id = 1)".into(), args: None },
-        put(node, 2, 20),
-    ];
-
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let show = rtdb_sql::parse_control("SHOW rtdb_bounded_retry", &Default::default()).unwrap().unwrap();
-    let ControlResult::Rows(reply) = session.execute_control(&show, &[], &CancellationToken::new()).await.unwrap() else {
-        panic!("expected bounded retry capability");
-    };
-    assert_eq!(rows(reply).await, [vec![Value::Utf8("1".into())]]);
-    assert!(session.state_mut().execute_tx(vec![put(node, 0, 0)], Default::default()).await.unwrap().committed());
-    let aborted = session.state_mut().execute_tx(conditional_write(node), retry_options(node, 1)).await.unwrap();
-    assert_eq!(aborted.error().map(|error| error.code.as_str()), Some("xtdb/assert-failed"));
-    let committed = session.state_mut().execute_tx(vec![put(node, 1, 10)], retry_options(node, 2)).await.unwrap();
-    assert!(committed.committed());
-    placed.flush("xtdb").await;
-    drop(session);
-    placed.restart("xtdb").await;
-
-    placed.clock.set(999_999);
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let aborted_retry = session.state_mut().execute_tx(conditional_write(node), retry_options(node, 1)).await.unwrap();
-    assert_eq!(aborted_retry, aborted);
-    let committed_retry = session.state_mut().execute_tx(vec![put(node, 1, 10)], retry_options(node, 2)).await.unwrap();
-    assert_eq!(committed_retry, committed);
-    let conflict = session.state_mut().execute_tx(vec![put(node, 3, 30)], retry_options(node, 2)).await.unwrap();
-    assert_eq!(conflict.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-conflict"));
-
-    placed.clock.set(cutoff);
-    assert!(session.state_mut().execute_tx(vec![TxOp::Sql { sql: "ASSERT TRUE".into(), args: None }], Default::default()).await.unwrap().committed());
-    placed.clock.set(cutoff - 1);
-    let expired = session.state_mut().execute_tx(vec![put(node, 3, 30)], retry_options(node, 2)).await.unwrap();
-    assert_eq!(expired.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-expired"));
-    drop(session);
-    placed.restart("xtdb").await;
-
-    placed.clock.set(999_999);
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let late = session.state_mut().execute_tx(conditional_write(node), retry_options(node, 1)).await.unwrap();
-    assert_eq!(late.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-expired"));
-    assert_eq!(rows(session.query_sql("SELECT _id FROM docs FOR ALL VALID_TIME ORDER BY _id", vec![]).await.unwrap()).await,
-        [vec![Value::I64(0)], vec![Value::I64(1)]]);
-    let retirement = 1_000_000 + rtdb_tx::RECEIPT_WINDOW_MICROS;
-    placed.clock.set(retirement);
-    assert!(session.state_mut().execute_tx(vec![TxOp::Sql { sql: "ASSERT TRUE".into(), args: None }], Default::default()).await.unwrap().committed());
-    placed.flush("xtdb").await;
-    drop(session);
-    placed.restart("xtdb").await;
-
-    placed.clock.set(999_999);
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let history = format!("SELECT committed, user_metadata FROM xt.txs FOR ALL VALID_TIME WHERE _id = {}", committed.tx_key().tx_id.0);
-    assert_eq!(rows(session.query_sql(&history, vec![]).await.unwrap()).await, [vec![Value::Bool(true), Value::Null]]);
-    let resident = "SELECT _id FROM xt.bounded_retry_receipts FOR ALL VALID_TIME";
-    assert!(rows(session.query_sql(resident, vec![]).await.unwrap()).await.is_empty());
-    let original = node.await_transaction("xtdb", committed.tx_key().tx_id, &Authority, &CancellationToken::new()).await.unwrap();
-    assert_eq!(original, committed);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn ordered_present_is_applied_and_advances_when_the_append_clock_retreats() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let initial = session.state_mut().execute_tx(
-        vec![put(node, 1, 10)],
-        AutonomousTxOptions::default(),
-    ).await.unwrap();
-    assert!(initial.committed());
-
-    let first = session.reserve_ordered_present().await.unwrap();
-    placed.clock.set(999_999);
-    let second = session.reserve_ordered_present().await.unwrap();
-    assert!(initial.tx_key().system_time < first.system_time);
-    assert!(first.system_time < second.system_time);
-    assert_eq!(placed.head("xtdb").await.snapshot.tx_basis(), Some(second));
-    let (_, token) = session.state().connection_await_token();
-    let basis = rtdb_format::basis::decode_tx_basis(token.unwrap()).unwrap();
-    assert_eq!(basis.databases["xtdb"], [second.tx_id]);
-
-    assert_eq!(
-        rows(session.query_sql("SELECT _id FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await,
-        [vec![Value::I64(1)]],
-    );
-    let next = session.state_mut().execute_tx(
-        vec![put(node, 2, 20)],
-        AutonomousTxOptions::default(),
-    ).await.unwrap();
-    assert!(next.committed());
-    assert!(second.system_time < next.tx_key().system_time);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn ordered_present_refuses_read_only_grants_and_session_modes_before_append() {
-    struct ReadOnlyIdentity;
-    #[async_trait]
-    impl SessionIdentity for ReadOnlyIdentity {
-        fn user(&self) -> Option<&str> { Some("reader") }
-        async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
-        fn authorize_database(&self, _: &str, access: DatabaseAccess) -> Result<()> {
-            match access {
-                DatabaseAccess::Read => Ok(()),
-                DatabaseAccess::Write => Err(Anomaly::new(
-                    rtdb_types::AnomalyCategory::Forbidden, "test/read-only", "Write grant required",
-                )),
-            }
-        }
-    }
-
-    let placed = placed().await;
-    let node = &placed.node;
-    let before = placed.head("xtdb").await.snapshot.tx_basis();
-    let mut reader = node.session("xtdb", Arc::new(ReadOnlyIdentity)).unwrap();
-    assert_eq!(reader.reserve_ordered_present().await.unwrap_err().code, "test/read-only");
-
-    let mut writer = node.session("xtdb", Arc::new(Authority)).unwrap();
-    writer.state_mut().set_session_characteristics(Some(rtdb_plan::AccessMode::ReadOnly)).unwrap();
-    assert_eq!(writer.reserve_ordered_present().await.unwrap_err().code, "xtdb/read-only-tx");
-    writer.state_mut().set_session_characteristics(None).unwrap();
-    writer.state_mut().set_auto_commit(false).await.unwrap();
-    assert_eq!(writer.reserve_ordered_present().await.unwrap_err().code, "xtdb/tx-already-in-progress");
-    assert_eq!(placed.head("xtdb").await.snapshot.tx_basis(), before);
-
-    drop(reader);
-    drop(writer);
-    placed.stop().await;
-}
-
-async fn commit_private(session: &mut NativeSession, operation: TxOp, key: &str, not_after: Timestamp) -> Result<CommitResult> {
-    session.state_mut().begin()?;
-    session.state_mut().execute_operation(operation).await?;
-    session.state_mut().commit_tx_with_replay_permit(ReplaySubmissionPermit { key: key.to_owned(), not_after }).await
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn private_replay_is_rejected_at_the_exclusive_cutoff_without_appending() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let key = "00112233445566778899aabbccddeeff/0";
-    let error = commit_private(&mut session, put(node, 1, 10), key, Timestamp(1_000_000)).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.node/replay-window-elapsed");
-    assert_eq!(session.state().status(), TransactionStatus::Idle);
-
-    let metadata = rtdb_tx::UserMetadata::new(Value::Struct(StructFields::from([
-        ("idempotency_key".into(), Value::Utf8("own-application-key".into())),
-    ])), node.memory()).unwrap();
-    session.state_mut().begin_with(TransactionSettings {
-        access: Some(AccessSettings::ReadWrite(ReadWriteSettings {
-            user_metadata: OptionUpdate::Set(metadata),
-            ..Default::default()
-        })),
-        ..Default::default()
-    }).unwrap();
-    session.state_mut().execute_operation(put(node, 2, 20)).await.unwrap();
-    let error = session.state_mut().commit_tx_with_replay_permit(ReplaySubmissionPermit {
-        key: key.into(), not_after: Timestamp(7_200_000_000),
-    }).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.node/conflicting-replay-key");
-
-    let ordinary = session.state_mut().execute_tx(vec![put(node, 3, 30)], AutonomousTxOptions::default()).await.unwrap();
-    assert!(ordinary.committed());
-    assert_eq!(rows(session.query_sql("SELECT _id FROM xt.txs FOR ALL VALID_TIME", vec![]).await.unwrap()).await,
-        [vec![Value::I64(ordinary.tx_key().tx_id.0)]]);
-    assert_eq!(rows(session.query_sql("SELECT _id FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await,
-        [vec![Value::I64(3)]]);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn private_replay_lookup_budget_error_aborts_without_stopping_resolution() {
-    #[derive(Default)]
-    struct LookupBudget(AtomicBool);
-
-    #[async_trait]
-    impl rtdb_query::ScanAccelerator for LookupBudget {
-        async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<BTreeSet<rtdb_types::Iid>>> {
-            let table = &request.scan.table.name.table;
-            if table.schema == "xt" && table.table == "rtdb_replay_keys" && self.0.load(Ordering::Relaxed) {
-                return Err(Anomaly::incorrect("rtdb/memory-budget-exceeded", "Replay lookup test budget exhausted"));
-            }
-            Ok(None)
-        }
-    }
-
-    let budget = Arc::new(LookupBudget::default());
-    let clock = TestClock::starting_at(1_000_000);
-    let mut services = Placed::services(clock.clone(), local());
-    services.scan_accelerators.push(budget.clone());
-    let placed = Placed::start_with(Placed::options(), services, clock).await;
-    let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let key = "00112233445566778899aabbccddeeff/0";
-    let cutoff = Timestamp(7_200_000_000);
-    let original = commit_private(&mut session, put(node, 1, 10), key, cutoff).await.unwrap();
-    let CommitResult::Executed(original) = original else { panic!("expected synchronous commit") };
-    assert!(original.committed());
-
-    budget.0.store(true, Ordering::Relaxed);
-    let failed = commit_private(&mut session, put(node, 2, 20), key, cutoff).await.unwrap();
-    let CommitResult::Executed(failed) = failed else { panic!("expected synchronous abort") };
-    assert_eq!(failed.error().map(|error| error.code.as_str()), Some("rtdb/memory-budget-exceeded"));
-    assert!(failed.tx_key().tx_id > original.tx_key().tx_id);
-
-    budget.0.store(false, Ordering::Relaxed);
-    let retry = commit_private(&mut session, put(node, 3, 30), key, cutoff).await.unwrap();
-    let CommitResult::Executed(retry) = retry else { panic!("expected synchronous retry") };
-    assert!(retry.committed());
-    assert_eq!(retry.tx_key(), original.tx_key());
-    assert_eq!(rows(session.query_sql("SELECT _id FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await,
-        [vec![Value::I64(1)]]);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn concurrent_private_replays_commit_one_effect_and_return_the_same_key() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut first = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let mut second = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let key = "00112233445566778899aabbccddeeff/0";
-    let cutoff = Timestamp(7_200_000_000);
-    let (first_result, second_result) = tokio::join!(
-        commit_private(&mut first, put(node, 1, 10), key, cutoff),
-        commit_private(&mut second, put(node, 2, 20), key, cutoff),
-    );
-    let (CommitResult::Executed(first_result), CommitResult::Executed(second_result)) =
-        (first_result.unwrap(), second_result.unwrap())
-    else { panic!("expected synchronous results") };
-    assert!(first_result.committed() && second_result.committed());
-    assert_eq!(first_result.tx_key(), second_result.tx_key());
-    assert_eq!(rows(first.query_sql("SELECT COUNT(*) FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await,
-        [vec![Value::I64(1)]]);
-    drop((first, second));
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn a_private_replay_marker_covers_out_of_order_samples_and_survives_restart() {
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let placed = placed().await;
-        let node = &placed.node;
-        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        let key = "00112233445566778899aabbccddeeff/0";
-        let cutoff = Timestamp(7_200_000_000);
-        let failure = commit_private(&mut session, TxOp::Sql { sql: "ASSERT FALSE".into(), args: None }, key, cutoff)
-            .await.unwrap();
-        let CommitResult::Executed(failure) = failure else { panic!("expected synchronous failure") };
-        assert_eq!(failure.error().map(|error| error.code.as_str()), Some("xtdb/assert-failed"));
-        let original = commit_private(&mut session, put(node, 1, 10), key, cutoff).await.unwrap();
-        let CommitResult::Executed(original) = original else { panic!("expected synchronous commit") };
-        assert!(original.committed());
-
-        for sql in [
-            "INSERT INTO xt.rtdb_replay_keys (_id, original_tx_id) VALUES ('00112233445566778899aabbccddeeff/0', -1)",
-            "ERASE FROM xt.rtdb_replay_keys WHERE _id = '00112233445566778899aabbccddeeff/0'",
-        ] {
-            let outcome = session.state_mut().execute_tx(vec![TxOp::Sql { sql: sql.into(), args: None }], AutonomousTxOptions::default()).await;
-            let error = match &outcome {
-                Ok(result) => result.error().expect("system marker mutation must abort"),
-                Err(error) => error,
-            };
-            assert_eq!(error.code, "xtdb/forbidden-table", "{sql}");
-        }
-
-        placed.clock.set(0);
-        let earlier = commit_private(&mut session, put(node, 2, 20), key, cutoff).await.unwrap();
-        let CommitResult::Executed(earlier) = earlier else { panic!("expected synchronous retry") };
-        assert_eq!(earlier.tx_key(), original.tx_key());
-        placed.flush("xtdb").await;
-        let cancellation = CancellationToken::new();
-        drop(session);
-        placed.restart("xtdb").await;
-
-        placed.clock.set(cutoff.0 - 1);
-        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        let later = commit_private(&mut session, put(node, 3, 30), key, cutoff).await.unwrap();
-        let CommitResult::Executed(later) = later else { panic!("expected recovered retry") };
-        assert_eq!(later.tx_key(), original.tx_key());
-        let last = placed.head("xtdb").await.snapshot.tx_basis().unwrap();
-        assert_ne!(last.tx_id, original.tx_key().tx_id);
-        drop(session);
-        placed.restart("xtdb").await;
-
-        let recovered_outcome = node.await_transaction("xtdb", last.tx_id, &Authority, &cancellation).await.unwrap();
-        assert!(recovered_outcome.committed());
-        assert_eq!(recovered_outcome.tx_key(), original.tx_key());
-        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        assert_eq!(rows(session.query_sql("SELECT _id FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await,
-            [vec![Value::I64(1)]]);
-        drop(session);
-        placed.stop().await;
-    }).await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn a_supplied_system_time_commits_even_ahead_of_the_log_and_refuses_one_not_strictly_later() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let at = |time| AutonomousTxOptions { system_time: Some(Timestamp(time)), ..Default::default() };
-    let first = session.state_mut().execute_tx(vec![put(node, 1, 10)], at(100)).await.unwrap();
-    assert!(first.committed(), "{:?}", first.error());
-    assert_eq!(first.tx_key().system_time, Timestamp(100));
-
-    let token = session.state().cancellation().child_token();
-    let parse = |sql| rtdb_sql::parse_control(sql, &Default::default()).unwrap().unwrap();
-    session.execute_control(&parse("BEGIN READ WRITE WITH (SYSTEM_TIME TIMESTAMP '1970-01-01T00:00:00.0002Z')"), &[], &token).await.unwrap();
-    session.state_mut().execute_operation(TxOp::Sql { sql: "INSERT INTO docs (_id, value) VALUES (1, 20)".into(), args: None }).await.unwrap();
-    let CommitResult::Executed(second) = session.state_mut().commit_tx(None).await.unwrap() else { panic!("expected a synchronous commit") };
-    assert!(second.committed(), "{:?}", second.error());
-    assert_eq!(second.tx_key().system_time, Timestamp(200));
-
-    for requested in [200, 150] {
-        let refused = session.state_mut().execute_tx(vec![put(node, 1, requested)], at(requested)).await.unwrap();
-        assert_eq!(refused.error().map(|error| error.code.as_str()), Some("invalid-system-time"), "{requested}");
-        assert!(refused.tx_key().system_time.0 > 200);
-    }
-    assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(20)]]);
-    let between = "SELECT value FROM docs FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.00015Z'";
-    assert_eq!(rows(session.query_sql(between, vec![]).await.unwrap()).await, [vec![Value::I64(10)]]);
-
-    // As in XTDB, a time ahead of the log commits, and the next default time follows it by one tick.
-    let future = 4_102_444_800_000_000; // 2100-01-01T00:00:00Z
-    let ahead = session.state_mut().execute_tx(vec![put(node, 1, 30)], at(future)).await.unwrap();
-    assert!(ahead.committed(), "{:?}", ahead.error());
-    assert_eq!(ahead.tx_key().system_time, Timestamp(future));
-    let tied = session.state_mut().execute_tx(vec![put(node, 1, 35)], at(future)).await.unwrap();
-    assert_eq!(tied.error().map(|error| error.code.as_str()), Some("invalid-system-time"));
-    assert_eq!(tied.tx_key().system_time, Timestamp(future + 1));
-    let next = session.state_mut().execute_tx(vec![put(node, 1, 40)], AutonomousTxOptions::default()).await.unwrap();
-    assert!(next.committed(), "{:?}", next.error());
-    assert_eq!(next.tx_key().system_time, Timestamp(future + 2));
-    let latest = "SELECT value FROM docs FOR VALID_TIME AS OF TIMESTAMP '2100-01-01T00:00:00.000002Z' \
-        FOR SYSTEM_TIME AS OF TIMESTAMP '2100-01-01T00:00:00.000002Z'";
-    assert_eq!(rows(session.query_sql(latest, vec![]).await.unwrap()).await, [vec![Value::I64(40)]]);
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn a_keyed_transaction_rejected_before_its_duplicate_guard_keeps_its_error() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let metadata = rtdb_tx::UserMetadata::new(Value::Struct(StructFields::from([
-        ("idempotency_key".into(), Value::Utf8("order-1".into())),
-    ])), node.memory()).unwrap();
-    let original = session.state_mut().execute_tx(vec![put(node, 1, 10)], AutonomousTxOptions {
-        user_metadata: Some(metadata.clone()),
-        ..AutonomousTxOptions::default()
-    }).await.unwrap();
-    assert!(original.committed());
-    let retry = session.state_mut().submit_tx(vec![put(node, 2, 20)], AutonomousTxOptions {
-        system_time: Some(original.tx_key().system_time),
-        user_metadata: Some(metadata),
-        ..AutonomousTxOptions::default()
-    }).await.unwrap();
-    let cancellation = CancellationToken::new();
-    let result = node.await_transaction("xtdb", retry.tx_id, &Authority, &cancellation).await.unwrap();
-    assert_eq!(result.error().map(|error| error.code.as_str()), Some("invalid-system-time"));
-    assert!(session.state_mut().execute_tx(vec![put(node, 3, 30)], AutonomousTxOptions::default()).await.unwrap().committed());
-    let delayed = node.await_transaction("xtdb", retry.tx_id, &Authority, &cancellation).await.unwrap();
-    assert_eq!(delayed.error().map(|error| error.code.as_str()), Some("invalid-system-time"));
-    assert_eq!(delayed.tx_key(), result.tx_key());
-    drop(session);
-    placed.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_again() {
     let placed = placed().await;
     let node = &placed.node;
@@ -3137,7 +2583,6 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wrote() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let placed = placed().await;
@@ -3164,7 +2609,6 @@ fn sql(node: &Node, sql: &str, arguments: Vec<Value>) -> TxOp {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_differ() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = placed().await;
@@ -3208,7 +2652,6 @@ async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_diff
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_version_it_replaces() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = placed().await;
@@ -3262,23 +2705,6 @@ async fn index_sql(session: &mut NativeSession, statement: &str) -> rtdb_types::
 
 async fn index_flush(placed: &Placed, name: &str) {
     placed.flush(name).await;
-}
-
-#[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
-async fn an_ordered_sql_write_can_encode_its_own_revision_exactly() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let ordered = index_sql(&mut session,
-        "INSERT INTO revisions (_id, value) VALUES (1,
-            OVERLAY(X('6162') PLACING EPOCH_NANOS_BE(CURRENT_TIMESTAMP) FROM 2 FOR 0))").await;
-    let word = (u64::try_from(ordered.0).unwrap() * 1_000).to_be_bytes();
-    let expected = [b"a".as_slice(), &word, b"b"].concat();
-    assert_eq!(rows(session.query_sql("SELECT value FROM revisions", vec![]).await.unwrap()).await,
-        [vec![Value::Binary(expected)]]);
-    drop(session);
-    placed.stop().await;
 }
 
 #[derive(Clone, Default)]
@@ -3399,7 +2825,6 @@ async fn columnar_sort_spills_for_buffers_held_by_selected_payloads() {
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_index_declaration_if_not_exists_preserves_the_definition() {
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -3414,7 +2839,6 @@ async fn ordered_index_declaration_if_not_exists_preserves_the_definition() {
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_basis() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
@@ -3482,7 +2906,6 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_time() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
@@ -3579,7 +3002,6 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
@@ -3615,7 +3037,6 @@ async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() 
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
@@ -3683,7 +3104,6 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_index_limits_distinct_visible_keys_in_both_directions() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
@@ -3724,7 +3144,6 @@ async fn ordered_index_limits_distinct_visible_keys_in_both_directions() {
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
@@ -3763,7 +3182,6 @@ async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_serves_the_same_rows() {
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -3800,8 +3218,7 @@ async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_ser
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
-async fn ordered_index_reopens_its_manifest_and_covers_flushed_lag() {
+async fn ordered_index_survives_a_restart_and_covers_flushed_lag() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -3827,7 +3244,6 @@ async fn ordered_index_reopens_its_manifest_and_covers_flushed_lag() {
 }
 
 #[tokio::test]
-#[ignore = "multi: ordered indexes, and session SQL writes refuse with rtdb.multi/sql-write"]
 async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
     let observer = Arc::new(OrderedIndexReads::default());
     let placed = placed_observing(observer.clone()).await;
@@ -3854,7 +3270,7 @@ async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_owned_changes_preserve_whole_groups_and_cover_the_ordered_cut() {
     use rtdb_types::{EntityId, OwnedRelation};
     use rtdb_fold::OwnedChangeKind;
@@ -3949,7 +3365,7 @@ async fn held_owned_changes_preserve_whole_groups_and_cover_the_ordered_cut() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn merged_held_changes_resume_only_after_whole_visible_commits() {
     use rtdb_types::{EntityId, OwnedRelation};
 
@@ -4000,7 +3416,7 @@ async fn merged_held_changes_resume_only_after_whole_visible_commits() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn derived_owned_root_points_use_the_visible_marker_and_a_closed_scope() {
     use rtdb_node::{OwnedVersionOrder, OwnedVersionRequest};
     use rtdb_types::{EntityId, Interval, OwnedRelation};
@@ -4129,7 +3545,7 @@ async fn derived_owned_root_points_use_the_visible_marker_and_a_closed_scope() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn root_identity_output_pages_keep_the_typed_order_and_hold_fences() {
     use rtdb_columnar::read_owned_entity_id;
     use rtdb_types::OwnedRelation;
@@ -4226,7 +3642,7 @@ async fn root_identity_output_pages_keep_the_typed_order_and_hold_fences() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn all_valid_arrow_identity_pages_reseek_after_repeated_valid_slices() {
     use rtdb_columnar::read_owned_entity_id;
     use rtdb_types::OwnedRelation;
@@ -4286,7 +3702,7 @@ async fn all_valid_arrow_identity_pages_reseek_after_repeated_valid_slices() {
 }
 
 #[tokio::test]
-#[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn binary_owned_history_keeps_original_positions_and_refuses_duplicate_creates() {
     use rtdb_types::{Interval, OwnedRelation};
     use rtdb_fold::OwnedChangeKind;

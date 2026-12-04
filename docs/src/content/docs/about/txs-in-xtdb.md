@@ -39,6 +39,13 @@ Any attempt to (e.g.) SELECT within such a transaction will result in an error.
 DML transactions in XTDB are serialized via a totally-ordered log - these are then indexed in order, one at a time, on each of the nodes.
 As a result, they are trivially consistent to the highest isolation level - 'serializable'.
 
+On an RTDB Multi deployment, a database's writer decides every DML transaction.
+The node evaluates the transaction's statements against one up-to-date snapshot of the database, and the writer applies the result only if nothing in the database changed since that snapshot.
+If something did, the node evaluates the transaction again against a fresh snapshot, up to 16 times, and otherwise fails it with SQLSTATE `40001` (`rtdb/serialization-failure`); retry it as a whole.
+The isolation level stays 'serializable', and a transaction never silently overwrites a concurrent one.
+A transaction carrying an `idempotency_key` in its metadata applies at most once: resending the same statements under the same key returns the original outcome, and different statements under it fail with `rtdb/idempotency-conflict`.
+There, a DML transaction cannot set `SYSTEM_TIME`, write owned relations or partition a vector index, and a `SELECT` inside one is an error, as above.
+
 On the read-side, within a connection, queries are guaranteed to at least see the results of every transaction submitted through that connection.
 Therefore, if you're looking to reliably write-then-read, the easiest way to do this is to re-use the same connection for your write and subsequent read.
 

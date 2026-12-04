@@ -516,7 +516,7 @@ impl<'a> Candidate<'a> {
                 if columns.len() != 1 + index.additional_columns.len() {
                     return Err(Anomaly::incorrect("rtdb/invalid-index", "Index columns must be distinct"));
                 }
-                for name in columns {
+                for name in columns.into_iter().filter(|name| *name != "_id") {
                     validate_column(name)?;
                 }
                 if self.meta.tables(self.cut.basis).any(|(other, definition)| {
@@ -626,6 +626,14 @@ impl<'a> Candidate<'a> {
                 }
             }
             Declaration::Erasable => definition.erasable = true,
+            Declaration::DropIndex(name) => {
+                if definition.constraints.values().any(|range| range.index == *name) {
+                    return Err(conflict("rtdb/index-in-use", "A constraint of the table ranges over the index"));
+                }
+                if definition.indexes.remove(name).is_none() && definition.ranked_indexes.remove(name).is_none() {
+                    return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-index", "The table has no index of that name"));
+                }
+            }
             Declaration::SingleLabelPerTx => {
                 if definition.visibility.is_none() {
                     return Err(Anomaly::incorrect("rtdb/visibility-declaration", "The table requires a visibility column"));

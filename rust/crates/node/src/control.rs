@@ -78,7 +78,6 @@ impl NativeSession {
     /// Prepares on the current catalogue with the timezone captured by a gateway before a move.
     pub async fn prepare_context_with_timezone(&mut self, timezone: Option<&str>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
-            if let Some(context) = self.interactive_query_context(self.state.database(), timezone, cancellation).await? { return Ok(context); }
             let mut basis = self.state.prepare_basis().await?;
             if let Some(timezone) = timezone { basis.timezone = rtdb_expr::normalize_timezone(timezone)?; }
             Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, cancellation).await?))
@@ -89,7 +88,6 @@ impl NativeSession {
     /// `cancellation` must descend from `state().cancellation()`.
     pub async fn prepare_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
-            if let Some(context) = self.interactive_query_context(database, None, cancellation).await? { return Ok(context); }
             let basis = self.state.prepare_basis().await?;
             Ok(self.instrument_query_context(self.service.query_context(database, &basis, cancellation).await?))
         }).await.ok_or_else(cancelled)?
@@ -99,7 +97,6 @@ impl NativeSession {
     /// `cancellation` must descend from `state().cancellation()`.
     pub async fn query_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
-            if let Some(context) = self.interactive_query_context(database, None, cancellation).await? { return Ok(context); }
             let basis = self.state.read_basis().await?;
             Ok(self.instrument_query_context(self.service.query_context(database, &basis, cancellation).await?))
         }).await.ok_or_else(cancelled)?
@@ -128,7 +125,6 @@ impl NativeSession {
     /// Unchecked reads are for EXECUTE arguments and the frontend's exact pgjdbc type probe.
     pub async fn query_context_with(&mut self, cancellation: &CancellationToken, checked: bool) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
-            if let Some(context) = self.interactive_query_context(self.state.database(), None, cancellation).await? { return Ok(context); }
             let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
             Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, cancellation).await?))
         }).await.ok_or_else(cancelled)?
@@ -214,7 +210,7 @@ impl NativeSession {
             ControlStatement::Begin(options) => {
                 self.state.check_begin()?;
                 let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.service.node.query_instant(), self.service.node.memory(), &allocation, catalog).await?;
-                self.state.begin_sql(settings, cancellation).await?;
+                self.state.begin_with(settings)?;
                 Ok(command("BEGIN", allocation))
             }
             ControlStatement::SetTransaction(options) => {
@@ -346,8 +342,7 @@ impl NativeSession {
     }
 
     fn control_context<'a>(&'a self, parameters: Parameters<'a>, allocation: &'a EvaluationScope, catalog: Option<&'a dyn rtdb_expr::PgCatalogLookup>) -> EvalContext<'a> {
-        let current_time = self.state.interactive().ok().flatten().and_then(|transaction| transaction.system_time().ok())
-            .map_or_else(|| self.service.node.query_instant(), Into::into);
+        let current_time = self.service.node.query_instant();
         EvalContext { parameters, parameter_types: None, current_time, timezone: self.state.effective_timezone(), outer_rows: &[], snapshot_token: None, allocation: Some(allocation), catalog }
     }
 
@@ -359,7 +354,7 @@ impl NativeSession {
     }
 
     async fn show_transaction_isolation_level(&mut self, cancellation: &CancellationToken) -> Result<QueryCursor> {
-        let isolation = if self.is_interactive_write() { "serializable" } else { "read committed" };
+        let isolation = "read committed";
         let context = self.query_context_with(cancellation, true).await?;
         let reservation = context.memory.reserve(8192)?;
         let mut binder = Binder::default();

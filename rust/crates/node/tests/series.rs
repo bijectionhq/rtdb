@@ -415,7 +415,6 @@ fn write_row(index: usize) -> Vec<Value> {
 const WRITE_COLUMNS: &str = "_id, world, key, idx, op, value, number, label, units, series, at, v";
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_ten_thousand_row_insert_commits_within_the_default_execution_budget() {
     let mut fixture = Fixture::open_at(EPOCH + 20 * WEEK).await;
     assert_eq!(fixture.placed.node.memory().limit_bytes(), 512 * 1024 * 1024);

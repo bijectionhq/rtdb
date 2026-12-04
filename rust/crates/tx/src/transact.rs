@@ -55,6 +55,8 @@ mod store_bound_group;
 mod store_clock;
 pub use store_clock::sample_store_clock;
 mod store_resolve;
+mod session_ops;
+pub use session_ops::{session_ops, unnamed_entities};
 mod store_writer;
 mod source;
 pub mod system_tables;
@@ -597,6 +599,8 @@ pub enum Declaration {
     SingleLabelPerTx,
     /// Lets the adapter's erase action name the table.
     Erasable,
+    /// Removes the table's ordered or ranked index of that name.
+    DropIndex(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

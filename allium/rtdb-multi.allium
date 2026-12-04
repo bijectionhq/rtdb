@@ -763,6 +763,15 @@ contract HostedMulti {
         -- A bounded delivery holds its admitted database through transport flush.
         -- Pgwire closes the connection if cancellation interrupts a result write.
 
+    @invariant SessionWritesUseTheWriter
+        -- A SQL session's writes to a database, from pgwire, Flight SQL or embedded ADBC, autocommit or buffered between BEGIN and COMMIT, synchronous or asynchronous, take the path a client's `rtdb.v1.Transact` takes: there is one write path.
+        -- The node resolves the transaction's operations at one linearizable read of the database, each statement reading the writes of those before it, and holds nothing in the writer while it does.
+        -- It submits them as one `Transact` guarded by the read's claim, so the writer applies them only if nothing in the database changed after the read, and decides them under the same admission as any `Transact`, erasure footprint and keyed iids included.
+        -- A conflict is resolved again at a fresh read, since the client read nothing inside the transaction, at most 16 times, and is then refused `rtdb/serialization-failure` with SQLSTATE 40001: never weaker than serializable, never a silent overwrite.
+        -- Each attempt's receipt key derives from the user and the client's idempotency key, or a key of the write's own without one, and its fingerprint from the operations as sent, so a client resending them after an unknown outcome is answered the decided attempt's outcome and applies once, and different operations under the same key are refused `rtdb/idempotency-conflict`.
+        -- Where the node does not hold the writer, the request is forwarded as a `Transact` is, and refused `NoWriter` where no route names one.
+        -- Owned relations, private replay, a supplied system time, ordered present reservations, bounded-retry metadata, reads inside a write transaction, partitioned vector indexes and custody-sealed rows have no writer form and are refused.
+
     @invariant RecoveryPublishesApplicationHistory
         -- Recovery can begin after any selected same-domain wake for the source placement has finished.
         -- A regional destination reserves capacity for the exact recovery operation and original installation after activation pins its mounted durability.

@@ -31,6 +31,7 @@ pub use database::{ApplicationPlacement, CompactionRelay, Database};
 pub mod serving;
 #[cfg(feature = "multi")]
 mod multi_serving;
+mod sql_write;
 #[cfg(feature = "multi")]
 pub use rtdb_db::ReclaimedKeys;
 #[cfg(feature = "multi")]

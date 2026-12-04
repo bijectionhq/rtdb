@@ -86,7 +86,7 @@ async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: PARTITION BY on a vector index has no rtdb.v1 form (rtdb.multi/vector-partition), and a Multi database projects no xt.vector_indexes"]
 async fn vector_index_definitions_require_their_options() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -114,7 +114,7 @@ async fn vector_index_definitions_require_their_options() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: PARTITION BY on a vector index has no rtdb.v1 form (rtdb.multi/vector-partition)"]
 async fn the_approximate_route_reads_published_generations_and_the_frontier_at_the_cut() {
     let mut options = Placed::options();
     options.file_size_target = 1;

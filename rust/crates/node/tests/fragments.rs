@@ -209,7 +209,7 @@ async fn a_fragment_whose_node_fails_is_read_by_the_coordinator() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
+#[ignore = "multi: ASSERT FALSE fails during resolution and the writer records no aborted transaction, so no basis names one"]
 async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_after_later_writes() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;

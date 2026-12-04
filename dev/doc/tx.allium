@@ -1743,6 +1743,11 @@ rule CommitWriting {
 -- A supplied snapshot token fixes the original system times; the evaluation context is the redeeming session's.
 -- A frozen placed attachment confirms await tokens from its own admitted checkpoint before pinning the read basis.
 
+-- On a placed Multi database, Database.executeTx and Database.submitTx are decided by the database's writer, as rtdb-multi.allium `SessionWritesUseTheWriter` states.
+-- The node resolves the ops at one linearizable read and submits them as one rtdb.v1 Transact guarded by that read's claim; a submit returns once the writer decided it.
+-- The connection's await token names the decided position, and a fresh read of that database satisfies it by confirming the writer's head.
+-- A placed catalog has no interactive transaction: an explicit BEGIN READ WRITE buffers its statements, and a read inside it is refused.
+
 rule CommitNoOp {
     -- Commit of a Reading or still-Pending transaction submits nothing — there is no
     -- buffer to drain. It still writes the tx's session_default_tz back to the connection

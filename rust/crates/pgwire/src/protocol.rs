@@ -161,7 +161,7 @@ impl ResultLayout {
     }
 }
 
-enum PortalState { Query(QueryPortal), DeferredQuery, Ready }
+enum PortalState { Query(QueryPortal), Ready }
 struct PortalBinding {
     statement: Weak<Prepared>,
     _storage: Arc<MemoryReservation>,
@@ -182,7 +182,7 @@ impl Portal {
     fn retention_deadline(&self) -> Option<tokio::time::Instant> {
         match &self.state {
             PortalState::Query(query) => query.cursor.context().retention_deadline(),
-            PortalState::DeferredQuery | PortalState::Ready => None,
+            PortalState::Ready => None,
         }
     }
 }
@@ -763,10 +763,6 @@ impl ProtocolSession {
                 portal.state = PortalState::Query(self.open_primed(&mut portal, query, Opened::CopyOut, read).await?);
                 None
             },
-            (Some(PreparedKind::Query(_)), _) if self.session.is_interactive_write() => {
-                portal.state = PortalState::DeferredQuery;
-                None
-            }
             (Some(PreparedKind::Query(query)), _) => {
                 portal.state = PortalState::Query(self.open_primed(&mut portal, query, Opened::Rows, read).await?);
                 None
@@ -864,14 +860,11 @@ impl ProtocolSession {
             (PreparedKind::Keywords, _) => { let env = self.environment()?; let value = rtdb_pg_codec::encode(PgType::VarChar, Format::Text, &Value::Utf8("xtdb".into()), &env, self.node.memory())?; writer.row(&[value]).await?; writer.string(b'C', "SELECT 1").await },
             (PreparedKind::Query(_), _) | (PreparedKind::Control(_), Some(ControlStatement::Show { .. }
                 | ControlStatement::ShowTransactionIsolationLevel | ControlStatement::ShowSessionParameter { .. })) => {
-                if let PreparedKind::Query(query) = kind {
-                    if self.session.state().is_read_write() && !self.session.is_interactive_write() && !is_type_probe(source) {
+                if let PreparedKind::Query(_) = kind {
+                    if self.session.state().is_read_write() && !is_type_probe(source) {
                         return Err(Anomaly::incorrect("xtdb/queries-in-read-write-tx", "Queries are unsupported in a DML transaction").with_context("query", source.into()));
                     }
                     self.begin_implicit(Some(true))?;
-                    if matches!(portal.state, PortalState::DeferredQuery) {
-                        portal.state = PortalState::Query(self.open_primed(portal, query, Opened::Rows, None).await?);
-                    }
                 } else if control.is_some_and(ControlStatement::requires_read_transaction) {
                     self.begin_implicit(Some(true))?;
                 }

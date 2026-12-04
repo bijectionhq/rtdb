@@ -202,8 +202,7 @@ impl Placed {
         self.attach(name).await
     }
 
-    /// Commits `ops` to `name` as one `rtdb.v1.Transact` through its writer, under a retry key of its own: a placed
-    /// attachment refuses session writes (`rtdb.multi/sql-write`), so this is how a test writes to one.
+    /// Commits `ops` to `name` as one `rtdb.v1.Transact` through its writer, under a retry key of its own.
     pub async fn transact(&self, name: &str, ops: Vec<Op>) -> Receipt {
         let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);
         let request = Transact {

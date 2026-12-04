@@ -55,6 +55,8 @@ mod sql_argument_table;
 
 mod interactive;
 pub use interactive::InteractiveTransaction;
+mod writer_batch;
+pub use writer_batch::WriterBatch;
 pub(crate) use interactive::PreparedInteractive;
 pub use retention::installed_receipt_time;
 mod fixed_range;

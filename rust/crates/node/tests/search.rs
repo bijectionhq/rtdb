@@ -119,7 +119,6 @@ async fn match_selects_the_version_visible_at_the_queried_valid_time() {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and rtdb.v1 has no op that drops a search index"]
 async fn search_index_definitions_are_documents_as_of_their_transaction() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
@@ -182,7 +181,7 @@ async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_tabl
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn owned_search_counts_no_documents_for_null_or_absent_text() {
     verify_owned_search_empty_corpus(false).await;
     verify_owned_search_empty_corpus(true).await;
@@ -251,25 +250,25 @@ async fn verify_owned_search_empty_corpus(wrapped: bool) {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn owned_search_declaration_is_private_and_builds_real_search_artefacts() {
     verify_owned_search_artefacts(13, false).await;
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn an_owned_corpus_reads_a_published_format_fourteen_tree() {
     verify_owned_search_artefacts(14, false).await;
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn an_owned_corpus_reads_a_published_format_fifteen_tree() {
     verify_owned_search_artefacts(15, false).await;
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn owned_fact_text_ranks_the_same_before_and_after_sidecar_publication() {
     verify_owned_search_artefacts(13, true).await;
 }
@@ -397,7 +396,7 @@ fn spatial_ids(page: &rtdb_spatial::Page) -> Vec<rtdb_types::EntityId> {
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_compaction() {
     use rtdb_spatial::{PageOrder, Predicate, Request};
     use rtdb_types::OwnedRelation;
@@ -491,7 +490,7 @@ async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_c
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn unindexed_spatial_reads_decode_only_geometry_visible_at_the_held_cut() {
     use rtdb_spatial::{PageOrder, Predicate, Request};
     use rtdb_types::OwnedRelation;
@@ -565,7 +564,7 @@ async fn unindexed_spatial_reads_decode_only_geometry_visible_at_the_held_cut() 
 }
 
 #[tokio::test]
-#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
+#[ignore = "multi: owned relations have no Multi design; a session write refuses them with rtdb.multi/owned-relations"]
 async fn spatial_path_backfills_original_values_across_live_writes() {
     use rtdb_spatial::{PageOrder, Predicate, Request};
     use rtdb_types::{OwnedRelation, SpatialGeometryEncoding};
@@ -743,7 +742,6 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
 }
 
 #[tokio::test]
-#[ignore = "multi: rtdb.v1 has no op that drops a search index, and session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
     let mut options = options();
     options.file_size_target = 1;
@@ -841,7 +839,6 @@ async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
 }
 
 #[tokio::test]
-#[ignore = "multi: rtdb.v1 has no op that drops a search index, and session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
     let mut options = options();
     options.file_size_target = 1;
