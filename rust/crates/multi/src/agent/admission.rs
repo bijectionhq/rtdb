@@ -8,7 +8,7 @@
 //! past its share of the activations; a failover is a recovery, and a recovery storm after a zone loss queues on
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -192,7 +192,21 @@ struct State {
     prefixes: HashMap<u8, Bucket>,
     /// When each lineage key was last unwrapped, or is being unwrapped, by an activation on this node.
     unwrapped: HashMap<Lineage, Instant>,
+    /// The newest decisions, oldest first, at most [`MAX_OBSERVED`] ([`Admission::observed`]).
+    observed: VecDeque<Observed>,
 }
+
+/// One decision [`Admission`] took: which fork family it paced, for which activation, and what it decided. A queued
+/// request is observed at each of its decisions, so a deferral shows as `Queue` before its `Admit` or `Refuse`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Observed {
+    pub lineage: Lineage,
+    pub activation: Activation,
+    pub decision: Decision,
+}
+
+/// The most decisions [`Admission`] keeps for observation.
+const MAX_OBSERVED: usize = 256;
 
 /// Monitor Object: the node's admission state, which queued requests wait on. One lock, and every release or refill
 /// is a reason to re-evaluate, so a waiter arriving later may reach a different verdict.
@@ -229,6 +243,7 @@ impl Admission {
                 geneses: Bucket::new(options.geneses_per_second, now),
                 prefixes: HashMap::new(),
                 unwrapped: HashMap::new(),
+                observed: VecDeque::new(),
             }),
             options,
             changed: Notify::new(),
@@ -276,6 +291,10 @@ impl Admission {
         }
     }
 
+    /// The newest decisions this node took, oldest first: an observation of admission per fork family, for tests and
+    /// diagnostics. Bounded; older decisions are forgotten.
+    pub fn observed(&self) -> Vec<Observed> { self.state.lock().observed.iter().copied().collect() }
+
     fn dequeue(&self, queued: &mut bool) {
         if std::mem::take(queued) {
             self.state.lock().queued -= 1;
@@ -311,6 +330,8 @@ impl Admission {
             max_queued: options.max_queued,
         };
         let decision = decide(activation, &budgets);
+        if state.observed.len() >= MAX_OBSERVED { state.observed.pop_front(); }
+        state.observed.push_back(Observed { lineage, activation, decision });
         match decision {
             Decision::Admit => {
                 if unwrap == Pace::Ready {
@@ -441,6 +462,18 @@ mod tests {
         assert!(admitted.is_ok(), "a recovery queues rather than refusing");
         assert_eq!(admission.admit(Activation::Wake, Lineage(Uuid::from_u128(1)), 0, load).await.err(),
             Some(OverloadCause::WakesInFlight), "a wake refuses while the only activation is taken");
+    }
+
+    #[tokio::test]
+    async fn each_decision_is_observed_with_its_family() {
+        let admission = Admission::new(AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() });
+        let (founder, stranger) = (Lineage(Uuid::from_u128(1)), Lineage(Uuid::from_u128(2)));
+        let _held = admission.admit(Activation::Wake, founder, 0, load).await.unwrap();
+        assert!(admission.admit(Activation::Wake, stranger, 1, load).await.is_err());
+        assert_eq!(admission.observed(), vec![
+            Observed { lineage: founder, activation: Activation::Wake, decision: Decision::Admit },
+            Observed { lineage: stranger, activation: Activation::Wake, decision: Decision::Refuse(OverloadCause::WakesInFlight) },
+        ]);
     }
 
     #[tokio::test]

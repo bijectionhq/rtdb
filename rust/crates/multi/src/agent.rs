@@ -232,6 +232,9 @@ impl Agent {
     pub fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
     pub fn residences(&self) -> &Arc<dyn Residences> { &self.residences }
     pub fn cell(&self) -> &Arc<CellLifecycle> { &self.cell }
+    /// The node's admission: what every activation here is admitted against, and what it decided
+    /// ([`Admission::observed`]).
+    pub fn admission(&self) -> &Admission { &self.admission }
 
     /// `db`'s fresh probe on this node: every fresh read of `db` here, its writer's included, shares its rounds
     /// (`cell::fresh::position`).
@@ -257,15 +260,20 @@ impl Agent {
     }
 
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
+        self.timer_runner().run(self.options.timers_every, cancellation).await;
+    }
+
+    /// This node's runner of its pool's `due/` timers, as its timer loop runs it: a test or a tool fires one marker
+    /// through it ([`Runner::fire`]).
+    pub fn timer_runner(&self) -> Arc<Runner> {
         let storage: Arc<dyn Storage> = Arc::new(NodeStorage { agent: OnceLock::from(self.me.clone()) });
-        let runner = Arc::new(Runner {
+        Arc::new(Runner {
             registers: self.registers.clone(), pool: self.pool.clone(),
             me: MemberKey { ring: ring_position(self.member_record().rank_id(&self.member)), node: self.member.clone() },
             log: Arc::clone(&self.log),
             requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&self.cell), storage }),
             awake: self.options.timing.awake, batch: 64,
-        });
-        runner.run(self.options.timers_every, cancellation).await;
+        })
     }
 
     /// Marks the database `db_id` in use for a splice or call, if this node writes it.
