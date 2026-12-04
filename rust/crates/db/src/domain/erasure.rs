@@ -393,6 +393,9 @@ pub enum ErasureIncident {
     /// An erase job or its audit reached `object`, a file's object stored unsealed. No puncture makes it unreadable,
     /// so the job refuses rather than skip it.
     Unsealed { object: String },
+    /// `issuer`, disposed, has no root to scope the erases at `positions` by, while a fork child or an open fork edge
+    /// still reads its files. The job refuses rather than report them done.
+    IssuerUnresolved { issuer: Uuid, positions: Vec<u64> },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -421,6 +424,11 @@ impl ErasureIncident {
                 erasure_incidents::record_unsealed();
                 tracing::error!(metric = erasure_incidents::UNSEALED_TOTAL, %object,
                     "An erase job or its audit reached an object stored unsealed, which no puncture can make unreadable");
+            }
+            Self::IssuerUnresolved { issuer, positions } => {
+                erasure_incidents::record_issuer_unresolved();
+                tracing::error!(metric = erasure_incidents::ISSUER_UNRESOLVED_TOTAL, %issuer, ?positions,
+                    "An erase job cannot scope a disposed issuer's erases while a descendant still reads its files");
             }
         }
     }
@@ -717,8 +725,13 @@ impl DomainStorage {
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
         let tenure = super::registered_tenure(self.store.as_ref(), issuer).await?;
         let members = self.members(issuer).await?;
-        let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(outcomes) };
-        let Some(own_meta) = own.catalog.fold_meta()? else { return Ok(outcomes) };
+        let resolved = match members.iter().find(|member| member.database == issuer) {
+            Some(own) => own.catalog.fold_meta()?.map(|meta| (own, meta)),
+            None => None,
+        };
+        let Some((own, own_meta)) = resolved else {
+            return self.unresolved_issuer(issuer, positions).await.map(|()| outcomes);
+        };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), own_meta.lineage()));
         let marking = self.units.sealing(Arc::clone(&marks),
@@ -782,6 +795,25 @@ impl DomainStorage {
                 format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}")));
         }
         Ok(outcomes)
+    }
+
+    /// Answers a pass over `issuer`'s erases at `positions` where `issuer` has no root: done only for a disposed
+    /// issuer that nothing reads any more, whose ledger its sweep removes. An issuer still to cut its first root is
+    /// retried; a disposed one a fork child or an open fork edge still reads raises
+    /// [`ErasureIncident::IssuerUnresolved`]. Either error leaves the Erasure timer armed.
+    async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>) -> Result<()> {
+        let store = self.store.as_ref();
+        if !super::disposed(store, issuer).await? {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
+                format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet")));
+        }
+        let lineage = super::lineage::lineage(store, issuer).await?;
+        if lineage.children.is_empty() && lineage.edges.is_empty() {
+            return Ok(());
+        }
+        let incident = ErasureIncident::IssuerUnresolved { issuer, positions };
+        incident.raise();
+        Err(ErasureIncident::failure(&[incident]))
     }
 
     /// A content-level audit of the erase of `subjects` for one pass, past the objects `clean` names.

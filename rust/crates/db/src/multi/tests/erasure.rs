@@ -1816,3 +1816,71 @@ async fn a_native_and_an_adapter_erase_reach_the_history_of_a_table_the_issuer_h
     assert_eq!(erased.resolved, 1);
     assert_eq!(visible_docs_at(&writer, before_the_drop).await, 1, "neither erased row reads as of before the drop");
 }
+
+#[tokio::test]
+async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "erased")).await.unwrap();
+    parent.flush().await.unwrap();
+    let (at, root) = parent.newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
+    let mut pinned = published_data(&parent).await;
+    assert_eq!(pinned.len(), 1, "one flush publishes one file");
+    let pinned = pinned.remove(0);
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
+    drain(&cell, DATABASE, &mut parent, 10).await;
+    assert!(published_data(&parent).await.iter().all(|data| data.key != pinned.key), "compaction left the edge's root the only one naming it");
+
+    cell.at(2_000);
+    parent.transact(&erase(20, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    let opens = opening_pages(&cell, &pinned).await;
+    assert!(opens.iter().all(|opens| !*opens), "the child the edge is opened for would be born on the erased row: {opens:?}");
+}
+
+/// A parent with row 1 under a root a fork child was born on, which erased that row and was then disposed.
+async fn a_disposed_issuer_with_a_fork_child() -> Cell {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "erased")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.at(2_000);
+    parent.transact(&erase(2, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    drop(parent);
+    cell.storage.dispose(DATABASE).await.unwrap();
+    cell
+}
+
+#[tokio::test]
+async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_files() {
+    let cell = a_disposed_issuer_with_a_fork_child().await;
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0);
+}
+
+#[tokio::test]
+async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still_reads_is_refused_as_an_incident() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let cell = a_disposed_issuer_with_a_fork_child().await;
+    let prefix = crate::multi::roots::roots_prefix_key(DATABASE).unwrap();
+    for object in cell.store.list(Some(&prefix)).await.unwrap() {
+        cell.store.delete(&object.key).await.unwrap();
+    }
+
+    let before = erasure_incidents::issuer_unresolved();
+    let refused = cell.storage.run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT, "{refused:?}");
+    assert!(erasure_incidents::issuer_unresolved() > before, "the incident is counted");
+}

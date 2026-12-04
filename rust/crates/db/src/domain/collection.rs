@@ -179,10 +179,15 @@ pub(crate) async fn registered_tenure(store: &dyn ObjectStore, db_id: Uuid) -> R
     Ok(read_registry(store, db_id).await?.map_or(0, |registry| registry.epoch))
 }
 
-/// Every root `db_id`'s registry names, registered or pinned; read only.
+/// Every root `db_id`'s registry names, registered or pinned, and every root its open fork edges pin for a child not
+/// yet born; read only.
 pub(crate) async fn named_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<Vec<ObjectRef>> {
-    Ok(read_registry(store, db_id).await?
-        .map_or_else(Vec::new, |registry| registry.walked().map(|(through, digest)| root_ref(db_id, *through, *digest)).collect()))
+    let mut named: BTreeSet<(u64, [u8; 32])> = super::lineage::lineage(store, db_id).await?.edges.values()
+        .flat_map(|edge| edge.pinned().copied()).collect();
+    if let Some(registry) = read_registry(store, db_id).await? {
+        named.extend(registry.walked().copied());
+    }
+    Ok(named.into_iter().map(|(through, digest)| root_ref(db_id, through, digest)).collect())
 }
 
 /// `db_id`'s registry, if it has one.
