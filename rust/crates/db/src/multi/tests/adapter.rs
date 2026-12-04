@@ -77,8 +77,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
-    let first = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    cell.at(first.requested.0);
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
     let database = Arc::new(tokio::sync::Mutex::new(writer));
     let pipeline = crate::WritePipeline::start(Arc::clone(&database));
