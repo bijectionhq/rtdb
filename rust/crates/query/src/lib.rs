@@ -71,8 +71,6 @@ mod mark;
 
 pub use accelerate::{CandidateIids, CandidateScores, CandidateVerifier, ConstantEvaluator, FileMatches, IidScope, LiveSearchTerms, MatchAnswers, PreparedSearchQuery, OrderedBatches, OrderedCandidates, OrderedScan, ResolvedSearchRow, ScanAccelerator, ScanRequest, ScanSelection, SearchRowLocation, SnapshotRow};
 pub use accelerate::{LocatedHistoryEvent, OrderedIidBuffer, resolve_located_point};
-mod cow_pages;
-pub use cow_pages::ObjectPageStore;
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};
 pub use read_capture::{AdmittedDatabase, ErasureWitness, ReadAdmission};

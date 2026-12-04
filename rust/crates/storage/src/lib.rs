@@ -1,5 +1,4 @@
 pub mod allocation;
-pub mod cow_pages;
 pub mod cache;
 pub mod catalog_authority;
 pub mod disk_cache;

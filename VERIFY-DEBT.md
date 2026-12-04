@@ -92,6 +92,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - - refactor(index) FoldMeta's fork-family state is the Lineage sub-fold: cargo check --locked -p rtdb-index --tests; cargo test --locked -p rtdb-index fold_meta
 - - refactor(index) FoldMeta's cut and witnessed bound are the Head sub-fold: cargo check --locked -p rtdb-index --tests; cargo test --locked -p rtdb-index fold_meta
 - `refactor(types,format,storage): frame digests are base, and the buffer pool compares a store-owned object version` (w5-cg1012, fix 12 slice 1): not built; run `cargo check --locked -p rtdb-types -p rtdb-format -p rtdb-storage -p rtdb-search -p rtdb-spatial -p rtdb-vector --tests`, `cargo test --locked -p rtdb-types frame_digest`, `cargo test --locked -p rtdb-format page_directory`, `cargo test --locked -p rtdb-storage disk_cache` and `cargo test --locked -p rtdb-vector native_readiness_requires_the_persisted_footer_and_every_cluster`.
+- `refactor(index,storage,query,search): the copy-on-write page store is the fold's` (w5-cg1012, fix 12 slice 2): not built; run `cargo check --locked -p rtdb-storage -p rtdb-index -p rtdb-query -p rtdb-search --tests`, `cargo test --locked -p rtdb-index cow_pages`, `cargo test --locked -p rtdb-storage reclaim::pages` and `cargo test --locked -p rtdb-search term_directory`.
 
 ## Regressions
 

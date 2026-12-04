@@ -1,73 +1,20 @@
-use std::sync::Arc;
-
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_format::{
-    cow_tree::{PageAddress, PageDigest, PageStore, RootRef, page_children, page_key},
+    cow_tree::{PageAddress, PageDigest, PageStore, RootRef, page_children},
     keys::PhysicalObjectName,
 };
 use rtdb_reclaim::{Edge, Edges, Position};
 use rtdb_types::{Anomaly, Result};
 
-use crate::{
-    ObjectKey, ObjectStore,
-    cache::BufferPool,
-    reclaim::{
-        allocate::{AllocationWriter, StoredAllocation},
-        names::ObjectCoordinate,
-    },
+use super::{
+    allocate::{AllocationWriter, StoredAllocation},
+    names::ObjectCoordinate,
 };
-
-pub struct ObjectPageStore {
-    pub store: Arc<dyn ObjectStore>,
-    pub storage: Arc<BufferPool>,
-    pub prefix: String,
-}
-
-impl ObjectPageStore {
-    async fn read_page(&self, key: ObjectKey, length: u64) -> Result<Bytes> {
-        let lease = if self.store.supports_scan_ranges(&key) {
-            if self.storage.scan_length(&key).await? != length {
-                return Err(Anomaly::fault(
-                    "rtdb.storage/cow-page-length",
-                    "Directory page length differs from its reference",
-                ));
-            }
-            self.storage.get_scan_range(&key, 0..length).await?
-        } else {
-            self.storage.get(&key).await?
-        };
-        Ok(Bytes::from_owner(lease))
-    }
-}
-
-#[async_trait::async_trait]
-impl PageStore for ObjectPageStore {
-    async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
-        self.read_page(ObjectKey::new(page_key(&self.prefix, digest))?, length)
-            .await
-    }
-
-    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-        self.read_page(ObjectKey::new(page.object_key(&self.prefix))?, page.length)
-            .await
-    }
-
-    async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
-        let key = ObjectKey::new(page_key(&self.prefix, digest))?;
-        // A store that frames objects compares encodings, and two encodings of one content-addressed page differ.
-        match self.store.put(&key, bytes.clone()).await {
-            Err(crate::Error::ConflictingObject(_)) if self.store.get(&key).await? == bytes => {
-                Ok(())
-            }
-            result => Ok(result?),
-        }
-    }
-}
 
 /// Writes directory pages for one build and keeps their allocation receipts through publication.
 pub struct AllocatedPages<'a> {
-    reader: &'a ObjectPageStore,
+    reader: &'a dyn PageStore,
     writer: &'a AllocationWriter,
     head: Position,
     history: &'a (dyn Edges + Sync),
@@ -76,7 +23,7 @@ pub struct AllocatedPages<'a> {
 
 impl<'a> AllocatedPages<'a> {
     pub fn new(
-        reader: &'a ObjectPageStore,
+        reader: &'a dyn PageStore,
         writer: &'a AllocationWriter,
         head: Position,
         history: &'a (dyn Edges + Sync),
@@ -146,52 +93,41 @@ impl PageStore for AllocatedPages<'_> {
     }
 }
 
-pub struct FreshPages<'a> {
-    pub store: &'a dyn ObjectStore,
-    pub prefix: &'a str,
-}
-
-impl FreshPages<'_> {
-    async fn read_page(&self, key: ObjectKey, length: u64) -> Result<Bytes> {
-        let length = usize::try_from(length)
-            .map_err(|error| Anomaly::fault("rtdb.storage/cow-page-length", error.to_string()))?;
-        Ok(self.store.get_fresh_exact(&key, length).await?)
-    }
-}
-
-#[async_trait::async_trait]
-impl PageStore for FreshPages<'_> {
-    async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
-        self.read_page(ObjectKey::new(page_key(self.prefix, digest))?, length)
-            .await
-    }
-
-    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-        self.read_page(ObjectKey::new(page.object_key(self.prefix))?, page.length)
-            .await
-    }
-
-    async fn put(&self, _: PageDigest, _: Bytes) -> Result<()> {
-        Err(Anomaly::unsupported(
-            "rtdb.storage/read-only-pages",
-            "The page store is read only",
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::MemoryStore;
-    use std::{collections::BTreeMap, ops::RangeInclusive};
+    use std::{collections::BTreeMap, ops::RangeInclusive, sync::Arc};
 
+    use super::*;
     use crate::{
+        MemoryStore, ObjectKey, ObjectStore,
         reclaim::ledger::{Ledger, ReclamationLedger},
         sealing::cipher::Cipher,
     };
-    use rtdb_format::cow_tree::{self, Edit, NoSummary, Row};
+    use rtdb_format::cow_tree::{self, Edit, NoSummary, Row, page_key};
     use rtdb_reclaim::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
     use rtdb_types::MemoryBudget;
+
+    struct StoredPages {
+        store: Arc<dyn ObjectStore>,
+        prefix: String,
+    }
+
+    #[async_trait::async_trait]
+    impl PageStore for StoredPages {
+        async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
+            let bytes = self.store.get(&ObjectKey::new(page_key(&self.prefix, digest))?).await?;
+            assert_eq!(bytes.len() as u64, length);
+            Ok(bytes)
+        }
+
+        async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+            Ok(self.store.get(&ObjectKey::new(page.object_key(&self.prefix))?).await?)
+        }
+
+        async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
+            Ok(self.store.put(&ObjectKey::new(page_key(&self.prefix, digest))?, bytes).await?)
+        }
+    }
 
     struct EmptyHistory;
 
@@ -223,11 +159,7 @@ mod tests {
     #[tokio::test]
     async fn allocated_cow_pages_have_distinct_storage_addresses_and_matching_receipts() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let pages = ObjectPageStore {
-            storage: Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20)),
-            store: Arc::clone(&store),
-            prefix: "tables/public$docs/term-directory".into(),
-        };
+        let pages = StoredPages { store: Arc::clone(&store), prefix: "tables/public$docs/term-directory".into() };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
             DatabaseId([15; 32]),
@@ -258,34 +190,24 @@ mod tests {
         assert_eq!(roots[0].digest, roots[1].digest);
         assert_ne!(roots[0].address, roots[1].address);
 
-        let fresh = FreshPages {
-            store: store.as_ref(),
-            prefix: &pages.prefix,
-        };
         let receipts = build.into_allocations();
         assert_eq!(roots.len(), receipts.len());
         for (root, receipt) in roots.into_iter().zip(receipts) {
             assert_eq!(root.address, PageAddress::Allocated(receipt.name));
             assert_eq!(root.digest.0, receipt.digest);
-            for reader in [&pages as &dyn PageStore, &fresh as &dyn PageStore] {
-                assert_eq!(
-                    cow_tree::scan(reader, &root, vec![0]..vec![1], &memory)
-                        .await
-                        .unwrap(),
-                    [row.clone()]
-                );
-            }
+            assert_eq!(
+                cow_tree::scan(&pages, &root, vec![0]..vec![1], &memory)
+                    .await
+                    .unwrap(),
+                [row.clone()]
+            );
         }
     }
 
     #[tokio::test]
     async fn an_allocated_cow_parent_refuses_an_unregistered_legacy_child() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let pages = ObjectPageStore {
-            storage: Arc::new(BufferPool::new(Arc::clone(&store), 16 << 20)),
-            store: Arc::clone(&store),
-            prefix: "tables/public$docs/term-directory".into(),
-        };
+        let pages = StoredPages { store: Arc::clone(&store), prefix: "tables/public$docs/term-directory".into() };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
             DatabaseId([15; 32]),
@@ -330,40 +252,3 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_published_page_is_read_by_digest_through_storage() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let pooled = ObjectPageStore {
-            storage: Arc::new(BufferPool::new(store.clone(), 1 << 20)),
-            store,
-            prefix: "tables/public$docs/term-directory".into(),
-        };
-        let memory = MemoryBudget::new(1 << 20);
-        let row = Row {
-            key: vec![0],
-            value: vec![1],
-        };
-        let (root, _) = cow_tree::apply(
-            &pooled,
-            None,
-            vec![Edit::Put(row.clone())],
-            &NoSummary,
-            &memory,
-        )
-        .await
-        .unwrap();
-        let root = root.unwrap();
-        let fresh = FreshPages {
-            store: pooled.store.as_ref(),
-            prefix: &pooled.prefix,
-        };
-        for pages in [&pooled as &dyn PageStore, &fresh] {
-            assert_eq!(
-                cow_tree::scan(pages, &root, vec![0]..vec![1], &memory)
-                    .await
-                    .unwrap(),
-                [row.clone()]
-            );
-        }
-    }
-}
