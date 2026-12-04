@@ -1507,3 +1507,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(writer): publish append diagnostics through observation ports` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-writer --lib the_store_gate_waits_only_at_the_selected_append_stage`, `cargo test --locked -p rtdb-metrics --lib store_gate_holds_only_the_selected_stage_and_can_be_released` and `cargo check --locked -p rtdb-writer --tests`.
 - `refactor(flight-sql): prepare and execute reads through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib query_arguments`, `cargo test --locked -p rtdb-flight-sql --lib a_label_scoped_view_reads_only_the_rows_its_scope_reads`, and `cargo test --locked -p rtdb-flight-sql --test flight exact_read`.
+
+- `dev: follow session delivery in shell bindings` (wire-observe). Built: no. Run `python3 verification/rtdb/shell_gate.py --self-test` in the verification pass.

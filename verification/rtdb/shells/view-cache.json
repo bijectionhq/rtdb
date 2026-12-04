@@ -82,6 +82,14 @@
     },
     {
       "paths": [
+        "rust/crates/session/src/statement_read.rs"
+      ],
+      "require": {
+        "the statement result cursor obtains the transport grant from its query cursor": "(?s)pub fn delivery_grant\\(&self\\) -> impl Future<Output = Result<DeliveryGrant>> \\+ Send \\+ use<> \\{\\s*let grant = self\\.0\\.delivery_grant\\(\\);\\s*async move \\{ grant\\.await\\.map\\(DeliveryGrant::from\\) \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/flight-sql/src/v1/query.rs"
       ],
       "require": {

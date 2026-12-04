@@ -675,6 +675,13 @@ class ShellTests(unittest.TestCase):
             ordered, (f"let cut = admit().await?;\n            {mark}",),
         )
 
+    def test_statement_result_delivery_cannot_switch_query_cursors(self):
+        grant = "let grant = self.0.delivery_grant();"
+        self.check_rejected_replacements(
+            "view-cache", "the statement result cursor obtains the transport grant from its query cursor",
+            grant, (grant.replace("self.0", "other_cursor"),),
+        )
+
     def test_change_feed_delivery_cannot_switch_plaintext_contexts(self):
         used = "let page = context.0.reading(self.changes(request, cancellation)).await?;"
         self.check_rejected_replacements(
