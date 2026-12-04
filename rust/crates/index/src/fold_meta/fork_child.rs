@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
 
-use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence, custody::Custody, retention::Retention};
+use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
@@ -24,8 +24,17 @@ impl FoldMeta {
     ) -> Result<Self> {
         let FoldMeta {
             head, // (2), but its system time is the child's cut's
-            lineage, // (1)
-            edge: _, // (2)
+            lineage: Lineage {
+                id: lineage, // (1)
+                edge: _, // (2)
+                depth: fork_depth, // (1), one deeper
+                succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
+                ancestors: _, // (3)
+                caps: fork_caps, // (3)
+                restores: _, // (2): the parent's restores are positions of the parent's feed
+                evicted_restore: _, // (2)
+                kept_names: _, // (2)
+            },
             store: StoreFence {
                 history_floor: store_history_floor, // (1)
                 last_reading: last_store_reading, // (1)
@@ -46,13 +55,6 @@ impl FoldMeta {
             },
             attached: _, // (2)
             format_floor, // (1)
-            fork_depth, // (1), one deeper
-            succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
-            ancestors: _, // (3)
-            fork_caps, // (3)
-            restores: _, // (2): the parent's restores are positions of the parent's feed
-            evicted_restore: _, // (2)
-            kept_names: _, // (2)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
             witnessed_lo: _, // (2): the child's own log witnesses its own now
             source, // (1): its owner stays the parent, so the child runs none of it
@@ -95,14 +97,12 @@ impl FoldMeta {
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
         let fresh = FoldMeta::new(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
         let meta = FoldMeta {
-            lineage: *lineage,
+            lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             store: StoreFence { history_floor: *store_history_floor, last_reading: *last_store_reading, ..StoreFence::default() },
             definitions,
             custody: Custody { groups: custody, used_placements: used_custody_placements.clone(), ..Custody::default() },
             format_floor: fresh.format_floor.max(*format_floor),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
-            fork_depth,
-            fork_caps,
             source: source.clone(),
             source_cursor: source_cursor.clone(),
             source_replay_below: source_replay_below.clone(),

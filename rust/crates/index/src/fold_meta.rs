@@ -22,6 +22,7 @@ mod fork_child;
 mod fork_pins;
 mod missing_key;
 mod pins;
+mod lineage;
 mod restore;
 mod retention;
 mod group_counts;
@@ -43,6 +44,7 @@ pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, Resto
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
 use custody::Custody;
+use lineage::Lineage;
 use retention::Retention;
 pub use custody_placement::{
     CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
@@ -491,10 +493,7 @@ impl NamedMeta {
 #[serde(from = "FoldMetaWire", into = "FoldMetaWire")]
 pub struct FoldMeta {
     head: Cut,
-    /// The fork family whose lineage key seals this database's keyrings: its own id at genesis, its parent's in a fork.
-    lineage: LineageId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    edge: Option<ForkEdge>,
+    lineage: Lineage,
     pub(crate) store: StoreFence,
     #[serde(skip)]
     definitions: Map<TableRef, Arc<Vec<Defined>>>,
@@ -507,32 +506,6 @@ pub struct FoldMeta {
     /// Zero, the first format, is the floor of a log that never raised one, and is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_first_format")]
     format_floor: u32,
-    /// How many forks deep this database is: zero for one created empty, its parent's plus one for a fork child.
-    /// Zero is not written, so it has one encoding.
-    #[serde(default, skip_serializing_if = "is_first_depth")]
-    fork_depth: u32,
-    /// The database this one succeeds as its declared loss: it serves only once that database's checked `End` names it
-    /// as its lost successor. A successor of a fork child that never flushed inherits the child's fork parent's root, so
-    /// the lost database is not its first ancestor.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    succeeds_loss: Option<[u8; 16]>,
-    /// This database id's fork ancestors, parent first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    ancestors: Vec<Ancestor>,
-    /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
-    /// cap has been rewritten.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    fork_caps: Vec<ForkCap>,
-    /// The newest in-place restores of this database id, oldest first, at most [`MAX_RESTORES`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    restores: Vec<Restore>,
-    /// The newest restore dropped from `restores` past [`MAX_RESTORES`], so that a cursor below the feed's floor learns
-    /// of the last restore its gap held.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    evicted_restore: Option<RestoreMark>,
-    /// The name each kept restore's fork is bound to, by the fork.
-    #[serde(skip)]
-    kept_names: Map<[u8; 16], String>,
     erasure: Erasure,
     /// The newest keeper-witnessed lower bound on now the log has folded: what a pin's expiry is judged against,
     /// rather than any node's clock. Absent until a witness folds.
@@ -619,7 +592,7 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor, fork_depth, succeeds_loss, ancestors, fork_caps, restores, evicted_restore, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, .. } = meta;
+        let FoldMeta { head, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, .. } = meta;
         Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog }
     }
 }
@@ -627,7 +600,7 @@ impl From<FoldMeta> for FoldMetaWire {
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
         let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
-        Self { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor, fork_depth, succeeds_loss, ancestors, fork_caps, restores, evicted_restore, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, definitions: Default::default(), attached: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
+        Self { head, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, definitions: Default::default(), attached: Default::default(), limits: Default::default(), read_masks: Default::default() }
     }
 }
 
@@ -635,10 +608,10 @@ impl FoldMeta {
     pub fn new(database_id: [u8; 16]) -> Self {
         Self {
             head: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN },
-            lineage: LineageId(database_id), edge: None, store: StoreFence::default(),
+            lineage: Lineage::genesis(database_id), store: StoreFence::default(),
             definitions: Map::new(), custody: Custody::default(),
             retention: Retention::default(),
-            attached: Map::new(), format_floor: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erasure: Erasure::default(), witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, source_reinstated: Map::new(), changed_catalog: None,
+            attached: Map::new(), format_floor: 0, erasure: Erasure::default(), witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, source_reinstated: Map::new(), changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
     }
@@ -649,7 +622,7 @@ impl FoldMeta {
     }
 
     pub fn with_edge(mut self, edge: KernelEdge) -> Self {
-        self.edge = Some(edge.into());
+        self.lineage.edge = Some(edge.into());
         self
     }
 
@@ -657,7 +630,7 @@ impl FoldMeta {
     pub fn named(&self) -> NamedMeta {
         NamedMeta {
             definitions: self.definitions.clone(), attached: self.attached.clone(), pins: self.retention.pins.clone(),
-            kept_names: self.kept_names.clone(),
+            kept_names: self.lineage.kept_names.clone(),
         }
     }
     pub fn with_named(mut self, named: NamedMeta) -> Self {
@@ -665,15 +638,15 @@ impl FoldMeta {
         self.definitions = definitions;
         self.attached = attached;
         self.retention.pins = pins;
-        self.kept_names = kept_names;
+        self.lineage.kept_names = kept_names;
         self
     }
     pub fn head(&self) -> Cut { self.head }
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.witnessed_lo }
-    pub fn lineage(&self) -> LineageId { self.lineage }
-    pub fn edge(&self) -> Option<KernelEdge> { self.edge.map(Into::into) }
+    pub fn lineage(&self) -> LineageId { self.lineage.id }
+    pub fn edge(&self) -> Option<KernelEdge> { self.lineage.edge.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
 
     pub fn format_floor(&self) -> u32 { self.format_floor }
@@ -681,14 +654,14 @@ impl FoldMeta {
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.retention.window_micros) }
 
     /// How many forks deep this database is; a fork of it is one deeper.
-    pub fn fork_depth(&self) -> u32 { self.fork_depth }
+    pub fn fork_depth(&self) -> u32 { self.lineage.depth }
 
     /// The database this one succeeds as a declared loss, if it is a loss successor.
-    pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.succeeds_loss }
+    pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss }
 
     /// This fold, marked as the successor of `lost`'s declared loss.
     pub fn succeeding_loss(mut self, lost: [u8; 16]) -> Self {
-        self.succeeds_loss = Some(lost);
+        self.lineage.succeeds_loss = Some(lost);
         self
     }
 
@@ -700,27 +673,27 @@ impl FoldMeta {
 
     /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
     pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &FoldMeta) -> Self {
-        self.ancestors = std::iter::once(Ancestor { database_id: parent, forked_at: at })
-            .chain(parent_meta.ancestors.iter().copied())
+        self.lineage.ancestors = std::iter::once(Ancestor { database_id: parent, forked_at: at })
+            .chain(parent_meta.lineage.ancestors.iter().copied())
             .collect();
         self
     }
 
-    pub fn ancestors(&self) -> &[Ancestor] { &self.ancestors }
+    pub fn ancestors(&self) -> &[Ancestor] { &self.lineage.ancestors }
 
-    pub fn fork_caps(&self) -> &[ForkCap] { &self.fork_caps }
+    pub fn fork_caps(&self) -> &[ForkCap] { &self.lineage.caps }
 
     /// The system time above which the events of a file a cap judges at `capped_at` ([`crate::catalog::TableTries::capped_at`])
     /// are invisible here: the lowest cap of a fork whose basis root holds the file. `None` for a file of this database
     /// id's own written since.
     pub fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp> {
-        self.fork_caps.iter().filter(|cap| capped_at.0 <= cap.at).map(|cap| cap.system_time).min()
+        self.lineage.caps.iter().filter(|cap| capped_at.0 <= cap.at).map(|cap| cap.system_time).min()
     }
 
     /// This fold once no file a cap at or below `at` names remains: each such cap is dropped.
     pub fn materialized_through(&self, at: u64) -> Self {
         let mut next = self.clone();
-        next.fork_caps.retain(|cap| cap.at > at);
+        next.lineage.caps.retain(|cap| cap.at > at);
         next
     }
 
@@ -827,7 +800,7 @@ impl FoldMeta {
             FoldMetaEffect::RetainStoreHold { held, lower } => self.retain_store_hold(held, lower),
             FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
             FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
-            FoldMetaEffect::ForkMaterialized { at } => self.fork_caps.retain(|cap| cap.at > at),
+            FoldMetaEffect::ForkMaterialized { at } => self.lineage.caps.retain(|cap| cap.at > at),
             FoldMetaEffect::Pin { name, time, expires, at, after } => self.apply_pin(name, HeldPin { time, expires, at, after })?,
             FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
             FoldMetaEffect::Witnessed { lo } => {

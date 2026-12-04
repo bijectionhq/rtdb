@@ -87,6 +87,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - - refactor(index) FoldMeta's erase deadlines are the Erasure sub-fold: cargo check --locked -p rtdb-index --tests; cargo test --locked -p rtdb-index fold_meta
 - - refactor(index) FoldMeta's custody state is the Custody sub-fold: cargo check --locked -p rtdb-index --tests; cargo test --locked -p rtdb-index fold_meta
 - - refactor(index) FoldMeta's holds and history window are the Retention sub-fold: cargo check --locked -p rtdb-index --tests; cargo test --locked -p rtdb-index fold_meta
+- - refactor(index) FoldMeta's fork-family state is the Lineage sub-fold: cargo check --locked -p rtdb-index --tests; cargo test --locked -p rtdb-index fold_meta
 
 ## Regressions
 

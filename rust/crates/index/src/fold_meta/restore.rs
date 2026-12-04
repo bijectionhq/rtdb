@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, ForkCap, Map, SourceBinding, custody::Custody};
+use super::{FoldMeta, ForkCap, Map, SourceBinding, custody::Custody, lineage::Lineage};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -99,21 +99,13 @@ impl FoldMeta {
         }
         let FoldMeta {
             head,
-            lineage,
-            edge,
+            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names },
             store,
             definitions,
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements },
             retention,
             attached,
             format_floor,
-            fork_depth,
-            succeeds_loss,
-            ancestors,
-            mut fork_caps,
-            mut restores,
-            mut evicted_restore,
-            mut kept_names,
             erasure,
             witnessed_lo,
             source,
@@ -147,21 +139,13 @@ impl FoldMeta {
         fork_caps.push(ForkCap { at, position, system_time: cap });
         Ok(Self {
             head,
-            lineage,
-            edge,
+            lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names },
             store,
             definitions,
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements },
             retention,
             attached,
             format_floor,
-            fork_depth,
-            succeeds_loss,
-            ancestors,
-            fork_caps,
-            restores,
-            evicted_restore,
-            kept_names,
             erasure,
             witnessed_lo,
             source,
@@ -175,23 +159,23 @@ impl FoldMeta {
     }
 
     /// The restores this fold keeps, oldest first.
-    pub fn restores(&self) -> &[Restore] { &self.restores }
+    pub fn restores(&self) -> &[Restore] { &self.lineage.restores }
 
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
     /// `floor`, of those this fold keeps and the newest it dropped, or [`RestoreCoverage::None`] where it never folded one.
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage {
-        self.restores.iter().rev().map(Restore::mark).chain(self.evicted_restore)
+        self.lineage.restores.iter().rev().map(Restore::mark).chain(self.lineage.evicted_restore)
             .find(|mark| mark.at <= floor)
             .map_or(RestoreCoverage::None, RestoreCoverage::Last)
     }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
-    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
+    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_names.get(child).map(String::as_str) }
 
     /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch: the
     /// consumer rebuilds from the restore's time, which the refusal carries.
     pub fn check_feed_resume(&self, after: u64) -> Result<()> {
-        match self.restores.iter().rev().find(|restore| restore.position < after && after < restore.at) {
+        match self.lineage.restores.iter().rev().find(|restore| restore.position < after && after < restore.at) {
             Some(restore) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/feed-restored",
                 "The database was restored to a time before this position; rebuild from the restore's time")
                 .with_context("cap", restore.cap.0.into())
@@ -206,10 +190,10 @@ impl FoldMeta {
     pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore {
         let undone = |restore: &&Restore| restore.position < after && after < restore.at;
         let at_cap = |restore: &&Restore| restore.position == after && after < restore.at;
-        let newest = self.restores.iter().rev().find(undone).or_else(|| self.restores.iter().rev().find(at_cap));
+        let newest = self.lineage.restores.iter().rev().find(undone).or_else(|| self.lineage.restores.iter().rev().find(at_cap));
         match newest {
             Some(restore) => FeedRestore::Marker(restore.mark()),
-            None => FeedRestore::Through(self.restores.iter().map(|restore| restore.position)
+            None => FeedRestore::Through(self.lineage.restores.iter().map(|restore| restore.position)
                 .filter(|position| after < *position).fold(upper, u64::min)),
         }
     }
@@ -227,7 +211,7 @@ impl FoldMeta {
         if let Some(mark) = restored && upper < mark.at {
             return Ok(FeedBound { restored, through: after, stop: None });
         }
-        let next = self.restores.iter()
+        let next = self.lineage.restores.iter()
             .filter(|restore| match restored {
                 Some(mark) => restore.position >= mark.at,
                 None => restore.position > after,
