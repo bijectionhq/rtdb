@@ -9,7 +9,7 @@
 //! `u16` length, then that many bytes), so a scope names exact partitions.
 use serde::{Deserialize, Serialize};
 
-pub(crate) mod prefix;
+mod prefix;
 
 /// A grant's prefixes, each a byte array in UserInfo.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -30,7 +30,7 @@ impl StoreScope {
     pub const MAX_PREFIX_BYTES: usize = 512;
 
     /// Bounded, nonempty reads, and every prefix a whole partition's.
-    pub(crate) fn valid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         !self.reads.is_empty()
             && self.reads.len() + self.writes.len() <= Self::MAX_PREFIXES
             && self.reads.iter().chain(&self.writes).all(|prefix| {
@@ -50,7 +50,7 @@ impl StoreScope {
         self.writes.iter().any(|prefix| prefix::write_within(prefix, key, stamp))
     }
 
-    pub(crate) fn memory_bytes(&self) -> usize {
+    pub fn memory_bytes(&self) -> usize {
         self.reads.iter().chain(&self.writes).map(|prefix| prefix.capacity() + 24).sum::<usize>() + 64
     }
 }

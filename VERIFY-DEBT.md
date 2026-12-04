@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(types): own Store key scopes` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types --lib store::scope, cargo test --locked -p rtdb-session --lib workload_grant, cargo test --locked -p rtdb-flight-sql --test flight v1_contract.
+
 - `refactor(query-aggregate): own window batch execution` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-aggregate --lib window` and `cargo test --locked -p rtdb-sql --test window_order_projection`.
 - `refactor(host): own launcher runtime defaults` (codex-consolidate): built: no. Deferred: cargo check --locked -p rtdb-multi -p rtdb-ffi --all-features; cargo test --locked -p rtdb-host --test runtime.
 

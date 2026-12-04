@@ -6484,7 +6484,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-native-api",
- "rtdb-session",
  "rtdb-tx",
  "rtdb-types",
  "tonic",

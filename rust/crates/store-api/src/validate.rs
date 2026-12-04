@@ -1,4 +1,4 @@
-use rtdb_session::auth::StoreScope;
+use rtdb_types::store::scope::StoreScope;
 use rtdb_fold::store::KeyRange;
 use rtdb_native_api::error;
 use rtdb_types::{Anomaly, AnomalyCategory};

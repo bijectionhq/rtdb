@@ -140,7 +140,8 @@ flowchart TB
 - Of keys, the store knows only the key home as a place and the KMS port; sealing, keyrings and page layout are keys' ([fix 10](crate-graph-fixes-10-12.md#fix-10-what-the-store-may-know-of-keys)).
 - Keys sits above store and below fold, so fold knows which key seals a unit without holding key material.
 - Search, vector and spatial implement query's extension trait and are registered by `rtdb-node`.
-- Protocols reach the kernel only through the session, and the session resolves names through the cell.
+- Protocols reach the kernel through the session, and the session resolves names through the cell.
+- Store request validation and grant admission share the passive key-scope value in `rtdb-types::store::scope`.
 
 ### Process assembly
 

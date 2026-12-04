@@ -3,7 +3,6 @@ mod managed_workload_oidc;
 mod oidc;
 mod password;
 mod session;
-mod store_scope;
 mod visibility_scope;
 mod workload_grant;
 
@@ -26,7 +25,6 @@ pub use managed_workload_oidc::{ManagedWorkloadOidcConfig, ScopedAudienceIssuerC
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use session::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
-pub use store_scope::StoreScope;
 pub use visibility_scope::VerifiedLabelScope;
 pub use workload_grant::{OriginalCustodyOperation, PlacementFence, StoreFence, StoreProvisioning, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
 

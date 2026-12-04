@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 bytes.workspace = true
 prost.workspace = true
-rtdb-session.workspace = true
 rtdb-columnar.workspace = true
 rtdb-fold.workspace = true
 rtdb-native-api.workspace = true
