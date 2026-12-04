@@ -9,8 +9,8 @@ use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySe
 use rtdb_adapter::seal_evidence::{decode, verify};
 use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_columnar::MemoryBudget;
-use rtdb_directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
-use rtdb_directory::{FileStore, Pool};
+use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
+use rtdb_store::directory::{FileStore, Pool};
 use rtdb_adapter_server::AdapterHeadsRoute;
 use rtdb_log::PoolLog;
 use uuid::Uuid;

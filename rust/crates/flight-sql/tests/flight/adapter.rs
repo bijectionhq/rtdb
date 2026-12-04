@@ -674,9 +674,9 @@ mod erase {
 
     #[tokio::test]
     async fn while_suspended_a_call_naming_the_writer_epoch_is_suspended_and_an_erase_under_the_erase_authority_is_recorded() {
-        use rtdb_directory::Db;
-        use rtdb_directory::registers::suspension::{ServingScope, WriterAdmission};
-        use rtdb_directory::registers::terminal::TerminalCut;
+        use rtdb_store::directory::Db;
+        use rtdb_store::directory::registers::suspension::{ServingScope, WriterAdmission};
+        use rtdb_store::directory::registers::terminal::TerminalCut;
 
         let running = Running::start_with_options(
             Some("secret"),

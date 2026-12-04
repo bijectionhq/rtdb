@@ -18,12 +18,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::registers::name::NameRecord;
-use rtdb_directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
-use rtdb_directory::registers::due::{DueKind, DueMarker};
-use rtdb_directory::registers::named::SurvivingCut;
-use rtdb_directory::registers::route::Tier;
-use rtdb_directory::registers::suspension::WriterAdmission;
+use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
+use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use rtdb_store::directory::registers::named::SurvivingCut;
+use rtdb_store::directory::registers::route::Tier;
+use rtdb_store::directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::WriterSeal;
@@ -450,7 +450,7 @@ impl CellLifecycle {
     /// segment stays, and the next park or writer drops it.
     async fn keep_parked_seal(&self, db: Db, seal: &rtdb_log::WriterSeal) -> Result<()> {
         let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A parked seal carries no seal"))?;
-        let kept = rtdb_directory::registers::parked_seal::ParkedSeal { sealed };
+        let kept = rtdb_store::directory::registers::parked_seal::ParkedSeal { sealed };
         match self.registers.parked_seals().keep_parked_seal(&self.options.cell, db, &kept).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),

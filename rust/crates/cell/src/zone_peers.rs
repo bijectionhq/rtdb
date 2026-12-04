@@ -13,9 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use rtdb_directory::{Millis, NodeId as MemberNode, Pool, Registers};
+use rtdb_store::directory::{Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::member::MemberRecord;
+use rtdb_store::directory::registers::member::MemberRecord;
 use rtdb_cache::peer_cache::{NodeId, ZonePeers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;

@@ -82,12 +82,12 @@ use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
-use rtdb_directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
+use rtdb_store::directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::retry::{RetryId, RetryRecord, RetryTimer};
-use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord};
-use rtdb_directory::registers::name::NameRecord;
-use rtdb_directory::registers::route::Tier;
+use rtdb_store::directory::registers::retry::{RetryId, RetryRecord, RetryTimer};
+use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord};
+use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_store::directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -100,8 +100,8 @@ use rtdb_cell::lifecycle::{Planned, millis};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, LossStep, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
-use rtdb_directory::registers::suspension::{Resume, Suspension, SuspensionRecord};
-use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
+use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord};
+use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
@@ -1618,7 +1618,7 @@ fn not_hex() -> Anomaly { Anomaly::incorrect("rtdb.multi/lifecycle-request", "A 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_directory::registers::named::SurvivingCut;
+    use rtdb_store::directory::registers::named::SurvivingCut;
 
     #[test]
     fn replies_round_trip_through_their_encoding() {
@@ -1632,7 +1632,7 @@ mod tests {
 
     fn suspension(fence: u64) -> Suspension {
         Suspension {
-            scope: rtdb_directory::registers::suspension::ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 },
+            scope: rtdb_store::directory::registers::suspension::ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 },
             retry_key: vec![9; 16], fence: TerminalCut { position: fence, time_micros: (fence > 0).then_some(fence as i64) },
             frame_digest: (fence > 0).then_some([3; 32]), sealed: None,
         }
@@ -1662,7 +1662,7 @@ mod tests {
 
     #[test]
     fn a_suspension_refusal_is_suspended_fenced_gone_or_no_decision_and_suspended_is_never_recorded() {
-        let scope = rtdb_directory::registers::suspension::ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 };
+        let scope = rtdb_store::directory::registers::suspension::ServingScope { db: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 };
         let Reason::Suspended(standing) = suspension_refusal(&SuspensionRefusal::Suspended { scope, fence: Some(TerminalCut { position: 7, time_micros: None }) })
         else { panic!("Suspended") };
         assert_eq!(standing.fence_cut.map(|cut| cut.position), Some(7));

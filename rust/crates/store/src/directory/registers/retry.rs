@@ -6,8 +6,8 @@ use sha2::{Digest, Sha256};
 
 use super::due::due_prefix;
 use super::{Db, FORMAT, Tagged, cas, component, read};
-use crate::{Cell, Millis};
-use crate::store::{ConditionalStore, Expect, Put, Tag};
+use crate::directory::{Cell, Millis};
+use crate::directory::store::{ConditionalStore, Expect, Put, Tag};
 
 /// The kind component of a retry record's expiry timer, `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Pool timers
 /// are listed under `due/<pool>/<hh>/` with two hex digits, so a pool named like the cell never lists these.
@@ -154,7 +154,7 @@ impl RetryRegisters<'_> {
 mod tests {
     use super::*;
     use super::super::tests::{db, registers};
-    use crate::Pool;
+    use crate::directory::Pool;
 
     #[tokio::test]
     async fn a_retry_record_is_scoped_per_principal_and_expires_with_its_timer() {

@@ -4,8 +4,8 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
-use crate::Pool;
-use crate::store::{ConditionalStore, Put};
+use crate::directory::Pool;
+use crate::directory::store::{ConditionalStore, Put};
 
 /// `name/<pool>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
 /// is a seal on the database's head, and the name changes only around it (create-only bind after the head exists,

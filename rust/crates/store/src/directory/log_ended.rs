@@ -2,7 +2,7 @@
 //! that names a successor, for the release of its roots.
 
 use logkeeper_contract::{EndCause, Head, Lsn};
-use crate::{Cell, Db, Registers, registers::terminal::TerminalDropped};
+use crate::directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
 use rtdb_log::{LostEnd, terminal::TerminalMemo};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
@@ -24,7 +24,7 @@ pub enum EndWitness<'a> {
 /// no caller can dispose a database whose log has not ended.
 ///
 /// ```compile_fail
-/// let ended = rtdb_directory::log_ended::LogEnded { db: uuid::Uuid::nil(), end: logkeeper_contract::Lsn(0) };
+/// let ended = crate::directory::log_ended::LogEnded { db: uuid::Uuid::nil(), end: logkeeper_contract::Lsn(0) };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogEnded {
@@ -103,7 +103,7 @@ mod tests {
 
     use bytes::Bytes;
     use logkeeper_contract::{DbId, PoolId, RootBasis};
-    use crate::{
+    use crate::directory::{
         FileStore,
         registers::terminal::{TerminalCut, TerminalDecision, TerminalRecord},
     };

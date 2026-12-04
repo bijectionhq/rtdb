@@ -62,7 +62,7 @@ Semantic types, event headers, temporal ceilings, schemas, immutable tries, meta
 Temporal calculators and batch builders are single-writer transients that publish only completed values.
 An owning batch or cache lease retains the allocation and its memory charge until the last view is released.
 
-`rtdb-store` owns the passive object names, byte read requests, provider observations and storage errors.
+`rtdb-store` owns the passive object names, byte read requests, provider observations, storage errors and conditional registers.
 `rtdb-store-fs` owns filesystem object storage, segment publication and local recovery gates.
 `rtdb-store-remote` implements the shared object transport used by Azure, GCS and S3.
 `rtdb-erasure` rebuilds redacted Arrow pages and their summaries on the erasure caller’s task.

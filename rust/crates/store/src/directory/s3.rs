@@ -4,7 +4,7 @@
 //! A `412 Precondition Failed` is the CAS's conflict. A `409 ConditionalRequestConflict` (a concurrent conditional
 //! write on the same key) is a conflict too: the caller re-reads. `503 SlowDown` is `Overloaded`: the caller queues
 //! and retries through admission, never treats it as a failure of the operation (§9 Q8). Any other failure after the
-//! request was sent leaves the outcome unknown ([`crate::OUTCOME_UNKNOWN`]).
+//! request was sent leaves the outcome unknown ([`crate::directory::OUTCOME_UNKNOWN`]).
 
 use async_trait::async_trait;
 use aws_sdk_s3::Client;
@@ -12,7 +12,7 @@ use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_s3::primitives::ByteStream;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
 
-use crate::store::{ConditionalStore, Expect, Put, Tag, check_key};
+use crate::directory::store::{ConditionalStore, Expect, Put, Tag, check_key};
 
 pub struct S3Store {
     client: Client,
@@ -43,7 +43,7 @@ fn failed<E: ProvideErrorMetadata + std::fmt::Debug>(what: &str, error: SdkError
         return Anomaly::overloaded_with(OverloadCause::WakesInFlight, format!("S3 asked to slow down on {what}"));
     }
     if sent && matches!(error, SdkError::TimeoutError(_) | SdkError::DispatchFailure(_) | SdkError::ResponseError(_)) {
-        return crate::outcome_unknown(format!("{what}: {error:?}"));
+        return crate::directory::outcome_unknown(format!("{what}: {error:?}"));
     }
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.directory/s3", format!("{what}: {error:?}"))
 }

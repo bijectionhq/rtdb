@@ -4,8 +4,8 @@ use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{cas, component, list_all, read, ring_position};
-use crate::{FormatVersion, Millis, NodeId, Pool};
-use crate::store::ConditionalStore;
+use crate::directory::{FormatVersion, Millis, NodeId, Pool};
+use crate::directory::store::ConditionalStore;
 
 /// What a member of a pool is. Both write `member/<pool>/`; only nodes are routing, waking and timer candidates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

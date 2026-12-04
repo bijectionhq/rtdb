@@ -5,8 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Db, cas, component, read};
-use crate::Pool;
-use crate::store::{ConditionalStore, Put};
+use crate::directory::Pool;
+use crate::directory::store::{ConditionalStore, Put};
 use rtdb_types::{Anomaly, Result};
 
 /// The value of `dropped/<pool>/<db>`.
@@ -50,7 +50,7 @@ impl DropRegisters<'_> {
         match cas(self.store, &key, None, record).await? {
             Put::Applied(_) => Ok(*record),
             Put::Conflict => read::<DropRecord>(self.store, &key).await?.map(|recorded| recorded.value)
-                .ok_or_else(|| crate::outcome_unknown("A recorded drop vanished; retry")),
+                .ok_or_else(|| crate::directory::outcome_unknown("A recorded drop vanished; retry")),
         }
     }
 

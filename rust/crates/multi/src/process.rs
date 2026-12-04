@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_directory::Registers;
+use rtdb_store::directory::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
 use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_storage::{IoRegion, ObjectStore};
@@ -75,7 +75,7 @@ pub struct NodeSettings {
     pub runtime_clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
-    pub registers: rtdb_directory::Registers,
+    pub registers: rtdb_store::directory::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     pub logs: Arc<dyn rtdb_cell::Logs>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
@@ -149,7 +149,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
-            timer_sink as Arc<dyn rtdb_directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log,
+            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log,
         ))
     }.await;
     let databases = match opened {
@@ -226,9 +226,9 @@ impl RunningNode {
 
 pub struct IngressSettings {
     pub clock: &'static dyn rtdb_types::HostClock,
-    pub cell: rtdb_directory::Cell,
+    pub cell: rtdb_store::directory::Cell,
     /// The registers the edge resolves names over: `route/`, `name/`, `member/`, by IAM read grants.
-    pub registers: rtdb_directory::Registers,
+    pub registers: rtdb_store::directory::Registers,
     /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
     pub listeners: Vec<TcpListener>,
     pub options: IngressOptions,

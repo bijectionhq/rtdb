@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::log_ended::LogEnded;
+use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_log::FreshProbe;
 use rtdb_index::placed_roots::{ColdImage, ColdRoot};
 use rtdb_crypt::lineage::ChildBirth;
@@ -32,16 +32,16 @@ use rtdb_index::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_index_reader::history::ForkFrom;
 use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, Roll};
 use rtdb_index_meta::{SourceBinding, SourceCursor};
-use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
+use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
 use rtdb_tx::external_source::{SourceFactories, SourceStart, unknown_source_kind};
-use rtdb_directory::registers::member::{MemberKey, MemberRecord};
-use rtdb_directory::registers::dropped::DropRecord;
-use rtdb_directory::registers::due::{DueKind, DueMarker};
-use rtdb_directory::registers::named::SurvivingCut;
-use rtdb_directory::registers::ring_position;
-use rtdb_directory::registers::suspension::WriterAdmission;
+use rtdb_store::directory::registers::member::{MemberKey, MemberRecord};
+use rtdb_store::directory::registers::dropped::DropRecord;
+use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use rtdb_store::directory::registers::named::SurvivingCut;
+use rtdb_store::directory::registers::ring_position;
+use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
 use rtdb_log::{DatabaseLog, KeeperWitness, PoolLog, WitnessSource, log_error};
@@ -286,7 +286,7 @@ impl Agent {
         ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
         let cell = CellLifecycle::new(registers.clone(), logs, Arc::clone(&storage) as Arc<dyn Storage>, CellOptions {
-            cell: rtdb_directory::Cell::new(identity.scope().cell.to_string()),
+            cell: rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
             pool: pool.clone(),
             node: member.clone(),
             me: writer_key,
@@ -848,7 +848,7 @@ impl Agent {
     pub(crate) fn member_record(&self) -> MemberRecord {
         let held = self.holdings.lock().len();
         MemberRecord {
-            role: rtdb_directory::registers::member::MemberRole::Node,
+            role: rtdb_store::directory::registers::member::MemberRole::Node,
             zone: self.options.zone.clone(),
             addr: self.addr.clone(),
             key_digest: writer_digest(self.writer_key),
@@ -952,7 +952,7 @@ pub(crate) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Opt
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
 
-fn owed(owing: &rtdb_directory::obligations::Owing) -> Vec<Owed> {
+fn owed(owing: &rtdb_store::directory::obligations::Owing) -> Vec<Owed> {
     rtdb_cell::due::due(owing).into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
 }
 
@@ -1407,7 +1407,7 @@ mod handoff_tests {
     use bytes::Bytes;
     use logkeeper_contract::{CellId, Heads, KeyDigest, Maintenance, Next, NoRoots, NodeId, PoolId, Scope};
     use logkeeper_testkit::MemoryLog;
-    use rtdb_directory::Db;
+    use rtdb_store::directory::Db;
     use rtdb_log::PoolLog;
 
     use super::handed_off_writer;

@@ -52,17 +52,17 @@ pub const KEEPERS_POOL: &str = "keepers";
 
 /// Refuses `pool` as a data pool when it is reserved: the control pool ([`CONTROL_POOL`]) or the keepers'
 /// ([`KEEPERS_POOL`]). No database lives in either.
-pub fn data_pool(pool: &str) -> Result<rtdb_directory::Pool> {
+pub fn data_pool(pool: &str) -> Result<rtdb_store::directory::Pool> {
     if pool == CONTROL_POOL || pool == KEEPERS_POOL {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/reserved-pool",
             format!("{pool} is a reserved pool name, not a data pool")));
     }
-    Ok(rtdb_directory::Pool::new(pool))
+    Ok(rtdb_store::directory::Pool::new(pool))
 }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
 /// pool or the keepers', so a process that advertises a member record refuses to run under either's certificate.
-pub fn own_pool(scope: &Scope) -> Result<rtdb_directory::Pool> {
+pub fn own_pool(scope: &Scope) -> Result<rtdb_store::directory::Pool> {
     if scope.is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-certificate", "This process needs a data pool certificate, not the control pool's"));
     }
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn a_control_certificate_advertises_no_member() {
         assert!(own_pool(&Scope::control("cell-a").unwrap()).is_err());
-        assert_eq!(own_pool(&Scope::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_directory::Pool::new("pool-a"));
+        assert_eq!(own_pool(&Scope::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_store::directory::Pool::new("pool-a"));
     }
 
     #[test]
@@ -340,7 +340,7 @@ mod tests {
         for reserved in [CONTROL_POOL, KEEPERS_POOL] {
             assert_eq!(data_pool(reserved).unwrap_err().code, "rtdb.multi/reserved-pool", "{reserved}");
         }
-        assert_eq!(data_pool("keepers-a").unwrap(), rtdb_directory::Pool::new("keepers-a"));
+        assert_eq!(data_pool("keepers-a").unwrap(), rtdb_store::directory::Pool::new("keepers-a"));
     }
 
     #[test]

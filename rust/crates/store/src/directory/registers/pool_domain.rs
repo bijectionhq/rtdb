@@ -4,8 +4,8 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{cas, component, read};
-use crate::{Domain, Pool};
-use crate::store::{ConditionalStore, Put};
+use crate::directory::{Domain, Pool};
+use crate::directory::store::{ConditionalStore, Put};
 
 /// `domain/<pool>/domain`: the storage domain a pool's nodes serve. Written once, by the pool's first node.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +39,7 @@ impl PoolDomainRegisters<'_> {
             None => match cas(self.store, &key, None, &PoolDomainRecord { domain: domain.clone() }).await? {
                 Put::Applied(_) => return Ok(()),
                 Put::Conflict => self.pool_domain(pool).await?
-                    .ok_or_else(|| crate::outcome_unknown(format!("{key} conflicted and then read as absent")))?,
+                    .ok_or_else(|| crate::directory::outcome_unknown(format!("{key} conflicted and then read as absent")))?,
             },
         };
         if bound == *domain { return Ok(()) }

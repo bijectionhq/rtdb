@@ -7,7 +7,7 @@
 //! Backends:
 //! - [`FileStore`]: a directory (or memory) for development and simulation. Every operation takes an exclusive lock
 //!   on the store's lock file, so several processes may share one directory.
-//! - `S3Store` (feature `s3`, [`crate::s3`]): production, on S3's conditional writes.
+//! - `S3Store` (feature `s3`, [`crate::directory::s3`]): production, on S3's conditional writes.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -53,7 +53,7 @@ impl Put {
 /// One object store's conditional writes and listing. Keys are `/`-separated, each component non-empty and made of
 /// `[A-Za-z0-9._-]` ([`check_key`]).
 ///
-/// Errors are definite refusals, except those with code [`crate::OUTCOME_UNKNOWN`], after which a put may have
+/// Errors are definite refusals, except those with code [`crate::directory::OUTCOME_UNKNOWN`], after which a put may have
 /// applied: re-read before acting.
 #[async_trait]
 pub trait ConditionalStore: Send + Sync {
@@ -141,9 +141,9 @@ impl FileStore {
         file.write_all(bytes).map_err(io)?;
         file.sync_all().map_err(io)?;
         drop(file);
-        fs::rename(&pending, path).map_err(|error| crate::outcome_unknown(format!("A register was not persisted: {error}")))?;
-        rtdb_store::open_for_sync(parent).and_then(|directory| directory.sync_all())
-            .map_err(|error| crate::outcome_unknown(format!("A register's directory was not synced: {error}")))
+        fs::rename(&pending, path).map_err(|error| crate::directory::outcome_unknown(format!("A register was not persisted: {error}")))?;
+        crate::open_for_sync(parent).and_then(|directory| directory.sync_all())
+            .map_err(|error| crate::directory::outcome_unknown(format!("A register's directory was not synced: {error}")))
     }
 
     fn walk(directory: &Path, relative: &str, into: &mut Vec<String>) -> Result<()> {

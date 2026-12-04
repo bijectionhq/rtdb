@@ -30,7 +30,7 @@ use rtdb_types::{
     kernel::{RootPublish, ObjectName, ObjectRef, Pos},
 };
 
-use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet};
+use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use super::{WriterEpoch, MultiDatabase};
 use rtdb_index::root_registry::RegisteredPin;
 use rtdb_storage::retirements::{self, Retirement};

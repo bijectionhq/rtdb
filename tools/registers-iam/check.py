@@ -183,7 +183,7 @@ def check(table, builders, policy, allowlist):
 def main():
     here = Path(__file__).resolve().parent
     root = here.parents[1]
-    table = root / "rust/crates/directory/src/registers.rs"
+    table = root / "rust/crates/store/src/directory/registers.rs"
     policy = root / "aws/terraform/rtdb-cluster/multi_registers.tf"
     try:
         problems = check(

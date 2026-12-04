@@ -172,7 +172,7 @@ pub struct MultiOptions {
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
-    pub obligation_sink: Option<Arc<dyn rtdb_directory::obligations::ObligationSink>>,
+    pub obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     /// The pool's format gate, which a writer's format may not run past.
     pub format_gate: Option<Arc<dyn FormatGate>>,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
@@ -310,7 +310,7 @@ pub struct MultiDatabase {
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
-    quarantine: Option<rtdb_directory::registers::quarantine::QuarantineRecord>,
+    quarantine: Option<rtdb_store::directory::registers::quarantine::QuarantineRecord>,
 }
 
 impl MultiDatabase {

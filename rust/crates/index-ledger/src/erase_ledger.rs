@@ -10,8 +10,8 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use bytes::Bytes;
-use rtdb_directory::{Db, Registers};
-use rtdb_directory::registers::masking_mark::MaskingMark;
+use rtdb_store::directory::{Db, Registers};
+use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_keys::UnitName;
 use rtdb_keys::keyrings::{L_KEY, LeaseClock};
 use rtdb_columnar::page_layout::ObjectForm;

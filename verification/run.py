@@ -1377,7 +1377,7 @@ def main():
         "rust/crates/pg-source/src/driver.rs",
         "rust/crates/pg-source/src/stream.rs",
         "rust/crates/pg-source/src/token.rs",
-        "rust/crates/directory/src/lib.rs",
+        "rust/crates/store/src/directory/mod.rs",
         "rust/crates/node/src/node.rs",
         "rust/crates/session/src/placed_receipts.rs",
         "rust/crates/multi/src/agent.rs",

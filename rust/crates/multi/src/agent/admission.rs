@@ -390,7 +390,7 @@ impl Admission {
 }
 
 /// The hashed storage prefix a database's objects sit under, for pacing.
-pub fn store_prefix(db: Uuid) -> u8 { rtdb_directory::registers::due::due_prefix(&db.simple().to_string()) }
+pub fn store_prefix(db: Uuid) -> u8 { rtdb_store::directory::registers::due::due_prefix(&db.simple().to_string()) }
 
 #[cfg(test)]
 mod tests {

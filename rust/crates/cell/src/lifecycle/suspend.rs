@@ -1,6 +1,6 @@
-use rtdb_directory::{Db, Put, Tagged};
-use rtdb_directory::registers::suspension::{Resume, ResumeStep, ServingScope, SuspendStep, Suspension, SuspensionRecord};
-use rtdb_directory::registers::terminal::TerminalCut;
+use rtdb_store::directory::{Db, Put, Tagged};
+use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ServingScope, SuspendStep, Suspension, SuspensionRecord};
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};

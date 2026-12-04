@@ -1,4 +1,6 @@
-//! The byte-level store port for reads, writes and provider observations.
+//! Byte-level object storage and conditional registers.
+
+pub mod directory;
 
 mod directory_io;
 mod object;

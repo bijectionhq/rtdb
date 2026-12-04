@@ -3,7 +3,7 @@
 //!
 //! Who writes a database is decided only by its head register, `head/<pool>/<hh>/<db>`, through Logkeeper's seal
 //! (`logkeeper_contract::Heads::seal`). Every lifecycle event here is one seal with a different `next`, plus the
-//! create-only and CAS writes on the registers of `rtdb_directory::registers` around it:
+//! create-only and CAS writes on the registers of `rtdb_store::directory::registers` around it:
 //!
 //! | Event | Head | Around it |
 //! | --- | --- | --- |
@@ -58,7 +58,7 @@ use rtdb_index::parent_roots::ParentRoots;
 use logkeeper::{Condition, HintStore, KeeperDirectory, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort};
 use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::Transport;
-use rtdb_directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put};
+use rtdb_store::directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put};
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
 use rtdb_logkeeper::LogTier;
@@ -314,7 +314,7 @@ impl RegisterStore for HeadRegisters {
         Box::pin(async move {
             let expect = match condition {
                 Condition::Absent => Expect::Absent,
-                Condition::Matches(tag) => Expect::Tag(rtdb_directory::Tag(tag.0)),
+                Condition::Matches(tag) => Expect::Tag(rtdb_store::directory::Tag(tag.0)),
             };
             match self.0.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
                 Put::Applied(tag) => Ok(Tag(tag.0)),

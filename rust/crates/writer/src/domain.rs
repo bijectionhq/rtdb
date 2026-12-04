@@ -9,7 +9,7 @@ use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{KeyService, database_keys::DatabaseKeys};
-use rtdb_directory::Registers;
+use rtdb_store::directory::Registers;
 use rtdb_cache::{read_tiers::ReadTiers, cache::BufferPool};
 use rtdb_unit_store::UnitStore;
 use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
@@ -94,7 +94,7 @@ pub struct DomainStorage {
     families: KeyHomeLineageSecrets,
     units: UnitStore,
     buffers: Arc<BufferPool>,
-    obligation_sink: Option<Arc<dyn rtdb_directory::obligations::ObligationSink>>,
+    obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
@@ -121,7 +121,7 @@ pub trait AdapterErasure: Send + Sync {
 /// The domain's collection and erase passes, as its writers ask for them.
 #[async_trait::async_trait]
 pub trait Collection: Send + Sync {
-    async fn dispose(&self, storage: &DomainStorage, ended: rtdb_directory::log_ended::LogEnded) -> Result<()>;
+    async fn dispose(&self, storage: &DomainStorage, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()>;
 
     /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
     async fn collect(&self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog) -> Result<()>;
@@ -198,7 +198,7 @@ impl DomainStorage {
 
 
     /// The same domain, whose writers arm `sink` with their obligations before acknowledging a commit that changes them.
-    pub fn with_obligation_sink(self, sink: Arc<dyn rtdb_directory::obligations::ObligationSink>) -> Self {
+    pub fn with_obligation_sink(self, sink: Arc<dyn rtdb_store::directory::obligations::ObligationSink>) -> Self {
         Self { obligation_sink: Some(sink), ..self }
     }
 
@@ -223,7 +223,7 @@ impl DomainStorage {
     pub async fn require_clear_quarantine(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
         if let Some(registers) = self.quarantine_registers() {
             registers.quarantines().require_clear(
-                &rtdb_directory::Cell::new(log.db.cell.as_str()), rtdb_directory::Db(log.database()),
+                &rtdb_store::directory::Cell::new(log.db.cell.as_str()), rtdb_store::directory::Db(log.database()),
             ).await?;
         }
         Ok(())
@@ -436,7 +436,7 @@ impl DomainStorage {
 }
 
 impl DomainStorage {
-    pub async fn dispose(&self, ended: rtdb_directory::log_ended::LogEnded) -> Result<()> {
+    pub async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> {
         self.collection.dispose(self, ended).await
     }
 

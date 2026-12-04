@@ -4,7 +4,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
-use crate::store::ConditionalStore;
+use crate::directory::store::ConditionalStore;
 
 /// `masking-mark/<domain>/<db>`: the newest position of each of a database's erase ledgers, which a descendant reads
 /// in place of listing them. Its writer advances it before acknowledging the erase or revocation at that position, so

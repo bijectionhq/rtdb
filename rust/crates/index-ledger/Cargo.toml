@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 tracing.workspace = true
 rtdb-columnar.workspace = true
-rtdb-directory.workspace = true
 rtdb-fold.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-keys.workspace = true

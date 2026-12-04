@@ -6,9 +6,9 @@
 
 use std::collections::HashSet;
 
-use rtdb_directory::registers::ring_position;
-use rtdb_directory::{FormatVersion, Millis, NodeId, Pool, Registers};
-use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
+use rtdb_store::directory::registers::ring_position;
+use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool, Registers};
+use rtdb_store::directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_types::Result;
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
@@ -177,7 +177,7 @@ pub fn prefix_key(pool: &Pool, prefix: u8) -> String { format!("due/{pool}/{pref
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_directory::{FileStore, NodeId};
+    use rtdb_store::directory::{FileStore, NodeId};
 
     use super::*;
 

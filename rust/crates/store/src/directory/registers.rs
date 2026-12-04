@@ -37,7 +37,7 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use crate::store::{ConditionalStore, Expect, Put, Tag};
+use crate::directory::store::{ConditionalStore, Expect, Put, Tag};
 
 pub mod route;
 pub mod name;
@@ -107,7 +107,7 @@ fn component(what: &str, value: &str) -> Result<()> {
     if value.contains('/') {
         return Err(Anomaly::incorrect("rtdb.directory/key", format!("A {what} cannot contain '/'")));
     }
-    crate::store::check_key(value)
+    crate::directory::store::check_key(value)
 }
 
 async fn read<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
@@ -201,7 +201,7 @@ impl Registers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::FileStore;
+    use crate::directory::store::FileStore;
 
     pub(super) fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
 

@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet};
-use rtdb_directory::registers::masking_mark::MaskingMark;
+use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
+use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::EraseBy;
 use rtdb_tx::transact::{Erasure, Op, Receipt, ScopedTransact, Transact, Window};

@@ -122,7 +122,7 @@
     },
     {
       "paths": [
-        "rust/crates/directory/src/registers/terminal.rs"
+        "rust/crates/store/src/directory/registers/terminal.rs"
       ],
       "require": {
         "the terminal seal is created once": "pub\\s+async\\s+fn\\s+keep_terminal_seal\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+seal:\\s+\\&TerminalSeal\\)\\s+\\->\\s+Result<Put>\\s+\\{\\s+cas\\(self\\.store,\\s+\\&Self::terminal_seal_key\\(cell,\\s+db\\)\\?,\\s+None,\\s+seal\\)\\.await"

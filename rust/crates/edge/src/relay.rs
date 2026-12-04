@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use rtdb_directory::{Pool, Registers};
+use rtdb_store::directory::{Pool, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::member::MemberRole;
+use rtdb_store::directory::registers::member::MemberRole;
 use rtdb_identity::Certified;
 use logkeeper_contract::{HeadVersion, KeyDigest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};

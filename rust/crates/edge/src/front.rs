@@ -15,8 +15,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Pool, Registers};
-use rtdb_directory::registers::name::NameRecord;
+use rtdb_store::directory::{Pool, Registers};
+use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_types::{Anomaly, AnomalyCategory, CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, Result, VERIFIED_INSTALLATION_PARAMETER};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};

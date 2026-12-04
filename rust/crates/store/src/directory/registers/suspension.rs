@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
 use super::terminal::TerminalCut;
-use crate::Cell;
-use crate::store::{ConditionalStore, Put, Tag};
+use crate::directory::Cell;
+use crate::directory::store::{ConditionalStore, Put, Tag};
 use rtdb_types::{Anomaly, Result};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.

@@ -35,10 +35,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, Domain, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Domain, Pool, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::name::NameRecord;
-use rtdb_directory::registers::route::Tier;
+use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_store::directory::registers::route::Tier;
 use rtdb_identity::{Certified, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
@@ -466,7 +466,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_move_between_pools_of_different_storage_domains_is_refused() {
-        use rtdb_directory::FileStore;
+        use rtdb_store::directory::FileStore;
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
         registers.pool_domains().bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();

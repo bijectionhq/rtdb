@@ -159,7 +159,7 @@ pub struct ByReachability;
 
 #[async_trait::async_trait]
 impl crate::erasure_writer::domain::Collection for ByReachability {
-    async fn dispose(&self, storage: &crate::erasure_writer::domain::DomainStorage, ended: rtdb_directory::log_ended::LogEnded) -> Result<()> {
+    async fn dispose(&self, storage: &crate::erasure_writer::domain::DomainStorage, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> {
         Collector::over(storage).dispose(ended).await
     }
 
@@ -906,7 +906,7 @@ impl Reclamation<'_> {
     /// Releases the predecessor before disposing of the successor named by its loss decision.
     /// A checked drop suffices here because the successor can no longer publish a root.
     pub async fn release_lost_to_dropped(
-        &self, lost: rtdb_log::LostEnd, dropped: rtdb_directory::log_ended::LogEnded,
+        &self, lost: rtdb_log::LostEnd, dropped: rtdb_store::directory::log_ended::LogEnded,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let db_id = lost.db();

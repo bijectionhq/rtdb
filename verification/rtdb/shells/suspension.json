@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/directory/src/registers/suspension.rs"
+        "rust/crates/store/src/directory/registers/suspension.rs"
       ],
       "require": {
         "only suspending and suspended block commits": "pub\\s+fn\\s+admission\\(current[\\s\\S]*?Some\\(Self::Suspending\\s+\\{\\s+scope,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+WriterAdmission::Suspended[\\s\\S]*?Some\\(Self::Suspended\\s+\\{\\s+suspension,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+WriterAdmission::Suspended[\\s\\S]*?None\\s+\\|\\s+Some\\(Self::Resuming\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Self::Resumed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+WriterAdmission::Serving\\s+\\{\\s+retired_through\\s+\\}",

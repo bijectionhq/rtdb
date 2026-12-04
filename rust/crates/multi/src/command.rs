@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs, Scale, Zones};
 use rtdb_cell::peer::Dialer;
 use rtdb_cell::zone_peers;
-use rtdb_directory::{ConditionalStore, Registers};
+use rtdb_store::directory::{ConditionalStore, Registers};
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_log::{LogId, LogLimits};
 use crate::config::NodeConfiguration;
@@ -126,7 +126,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     // The adapter's heads read reads every pool's head registers through this node's log tier, and asks the writers this
     // node holds once its agent runs.
     let heads = crate::heads::NodeHeads::new(
-        registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_directory::Cell::new(identity.scope().cell.to_string()),
+        registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     );
     let configuration = configuration.with_adapter_heads(Arc::new(crate::heads::HeadsRoute(Arc::clone(&heads))));
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
@@ -246,7 +246,7 @@ pub async fn registers(spec: &str) -> Result<Registers> {
 /// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
 pub async fn register_store(spec: &str) -> Result<Arc<dyn ConditionalStore>> {
     if let Some(path) = spec.strip_prefix("file:") {
-        return Ok(Arc::new(rtdb_directory::FileStore::open(Path::new(path))?));
+        return Ok(Arc::new(rtdb_store::directory::FileStore::open(Path::new(path))?));
     }
     if let Some(location) = spec.strip_prefix("s3://") {
         let (bucket, root) = location.split_once('/').unwrap_or((location, ""));
@@ -258,7 +258,7 @@ pub async fn register_store(spec: &str) -> Result<Arc<dyn ConditionalStore>> {
 #[cfg(feature = "registers-s3")]
 async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ConditionalStore>> {
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    Ok(Arc::new(rtdb_directory::S3Store::from_sdk_config(&config, bucket, root)))
+    Ok(Arc::new(rtdb_store::directory::S3Store::from_sdk_config(&config, bucket, root)))
 }
 
 #[cfg(not(feature = "registers-s3"))]

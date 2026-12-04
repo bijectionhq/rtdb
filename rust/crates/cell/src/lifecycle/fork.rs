@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use rtdb_directory::Db;
-use rtdb_directory::registers::due::DueKind;
+use rtdb_store::directory::Db;
+use rtdb_store::directory::registers::due::DueKind;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use logkeeper_contract::WriteError;

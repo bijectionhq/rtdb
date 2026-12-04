@@ -9,8 +9,8 @@ use rtdb_store::ObjectRead;
 use super::*;
 
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
-use rtdb_directory::ConditionalStore;
-use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
+use rtdb_store::directory::ConditionalStore;
+use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
 
 use rtdb_cell::wire::TerminalAnswer;
 
@@ -50,7 +50,7 @@ async fn two_wakes_from_one_head_install_one_writer() {
 
 #[tokio::test]
 async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
-    use rtdb_directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -75,7 +75,7 @@ async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
 
 #[tokio::test]
 async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_chain() {
-    use rtdb_directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -175,14 +175,14 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
 /// The commit-time sink creates the marker before it returns, so the acknowledgement that follows it is covered.
 #[tokio::test]
 async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
-    use rtdb_directory::obligations::ObligationSink;
+    use rtdb_store::directory::obligations::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_directory::obligations::ObligationSet {
+    let set = rtdb_store::directory::obligations::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_directory::obligations::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_directory::obligations::ObligationReason::Erase }],
+        obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Erase }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     let armed = markers(&registers, &p, db, DueKind::Erasure).await;
@@ -194,14 +194,14 @@ async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
 
 #[tokio::test]
 async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
-    use rtdb_directory::obligations::ObligationSink;
+    use rtdb_store::directory::obligations::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_directory::obligations::ObligationSet {
+    let set = rtdb_store::directory::obligations::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_directory::obligations::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_directory::obligations::ObligationReason::Collect }],
+        obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Collect }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
@@ -210,14 +210,14 @@ async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
 
 #[tokio::test]
 async fn the_commit_sink_arms_a_failed_custody_group_revocation_as_a_sweep_that_reaches_the_writer() {
-    use rtdb_directory::obligations::ObligationSink;
+    use rtdb_store::directory::obligations::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_directory::obligations::ObligationSet {
+    let set = rtdb_store::directory::obligations::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_directory::obligations::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_directory::obligations::ObligationReason::Revoke }],
+        obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Revoke }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);
@@ -1188,7 +1188,7 @@ async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let old = rtdb_directory::registers::route::RouteRegisters::route_key(&Cell::new("c"), "old").expect("key");
+    let old = rtdb_store::directory::registers::route::RouteRegisters::route_key(&Cell::new("c"), "old").expect("key");
     store.put(&old, br#"{"format":1,"value":{"pool":"p"}}"#.to_vec(), Expect::Absent).await.expect("old route");
     assert_eq!(x.lifecycle.tier("old").await.expect("tier"), Tier::Standard);
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
@@ -1867,7 +1867,7 @@ async fn a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head
 // Hard suspension
 
 mod suspension {
-    use rtdb_directory::registers::suspension::{ServingScope, SuspensionRecord, WriterAdmission};
+    use rtdb_store::directory::registers::suspension::{ServingScope, SuspensionRecord, WriterAdmission};
 
     use super::*;
     use rtdb_cell::lifecycle::SUSPENSION_UNREAD;
@@ -1904,14 +1904,14 @@ mod suspension {
 
     #[async_trait::async_trait]
     impl ConditionalStore for LosesASuspensionWrite {
-        async fn get(&self, key: &str) -> rtdb_types::Result<Option<(Vec<u8>, rtdb_directory::Tag)>> { self.inner.get(key).await }
+        async fn get(&self, key: &str) -> rtdb_types::Result<Option<(Vec<u8>, rtdb_store::directory::Tag)>> { self.inner.get(key).await }
 
-        async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_directory::Expect) -> rtdb_types::Result<rtdb_directory::Put> {
+        async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_store::directory::Expect) -> rtdb_types::Result<rtdb_store::directory::Put> {
             if key.starts_with("suspension/") {
                 let left = self.before_lost.load(Ordering::SeqCst);
                 if left == 0 {
                     self.before_lost.store(-1, Ordering::SeqCst);
-                    return Ok(rtdb_directory::Put::Conflict);
+                    return Ok(rtdb_store::directory::Put::Conflict);
                 }
                 if left > 0 { self.before_lost.store(left - 1, Ordering::SeqCst); }
             }

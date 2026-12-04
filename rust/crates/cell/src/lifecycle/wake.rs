@@ -1,6 +1,6 @@
 use rtdb_writer::Roll;
-use rtdb_directory::Db;
-use rtdb_directory::registers::suspension::WriterAdmission;
+use rtdb_store::directory::Db;
+use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::Clock as _;
 use rtdb_log::log_error;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};

@@ -307,7 +307,7 @@ A writer appends only to the segment of the head it observed its own CAS install
 A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
 Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `RootPublish` that names it, and `newest_root(store, db)` finds the newest by one listing.
 A fork child's `ForkRoot` is its object at position zero, so `newest_cold` finds every root a head ever held, which a genesis names by digest alone.
-`due` kinds are `rtdb_directory::registers::due::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
+`due` kinds are `rtdb_store::directory::registers::due::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
 A writer trims its log at least once an epoch from its periodic `flush`, with no timer.
 
 ## 7. One position space
@@ -460,7 +460,7 @@ The one deletion of something a current root names is an erase's condemned copy,
 ### 11.4 The format gate (L8)
 
 A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
-`rtdb_directory::registers::member::records_format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
+`rtdb_store::directory::registers::member::records_format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
 `rtdb_writer::FormatGate::pool_reads()` is the port a writer asks, `rtdb_cell::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the writer epoch `rtdb.fold/format-gate-closed` (Busy).
 Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
@@ -563,7 +563,7 @@ The register of formats:
 | 92 | Retires the classic Kafka log error names with the backend. Kafka Connect continues to use the native Kafka client, configuration and TLS stack. Format 91 is below the readable floor. |
 | 93 | Retires the classic Local and memory log backends, their sealed record slots, and the checkpoint replica reference records used for prefix retirement. Placed databases use Logkeeper segments. Format 92 is below the readable floor. |
 | 94 | Retires the classic object key vault and its enrollment and sealing paths. The format registry drops their error names. Format 93 is below the readable floor. |
-| 95 | a database's hard suspension is recorded on its suspension register `suspension/<cell>/<db>` (`rtdb_directory::registers::suspension::SuspensionRecord`, register format 1), which every wake, failover, handoff seal and teardown reseal reads before it seals the database `Hot`, so a writer opened while it is suspended commits nothing but an erase; a format 94 node neither reads nor writes the register, so it would seal a suspended database `Hot` with a writer that commits, and the pool's format gate keeps it from holding one, and a register value of another format is refused (`a_suspension_record_round_trips_and_another_register_format_is_refused`); refused. |
+| 95 | a database's hard suspension is recorded on its suspension register `suspension/<cell>/<db>` (`rtdb_store::directory::registers::suspension::SuspensionRecord`, register format 1), which every wake, failover, handoff seal and teardown reseal reads before it seals the database `Hot`, so a writer opened while it is suspended commits nothing but an erase; a format 94 node neither reads nor writes the register, so it would seal a suspended database `Hot` with a writer that commits, and the pool's format gate keeps it from holding one, and a register value of another format is refused (`a_suspension_record_round_trips_and_another_register_format_is_refused`); refused. |
 | 96 | Retires the chained table-drop record and reserves its field number 10 and name `drop_tables`. The catalog no longer folds that event, and a frame carrying only the retired body is refused. Format 95 is below the readable floor. |
 | 97 | Ordered-index pack spans and manifests bind the captured table erase mask. The writer carries pack references in L0 compaction outputs, and an ordered-index rebuild can witness the erase it masked with `Publication.ordered_index_erase`. The decoder refuses earlier spans and an erase witness on other publications. Format 96 is below the readable floor. |
 | 98 | Adds the `quarantine/<cell>/<db>` register (register format 1), which preserves the first writer equivocation with its segment genesis and seals. Writers check it before append or recovery, and the adapter refuses a new write as `WriterQuarantined` (reason 45). |

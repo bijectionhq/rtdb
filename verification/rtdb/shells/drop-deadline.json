@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/directory/src/registers/dropped.rs"
+        "rust/crates/store/src/directory/registers/dropped.rs"
       ],
       "require": {
         "the per-pool drop CAS preserves and returns its first record": "Ok\\(format!\\(\"dropped/\\{pool\\}/\\{db\\}\"\\)\\)[\\s\\S]*?let\\s+key\\s+=\\s+Self::drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+cas\\(self\\.store,\\s+\\&key,\\s+None,\\s+record\\)\\.await\\?\\s+\\{\\s+Put::Applied\\(_\\)\\s+=>\\s+Ok\\(\\*record\\),\\s+Put::Conflict\\s+=>\\s+read::<DropRecord>\\(self\\.store,\\s+\\&key\\)\\.await\\?\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
@@ -41,7 +41,7 @@
         "rust/crates/cell/src/timers.rs"
       ],
       "require": {
-        "a disposal timer acts on the checked drop with no database wake": "let\\s+ended\\s+=\\s+rtdb_directory::log_ended::LogEnded::read\\(\\&self\\.registers,\\s+\\&self\\.cell\\(\\),\\s+db\\.0,\\s+\\&head\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+self\\.requests\\.dispose\\(ended\\)\\.await\\?\\s+\\{"
+        "a disposal timer acts on the checked drop with no database wake": "let\\s+ended\\s+=\\s+rtdb_store::directory::log_ended::LogEnded::read\\(\\&self\\.registers,\\s+\\&self\\.cell\\(\\),\\s+db\\.0,\\s+\\&head\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+self\\.requests\\.dispose\\(ended\\)\\.await\\?\\s+\\{"
       }
     },
     {

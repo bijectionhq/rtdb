@@ -1,7 +1,7 @@
 //! Park on the head register (SPEC r4 §3.3, §9 Q3): stop, flush, cut a root exact at the head, fence only to learn the
 //! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
 
-use rtdb_directory::obligations::Owing;
+use rtdb_store::directory::obligations::Owing;
 use rtdb_index::placed_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;

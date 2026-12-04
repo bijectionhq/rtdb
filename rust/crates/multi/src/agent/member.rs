@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::Domain;
+use rtdb_store::directory::Domain;
 use rtdb_types::AnomalyCategory;
 use tokio_util::sync::CancellationToken;
 

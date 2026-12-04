@@ -17,8 +17,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
-use crate::Cell;
-use crate::store::{ConditionalStore, Put, Tag};
+use crate::directory::Cell;
+use crate::directory::store::{ConditionalStore, Put, Tag};
 use rtdb_types::Result;
 
 /// A position of the database's history and the time of its last batch at or below it: `None` where no batch at or below
@@ -167,7 +167,7 @@ impl TerminalRegisters<'_> {
         if current.value != dropping {
             match self.put_terminal(cell, db, Some(&current.tag), &dropping).await? {
                 Put::Applied(_) => {}
-                Put::Conflict => return Err(crate::outcome_unknown("The terminal register moved under a drop; retry")),
+                Put::Conflict => return Err(crate::directory::outcome_unknown("The terminal register moved under a drop; retry")),
             }
         }
         Ok(dropping.dropped())

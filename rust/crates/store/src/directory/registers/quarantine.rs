@@ -2,7 +2,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
-use crate::{Cell, ConditionalStore, Put};
+use crate::directory::{Cell, ConditionalStore, Put};
 
 /// Evidence for the first reported equivocation of a database. The byte strings use Logkeeper's canonical codecs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

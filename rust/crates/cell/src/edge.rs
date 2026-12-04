@@ -12,10 +12,10 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged};
+use rtdb_store::directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::name::NameRecord;
-use rtdb_directory::registers::route::{RouteRecord, Tier};
+use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_store::directory::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 

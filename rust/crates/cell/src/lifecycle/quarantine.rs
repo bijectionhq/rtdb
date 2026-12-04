@@ -1,5 +1,5 @@
 use logkeeper_contract::{BatchSeal, Head, Lsn, Predecessor, SegmentGenesis, SegmentRef};
-use rtdb_directory::{Db, Put, registers::quarantine::{QuarantineBound, QuarantineStatus, quarantined}};
+use rtdb_store::directory::{Db, Put, registers::quarantine::{QuarantineBound, QuarantineStatus, quarantined}};
 use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, Result};
 
@@ -50,7 +50,7 @@ impl CellLifecycle {
             let Put::Applied(tag) = quarantines.advance(&self.options.cell, db, &current, status.clone()).await? else {
                 return Err(quarantined(db));
             };
-            rtdb_directory::Tagged { value: rtdb_directory::registers::quarantine::QuarantineRecord { status, ..current.value }, tag }
+            rtdb_store::directory::Tagged { value: rtdb_store::directory::registers::quarantine::QuarantineRecord { status, ..current.value }, tag }
         } else {
             current
         };

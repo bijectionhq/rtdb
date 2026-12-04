@@ -10,12 +10,12 @@ use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_types::source::CredentialRef;
-use rtdb_directory::{Cell, Db, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
-use rtdb_directory::registers::retry::RetryId;
-use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
-use rtdb_directory::registers::name::NameRecord;
-use rtdb_directory::registers::route::Tier;
+use rtdb_store::directory::registers::retry::RetryId;
+use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
+use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_store::directory::registers::route::Tier;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
 use rtdb_cell::seam::SourceDeclaration;
@@ -937,7 +937,7 @@ fn seal_terminal_request(db: Db, successor: Db, mode: proto::LifecycleMode) -> p
 /// recorded time the node read. Nothing is kept under the retry key: the terminal register holds the decision.
 #[tokio::test]
 async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_to_the_adapters_reply() {
-    use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
+    use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
     let registers = registers();
     let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
     bound(&registers, db).await;
@@ -982,7 +982,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
 /// malformed request: the node checks that its head reads none there, and the final cut carries none either.
 #[tokio::test]
 async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() {
-    use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
+    use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
     let registers = registers();
     let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
     bound(&registers, db).await;
@@ -1168,7 +1168,7 @@ async fn an_operators_drop_records_the_deadline_its_disposal_pages_against() {
 
 #[tokio::test]
 async fn a_quarantined_drop_does_not_issue_an_erasure_receipt() {
-    use rtdb_directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+    use rtdb_store::directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
 
     let registers = registers();
     let (api, local) = local(&registers);

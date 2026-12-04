@@ -94,7 +94,7 @@ impl TestCell {
         let keyrings = futures::executor::block_on(crate::keyrings::memory_keyrings(lease.clone())).expect("a key home in memory opens");
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options, Arc::new(ByReachability),
-        ).unwrap().with_witnesses(time_witnesses).with_masking_marks(rtdb_directory::Registers::new(Arc::new(rtdb_directory::FileStore::in_memory())));
+        ).unwrap().with_witnesses(time_witnesses).with_masking_marks(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::directory::FileStore::in_memory())));
         let logs = LogCell::new(storage, store).with_limits(Some(LIMITS));
         Self { memory, buffers: logs.storage().buffers(), logs, lease }
     }

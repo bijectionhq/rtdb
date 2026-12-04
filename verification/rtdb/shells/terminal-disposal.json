@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/directory/src/registers/terminal.rs"
+        "rust/crates/store/src/directory/registers/terminal.rs"
       ],
       "require": {
         "only absent or refused can begin another decision": "pub fn begin\\(current: Option<&TerminalRecord>, decision: TerminalDecision\\) -> Begin \\{\\s*match current \\{\\s*None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\) => Begin::Decide,\\s*Some\\(TerminalRecord::Deciding\\(deciding\\)\\) if \\*deciding == decision => Begin::Resume,\\s*Some\\(TerminalRecord::Deciding\\(_\\)\\) => Begin::Busy,\\s*Some\\(TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\)\\) => Begin::Stands\\(\\*sealed\\),\\s*\\}\\s*\\}",
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/directory/src/log_ended.rs"
+        "rust/crates/store/src/directory/log_ended.rs"
       ],
       "require": {
         "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}, dropped \\}\\s*if TerminalMemo::decode\\(memo\\)\\.is_some_and\\(\\|memo\\| decided\\(&memo, dropped, \\*end\\)\\) => Ok\\(Self \\{ db, end: \\*end \\}\\),\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",

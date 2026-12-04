@@ -26,7 +26,7 @@ impl Collector {
     /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
-    pub async fn dispose(&self, ended: rtdb_directory::log_ended::LogEnded) -> Result<()> {
+    pub async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> {
         let db_id = ended.db();
         let store = self.storage.store().as_ref();
         let reclamation = Reclamation::over(&self.storage);

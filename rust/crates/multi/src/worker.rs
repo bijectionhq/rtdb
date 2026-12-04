@@ -10,9 +10,9 @@
 
 use std::time::Duration;
 
-use rtdb_directory::{NodeId, Registers};
+use rtdb_store::directory::{NodeId, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::member::{MemberRecord, MemberRole};
+use rtdb_store::directory::registers::member::{MemberRecord, MemberRole};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::Result;
 use tokio::net::TcpListener;

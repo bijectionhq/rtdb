@@ -94,7 +94,6 @@ rtdb-flight-sql = { path = "crates/flight-sql" }
 rtdb-ffi = { path = "crates/ffi" }
 rtdb-tls = { path = "crates/tls" }
 rtdb-affinity = { path = "crates/affinity" }
-rtdb-directory = { path = "crates/directory" }
 logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "38b02c98e0dd3ad2e76e9b9ca174d6fb00e9323e" }
 logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "38b02c98e0dd3ad2e76e9b9ca174d6fb00e9323e" }
 logkeeper-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "38b02c98e0dd3ad2e76e9b9ca174d6fb00e9323e" }

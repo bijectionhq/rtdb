@@ -23,8 +23,8 @@ use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};
-use rtdb_directory::registers::due::DueKind;
+use rtdb_store::directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};
+use rtdb_store::directory::registers::due::DueKind;
 use rtdb_testkit::identity::FakeAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
@@ -258,7 +258,7 @@ impl Cell {
         let node_id = identity.node().to_string();
         let pool = Pool::new(options.pool.as_str());
         let workers = MemberWorkers::new(self.registers.clone(), pool.clone(), rtdb_node::process_clock());
-        let gate = PoolFormatGate::new(self.registers.clone(), pool.clone(), rtdb_directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
+        let gate = PoolFormatGate::new(self.registers.clone(), pool.clone(), rtdb_store::directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
             .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))
@@ -560,7 +560,7 @@ pub struct HeadCases {
 }
 
 fn register_error(error: Anomaly) -> RegisterError {
-    if error.code == rtdb_directory::OUTCOME_UNKNOWN {
+    if error.code == rtdb_store::directory::OUTCOME_UNKNOWN {
         RegisterError::Ambiguous
     } else if error.category == AnomalyCategory::Busy {
         RegisterError::Busy
@@ -581,7 +581,7 @@ impl RegisterStore for HeadRegisters {
         Box::pin(async move {
             let expect = match condition {
                 Condition::Absent => Expect::Absent,
-                Condition::Matches(tag) => Expect::Tag(rtdb_directory::Tag(tag.0)),
+                Condition::Matches(tag) => Expect::Tag(rtdb_store::directory::Tag(tag.0)),
             };
             let record = HeadRecord::decode(&bytes).expect("a head register holds a head record");
             match self.store.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
@@ -608,7 +608,7 @@ struct DomainDatabases {
 impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.writer_database(db_id.0).await }
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.reader_database(db_id.0).await }
-    async fn dispose(&self, ended: rtdb_directory::log_ended::LogEnded) -> Result<()> { Collector::over(&self.storage).dispose(ended).await }
+    async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> { Collector::over(&self.storage).dispose(ended).await }
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }

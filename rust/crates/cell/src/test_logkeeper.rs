@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
-use rtdb_directory::{ConditionalStore, FileStore, Pool};
+use rtdb_store::directory::{ConditionalStore, FileStore, Pool};
 use rtdb_log::{LogId, LogLimits};
 use rtdb_testkit::cell::wake_as;
 
@@ -65,7 +65,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     use logkeeper::HintStore;
     use logkeeper_proto::{HintBucket, hint_members_key};
     let store = Arc::new(FileStore::in_memory());
-    let hints = crate::HintRegisters(Arc::clone(&store) as Arc<dyn rtdb_directory::ConditionalStore>);
+    let hints = crate::HintRegisters(Arc::clone(&store) as Arc<dyn rtdb_store::directory::ConditionalStore>);
     let now = u64::try_from(rtdb_identity::Clock::unix_millis(&rtdb_identity::SystemClock)).unwrap();
     let far = now + 60_000;
     let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
@@ -73,7 +73,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         hints.publish("cell", hint).await.unwrap();
     }
     hints.publish("other", &hint(9, "a", far)).await.unwrap();
-    store.put("hint/cell/a/b/stray", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
+    store.put("hint/cell/a/b/stray", b"not a hint".to_vec(), rtdb_store::directory::Expect::Absent).await.unwrap();
 
     let directory = directory_over(Arc::new(hints));
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms);

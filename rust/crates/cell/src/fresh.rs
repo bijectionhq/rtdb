@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_log::{FreshProbe, WeakFreshProbe};
-use rtdb_directory::Db;
+use rtdb_store::directory::Db;
 use logkeeper_contract::Lsn;
 use rtdb_log::PoolLog;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};

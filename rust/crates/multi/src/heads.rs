@@ -18,7 +18,7 @@ use rtdb_auth::{DatabaseAccess, Principal, SessionIdentity};
 use rtdb_cell::Logs;
 use rtdb_cell::seam::Fut;
 use rtdb_log::WriterSeal;
-use rtdb_directory::{Cell, Db, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_log::{DatabaseLog, log_error};
 use rtdb_types::{Anomaly, Result};
 

@@ -46,20 +46,20 @@ impl rtdb_log::WitnessSource for Witnesses {
 
 /// The directory's conditional store, whose puts fail while `failing` is set.
 pub struct Marks {
-    inner: rtdb_directory::FileStore,
+    inner: rtdb_store::directory::FileStore,
     pub failing: std::sync::atomic::AtomicBool,
     pub reads: std::sync::atomic::AtomicU64,
 }
 
 #[async_trait::async_trait]
-impl rtdb_directory::ConditionalStore for Marks {
-    async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_directory::Tag)>> {
+impl rtdb_store::directory::ConditionalStore for Marks {
+    async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_store::directory::Tag)>> {
         if key.starts_with("masking-mark/") {
             self.reads.fetch_add(1, Ordering::SeqCst);
         }
         self.inner.get(key).await
     }
-    async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_directory::Expect) -> Result<rtdb_directory::Put> {
+    async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_store::directory::Expect) -> Result<rtdb_store::directory::Put> {
         if self.failing.load(Ordering::SeqCst) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/marks", "The directory is unavailable"));
         }
@@ -164,11 +164,11 @@ impl Cell {
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight::DEFAULT,
         };
-        let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default(), reads: Default::default() });
+        let marks = Arc::new(Marks { inner: rtdb_store::directory::FileStore::in_memory(), failing: Default::default(), reads: Default::default() });
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::erasure_test::collection::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
-            .with_masking_marks(rtdb_directory::Registers::new(marks.clone()))
-            .with_quarantine_registers(rtdb_directory::Registers::new(Arc::new(rtdb_directory::FileStore::in_memory())));
+            .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
+            .with_quarantine_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::directory::FileStore::in_memory())));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
@@ -176,7 +176,7 @@ impl Cell {
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
-    pub async fn end(&self, db_id: Uuid) -> rtdb_directory::log_ended::LogEnded {
+    pub async fn end(&self, db_id: Uuid) -> rtdb_store::directory::log_ended::LogEnded {
         self.logs.end(db_id).await.unwrap()
     }
 

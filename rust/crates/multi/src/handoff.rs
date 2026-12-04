@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_directory::{Db, NodeId as MemberNode, Pool, Registers};
+use rtdb_store::directory::{Db, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_adapter_server::{AdapterHandoffHook, HandedOff};
 use rtdb_identity::NodeIdentity;
@@ -73,8 +73,8 @@ mod tests {
 
     use parking_lot::Mutex;
     use rtdb_adapter::DatabaseId;
-    use rtdb_directory::FileStore;
-    use rtdb_directory::registers::member::MemberRecord;
+    use rtdb_store::directory::FileStore;
+    use rtdb_store::directory::registers::member::MemberRecord;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
 
@@ -103,7 +103,7 @@ mod tests {
 
     async fn advertise(registers: &Registers, identity: &NodeIdentity, addr: String) {
         let record = MemberRecord {
-            role: rtdb_directory::registers::member::MemberRole::Node, zone: "a".into(), addr,
+            role: rtdb_store::directory::registers::member::MemberRole::Node, zone: "a".into(), addr,
             key_digest: writer_digest(identity.key().digest()), peer_cache: None, cache: None,
             reads_up_to: 1, draining: false, utilization: 0.0, expires_at: rtdb_identity::SystemClock.unix_millis() + 3_600_000,
         };

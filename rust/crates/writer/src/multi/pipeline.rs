@@ -9,7 +9,7 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_log::DbLogError;
-use rtdb_directory::{Cell, Db, Registers};
+use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_log::db_log::Epoch;
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};

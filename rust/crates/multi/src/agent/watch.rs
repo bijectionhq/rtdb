@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_writer::AppliedWatch;
-use rtdb_directory::Db;
+use rtdb_store::directory::Db;
 use rtdb_identity::Standing;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
@@ -30,7 +30,7 @@ use rtdb_types::lineage::LineageDbId;
 mod drop_record_tests {
     use std::sync::Arc;
 
-    use rtdb_directory::{Db, FileStore, Pool, Registers, registers::{dropped::DropRecord, due::DueKind}};
+    use rtdb_store::directory::{Db, FileStore, Pool, Registers, registers::{dropped::DropRecord, due::DueKind}};
     use rtdb_log::{SignedTime, WitnessSource};
     use rtdb_types::{Anomaly, Result, Timestamp};
 
@@ -300,10 +300,10 @@ mod tests {
     use rtdb_cell::decide::Outcome;
     use rtdb_cell::seam::{Fut, SourcePoll};
     use rtdb_cell::timers::{Requests, Runner, TimerSink};
-    use rtdb_directory::log_ended::LogEnded;
-    use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
-    use rtdb_directory::registers::due::{DueKind, DueMarker};
-    use rtdb_directory::{FileStore, Millis, Pool, Registers};
+    use rtdb_store::directory::log_ended::LogEnded;
+    use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
+    use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+    use rtdb_store::directory::{FileStore, Millis, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
     use rtdb_log::PoolLog;
     use rtdb_types::Timestamp;

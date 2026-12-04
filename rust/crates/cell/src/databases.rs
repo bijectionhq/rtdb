@@ -7,13 +7,13 @@
 
 use std::sync::Arc;
 
-use rtdb_directory::log_ended::LogEnded;
+use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_index::placed_roots::{ColdImage};
 use rtdb_index::parent_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, MultiDatabase};
-use rtdb_directory::{Domain, Pool, Registers};
+use rtdb_store::directory::{Domain, Pool, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
+use rtdb_store::directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;
 use tokio::net::TcpListener;
@@ -60,13 +60,13 @@ pub trait JobService: Send + Sync {
 /// roots go without waking it.
 pub fn writer_databases(
     storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
-    obligation_sink: Arc<dyn rtdb_directory::obligations::ObligationSink>,
+    obligation_sink: Arc<dyn rtdb_store::directory::obligations::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: rtdb_log::PoolLog,
 ) -> Arc<dyn WriterDatabases> {
     // A witness round names no database: the pool's clock, scope and verifier are all it reads.
     let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
-    let node = rtdb_directory::NodeId::new(identity.node().to_string());
+    let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(registers.clone(), pool.clone(), storage.options().runtime_clock);
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node, Arc::clone(&workers));
     let storage = storage

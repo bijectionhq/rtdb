@@ -1,6 +1,6 @@
 //! The obligations computed from the current folded head.
 
-use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet, Owing};
+use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, Owing};
 use rtdb_types::Result;
 
 use super::erasure::ErasureView;

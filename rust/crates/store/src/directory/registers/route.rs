@@ -7,8 +7,8 @@ use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas, component, read};
-use crate::{Cell, Pool};
-use crate::store::{ConditionalStore, Put, Tag};
+use crate::directory::{Cell, Pool};
+use crate::directory::store::{ConditionalStore, Put, Tag};
 
 /// `route/<cell>/<name>`: the pool a name lives in, and its tier. Written only by the control plane, read-only for
 /// nodes, cached by the edge.

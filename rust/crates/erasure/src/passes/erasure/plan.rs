@@ -304,7 +304,7 @@ impl<'a> ErasePlan<'a> {
     /// ever hold, and a resolution from it is complete; with no root it holds nothing. Refuses
     /// [`DISPOSAL_AWAITS_RESOLUTION`] while one cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
     /// [`DEADLINE_MARGIN`](super::DEADLINE_MARGIN).
-    pub(crate) async fn resolve_before_disposal(&self, ended: rtdb_directory::log_ended::Ended) -> Result<()> {
+    pub(crate) async fn resolve_before_disposal(&self, ended: rtdb_store::directory::log_ended::Ended) -> Result<()> {
         let database = ended.db();
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();

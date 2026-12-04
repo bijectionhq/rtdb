@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use super::retry::RetryId;
 use super::{Db, Tagged, cas, component, read};
-use crate::Cell;
-use crate::store::{ConditionalStore, Put, Tag};
+use crate::directory::Cell;
+use crate::directory::store::{ConditionalStore, Put, Tag};
 
 /// `named/<cell>/<db>`: the name a database was born under, written by the control plane when it plans a create or a
 /// fork, and when a restore's kept fork or a declared loss's successor is born. A hint, like a route (T9): the

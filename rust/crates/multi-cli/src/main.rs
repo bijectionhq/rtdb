@@ -78,12 +78,12 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let (identity, _standing, _renewal) = identity(&arguments, clock).await?;
             let registers = registers(arguments.required("registers")?).await?;
             let tier = match arguments.optional("lifecycle-tier") {
-                None | Some("standard") => rtdb_directory::registers::route::Tier::Standard,
-                Some("free") => rtdb_directory::registers::route::Tier::Free,
+                None | Some("standard") => rtdb_store::directory::registers::route::Tier::Standard,
+                Some("free") => rtdb_store::directory::registers::route::Tier::Free,
                 Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
             };
             let lifecycle = rtdb_host::lifecycle_api::LifecycleOptions {
-                pool: arguments.optional("lifecycle-pool").map(rtdb_directory::Pool::new),
+                pool: arguments.optional("lifecycle-pool").map(rtdb_store::directory::Pool::new),
                 tier,
                 ..Default::default()
             };
@@ -139,7 +139,7 @@ async fn publish_local_node(
     cancellation: &CancellationToken,
 ) -> Result<()> {
     let (running, registers) = (&started.running, &started.registers);
-    let node = rtdb_directory::NodeId::new(running.agent.node_id());
+    let node = rtdb_store::directory::NodeId::new(running.agent.node_id());
     let peer = running.peer_address.to_string();
     let joined = async {
         loop {
@@ -222,7 +222,7 @@ const WORKER_CACHE_BYTES: u64 = 1 << 30;
 
 
 async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
-    let cell = rtdb_directory::Cell::new(arguments.required("cell")?);
+    let cell = rtdb_store::directory::Cell::new(arguments.required("cell")?);
     let registers = registers(arguments.required("registers")?).await?;
     let mut listeners = vec![tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?];
     if arguments.optional("flight-listen").is_some() {

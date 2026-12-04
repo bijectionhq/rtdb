@@ -13,9 +13,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{NodeId, Pool, Registers};
+use rtdb_store::directory::{NodeId, Pool, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::member::records_format_gate;
+use rtdb_store::directory::registers::member::records_format_gate;
 
 use crate::rank::{K, Neighbourhood};
 use crate::seam::Fut;
@@ -73,8 +73,8 @@ impl rtdb_writer::FormatGate for PoolFormatGate {
 #[cfg(test)]
 mod tests {
     use rtdb_writer::FormatGate as _;
-    use rtdb_directory::{FileStore, NodeId};
-    use rtdb_directory::registers::member::{MemberRecord, MemberRole};
+    use rtdb_store::directory::{FileStore, NodeId};
+    use rtdb_store::directory::registers::member::{MemberRecord, MemberRole};
 
     use super::*;
     use rtdb_identity::SystemClock;

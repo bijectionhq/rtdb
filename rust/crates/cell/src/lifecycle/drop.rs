@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use logkeeper_contract::{Head, HeadVersion, SegmentRef};
-use rtdb_directory::{Db};
+use rtdb_store::directory::{Db};
 use rtdb_identity::Clock as _;
-use rtdb_directory::registers::due::DueKind;
-use rtdb_directory::registers::dropped::DropRecord;
+use rtdb_store::directory::registers::due::DueKind;
+use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -65,7 +65,7 @@ impl CellLifecycle {
         let quarantined = self.registers.quarantines().quarantine(&self.options.cell, db).await?
             .is_some_and(|record| record.active());
         if quarantined && !drop_quarantine {
-            return Err(rtdb_directory::registers::quarantine::quarantined(db));
+            return Err(rtdb_store::directory::registers::quarantine::quarantined(db));
         }
         if quarantined
             && let Some(segment) = current.value.segment()

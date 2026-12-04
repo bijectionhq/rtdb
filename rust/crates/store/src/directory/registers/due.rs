@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{Db, FORMAT, component, list_all};
-use crate::{Millis, Pool};
-use crate::store::{ConditionalStore, Expect, Put};
+use crate::directory::{Millis, Pool};
+use crate::directory::store::{ConditionalStore, Expect, Put};
 
 /// The number of hashed timer prefixes: two hex digits.
 pub const DUE_PREFIXES: u16 = 256;
@@ -291,7 +291,7 @@ mod tests {
 
     use super::*;
     use super::super::tests::{db, registers};
-    use crate::{FileStore, Registers};
+    use crate::directory::{FileStore, Registers};
 
     #[test]
     fn a_source_marker_round_trips_as_a_database_timer() {

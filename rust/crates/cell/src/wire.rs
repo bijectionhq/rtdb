@@ -7,10 +7,10 @@
 
 use std::time::Duration;
 
-use rtdb_directory::registers::suspension::{Resume, ServingScope, Suspension};
-use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
-use rtdb_directory::{Db, Pool};
-use rtdb_directory::registers::named::SurvivingCut;
+use rtdb_store::directory::registers::suspension::{Resume, ServingScope, Suspension};
+use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
+use rtdb_store::directory::{Db, Pool};
+use rtdb_store::directory::registers::named::SurvivingCut;
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

@@ -1,5 +1,5 @@
 
-use rtdb_directory::Db;
+use rtdb_store::directory::Db;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};

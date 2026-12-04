@@ -1,7 +1,7 @@
 //! The writer's side of the erase ledger (`rtdb_index_ledger::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
-use rtdb_directory::registers::masking_mark::MaskingMark;
+use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_index_meta::EraseBy;
 use rtdb_types::{Anomaly, Result};
 

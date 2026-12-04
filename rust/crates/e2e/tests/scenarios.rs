@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::Db;
-use rtdb_directory::registers::due::{DueKind, DueMarker};
-use rtdb_directory::registers::named::SurvivingCut;
+use rtdb_store::directory::Db;
+use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use rtdb_store::directory::registers::named::SurvivingCut;
 mod support;
 
 use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
@@ -1841,8 +1841,8 @@ fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal
     seal
 }
 
-async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_directory::registers::terminal::TerminalCut) -> rtdb_cell::wire::Acted {
-    let decision = rtdb_directory::registers::terminal::TerminalDecision { successor, expected, capture_digest: [5; 32] };
+async fn seal_terminal(node: &Node, name: &str, successor: Db, expected: rtdb_store::directory::registers::terminal::TerminalCut) -> rtdb_cell::wire::Acted {
+    let decision = rtdb_store::directory::registers::terminal::TerminalDecision { successor, expected, capture_digest: [5; 32] };
     wire::run(node.lifecycle(), Act::SealTerminal { name: name.into(), decision, replay: false }).await.unwrap()
 }
 
@@ -1881,7 +1881,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut() {
     use rtdb_cell::wire::TerminalAnswer;
-    use rtdb_directory::registers::terminal::TerminalCut;
+    use rtdb_store::directory::registers::terminal::TerminalCut;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

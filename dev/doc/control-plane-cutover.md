@@ -186,7 +186,7 @@ A restore now happens in place, on the same database id, log, keys and name (SPE
 - **`keep_undone`.** Storage first forks the pre-restore head into a new database id and reports it as `kept`, which the answer carries so the caller can find it. Binding it to a name of the caller's choice (`keep_as`) is not done yet (see the gaps).
 - **Salvage still moves the name.** A declared-loss salvage builds a new database id from the archive because the old log has lost its majority and cannot take an append. It keeps its own minimal state, `Salvaging{from, to, cut, lost}`, and its existing steps: wait for `to`'s log, `End{from}` (best effort), then `Finish::Salvaged` (`Salvaging → Live(to)`). `End{successor}` otherwise remains only for drop and pool moves.
 - **Deleted.** `NameState::Restoring` and its `admits` rules, `NameItem::{restoring, restored, reverted}`, `rtdb_lineage::{restore_nonce, Step::Successor, Finish::{Restored, Reverted}}`, the `Successor` step, the revert path and the rule that a restore keeps the fork depth.
-- **Name states** (`rtdb_directory::names`): `Creating{db_id, basis?}`, `Live{db_id}`, `Dropping{db_id}`, `Salvaging{from, to, cut, lost}`, `Moving{db_id, from_pool, to_pool}` and `Dropped`. A restore is not among them.
+- **Name states** (`rtdb_store::directory::names`): `Creating{db_id, basis?}`, `Live{db_id}`, `Dropping{db_id}`, `Salvaging{from, to, cut, lost}`, `Moving{db_id, from_pool, to_pool}` and `Dropped`. A restore is not among them.
 
 ### Certificates name no role
 
@@ -290,10 +290,10 @@ A database that commits an `Erase` and then scales to zero must still meet its l
 A parked database runs nothing, so the control plane wakes it. This pass wires the storage ports landed in `54acf2aa68`, `30d026b686`, `500fa4c301` and `ca461f956e`.
 
 - **Owed items.** [`Obligation::Owed{pool, reason, through, exact}`](https://github.com/bijectionhq/rtdb/blob/a45caca9b4df2613809e298dd054104e0c2a8711/rust/crates/directory/src/lib.rs#L432) is a P4 due item, `due#<domain>#<bucket>#<db_id>#<reason>`.
-  - `through` is the log position of the head the obligations were folded at (`rtdb_directory::obligations::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
+  - `through` is the log position of the head the obligations were folded at (`rtdb_store::directory::obligations::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
   - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, writer epoch end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
-  - `OwedReason` mirrors `rtdb_directory::obligations::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
+  - `OwedReason` mirrors `rtdb_store::directory::obligations::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
   - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so a database id holds at most one item per reason. Storage reports at most one obligation per reason.
   - The deadlines class maps all four to `Act::Activate` in `pool`, as it does detach, erase pull, flush and erase.
   - The writer owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
@@ -453,7 +453,7 @@ are back as acts.
 
 **The tier (O7), on the route.** Owner decision: a name's tier lives on its route record, which only the control
 process writes.
-- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_directory::registers::route::Tier`, `free` or `standard`), register
+- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_store::directory::registers::route::Tier`, `free` or `standard`), register
   format 1. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
   predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
 - Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_index_meta::MAX_HISTORY_WINDOW`) for

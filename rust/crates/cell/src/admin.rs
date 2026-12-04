@@ -1,8 +1,8 @@
 //! The operator's admin API on the control process (`peer::Request::Admin`): its requests and their answers, as an
 //! operator writes them and the peer protocol carries them.
 
-use rtdb_directory::{Db, Pool};
-use rtdb_directory::registers::route::Tier;
+use rtdb_store::directory::{Db, Pool};
+use rtdb_store::directory::registers::route::Tier;
 use serde::{Deserialize, Serialize};
 
 use crate::seam::RestorePoints;
@@ -89,7 +89,7 @@ pub enum Reply {
     Resolved { name: String, db: Option<Db> },
     Quarantine {
         db: Db,
-        incident: Option<rtdb_directory::registers::quarantine::QuarantineRecord>,
+        incident: Option<rtdb_store::directory::registers::quarantine::QuarantineRecord>,
     },
 }
 

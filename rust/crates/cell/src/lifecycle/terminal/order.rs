@@ -5,7 +5,7 @@
 //! is a direct fork of the database at the expected cut.
 
 use logkeeper_contract::{Lsn, Next, WriteError};
-use rtdb_directory::{
+use rtdb_store::directory::{
     Cell, Db, Put, Registers, Tagged,
     registers::terminal::{Begin, TerminalDecision, TerminalRecord, TerminalRefusal, TerminalSeal},
 };
@@ -196,7 +196,7 @@ mod tests {
         CellId, CheckpointEvidence, DbRef, Digest32, FetchedRoot, NoRoots, NodeId, PoolId, Record, RootBasis, RootFetch, Scope, root_digest,
     };
     use logkeeper_testkit::MemoryLog;
-    use rtdb_directory::{FileStore, registers::terminal::TerminalCut};
+    use rtdb_store::directory::{FileStore, registers::terminal::TerminalCut};
     use uuid::Uuid;
 
     use super::*;
@@ -315,7 +315,7 @@ mod tests {
         x.registers.terminals().drop_terminal(&x.cell, Db(x.log.database())).await.unwrap().expect("a sealed decision drops");
         assert_eq!(x.ask(sealed, TerminalMode::ReplayOnly).await, TerminalReply::Sealed(sealed));
         let head = x.log.head().await.unwrap();
-        assert!(rtdb_directory::log_ended::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.is_ok(),
+        assert!(rtdb_store::directory::log_ended::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.is_ok(),
             "a sealed database is disposed after its drop");
     }
 
@@ -325,7 +325,7 @@ mod tests {
         let sealed = decision(2, 0);
         assert_eq!(x.ask(sealed, TerminalMode::Order).await, TerminalReply::Sealed(sealed));
         let head = x.log.head().await.unwrap();
-        assert_eq!(rtdb_directory::log_ended::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.unwrap_err().code,
-            rtdb_directory::log_ended::NOT_ENDED);
+        assert_eq!(rtdb_store::directory::log_ended::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.unwrap_err().code,
+            rtdb_store::directory::log_ended::NOT_ENDED);
     }
 }

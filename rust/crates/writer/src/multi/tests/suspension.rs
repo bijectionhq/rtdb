@@ -1,6 +1,6 @@
-use rtdb_directory::Db;
-use rtdb_directory::registers::suspension::{ServingScope, WriterAdmission};
-use rtdb_directory::registers::terminal::TerminalCut;
+use rtdb_store::directory::Db;
+use rtdb_store::directory::registers::suspension::{ServingScope, WriterAdmission};
+use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{GONE, SUSPENDED};
 
 use super::*;
