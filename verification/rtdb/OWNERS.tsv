@@ -82,7 +82,8 @@ rust/crates/index-ledger/**	r-w7-erase
 rust/crates/index-mask/**	r-w7-erase
 rust/crates/index-catalog/**	r-w5-compaction
 rust/crates/index-pages/**	r-w5-compaction
-rust/crates/index-writer/**	r-w9-retire-docs
+rust/crates/fold/src/store_writer.rs	r-w9-retire-docs
+rust/crates/index-writer/src/writer_fence.rs	r-w9-retire-docs
 rust/crates/index-meta/**	r-w2-fold
 rust/crates/index-artefact/**	r-w5-compaction
 rust/crates/index-live/**	r-w4-query

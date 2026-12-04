@@ -50,7 +50,6 @@ MAP = {
     'rtdb-index-pages': ('fold', 2, 'catalog images, paged table lives and admission'),
     'rtdb-index-catalog': ('fold', 2, 'table definitions, identities and statistics'),
     'rtdb-index-store': ('fold', 2, 'ordered Store reads, bounds and derived writes'),
-    'rtdb-index-writer': ('fold', 2, 'folded Store writer claims and fences'),
     'rtdb-index-meta': ('fold', 2, 'fold metadata and its sub-folds'),
     'rtdb-index-artefact': ('fold', 2, 'artefact job and staged-file contracts'),
     'rtdb-index-live': ('fold', 2, 'immutable live row batches, addresses and lineage'),

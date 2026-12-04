@@ -91,7 +91,6 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-store` owns the passive ordered Store view, write resolution and retained write index.
 
-`rtdb-index-writer` owns the passive Store writer fence and handoff history.
 
 `rtdb-index-meta` owns the passive fold-metadata product, its sub-folds and row visibility selection.
 

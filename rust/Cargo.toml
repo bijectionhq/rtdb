@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["crates/base", "vendor/bijection-geometry", "vendor/bijection-store-derive", "vendor/bijection-store-filter", "vendor/bijection-store-judge", "vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src", "vendor/sqlparser", "vendor/bijection/store_read", "vendor/bijection/kernel_text", "vendor/bijection/geometry"]
+exclude = ["crates/base", "crates/index-writer", "vendor/bijection-geometry", "vendor/bijection-store-derive", "vendor/bijection-store-filter", "vendor/bijection-store-judge", "vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src", "vendor/sqlparser", "vendor/bijection/store_read", "vendor/bijection/kernel_text", "vendor/bijection/geometry"]
 
 [patch.crates-io]
 arrow-data = { path = "vendor/arrow-data" }
@@ -46,7 +46,6 @@ rtdb-index-snapshot = { path = "crates/index-snapshot" }
 rtdb-index-live = { path = "crates/index-live" }
 rtdb-index-artefact = { path = "crates/index-artefact" }
 rtdb-index-meta = { path = "crates/index-meta" }
-rtdb-index-writer = { path = "crates/index-writer" }
 rtdb-index-store = { path = "crates/index-store" }
 rtdb-index-catalog = { path = "crates/index-catalog" }
 rtdb-index-pages = { path = "crates/index-pages" }

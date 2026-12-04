@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(erasure): own the page replacement codec` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-erasure --lib page_values::tests; cargo check --locked -p rtdb-erasure --tests.
 - `refactor(session): session owns held query captures` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib capture_tests`, `cargo test --locked -p rtdb-node --test session`, and `cargo check --locked -p rtdb-session -p rtdb-flight-sql --all-features --tests`.
+- `refactor(fold): consolidate Store writer history` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-fold --lib store_writer && cargo check --locked -p rtdb-flight-sql -p rtdb-index-meta -p rtdb-node -p rtdb-store-api -p rtdb-tx -p rtdb-writer --tests` and the Store writer-fence proof task.
 
 - `refactor(session): store watches carry session state` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head`, `cargo test --locked -p rtdb-node --lib the_store_feeds_report_a_restore`, and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
 - `refactor(index-pages): write root metadata through the fold port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-pages --lib && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-maintenance -p rtdb-tx -p rtdb-writer --tests`.

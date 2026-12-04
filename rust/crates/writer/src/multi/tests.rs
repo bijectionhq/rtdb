@@ -4842,7 +4842,7 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
 
 /// Claims `writer`'s store writer and writes each of `keys` through it, one store append each.
 async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
-    use rtdb_index_writer::StoreWriterFence;
+    use rtdb_fold::store_writer::StoreWriterFence;
     use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
     let database_id = writer.database_id();
     let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };

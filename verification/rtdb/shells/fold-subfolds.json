@@ -100,7 +100,7 @@
     },
     {
       "paths": [
-        "rust/crates/index-writer/src/writer.rs"
+        "rust/crates/fold/src/store_writer.rs"
       ],
       "require": {
         "ordinary writer fences only close a later epoch or claim a closed one": "let\\s+closes_later_epoch\\s+=\\s+requested\\.writer\\.is_none\\(\\)\\s+\\&\\&\\s+requested\\.epoch\\s+>\\s+current\\.epoch;\\s+let\\s+claims_closed_epoch\\s+=\\s+current\\.writer\\.is_none\\(\\)\\s+\\&\\&\\s+requested\\.writer\\.is_some\\(\\)\\s+\\&\\&\\s+requested\\.epoch\\s+==\\s+current\\.epoch;\\s+if\\s+closes_later_epoch\\s+\\|\\|\\s+claims_closed_epoch\\s+\\{\\s+Ok\\(true\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(stale_writer\\(\\)\\)\\s+\\}",

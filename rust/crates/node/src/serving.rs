@@ -7,7 +7,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};
 use rtdb_index_meta::{FoldMeta, RestoreMark, Cut};
-use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
+use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_session::{StoreTouches, StoreWatch, StoreWatchResult};
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};

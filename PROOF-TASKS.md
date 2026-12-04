@@ -620,6 +620,16 @@ No prover runs until the final pass: a written task names its checker command in
 - Remove `#[path = "../../index/src/store/writer_fence.rs"]` from `rust/crates/index-writer/src/lib.rs` and keep `mod writer_fence;`.
 - Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
 
+## Store writer fence mount after fold consolidation
+
+- Status: pending.
+- Move `rust/crates/index-writer/src/writer_fence.rs` to `rust/crates/fold/src/writer_fence.rs` with its contents intact.
+- In `verification/verus/hosted_same_incarnation_writer_replacement/proof.rs` and `verification/verus/store_append_application/{proof.rs,area.json}`, replace `rust/crates/index-writer/src/writer_fence.rs` with `rust/crates/fold/src/writer_fence.rs`.
+- In `verification/verus/store_append_application/{proof.rs,laws.rs}`, replace `index-writer/src/writer_fence.rs` with `fold/src/writer_fence.rs`.
+- Make the same path update in `verification/rtdb/{OWNERS,inventory}.tsv`.
+- Remove `#[path = "../../index-writer/src/writer_fence.rs"]` from `rust/crates/fold/src/lib.rs` and `"crates/index-writer"` from the workspace exclusions in `rust/Cargo.toml`.
+- Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
+
 ## Open product items
 
 - Decide how schema erasure should handle field names that themselves contain personal data (c7, 2026-12-04).

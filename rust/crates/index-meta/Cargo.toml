@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-index-mask.workspace = true
 rtdb-fold.workspace = true
 rtdb-format.workspace = true
-rtdb-index-writer.workspace = true
 rtdb-types.workspace = true
 imbl.workspace = true
 parking_lot.workspace = true

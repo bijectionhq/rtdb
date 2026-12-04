@@ -62,7 +62,7 @@ pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHol
 use scoped_hold::HeldScope;
 pub use store_fence::StoreFence;
 use crate::Cut;
-use rtdb_index_writer::{StoreWriterFence, StoreWriterHandoff, WriterHistory};
+use rtdb_fold::store_writer::{StoreWriterFence, StoreWriterHandoff, WriterHistory};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {
