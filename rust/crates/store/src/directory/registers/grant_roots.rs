@@ -2,7 +2,9 @@ use rtdb_types::{Anomaly, Result, capability::RootSet};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ConditionalStore, Pool, Tagged, component, encode_at, read_at};
+use crate::directory::Pool;
+
+use super::{ConditionalStore, Tagged, component, encode_at, read_at};
 
 const FORMAT: u32 = 1;
 
