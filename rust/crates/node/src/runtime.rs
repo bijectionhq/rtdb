@@ -1,15 +1,12 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
 use rtdb_plan::{CatalogRuntime, CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_types::{Anomaly, Result, TableRef, Value, rtdb_v1::At};
+use rtdb_types::{Result, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::prepare_query;
+use rtdb_session::{MembershipRead, role_memberships};
 
 use crate::{DatabaseCatalog, database::DatabaseFactory};
 
@@ -38,30 +35,14 @@ impl CatalogMetrics for NodeCatalogRuntime {
 #[async_trait]
 impl CatalogRuntime for NodeCatalogRuntime {
     async fn memberships(&self) -> Result<CatalogRows<(String, String)>> {
-        let empty = || Ok(CatalogRows::new(Vec::new(), self.node.factory.memory.reserve(0)?));
-        let Ok(database) = self.node.catalog.database("xtdb") else { return empty(); };
-        let memberships = TableRef::new("xt", "role_membership");
-        let head = database.serving_driver().query_head(At::Latest, self.node.factory.clock.now(), &self.cancellation).await?;
-        let read = rtdb_session::cut::read(&head.head, head.cut, &rtdb_session::cut::Reads::Tables(vec![memberships.clone()])).await?;
-        if !read.snapshot().contains_table(&memberships) { return empty(); }
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage), rtdb_index_reader::open_source))]), false)?;
-        let context = QueryContext::with_owner(catalog, Arc::clone(&self.node.factory.memory), self.node.factory.clock.now(), "UTC", QueryOptions::default(), &self.cancellation, &self.node.owner)?;
-        let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?
-            .execute(context, Vec::new()).await?;
-        let mut rows = Vec::new();
-        let mut reservations = Vec::<Arc<MemoryReservation>>::new();
-        while let Some(batch) = cursor.next_batch().await? {
-            let schema = batch.batch().schema();
-            for row in 0..batch.batch().num_rows() {
-                let mut bound = std::mem::size_of::<(String, String)>() * 4 + std::mem::size_of::<Arc<MemoryReservation>>() * 4;
-                for column in 0..2 { bound = bound.checked_add(estimate_read_value_bytes(schema.field(column), batch.batch().column(column).as_ref(), row)?).ok_or_else(|| Anomaly::incorrect("rtdb.node/role-allocation", "Role membership allocation exceeds addressable memory"))?; }
-                let reservation = self.node.factory.memory.reserve(bound)?;
-                let user = read_value(schema.field(0), batch.batch().column(0).as_ref(), row)?;
-                let role = read_value(schema.field(1), batch.batch().column(1).as_ref(), row)?;
-                let (Value::Utf8(user), Value::Utf8(role)) = (user, role) else { return Err(Anomaly::fault("rtdb.node/role-schema", "Role membership contains non-string values")); };
-                rows.push((user, role)); reservations.push(reservation);
-            }
-        }
-        Ok(CatalogRows::new(rows, Arc::new(reservations)))
+        let database = self.node.catalog.database("xtdb").ok();
+        let head = match &database {
+            Some(database) => Some(database.serving_driver().query_head(At::Latest, self.node.factory.clock.now(), &self.cancellation).await?),
+            None => None,
+        };
+        let read = database.as_ref().zip(head.as_ref()).map(|(database, head)| MembershipRead {
+            head: &head.head, cut: head.cut, storage: &database.storage,
+        });
+        role_memberships(read, &self.node.factory.memory, || self.node.factory.clock.now(), &self.cancellation, &self.node.owner).await
     }
 }

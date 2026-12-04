@@ -1,0 +1,49 @@
+use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_columnar::{MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_value};
+use rtdb_index::HeadState;
+use rtdb_index_meta::Cut;
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_observe::CatalogRows;
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
+use tokio_util::sync::CancellationToken;
+
+use crate::{cut::{self, Reads}, prepare_query};
+
+/// The head and storage that fund a read of role membership.
+pub struct MembershipRead<'a> {
+    pub head: &'a HeadState,
+    pub cut: Cut,
+    pub storage: &'a Arc<BufferPool>,
+}
+
+pub async fn role_memberships(
+    read: Option<MembershipRead<'_>>, memory: &Arc<MemoryBudget>, now: impl FnOnce() -> Timestamp,
+    cancellation: &CancellationToken, owner: &CancellationToken,
+) -> Result<CatalogRows<(String, String)>> {
+    let empty = || Ok(CatalogRows::new(Vec::new(), memory.reserve(0)?));
+    let Some(MembershipRead { head, cut, storage }) = read else { return empty(); };
+    let memberships = TableRef::new("xt", "role_membership");
+    let read = cut::read(head, cut, &Reads::Tables(vec![memberships.clone()])).await?;
+    if !read.snapshot().contains_table(&memberships) { return empty(); }
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(storage), rtdb_index_reader::open_source))]), false)?;
+    let context = QueryContext::with_owner(catalog, Arc::clone(memory), now(), "UTC", QueryOptions::default(), cancellation, owner)?;
+    let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?
+        .execute(context, Vec::new()).await?;
+    let mut rows = Vec::new();
+    let mut reservations = Vec::<Arc<MemoryReservation>>::new();
+    while let Some(batch) = cursor.next_batch().await? {
+        let schema = batch.batch().schema();
+        for row in 0..batch.batch().num_rows() {
+            let mut bound = std::mem::size_of::<(String, String)>() * 4 + std::mem::size_of::<Arc<MemoryReservation>>() * 4;
+            for column in 0..2 { bound = bound.checked_add(estimate_read_value_bytes(schema.field(column), batch.batch().column(column).as_ref(), row)?).ok_or_else(|| Anomaly::incorrect("rtdb.node/role-allocation", "Role membership allocation exceeds addressable memory"))?; }
+            let reservation = memory.reserve(bound)?;
+            let user = read_value(schema.field(0), batch.batch().column(0).as_ref(), row)?;
+            let role = read_value(schema.field(1), batch.batch().column(1).as_ref(), row)?;
+            let (Value::Utf8(user), Value::Utf8(role)) = (user, role) else { return Err(Anomaly::fault("rtdb.node/role-schema", "Role membership contains non-string values")); };
+            rows.push((user, role)); reservations.push(reservation);
+        }
+    }
+    Ok(CatalogRows::new(rows, Arc::new(reservations)))
+}
