@@ -57,7 +57,7 @@ pub trait ObjectStore: Send + Sync {
 /// [`ObjectRead::Expecting`] for a store whose tiers check no digest: a whole read, checked here.
 pub async fn read_expecting<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> {
     let bytes = store.read_object(key, ObjectRead::Whole).await?;
-    if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
+    if crate::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
     Ok(bytes)
 }
 
