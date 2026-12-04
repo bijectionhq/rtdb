@@ -6,7 +6,7 @@ use rtdb_logkeeper::{
         BoxFuture,
         logkeeper::{Condition, RegisterError, RegisterStore, Tag},
     },
-    testing::dst::{Effect, Outcome},
+    testing::dst::{Decision, Effect, Outcome},
 };
 use rtdb_simulation::{registers::ScheduledRegisters, sched::run_seed};
 
@@ -71,8 +71,7 @@ fn cell_head_register_can_lose_the_reply_to_a_committed_put() {
     assert_eq!(observed, Ok(Some((contents, Tag("created".into())))));
 }
 
-#[test]
-fn cell_log_create_reads_back_its_head_after_a_lost_reply() {
+fn check_log_create(tape: Option<&[Decision]>) -> Vec<Decision> {
     use std::time::Duration;
 
     use rtdb_logkeeper::{
@@ -86,7 +85,7 @@ fn cell_log_create_reads_back_its_head_after_a_lost_reply() {
 
     let run = run_seed(
         41,
-        None,
+        tape,
         |io| async move {
             let quiet = Duration::from_secs(1);
             let limits = LogLimits {
@@ -117,7 +116,10 @@ fn cell_log_create_reads_back_its_head_after_a_lost_reply() {
             head.head.check_basis(identities.as_ref())?;
             Ok::<_, LogError>(head)
         },
-        lose_register_put_reply,
+        |ready, chosen| {
+            assert!(tape.is_none(), "the recording chooser ran during replay");
+            lose_register_put_reply(ready, chosen)
+        },
         |_, _| (),
     )
     .unwrap();
@@ -154,4 +156,54 @@ fn cell_log_create_reads_back_its_head_after_a_lost_reply() {
             ("register.get.reply", Outcome::Complete),
         ]
     );
+    run.decisions
+}
+
+#[test]
+fn cell_log_create_replays_across_processes() {
+    use std::{env, process::Command};
+
+    use super::tape::{decode_tape, encode_tape};
+
+    const CHILD_TAPE: &str = "RTDB_SIM_REGISTER_TAPE_CHILD";
+    const TAPE_MARKER: &str = "RTDB-CELL-TAPE=";
+    if let Ok(previous) = env::var(CHILD_TAPE) {
+        let recorded = check_log_create(None);
+        if !previous.is_empty() {
+            let previous = decode_tape(serde_json::from_str(&previous).unwrap());
+            assert_eq!(check_log_create(Some(&previous)), recorded);
+        }
+        println!(
+            "{TAPE_MARKER}{}",
+            serde_json::to_string(&encode_tape(&recorded)).unwrap()
+        );
+        return;
+    }
+
+    let child = |previous: &str| {
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "registers::cell_log_create_replays_across_processes",
+                "--nocapture",
+            ])
+            .env(CHILD_TAPE, previous)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        stdout
+            .lines()
+            .find_map(|line| {
+                line.split_once(TAPE_MARKER)
+                    .map(|(_, tape)| tape.to_owned())
+            })
+            .expect("a successful child prints its schedule tape")
+    };
+    let first = child("");
+    assert_eq!(child(&first), first);
 }
