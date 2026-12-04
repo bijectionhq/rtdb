@@ -666,7 +666,7 @@ async fn a_fork_child_opens_from_its_birth_root_alone() {
 }
 
 #[tokio::test]
-async fn a_fork_keeps_its_position_offset_after_reopening_past_its_first_record() {
+async fn a_fork_childs_positions_are_its_own_logs_from_the_cap_after_reopening_past_its_first_record() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -683,7 +683,8 @@ async fn a_fork_keeps_its_position_offset_after_reopening_past_its_first_record(
     let mut reopened = cell.writer(CHILD, 2).await;
     let receipt = reopened.transact(&put(3, 3, "after reopen")).await.unwrap();
     let head = cell.committed(CHILD).await;
-    assert_eq!(receipt.basis.position(), at + head.0);
+    assert!(receipt.basis.position() > at, "the child's positions continue above its cap");
+    assert_eq!(receipt.basis.position(), head.0, "and are its own log's");
 }
 
 #[tokio::test]
