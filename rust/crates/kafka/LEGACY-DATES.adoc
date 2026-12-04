@@ -15,7 +15,7 @@ Empty decimal coefficients fail before scale lookup, and container children conv
 
 `DateEnvironment` is a passive, immutable set of locale and timezone defaults shared by one assignment's formatters.
 `DateEnvironment::from_inputs` accepts an explicit FORMAT locale, Unicode extensions, default timezone, provider initialization time and fixed observation/construction times.
-`DateEnvironment::capture` reads host defaults inside the supplied database I/O region and retains a caller-owned `DateClock` for later formatter construction and CLDR observations.
+`DateEnvironment::capture_process` reads host defaults and retains a caller-owned `DateClock` for later formatter construction and CLDR observations; the node runs it as blocking work inside the database's I/O region.
 All clock values are signed epoch milliseconds.
 The SQL session timezone does not participate in this environment.
 

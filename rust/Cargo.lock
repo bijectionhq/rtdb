@@ -5396,7 +5396,6 @@ name = "rtdb-java-date"
 version = "0.1.0"
 dependencies = [
  "libc",
- "rtdb-storage",
  "rtdb-types",
  "sha2 0.10.9",
  "tempfile",

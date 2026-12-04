@@ -6,7 +6,6 @@ rtdb-auth rtdb-node  # sub: serve -> serve
 rtdb-azure rtdb-format  # band: store -> fold
 rtdb-crypt rtdb-reclaim  # band: keys -> erasure
 rtdb-gcs rtdb-format  # band: store -> fold
-rtdb-java-date rtdb-storage  # band: base -> store
 rtdb-kafka rtdb-crypt  # band: log -> keys
 rtdb-kafka rtdb-expr  # band: log -> fold
 rtdb-kafka rtdb-fold  # band: log -> fold

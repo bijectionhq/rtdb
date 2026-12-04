@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 libc = "0.2"
-rtdb-storage.workspace = true
 rtdb-types.workspace = true
 
 [build-dependencies]

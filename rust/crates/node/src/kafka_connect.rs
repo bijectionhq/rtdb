@@ -80,7 +80,9 @@ impl ExternalSource for KafkaConnectSource {
         let bound = self.reservations.iter().try_fold(0usize, |bytes, reservation| bytes.checked_add(reservation.bytes()).ok_or_else(allocation_overflow))?;
         let reservation = self.memory.reserve(bound)?;
         let clock = Arc::new(ConnectDateClock(Arc::clone(&self.clock)));
-        let environment = DateEnvironment::capture(&self.io, &self.memory, self.initialized_at, clock).await?;
+        let (memory, initialized_at) = (Arc::clone(&self.memory), self.initialized_at);
+        let environment = self.io.run_blocking(move || Ok(DateEnvironment::capture_process(&memory, initialized_at, clock)))
+            .await.map_err(Anomaly::from)??;
         let indexer = Box::new(SharedRecordIndexer(Arc::clone(&self.indexer)));
         let driver = SourceDriver::new(self.remote.clone(), self.source.clone(), self.options.clone(), self.plugins.clone(), indexer, Arc::clone(&self.memory), environment)?;
         let driver = match &self.observer { Some(observer) => driver.with_observer(self.database.clone(), Arc::clone(observer)), None => driver };
