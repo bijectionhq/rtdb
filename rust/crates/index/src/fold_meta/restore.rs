@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, ForkCap, Head, Map, SourceBinding, custody::Custody, lineage::Lineage};
+use super::{Definitions, FoldMeta, ForkCap, Head, Map, SourceBinding, custody::Custody, lineage::Lineage};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -101,17 +101,16 @@ impl FoldMeta {
             head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names },
             store,
-            definitions,
+            definitions: Definitions { tables: definitions, changed: _ },
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements },
             retention,
-            attached,
+            attachments,
             format_floor,
             erasure,
             source,
             source_cursor,
             source_replay_below,
             source_reinstated,
-            changed_catalog: _,
             limits,
             read_masks: _,
         } = pinned;
@@ -140,17 +139,16 @@ impl FoldMeta {
             head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names },
             store,
-            definitions,
+            definitions: Definitions { tables: definitions, changed: Some(head.basis) },
             custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements },
             retention,
-            attached,
+            attachments,
             format_floor,
             erasure,
             source,
             source_cursor,
             source_replay_below,
             source_reinstated,
-            changed_catalog: Some(head.basis),
             limits,
             read_masks: super::super::read::MaskMemo::default(),
         })

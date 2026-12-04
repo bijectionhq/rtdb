@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
 
-use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
+use super::{Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
@@ -44,7 +44,10 @@ impl FoldMeta {
                 writer_fences: _, // (2)
                 holds: _, // (2)
             },
-            definitions, // (1)
+            definitions: Definitions {
+                tables: definitions, // (1)
+                changed: _, // (2)
+            },
             custody: Custody {
                 groups: custody, // (1)
                 latest_revocation: _, // (2)
@@ -56,14 +59,13 @@ impl FoldMeta {
                 fork_pins: _, // (2)
                 window_micros: history_window_micros, // (1)
             },
-            attached: _, // (2)
-            format_floor, // (1)
+            attachments: _, // (2)
+            format_floor: FormatFloor(format_floor), // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
             source, // (1): its owner stays the parent, so the child runs none of it
             source_cursor, // (1)
             source_replay_below, // (1)
             source_reinstated, // (1)
-            changed_catalog: _, // (2)
             limits: _, // (2)
             read_masks: _, // (2)
         } = parent;
@@ -101,9 +103,9 @@ impl FoldMeta {
         let meta = FoldMeta {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             store: StoreFence { history_floor: *store_history_floor, last_reading: *last_store_reading, ..StoreFence::default() },
-            definitions,
+            definitions: Definitions { tables: definitions, changed: None },
             custody: Custody { groups: custody, used_placements: used_custody_placements.clone(), ..Custody::default() },
-            format_floor: fresh.format_floor.max(*format_floor),
+            format_floor: FormatFloor(*format_floor),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             source: source.clone(),
             source_cursor: source_cursor.clone(),

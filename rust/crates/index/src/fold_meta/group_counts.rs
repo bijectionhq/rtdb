@@ -122,7 +122,7 @@ impl FoldMeta {
     /// The position since which the fold has kept the counts of `table`'s `constraint` at the head: the newest
     /// definition from which every later one kept them. `None` where the table, live, has no such constraint.
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
-        let history = self.definitions.get(table)?;
+        let history = self.definitions.tables.get(table)?;
         let newest = history.last()?;
         let mut current = &newest.definition;
         if current.dropped || !current.grouped_constraints.contains_key(constraint) { return None; }
