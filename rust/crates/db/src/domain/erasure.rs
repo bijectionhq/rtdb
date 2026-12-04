@@ -64,7 +64,7 @@ impl PublishedPatch {
     async fn publish(sealing: &dyn ObjectStore, keys: &PublicationKeys, key: ObjectKey, patch: &Patch, scope: Uuid, segment: u64) -> Result<Self> {
         let mut bytes = Vec::new();
         ciborium::into_writer(patch, &mut bytes).map_err(corrupt)?;
-        sealing.put(&key, Bytes::from(bytes)).await?;
+        super::erase_ledger::put_unit(sealing, key.clone(), Bytes::from(bytes)).await?;
         keys.publish().await?;
         Ok(Self { key, scope: *scope.as_bytes(), segment })
     }

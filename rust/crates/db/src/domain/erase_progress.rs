@@ -62,7 +62,7 @@ fn selector_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
 /// one key, the second finds the first's record and refuses `rtdb/idempotency-key` unless it names the same rows.
 pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], digest: [u8; 32]) -> Result<()> {
     let object = selector_key(domain, issuer, key)?;
-    match store.put(&object, Bytes::copy_from_slice(&digest)).await {
+    match erase_ledger::put_unit(store, object.clone(), Bytes::copy_from_slice(&digest)).await {
         Ok(()) => Ok(()),
         Err(rtdb_storage::Error::ConflictingObject(_)) if store.get(&object).await?.as_ref() == digest => Ok(()),
         Err(rtdb_storage::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
@@ -84,7 +84,7 @@ fn selections(domain: &str, issuer: Uuid) -> String {
 /// Records `selection` for the erase request under `key` through `sealing`, create-only: a racing attempt's record
 /// stands.
 pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], selection: Bytes) -> Result<()> {
-    match sealing.put(&selection_key(domain, issuer, key)?, selection).await {
+    match erase_ledger::put_unit(sealing, selection_key(domain, issuer, key)?, selection).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -111,7 +111,7 @@ fn attempt_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
 /// Records, through `sealing` and before the erase request under `key` transacts, the head position `from` it commits
 /// above, create-only: the first attempt's record stands, so a retry looks for a commit from the earliest attempt on.
 pub(crate) async fn record_attempt(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], from: u64) -> Result<()> {
-    match sealing.put(&attempt_key(domain, issuer, key)?, Bytes::copy_from_slice(&from.to_be_bytes())).await {
+    match erase_ledger::put_unit(sealing, attempt_key(domain, issuer, key)?, Bytes::copy_from_slice(&from.to_be_bytes())).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -140,7 +140,7 @@ fn frame_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
 /// Records `frame`, the digest of the frame at the cut the erase request under `key` answered (empty at position zero),
 /// through `sealing`, create-only: a racing attempt's record stands.
 pub(crate) async fn record_frame(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], frame: Bytes) -> Result<()> {
-    match sealing.put(&frame_key(domain, issuer, key)?, frame).await {
+    match erase_ledger::put_unit(sealing, frame_key(domain, issuer, key)?, frame).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -179,7 +179,7 @@ pub(crate) async fn covered(store: &dyn ObjectStore, domain: &str, issuer: Uuid,
 /// Records, through `sealing`, that the erase job covered `database` through its root at `through`.
 pub(crate) async fn record_covered(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, through: u64) -> Result<()> {
     let key = ObjectKey::new(format!("{}/{}/{through:016x}", covered_prefix(domain, issuer, position), database.simple()))?;
-    match sealing.put(&key, Bytes::new()).await {
+    match erase_ledger::put_unit(sealing, key, Bytes::new()).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -208,7 +208,7 @@ pub(crate) async fn audited(store: &dyn ObjectStore, domain: &str, issuer: Uuid,
 /// Records, through `sealing`, that the audit of `issuer`'s erase at `position` read the object `name` clean.
 pub(crate) async fn record_audited(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, name: &str) -> Result<()> {
     let key = ObjectKey::new(format!("{}/{name}", audited_prefix(domain, issuer, position)))?;
-    match sealing.put(&key, Bytes::new()).await {
+    match erase_ledger::put_unit(sealing, key, Bytes::new()).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }

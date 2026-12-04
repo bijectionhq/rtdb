@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_directory::{Db, MaskingMark, Registers};
-use rtdb_storage::sealing::keyrings::{L_KEY, LeaseClock};
+use rtdb_storage::{ObjectForm, UnitName, sealing::keyrings::{L_KEY, LeaseClock}};
 use rtdb_index::{LineageErasures, erase_inflight::EraseInflight, fold_meta::SourceCursor, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_store::{ObjectKey, ObjectStore};
@@ -279,7 +279,7 @@ pub(crate) async fn revocations_listed(store: &dyn ObjectStore, domain: &str, is
 pub(crate) async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, groups: Vec<[u8; 16]>) -> Result<()> {
     let mut bytes = Vec::new();
     ciborium::into_writer(&Revocation { groups }, &mut bytes).map_err(corrupt)?;
-    match sealing.put(&revocation_key(domain, issuer, position)?, Bytes::from(bytes)).await {
+    match put_unit(sealing, revocation_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -329,11 +329,16 @@ pub(crate) async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, is
     Ok(punctured.difference(&logged).copied().collect())
 }
 
-pub(crate) async fn put_once(store: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
-    match store.put(key, Bytes::new()).await {
+pub(crate) async fn put_once(sealing: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
+    match put_unit(sealing, key.clone(), Bytes::new()).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
+}
+
+/// Seals `bytes` through `sealing` as the unit at `key`; a retry of the same bytes is a completed write.
+pub(crate) async fn put_unit(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
+    sealing.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await.map(drop)
 }
 
 fn predicates(domain: &str, issuer: Uuid) -> String {
@@ -348,7 +353,7 @@ fn predicate_key(domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Object
 /// Records, through `sealing`, the predicate of `issuer`'s erase request `request` sealed under its predicate key;
 /// create-only, so a retry's sealing of the same predicate leaves the first standing.
 pub(crate) async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32], sealed: Bytes) -> Result<()> {
-    match sealing.put(&predicate_key(domain, issuer, request)?, sealed).await {
+    match put_unit(sealing, predicate_key(domain, issuer, request)?, sealed).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -395,7 +400,7 @@ pub(crate) async fn record_resolution(
     };
     let mut bytes = Vec::new();
     ciborium::into_writer(&Resolution { iids: iids.iter().map(|iid| iid.0).collect(), cut }, &mut bytes).map_err(corrupt)?;
-    match sealing.put(&resolution_key(domain, issuer, position, database, resolver)?, Bytes::from(bytes)).await {
+    match put_unit(sealing, resolution_key(domain, issuer, position, database, resolver)?, Bytes::from(bytes)).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -517,7 +522,7 @@ pub(crate) async fn write(
         for (number, chunk) in (0..count).zip(chunks) {
             let mut bytes = Vec::new();
             ciborium::into_writer(&Page { iids: chunk.iter().map(|iid| iid.0).collect() }, &mut bytes).map_err(corrupt)?;
-            sealing.put(&page_key(domain, issuer, position, index, number)?, Bytes::from(bytes)).await?;
+            put_unit(sealing, page_key(domain, issuer, position, index, number)?, Bytes::from(bytes)).await?;
         }
         tables.push((table, count));
     }
@@ -525,7 +530,7 @@ pub(crate) async fn write(
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
     let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
     ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, predicate, source_cursor, inflight_micros }, &mut bytes).map_err(corrupt)?;
-    sealing.put(&entry_key(domain, issuer, position)?, Bytes::from(bytes)).await?;
+    put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await?;
     Ok(())
 }
 
