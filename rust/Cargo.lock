@@ -5602,7 +5602,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-ipc",
- "async-trait",
  "bytes",
  "rtdb-columnar",
  "rtdb-fold",
@@ -5612,7 +5611,6 @@ dependencies = [
  "rtdb-store",
  "rtdb-types",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
