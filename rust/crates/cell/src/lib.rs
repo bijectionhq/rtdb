@@ -45,6 +45,7 @@ pub mod read_tokens;
 pub mod timed_store;
 pub mod store_append;
 pub mod store_writer;
+pub mod transaction;
 pub mod lifecycle;
 pub use lifecycle::AdapterLifecycle;
 mod local_catalog;

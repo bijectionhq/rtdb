@@ -2041,7 +2041,8 @@ mod tests {
 
     #[tokio::test]
     async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
-        use rtdb_tx::transact::{Declaration, Guard, REQUIREMENT_FAILED, Version};
+        use rtdb_tx::transact::{Declaration, Guard, Version};
+        use rtdb_types::transaction_api::REQUIREMENT_FAILED;
         use rtdb_fold::meta::Visibility;
         use rtdb_types::rtdb_v1::LabelScope;
 

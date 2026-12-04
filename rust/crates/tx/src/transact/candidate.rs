@@ -1,3 +1,4 @@
+use rtdb_types::transaction_api::branches_retired;
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
@@ -676,12 +677,6 @@ pub(super) fn erased_custody_group() -> Anomaly {
 }
 
 /// In-database branches are retired (OD-ST2): a fork is a sharing fork of the whole database.
-pub fn branches_retired() -> Anomaly {
-    Anomaly::unsupported(BRANCHES_RETIRED, "In-database branches are retired; fork the database instead")
-}
-
-pub const BRANCHES_RETIRED: &str = "rtdb/branches-retired";
-
 fn endpoints(history: &[Version], within: Interval) -> Vec<Timestamp> {
     let mut boundaries = BTreeSet::from([within.lower(), within.upper()]);
     for version in history {

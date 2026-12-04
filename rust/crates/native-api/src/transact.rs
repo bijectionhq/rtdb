@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
-use rtdb_tx::transact::{self as tx, Cell, Declaration, Guard, Op, Row, Transact, Version, CustodyPlacement, ValidTime, ValidTimeBound, When, Window};
-use rtdb_types::custody_release::CustodyGroupId;
+use rtdb_tx::transact::{Cell, Declaration, Guard, Op, Row, Transact, Version, CustodyPlacement, ValidTime, ValidTimeBound, When, Window};
+use rtdb_types::{custody_release::CustodyGroupId, transaction_api::{DecisionClockEvidence, NativeOutcome, NativeReceipt}};
 use rtdb_fold::meta::{CountRange, GroupedCount, IndexDefinition, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
@@ -145,7 +145,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 Op::Declare { table, change }
             }
             WireOp::Fork(_) | WireOp::Renew(_) | WireOp::Merge(_) | WireOp::DropBranch(_) => {
-                return Err(error::anomaly(tx::branches_retired()));
+                return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
             }
             WireOp::CreateCustodyGroup(create) => Op::CreateCustodyGroup {
                 group: custody_identity(&create.group)?,
@@ -164,14 +164,14 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
             }
             WireOp::ReserveReviewedCustodyPlacement(reserve) => {
                 if reserve.source.is_some() || !reserve.read_proof.is_empty() {
-                    return Err(error::anomaly(tx::branches_retired()));
+                    return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
                 }
                 let (group, reservation) = decode_custody_reservation(
                     reserve.placement.ok_or_else(|| error::incorrect("Missing custody reservation"))?, memory,
                 )?;
                 Op::ReserveReviewedCustodyPlacement { group, reservation }
             }
-            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(tx::branches_retired())),
+            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
         },
     )
 }
@@ -481,44 +481,35 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
     Basis::from_bytes(&basis.value).map_err(error::anomaly)
 }
 
-pub fn receipt(receipt: tx::Receipt) -> proto::Receipt {
+pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
     use proto::receipt::Outcome;
     proto::Receipt {
         key: receipt.key,
         basis: Some(receipt.basis.into()),
         system_time_micros: receipt.system_time.0,
         outcome: Some(match receipt.outcome {
-            tx::Outcome::Then => Outcome::Then(()),
-            tx::Outcome::Otherwise { failed } => Outcome::Otherwise(proto::Otherwise {
+            NativeOutcome::Then => Outcome::Then(()),
+            NativeOutcome::Otherwise { failed } => Outcome::Otherwise(proto::Otherwise {
                 failed: failed
                     .into_iter()
                     .map(|index| u32::try_from(index).expect("guard index fits in the wire frame"))
                     .collect(),
             }),
-            tx::Outcome::Refused { error: anomaly } => Outcome::Refused(error::detail(anomaly)),
-            tx::Outcome::StoreWriterClosed { .. } => Outcome::Refused(error::detail(rtdb_types::Anomaly::fault(
-                "rtdb.store/writer-close", "Read this disposition through the Store writer fence interface",
-            ))),
-            tx::Outcome::StoreDenied => Outcome::Refused(error::detail(rtdb_types::Anomaly::fault(
-                tx::STORE_DENIAL_COMMITTED, "Read this denial through the Store append interface",
-            ))),
+            NativeOutcome::Refused(anomaly) => Outcome::Refused(error::detail(anomaly)),
         }),
         replayed: receipt.replayed,
         decision_clock: None,
         funded_appointment: None,
-        erasure: match receipt.erasure {
-            Some(tx::Erasure::Armed { unreadable_by }) => Some(proto::Erasure { unreadable_by_micros: unreadable_by.0 }),
-            _ => None,
-        },
+        erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: time.0 }),
     }
 }
 
-pub fn decision_clock(offer: tx::FundedReceipt, scoped: bool) -> proto::DecisionClockOffer {
+pub fn decision_clock(offer: DecisionClockEvidence, scoped: bool) -> proto::DecisionClockOffer {
     proto::DecisionClockOffer {
-        booking: offer.booking().to_vec(),
-        predecessor: Some(offer.predecessor().into()),
-        reading_micros: (!scoped).then(|| offer.reading().0),
-        before_micros: (!scoped).then(|| offer.before().0),
+        booking: offer.booking.to_vec(),
+        predecessor: Some(offer.predecessor.into()),
+        reading_micros: (!scoped).then(|| offer.reading.0),
+        before_micros: (!scoped).then(|| offer.before.0),
     }
 }
 
@@ -535,7 +526,7 @@ pub fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(), Stat
     if (branch.is_empty() || branch == "main") && layer == proto::Layer::Merged {
         Ok(())
     } else {
-        Err(error::anomaly(tx::branches_retired()))
+        Err(error::anomaly(rtdb_types::transaction_api::branches_retired()))
     }
 }
 

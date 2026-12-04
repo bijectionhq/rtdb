@@ -96,7 +96,7 @@ pub(super) fn terminal(call: &Call, receipt: Receipt) -> Result<proto::Receipt, 
 
 fn terminal_for(owner: Option<[u8; 32]>, receipt: Receipt) -> Result<proto::Receipt, Status> {
     let offer = wire(evidence(owner, &receipt)?)?;
-    let mut receipt = transact::receipt(receipt);
+    let mut receipt = transact::receipt(rtdb_cell::transaction::native_receipt(receipt));
     receipt.funded_appointment = Some(offer);
     Ok(receipt)
 }

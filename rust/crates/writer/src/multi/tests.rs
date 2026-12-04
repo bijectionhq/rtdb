@@ -4213,7 +4213,7 @@ async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
     cell.logs.log().lock().unwrap().set_time(OFFER_CUTOFF);
     let receipt = writer.writes().transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
     let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
-    assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
+    assert_eq!(error.code, rtdb_types::transaction_api::LATE_DURABILITY);
 
     let again = writer.writes().transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
     assert_eq!(again.basis, receipt.basis, "the refused booking replays its refusal rather than booking again");
@@ -4235,7 +4235,7 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
     let mut successor = cell.writer(DATABASE, 2).await;
     let receipt = successor.writes().tx_status(&[2; 16]).await.unwrap();
     let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
-    assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
+    assert_eq!(error.code, rtdb_types::transaction_api::LATE_DURABILITY);
 }
 
 #[tokio::test]

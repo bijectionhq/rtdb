@@ -63,7 +63,7 @@ fn kernel_timed_store_writer(
     }) else {
         return Ok(None);
     };
-    let unavailable = || rtdb_tx::transact::funding_kernel_unavailable()
+    let unavailable = || rtdb_types::transaction_api::funding_kernel_unavailable()
         .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS".into());
     if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || tls.is_none() {
         return Err(unavailable());
@@ -93,7 +93,7 @@ impl ServerDriver {
         let tls = match config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store_principal.is_some()) {
             Some(settings) => {
                 let directory = settings.kernel_timed_store_tls_directory.as_deref()
-                    .ok_or_else(rtdb_tx::transact::funding_kernel_unavailable)?;
+                    .ok_or_else(rtdb_types::transaction_api::funding_kernel_unavailable)?;
                 Some(Arc::new(crate::tls::private_flight_tls(directory)?))
             }
             None => None,

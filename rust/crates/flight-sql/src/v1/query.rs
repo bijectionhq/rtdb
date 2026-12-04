@@ -598,7 +598,7 @@ impl Service {
             None => None,
         };
         if request.custody_review.is_some() {
-            return Err(error::anomaly(rtdb_tx::transact::branches_retired()));
+            return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
         }
         if request.require_clear_rank_input && (
             !request.track || !matches!(selection, Some(Selection::Exactly(_)))

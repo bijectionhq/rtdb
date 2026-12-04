@@ -145,7 +145,7 @@ impl Service {
         let workload::Reply::Receipt(receipt) = reply else {
             return Err(denied());
         };
-        Ok(transact::receipt(receipt).encode_to_vec())
+        Ok(transact::receipt(rtdb_cell::transaction::native_receipt(receipt)).encode_to_vec())
     }
 
     fn managed_workload_attachment<'a>(
@@ -226,7 +226,7 @@ fn request_operation(
             },
             Some(required(value.transaction)?),
         ),
-        Wire::ProvisionBranch(_) => return Err(error::anomaly(rtdb_tx::transact::branches_retired())),
+        Wire::ProvisionBranch(_) => return Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
         Wire::CloseWriter(value) => {
             let fence = fence(required(value.fence)?)?;
             let writer = applied(required(value.writer)?)?;
@@ -389,7 +389,7 @@ fn family(value: i32) -> Result<Family, Status> {
         Ok(proto::WorkloadFamily::CloseWriter) => Ok(Family::CloseWriter),
         Ok(proto::WorkloadFamily::CustodyWrite) => Ok(Family::CustodyWrite),
         Ok(proto::WorkloadFamily::CloseEmptyAssignment) => Ok(Family::CloseEmptyAssignment),
-        Ok(proto::WorkloadFamily::ProvisionBranch) => Err(error::anomaly(rtdb_tx::transact::branches_retired())),
+        Ok(proto::WorkloadFamily::ProvisionBranch) => Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
         _ => Err(error::incorrect(
             "Invalid managed workload operation family",
         )),
@@ -439,7 +439,7 @@ fn response(
     let (result, receipt_namespace) = match reply {
         workload::Reply::ReadCut(_) => return Err(denied()),
         workload::Reply::Receipt(receipt) => (
-            Wire::Receipt(transact::receipt(receipt)),
+            Wire::Receipt(transact::receipt(rtdb_cell::transaction::native_receipt(receipt))),
             namespace.to_vec(),
         ),
         workload::Reply::Placement(placement) => (Wire::Placement(evidence(placement)), Vec::new()),

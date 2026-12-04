@@ -224,7 +224,7 @@ impl Service {
             CLOSE_EXACT_READ => decode_action_body::<proto::CloseExactReadRequest>(action.body)
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             SCOPED_HOLD => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
-            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_tx::transact::branches_retired())),
+            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
             TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
             MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,
             TX_STATUS => match decode_action_body(action.body) {
@@ -271,21 +271,21 @@ impl Service {
         let mut transaction = transact::request(request, call.memory())?;
         transaction.request_memory = Some(call.request_reservation());
         if transaction.uses_reviewed_custody() {
-            return Err(error::anomaly(rtdb_tx::transact::branches_retired()));
+            return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
         }
         let target = transaction_writer(driver, self.serving_scope(call, driver)?, "transact")?;
         let receipt = target.transact(transaction, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
-        Ok(transact::receipt(receipt).encode_to_vec())
+        Ok(transact::receipt(rtdb_cell::transaction::native_receipt(receipt)).encode_to_vec())
     }
 
     fn funded_wire_receipt(&self, call: &Call, receipt: rtdb_tx::transact::Receipt) -> proto::Receipt {
         let evidence = receipt.decision_clock.filter(|offer| {
             !offer.is_appointment() && funding_owner(call).is_some_and(|owner| offer.belongs_to(owner))
         });
-        let mut receipt = transact::receipt(receipt);
+        let mut receipt = transact::receipt(rtdb_cell::transaction::native_receipt(receipt));
         receipt.decision_clock = evidence.map(|offer| transact::decision_clock(
-            offer, call.session.caller.principal.label_scope().is_some(),
+            rtdb_cell::transaction::decision_clock_evidence(offer), call.session.caller.principal.label_scope().is_some(),
         ));
         receipt
     }

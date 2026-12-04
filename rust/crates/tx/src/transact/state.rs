@@ -1,3 +1,4 @@
+use rtdb_types::transaction_api::LATE_DURABILITY;
 //! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
@@ -504,7 +505,6 @@ pub(super) fn with_store_reading(receipt: &Receipt, effects: &[Effect]) -> Vec<E
 }
 
 /// The refusal of a funded original whose terminal found it durable too late to spend its offer.
-pub const LATE_DURABILITY: &str = "rtdb.clock/late-durability";
 
 pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
     let mut receipt = original.clone();

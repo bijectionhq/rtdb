@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_tx::transact::{LATE_DURABILITY, REQUIREMENT_FAILED};
+use rtdb_types::transaction_api::{LATE_DURABILITY, REQUIREMENT_FAILED};
 use rtdb_types::{Anomaly, AnomalyCategory as Native};
 use tonic::{Code, Status, metadata::MetadataValue};
 
@@ -91,7 +91,7 @@ fn code(category: Category) -> &'static str {
 }
 
 pub fn funding_kernel_unavailable() -> Status {
-    anomaly(rtdb_tx::transact::funding_kernel_unavailable())
+    anomaly(rtdb_types::transaction_api::funding_kernel_unavailable())
 }
 
 pub fn anomaly(native: Anomaly) -> Status {
