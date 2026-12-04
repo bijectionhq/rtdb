@@ -98,7 +98,7 @@ impl JoinInput {
     pub fn project_batches(&self, input: rtdb_query_columnar::BoxBatchCursor, execution: &Execution) -> rtdb_query_columnar::BoxBatchCursor {
         if self.expressions.is_empty() { return input; }
         let projections = self.original.fields().iter().map(Field::expression).chain(self.expressions.iter().cloned()).collect();
-        Box::new(crate::columnar::BatchExpressions::new(input, self.original.clone(), projections, execution.clone()).validating_input(true))
+        Box::new(rtdb_query_operators::expressions::BatchExpressions::new(input, self.original.clone(), projections, execution.expressions()).validating_input(true))
     }
 
     pub fn key_count(&self) -> usize { self.key_positions.len() }

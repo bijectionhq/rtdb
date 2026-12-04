@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 stacker.workspace = true
 async-trait.workspace = true
-rtdb-expr.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 arrow-array.workspace = true
@@ -20,6 +19,7 @@ rtdb-columnar.workspace = true
 rtdb-types.workspace = true
 
 [dev-dependencies]
+rtdb-expr.workspace = true
 tokio.workspace = true
 
 [lints]

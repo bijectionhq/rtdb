@@ -263,8 +263,8 @@ impl BatchCursor for BatchMembership {
     }
 }
 struct MarkRow<'a> {
-    probe: crate::columnar::BatchRow<'a>,
-    candidate: crate::columnar::BatchRow<'a>,
+    probe: rtdb_query_operators::expressions::BatchRow<'a>,
+    candidate: rtdb_query_operators::expressions::BatchRow<'a>,
 }
 
 impl rtdb_expr::RowInput for MarkRow<'_> {
@@ -305,14 +305,14 @@ fn mark_keys(schema: &Schema, comparison: &Expr, probe_width: usize) -> Option<(
 }
 
 async fn compare_page(
-    probe: &crate::columnar::BatchRow<'_>, page: &ColumnBatch, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+    probe: &rtdb_query_operators::expressions::BatchRow<'_>, page: &ColumnBatch, invocation: &rtdb_expr::ExpressionInvocation<'_>,
     mark: &mut Option<bool>, short_circuit: bool, keys: Option<(usize, usize)>, execution: &Execution,
 ) -> Result<()> {
     for row in 0..page.len {
         execution.context.check_cancelled_at(row)?;
         let input = MarkRow {
-            probe: crate::columnar::BatchRow { batch: probe.batch, row: probe.row, admit_dates: probe.admit_dates },
-            candidate: crate::columnar::BatchRow { batch: page, row, admit_dates: true },
+            probe: rtdb_query_operators::expressions::BatchRow { batch: probe.batch, row: probe.row, admit_dates: probe.admit_dates },
+            candidate: rtdb_query_operators::expressions::BatchRow { batch: page, row, admit_dates: true },
         };
         let direct = keys.and_then(|(left, right)| {
             rtdb_query_set_keys::direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, false)
@@ -342,7 +342,7 @@ async fn compare_page(
 pub(crate) async fn correlated_batch_mark(batch: &ColumnBatch, row: usize, mut dependent: BoxBatchCursor, comparison: &Expr,
     schema: &Schema, execution: &Execution) -> Result<Option<bool>> {
     let mut mark = Some(false);
-    let probe = crate::columnar::BatchRow { batch, row, admit_dates: true };
+    let probe = rtdb_query_operators::expressions::BatchRow { batch, row, admit_dates: true };
     let keys = mark_keys(schema, comparison, batch.columns.len());
     while let Some(page) = poll_nested_batch(dependent.as_mut()).await? {
         page.validate_readable(&execution.context)?;
@@ -428,7 +428,7 @@ impl SharedBatchMark {
         let mut first_page = None;
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
-            let probe = crate::columnar::BatchRow { batch: &batch, row, admit_dates: true };
+            let probe = rtdb_query_operators::expressions::BatchRow { batch: &batch, row, admit_dates: true };
             let mut mark = Some(false);
             match candidates {
                 CandidatePages::Memory(pages, _charge) => for page in pages {
@@ -556,7 +556,9 @@ mod facts_tests {
         use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
         use rtdb_types::ScalarType;
         use rtdb_query_functions::parameters::BoundParameters;
-        use crate::{columnar::BatchRow, context::{Execution, OuterRows}};
+        use crate::context::Execution;
+        use rtdb_query_operators::expressions::BatchRow;
+use rtdb_query_operators::expression_execution::OuterRows;
 
         let context = hash_context();
         let execution = Execution {

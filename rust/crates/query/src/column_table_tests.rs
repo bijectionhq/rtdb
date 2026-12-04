@@ -1,4 +1,4 @@
-use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, crate::operators::build_column_pages, rtdb_query_columnar::BoxBatchCursor, rtdb_query_functions::parameters::BoundParameters, rtdb_query_operators::{EmittedRelation, RuntimeSchema}};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::Execution, rtdb_query_operators::expression_execution::OuterRows, crate::operators::build_column_pages, rtdb_query_columnar::BoxBatchCursor, rtdb_query_functions::parameters::BoundParameters, rtdb_query_operators::{EmittedRelation, RuntimeSchema}};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_testkit::memory_store::MemoryStore;

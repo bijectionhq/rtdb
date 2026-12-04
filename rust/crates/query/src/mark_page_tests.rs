@@ -8,7 +8,8 @@ use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{LogicalType,ScalarType,Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
+use rtdb_query_operators::expression_execution::OuterRows;
 
 fn execution(batch_rows: usize) -> Execution {
     execution_threshold(batch_rows,100_000)

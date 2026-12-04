@@ -12,3 +12,7 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
 
 pub mod system;
 pub mod spill;
+pub mod expression_execution;
+pub mod expressions;
+mod cosine;
+pub mod trace;

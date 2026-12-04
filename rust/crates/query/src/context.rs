@@ -1,3 +1,4 @@
+use rtdb_query_operators::expression_execution::{ExpressionContext, ExpressionExecution, ExpressionInputs, OuterInput, OuterRows, outer_bindings_size};
 use rtdb_query_operators::spill::{SpillFile, SpillReader, SpillRegion};
 use rtdb_store::ObjectStore as _;
 use rtdb_query_functions::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
@@ -929,79 +930,6 @@ pub(crate) struct Execution {
     pub analysis: Option<Arc<crate::analysis::AnalysisNode>>,
 }
 
-struct OuterInput { batch: Arc<rtdb_query_columnar::ColumnBatch>, row: usize }
-
-impl rtdb_expr::RowInput for OuterInput {
-    fn value(&self, index: usize, scope: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
-        self.batch.columns.get(index).map(|column| rtdb_query_functions::expression_value(column, self.row, false, scope)).transpose()
-    }
-
-    fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
-        self.batch.columns.get(index)?.expression_cell(self.row)
-    }
-
-    fn arrow_backing(&self, index: usize) -> Option<&Arc<MemoryReservation>> {
-        let column = self.batch.columns.get(index)?;
-        Some(column.funded_arrow_cell(self.row, self.batch.column_reservation(index))??.owner)
-    }
-}
-
-struct OuterFrame {
-    schema: Arc<RuntimeSchema>,
-    input: OuterInput,
-    parent: Arc<OuterRows>,
-}
-
-pub(crate) struct OuterRows {
-    frame: Option<OuterFrame>,
-    len: usize,
-    _reservation: Arc<MemoryReservation>,
-}
-
-impl OuterRows {
-    fn frames(&self) -> impl Iterator<Item = &OuterFrame> {
-        std::iter::successors(self.frame.as_ref(), |&frame| frame.parent.frame.as_ref())
-    }
-
-    fn expression_rows(&self) -> Vec<rtdb_expr::OuterRow<'_>> {
-        let mut rows = Vec::with_capacity(self.len);
-        rows.extend(self.schemas().map(|schema| rtdb_expr::OuterRow { schema, values: &[] }));
-        rows
-    }
-
-    pub fn schemas(&self) -> impl Iterator<Item = &rtdb_plan::Schema> {
-        self.frames().map(|frame| frame.schema.schema())
-    }
-
-    pub fn empty(memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let reservation = memory.reserve(256)?;
-        Ok(Arc::new(Self { frame: None, len: 0, _reservation: reservation }))
-    }
-
-    fn prepend(self: &Arc<Self>, schema: &Arc<RuntimeSchema>, input: OuterInput, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let len = self.len.checked_add(1).ok_or_else(|| invalid("outer-size", "Outer row bindings exceed addressable memory"))?;
-        let reservation = memory.reserve(256)?;
-        let frame = OuterFrame { schema: Arc::clone(schema), input, parent: Arc::clone(self) };
-        Ok(Arc::new(Self { frame: Some(frame), len, _reservation: reservation }))
-    }
-}
-
-struct ExpressionInputs<'a> { parameters: &'a rtdb_query_functions::parameters::BoundParameters, outer: &'a OuterRows }
-
-impl rtdb_expr::ParameterLookup for ExpressionInputs<'_> {
-    fn width(&self) -> usize { rtdb_expr::ParameterLookup::width(self.parameters) }
-    fn value(&self, position: usize) -> Result<Option<&Value>> { self.parameters.get(position) }
-    fn known_value(&self, position: usize) -> Option<&Value> { rtdb_expr::ParameterLookup::known_value(self.parameters, position) }
-    fn arrow_cell(&self, position: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { rtdb_expr::ParameterLookup::arrow_cell(self.parameters, position) }
-    fn arrow_backing(&self, position: usize) -> Option<&Arc<MemoryReservation>> {
-        rtdb_expr::ParameterLookup::arrow_backing(self.parameters, position)
-    }
-
-    fn correlated_value(&self, depth: usize, position: usize, scope: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
-        self.outer.frames().nth(depth).map_or(Ok(None), |frame| rtdb_expr::RowInput::value(&frame.input, position, scope))
-    }
-}
-
 pub(crate) struct ApplyArguments {
     schema: Arc<RuntimeSchema>,
     arguments: Vec<(usize, rtdb_plan::Expr)>,
@@ -1062,7 +990,7 @@ impl ApplyArguments {
                 continue;
             }
             let invocation = execution.prepare_expression(expression, schema, &scope)?;
-            let value = execution.evaluate_apply_argument(&scope, &invocation, &outer_input).await?;
+            let value = execution.expressions().evaluate_apply_argument(&scope, &invocation, &outer_input).await?;
             parameters.push((*index, value));
         }
         let outer = execution.outer.prepend(&self.schema, outer_input, memory)?;
@@ -1104,78 +1032,30 @@ impl Execution {
         execution.analysis = self.analysis.as_ref().and_then(|node| node.child(index));
         execution
     }
+    pub fn expressions(&self) -> ExpressionExecution {
+        ExpressionExecution { context: self.context.clone(), parameters: Arc::clone(&self.parameters), outer: Arc::clone(&self.outer) }
+    }
     pub fn scope(&self) -> Result<rtdb_expr::EvaluationScope> { rtdb_expr::EvaluationScope::new(&self.context.memory) }
-    pub fn expression_type(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema) -> Result<rtdb_types::LogicalType> {
-        scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
-        let outer_rows = self.outer.expression_rows();
-        let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs),parameter_types: Some(self.parameters.types()),current_time: self.context.current_time,timezone: &self.context.timezone,outer_rows: &outer_rows,snapshot_token: self.context.snapshot_token(),allocation: Some(scope),catalog: Some(&self.context.catalog) };
-        rtdb_expr::expression_type(expression,schema,&context)
+    pub fn expression_type(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema) -> Result<LogicalType> {
+        self.expressions().expression_type(scope, expression, schema)
     }
     pub async fn evaluate(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, row: &[Value]) -> Result<Value> {
-        let invocation = self.prepare_expression(expression,schema,scope)?;
-        self.evaluate_invocation(scope,&invocation,row).await
+        self.expressions().evaluate(scope, expression, schema, row).await
     }
     pub fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, scope: &rtdb_expr::EvaluationScope) -> Result<rtdb_expr::ExpressionInvocation<'a>> {
-        self.context.check_cancelled()?;
-        scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
-        let outer_rows = self.outer.expression_rows();
-        let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs),parameter_types: Some(self.parameters.types()),current_time: self.context.current_time,timezone: &self.context.timezone,outer_rows: &outer_rows,snapshot_token: self.context.snapshot_token(),allocation: Some(scope),catalog: Some(&self.context.catalog) };
-        rtdb_expr::ExpressionInvocation::prepare(expression,schema,&context)
+        self.expressions().prepare_expression(expression, schema, scope)
     }
     pub async fn evaluate_invocation(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: &[Value]) -> Result<Value> {
-        self.evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Values(row)).await
+        self.expressions().evaluate_invocation(scope, invocation, row).await
     }
     pub async fn evaluate_invocation_row(
         &self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
         row: rtdb_expr::ExpressionRow<'_>,
     ) -> Result<Value> {
-        self.context.check_cancelled()?;
-        scope.reserve(4096)?;
-        scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
-        let outer_rows = self.outer.expression_rows();
-        let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time, timezone: &self.context.timezone, outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: Some(&self.context.catalog) };
-        self.context.owner_cancellation.run_until_cancelled(self.context.cancellation.run_until_cancelled(
-            invocation.evaluate_projection_row_async(row,&context))).await.flatten().ok_or_else(cancelled)?
+        self.expressions().evaluate_invocation_row(scope, invocation, row).await
     }
-    pub(crate) async fn evaluate_invocation_row_with_text(
-        &self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
-        row: rtdb_expr::ExpressionRow<'_>, write: impl FnOnce(&str) -> Result<()> + Send,
-    ) -> Result<Option<Value>> {
-        self.context.check_cancelled()?;
-        scope.reserve(4096)?;
-        scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
-        let outer_rows = self.outer.expression_rows();
-        let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time, timezone: &self.context.timezone, outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: Some(&self.context.catalog) };
-        self.context.owner_cancellation.run_until_cancelled(self.context.cancellation.run_until_cancelled(
-            invocation.evaluate_projection_row_with_text(row, &context, write))).await.flatten().ok_or_else(cancelled)?
-    }
-    async fn evaluate_apply_argument(
-        &self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: &OuterInput,
-    ) -> Result<OverlayValue> {
-        use std::ops::ControlFlow;
-
-        self.context.check_cancelled()?;
-        scope.reserve(4096)?;
-        scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
-        let outer_rows = self.outer.expression_rows();
-        let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time, timezone: &self.context.timezone, outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: Some(&self.context.catalog) };
-        let value = invocation.evaluate_projection_row_with_arrow_list(rtdb_expr::ExpressionRow::Borrowed(row), &context, |cell, backing| {
-            match backing {
-                Some(backing) => ArrowBinding::from_list_cell(cell, backing, invocation.data_type(), &self.context.memory),
-                None => Ok(None),
-            }
-        });
-        match self.context.owner_cancellation.run_until_cancelled(self.context.cancellation.run_until_cancelled(value))
-            .await.flatten().ok_or_else(cancelled)??
-        {
-            ControlFlow::Break(binding) => Ok(OverlayValue::Arrow(binding)),
-            ControlFlow::Continue(value) => Ok(OverlayValue::Scalar(value)),
-        }
+    pub async fn evaluate_list_invocation(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: rtdb_expr::ExpressionRow<'_>) -> Result<rtdb_expr::EvaluatedList> {
+        self.expressions().evaluate_list_invocation(scope, invocation, row).await
     }
     pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<crate::list::ListCursor> {
         let execution = self.clone();
@@ -1202,30 +1082,6 @@ impl Execution {
             };
         };
         crate::list::ListCursor::open(Box::pin(stream), context).await
-    }
-    pub async fn evaluate_list_invocation(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: rtdb_expr::ExpressionRow<'_>) -> Result<rtdb_expr::EvaluatedList> {
-        self.context.check_cancelled()?;
-        scope.reserve(4096)?;
-        scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
-        let outer_rows = self.outer.expression_rows();
-        let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time, timezone: &self.context.timezone, outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: Some(&self.context.catalog) };
-        self.context.owner_cancellation.run_until_cancelled(self.context.cancellation.run_until_cancelled(
-            invocation.evaluate_list_row_async(row,&context))).await.flatten().ok_or_else(cancelled)?
-    }
-
-    pub(crate) async fn append_numeric_list_items(
-        &self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
-        row: rtdb_expr::ExpressionRow<'_>, builder: &mut rtdb_types::ListBuilder,
-    ) -> Result<()> {
-        self.context.check_cancelled()?;
-        scope.reserve(4096)?;
-        scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
-        let outer_rows = self.outer.expression_rows();
-        let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Lookup(&inputs), parameter_types: Some(self.parameters.types()), current_time: self.context.current_time, timezone: &self.context.timezone, outer_rows: &outer_rows, snapshot_token: self.context.snapshot_token(), allocation: Some(scope), catalog: Some(&self.context.catalog) };
-        self.context.owner_cancellation.run_until_cancelled(self.context.cancellation.run_until_cancelled(
-            invocation.append_numeric_list_items(row, &context, builder))).await.flatten().ok_or_else(cancelled)?
     }
 }
 
@@ -1357,10 +1213,6 @@ mod apply_argument_tests {
 
 
 
-/// Outer row bindings past addressable memory: a program limit (SQLSTATE 54000), not a malformed query.
-fn outer_bindings_size() -> Anomaly {
-    Anomaly::incorrect("rtdb.query/expression-size", "Outer row bindings exceed addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
-}
 
 #[test]
 fn outer_bindings_past_addressable_memory_are_a_program_limit() {
@@ -1516,4 +1368,14 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         assert_eq!(memory.used_bytes(), 0);
     }
     Ok(())
+}
+
+impl ExpressionContext for QueryContext {
+    fn current_time(&self) -> rtdb_types::Instant { self.current_time }
+    fn timezone(&self) -> &str { &self.timezone }
+    fn catalog(&self) -> Option<&dyn rtdb_expr::PgCatalogLookup> { Some(&self.catalog) }
+    fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
+    fn cancellation(&self) -> &CancellationToken { &self.cancellation }
+    fn owner_cancellation(&self) -> &CancellationToken { &self.owner_cancellation }
+    fn observes_operators(&self) -> bool { crate::trace::operator_evidence_enabled(self) }
 }

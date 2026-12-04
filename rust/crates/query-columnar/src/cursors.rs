@@ -5,28 +5,28 @@ use rtdb_types::Result;
 
 use crate::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch, size_error};
 
-pub fn single_batch<W: BatchWork + Send + 'static>(batch: Option<ColumnBatch>, context: Arc<W>) -> BoxBatchCursor {
+pub fn single_batch<W: BatchWork + Send + ?Sized + 'static>(batch: Option<ColumnBatch>, context: Arc<W>) -> BoxBatchCursor {
     Box::new(SingleBatch { batch, context })
 }
 
-struct SingleBatch<W> { batch: Option<ColumnBatch>, context: Arc<W> }
+struct SingleBatch<W: ?Sized> { batch: Option<ColumnBatch>, context: Arc<W> }
 
 #[async_trait::async_trait]
-impl<W: BatchWork + Send> BatchCursor for SingleBatch<W> {
+impl<W: BatchWork + Send + ?Sized> BatchCursor for SingleBatch<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.context.check_cancelled()?;
         Ok(self.batch.take())
     }
 }
 
-pub fn coalesce_pages<W: BatchWork + Send + 'static>(input: BoxBatchCursor, context: Arc<W>) -> BoxBatchCursor {
+pub fn coalesce_pages<W: BatchWork + Send + ?Sized + 'static>(input: BoxBatchCursor, context: Arc<W>) -> BoxBatchCursor {
     Box::new(CoalescingBatches { input, context, seen: 0 })
 }
 
-struct CoalescingBatches<W> { input: BoxBatchCursor, context: Arc<W>, seen: usize }
+struct CoalescingBatches<W: ?Sized> { input: BoxBatchCursor, context: Arc<W>, seen: usize }
 
 #[async_trait::async_trait]
-impl<W: BatchWork + Send> BatchCursor for CoalescingBatches<W> {
+impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let mut sources = Vec::new();
         let mut spans = Vec::new();
@@ -57,22 +57,5 @@ impl<W: BatchWork + Send> BatchCursor for CoalescingBatches<W> {
     }
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
-}
-
-pub struct BatchProject { input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget> }
-impl BatchProject {
-    pub fn new(input: BoxBatchCursor, positions: Vec<usize>, memory: Arc<MemoryBudget>) -> Self { Self::shared(input, positions.into(), memory) }
-    pub fn shared(input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget>) -> Self { Self { input, positions, memory } }
-}
-#[async_trait::async_trait]
-impl BatchCursor for BatchProject {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_expr::consume_budget().await;
-        let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
-        batch.project(&self.positions, &self.memory).map(Some)
-    }
-    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
     fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }

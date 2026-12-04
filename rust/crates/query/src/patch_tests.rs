@@ -7,7 +7,8 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{LogicalType, ScalarType, TimeUnit};
 use tokio_util::sync::CancellationToken;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
+use rtdb_query_operators::expression_execution::OuterRows;
 
 fn timestamp(value: Timestamp, upper: bool) -> Value {
     if upper && value == Timestamp::MAX { Value::Null }

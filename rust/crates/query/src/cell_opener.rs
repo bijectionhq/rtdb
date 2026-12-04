@@ -121,7 +121,7 @@ pub(crate) async fn open(
         None => Box::new(crate::scan::ScanCursor::new(source, execution.clone(), None).await?),
     };
     let input = match narrowing {
-        Some(predicates) => Box::new(crate::columnar::BatchFilter::admitted(input, &predicates, execution.clone())),
+        Some(predicates) => Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(input, &predicates, execution.expressions())),
         None => input,
     };
     let memory = Arc::clone(&execution.context.memory);

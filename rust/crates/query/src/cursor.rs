@@ -405,7 +405,7 @@ impl PreparedQuery {
         let parameters = Arc::new(bind(&context.memory)?);
         let runtime_schema = self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?;
         let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) { Some(crate::analysis::AnalysisNode::new(&self.relation, &context)?) } else { None };
-        let execution = Execution { context: Arc::clone(&context), parameters, outer: crate::context::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
+        let execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
         let cancellation = context.cancellation.clone();
         let owner = context.owner_cancellation.clone();
         let operators = Arc::clone(&runtime_schema);

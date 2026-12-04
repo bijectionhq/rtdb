@@ -137,3 +137,9 @@ impl rtdb_query_columnar::BatchCursor for MeasuredBatches {
     fn scan_counts(&self) -> Option<ScanCounts> { self.input.scan_counts() }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
 }
+
+impl rtdb_query_operators::expressions::FilterStageObservation for AnalysisNode {
+    fn observe_stage(&self, elapsed: Duration, rows: Option<usize>) -> Result<()> {
+        self.observe_stage(elapsed, rows)
+    }
+}

@@ -6,7 +6,8 @@ use rtdb_query_scan::{FragmentBytes, ScanFragment, encode_batch};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, TimeUnit, TransactionKey, Value};
 
-use crate::context::{Execution, OuterRows, QueryContext, cancelled};
+use crate::context::{Execution, QueryContext, cancelled};
+use rtdb_query_operators::expression_execution::OuterRows;
 use crate::invalid;
 
 /// Evaluates a delegated scan at the coordinator's exact captured transaction head.

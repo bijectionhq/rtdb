@@ -176,6 +176,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Identifier allocation is a passive transient scoped to preparation.
 - `rtdb-query-operators` owns compiled schemas, operator templates, funded plan descriptions and spill files.
   Spill readers and writers advance on the caller's task and retain their file's charge.
+  Column expression cursors evaluate against passive session and correlated-row inputs supplied by the executor.
   Its passive compilation cache retains reservations across executions.
   System-table definitions and catalog bindings are passive values, and their Arrow page builders are caller-owned transients.
 - `rtdb-query-set-keys` owns batch equality keys, equality hashes, funded hash indexes and bound join comparisons.

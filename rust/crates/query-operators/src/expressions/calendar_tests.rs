@@ -8,16 +8,14 @@ use rtdb_types::{IntervalUnit, LogicalType, ScalarType, TimeUnit, Timestamp, Val
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::BatchExpressions, rtdb_query_columnar::single_batch};
 use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, context::{Execution, OuterRows}};
+use crate::expression_execution::{ExpressionExecution, OuterRows};
+use super::fixture_context;
 
-fn execution(timezone: &str) -> Execution {
+fn execution(timezone: &str) -> ExpressionExecution {
     let memory = MemoryBudget::new(1 << 20);
-    let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), timezone,
-        Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
-    Execution { context, parameters: Arc::new(BoundParameters::infer(vec![], &memory).unwrap()),
-        outer: OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None }
+    let context = fixture_context(Arc::clone(&memory), timezone, Timestamp(0));
+    ExpressionExecution { context, parameters: Arc::new(BoundParameters::infer(vec![], &memory).unwrap()),
+        outer: OuterRows::empty(&memory).unwrap() }
 }
 
 fn timestamp(value: i64, unit: TimeUnit, zone: Option<&str>) -> Value {
@@ -43,15 +41,15 @@ fn dataset(columns: Vec<Column>, len: usize) -> ColumnBatch {
     ColumnBatch::settled(columns, len, MemoryBudget::new(1 << 20).reserve(0).unwrap()).unwrap()
 }
 
-fn cursor(execution: Execution, schema: Schema, batch: ColumnBatch, expressions: Vec<Expr>) -> BatchExpressions {
+fn cursor(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, expressions: Vec<Expr>) -> BatchExpressions {
     let input = single_batch(Some(batch), Arc::clone(&execution.context));
     let mut cursor = BatchExpressions::new(input, schema, expressions, execution);
     cursor.scalar_fallbacks = Some(0);
     cursor
 }
 
-async fn assert_parity(execution: Execution, schema: Schema, batch: ColumnBatch, calls: Vec<Expr>, types: Vec<ScalarType>) {
-    let timezone = &execution.context.timezone;
+async fn assert_parity(execution: ExpressionExecution, schema: Schema, batch: ColumnBatch, calls: Vec<Expr>, types: Vec<ScalarType>) {
+    let timezone = execution.context.timezone();
     let context = rtdb_expr::EvalContext { timezone, parameters: execution.parameters.evaluator(),
         parameter_types: Some(execution.parameters.types()), ..Default::default() };
     let expected: Vec<Vec<Value>> = (0..batch.len).map(|row| {
@@ -59,7 +57,7 @@ async fn assert_parity(execution: Execution, schema: Schema, batch: ColumnBatch,
         calls.iter().map(|expr| rtdb_expr::evaluate_projection(expr, &schema, &values, &context).unwrap()).collect()
     }).collect();
     let mut cursor = cursor(execution.clone(), schema, batch, calls);
-    let baseline = execution.context.memory.used_bytes();
+    let baseline = execution.context.memory().used_bytes();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(cursor.scalar_fallbacks, Some(0));
     for (index, (column, ty)) in page.columns.iter().zip(types).enumerate() {
@@ -71,7 +69,7 @@ async fn assert_parity(execution: Execution, schema: Schema, batch: ColumnBatch,
         for (row, expected) in expected.iter().enumerate() { assert_eq!(column.value(row).unwrap(), expected[index]); }
     }
     drop(page);
-    assert_eq!(execution.context.memory.used_bytes(), baseline);
+    assert_eq!(execution.context.memory().used_bytes(), baseline);
 }
 
 #[tokio::test]
@@ -101,7 +99,7 @@ async fn extract_preserves_date_days_timestamp_units_and_stored_zones() {
     assert_parity(execution("Asia/Tokyo"), schema, batch, calls.into(), types).await;
 
     let mut execution = execution("Asia/Tokyo");
-    let memory = &execution.context.memory;
+    let memory = execution.context.memory();
     let physical = rtdb_columnar::to_field(&date_millis.name, &date_millis.data_type).unwrap();
     let argument = Arc::new(Date64Array::from(vec![0, -1]));
     let record = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![physical])), vec![argument]).unwrap();
@@ -363,7 +361,7 @@ async fn date_bin_accepts_a_bound_stride_and_origin() {
     let origin = timestamp(7, TimeUnit::Nanosecond, None);
     let parameter = |index, value: &Value| Expr::Parameter { index, data_type: value.logical_type() };
     let bin = call("date_bin", vec![parameter(0, &stride), source.expression(), parameter(1, &origin)]);
-    execution.parameters = Arc::new(BoundParameters::infer(vec![stride, origin], &execution.context.memory).unwrap());
+    execution.parameters = Arc::new(BoundParameters::infer(vec![stride, origin], execution.context.memory()).unwrap());
     assert_parity(execution, schema, batch, vec![bin], vec![ScalarType::Timestamp { unit: TimeUnit::Nanosecond, timezone: None }]).await;
 }
 
@@ -495,7 +493,7 @@ async fn age_reads_an_arrow_parameter_and_casts_in_the_session_zone() {
     let physical = arrow_schema::Schema::new(vec![rtdb_columnar::to_field(&start.name, &start.data_type).unwrap()]);
     let argument = Arc::new(TimestampMicrosecondArray::from(vec![1_636_263_000_000_000i64]).with_timezone("Asia/Tokyo"));
     let record = RecordBatch::try_new(Arc::new(physical), vec![argument]).unwrap();
-    let memory = &execution.context.memory;
+    let memory = execution.context.memory();
     execution.parameters = Arc::new(BoundParameters::from_arrow(OwnedBatch::new(record, memory).unwrap(),
         0, vec![start.data_type.clone()], memory).unwrap());
     let cast = Expr::Cast { expr: Box::new(end.expression()), target: CastTarget::Temporal(TemporalCast {
@@ -508,7 +506,7 @@ async fn age_reads_an_arrow_parameter_and_casts_in_the_session_zone() {
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(cursor.scalar_fallbacks, Some(0));
     assert!(execution.parameters.evaluator().known(0).is_none());
-    let context = rtdb_expr::EvalContext { timezone: &execution.context.timezone, parameters: execution.parameters.evaluator(),
+    let context = rtdb_expr::EvalContext { timezone: execution.context.timezone(), parameters: execution.parameters.evaluator(),
         parameter_types: Some(execution.parameters.types()), ..Default::default() };
     let expected = rtdb_expr::evaluate_projection(&age, &schema, &[timestamp(1_636_253_400_000_017, TimeUnit::Microsecond, None)], &context).unwrap();
     assert_eq!(page.columns[0].value(0).unwrap(), expected);
@@ -702,7 +700,7 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
         let expected = rows.iter().map(|values| rtdb_expr::evaluate_projection(cast, schema, values, &context))
             .collect::<rtdb_types::Result<Vec<_>>>();
         let execution = execution(timezone);
-        let memory = Arc::clone(&execution.context.memory);
+        let memory = Arc::clone(execution.context.memory());
         let mut cursor = cursor(execution, schema.clone(), input, vec![cast.clone()]);
         let page = cursor.next_batch().await;
         assert_eq!(cursor.scalar_fallbacks, Some(0), "{cast:?}");

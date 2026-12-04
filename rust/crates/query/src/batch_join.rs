@@ -8,7 +8,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, JoinKind};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
-use {crate::columnar::ArrowPredicate, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch}};
+use {rtdb_query_operators::expressions::ArrowPredicate, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch}};
 use crate::context::Execution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
@@ -698,7 +698,7 @@ impl Spec {
                 columns.push(column);
             }
             let pairs_batch = ColumnBatch::settled(columns, candidates.len(), reservation)?;
-            let Some((truths, charge)) = kernel.truth(&pairs_batch, &self.execution)? else { return Ok(false); };
+            let Some((truths, charge)) = kernel.truth(&pairs_batch, &self.execution.expressions())? else { return Ok(false); };
             (truths, Some(charge))
         };
         let mut kept = candidates.iter().zip(truths).filter_map(|(candidate, truth)| {
@@ -1037,7 +1037,7 @@ impl BatchCursor for BatchJoin {
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(stats) = &self.spec.spill_stats {
-            crate::trace::OperatorCounter::SpillBytesWritten.record(span, stats.bytes_written);
+            rtdb_query_operators::trace::OperatorCounter::SpillBytesWritten.record(span, stats.bytes_written);
             stats.replay.record(span);
         }
     }

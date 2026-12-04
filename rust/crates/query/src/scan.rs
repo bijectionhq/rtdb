@@ -49,7 +49,7 @@ use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
 
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::columnar::{BatchFilter, admitted_predicate_selection}};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{FragmentDispatch, ScanFragment, ScanFragmenter};
 use rtdb_query_operators::{Admission, Predicates};
 use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, invalid};
@@ -287,7 +287,7 @@ impl FilteredScan {
                 let filter = &self.filter;
                 let memory = &scan.read.execution.context.memory;
                 let input = gather(&rows, &task.batches, filter.schema.fields(), memory, |_| Ok(None))?;
-                let selection = admitted_predicate_selection(&input, &filter.predicate, &filter.schema, &scan.read.execution,
+                let selection = admitted_predicate_selection(&input, &filter.predicate, &filter.schema, &scan.read.execution.expressions(),
                     Some(&filter.compiled), Some(&filter.admission)).await?;
                 selection.validate_len(rows.len())?;
                 scan.read.execution.context.check_cancelled()?;
@@ -868,7 +868,7 @@ impl PartitionScan {
             scan.filter = Some(FilteredScan::new(Arc::new(filter)));
             return Ok(Box::new(scan));
         }
-        Ok(Box::new(BatchFilter::admitted(Box::new(scan), &predicates, execution)))
+        Ok(Box::new(BatchFilter::admitted(Box::new(scan), &predicates, execution.expressions())))
     }
 }
 
@@ -892,7 +892,7 @@ impl ScanCursor {
             }
             return Ok(Box::new(self));
         }
-        Ok(Box::new(BatchFilter::admitted(Box::new(self), predicates, execution)))
+        Ok(Box::new(BatchFilter::admitted(Box::new(self), predicates, execution.expressions())))
     }
 
     pub(crate) async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
@@ -1086,7 +1086,7 @@ struct OrderedPayload {
 #[async_trait]
 impl rtdb_query_columnar::BatchCursor for OrderedPayload {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        use {rtdb_query_columnar::{Column, ColumnBatch}, crate::columnar::predicate_selection};
+        use {rtdb_query_columnar::{Column, ColumnBatch}, rtdb_query_operators::expressions::predicate_selection};
 
         let memory = &self.execution.context.memory;
         while self.remaining != 0 {
@@ -1163,7 +1163,7 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
                 };
                 let iids = rtdb_columnar::IidView::new(array.as_ref())?;
                 let selection = match &self.predicate {
-                    Some(predicate) => Some(predicate_selection(&batch, predicate, &self.schema, &self.execution).await?),
+                    Some(predicate) => Some(predicate_selection(&batch, predicate, &self.schema, &self.execution.expressions()).await?),
                     None => None,
                 };
                 for row in 0..batch.len {
@@ -1315,7 +1315,7 @@ impl ScanVerifier<'_> {
         point_trace::finish_query(QueryStage::Gather, gather_started);
         if let Some(predicate) = scan.predicates.iter().cloned().reduce(|a, b| Expr::binary(rtdb_plan::BinaryOp::And, a, b)) {
             let schema = Schema::new(scan.columns.clone())?;
-            let selection = crate::columnar::predicate_selection(&batch, &predicate, &schema, execution).await?;
+            let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions()).await?;
             batch = batch.select_predicate(&selection, &execution.context.memory)?;
         }
         Ok(Some((batch.len != 0).then_some(batch)))
@@ -1369,7 +1369,7 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
             };
             let resolved = rtdb_columnar::IidView::new(array.as_ref())?;
             let selection = match &predicate {
-                Some(predicate) => Some(crate::columnar::predicate_selection(&batch, predicate, &schema, self.execution).await?),
+                Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, predicate, &schema, &self.execution.expressions()).await?),
                 None => None,
             };
             for row in 0..batch.len {
@@ -1519,7 +1519,7 @@ impl ScanVerifier<'_> {
         });
         let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
         let selection = match predicate {
-            Some(predicate) => Some(crate::columnar::predicate_selection(&batch, &predicate, &Schema::new(scan.columns)?, self.execution).await?),
+            Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &Schema::new(scan.columns)?, &self.execution.expressions()).await?),
             None => None,
         };
         let mut verified = Vec::new();
@@ -1591,7 +1591,7 @@ impl ScanVerifier<'_> {
             };
             let iids = rtdb_columnar::IidView::new(array.as_ref())?;
             let selection = match &predicate {
-                Some(predicate) => Some(crate::columnar::predicate_selection(&batch, predicate, &schema, self.execution).await?),
+                Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, predicate, &schema, &self.execution.expressions()).await?),
                 None => None,
             };
             let mut types = rtdb_query_functions::search::TextTypes::default();
@@ -1728,7 +1728,7 @@ impl BatchCursor for ScanCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        use crate::trace::OperatorCounter;
+        use rtdb_query_operators::trace::OperatorCounter;
         let mut counts = self.completed;
         let mut evidence = self.completed_evidence;
         for part in &self.parts {
@@ -2650,7 +2650,8 @@ mod tests {
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
     use rtdb_query_functions::parameters::BoundParameters;
-    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows};
+    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
+use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
     use rtdb_types::object_keys::TrieKey;
     use rtdb_index::PartitionState;

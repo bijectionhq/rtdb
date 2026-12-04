@@ -28,8 +28,6 @@ mod window;
 mod scan;
 #[doc(hidden)]
 mod fragment;
-mod columnar;
-mod cosine;
 mod patch;
 mod system;
 mod inspection;

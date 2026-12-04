@@ -2,13 +2,13 @@
 //! so filters and aggregates can read whole columns, and rows are materialised only for operators that need them.
 #[cfg(test)]
 mod calendar_tests;
-pub(crate) mod lists;
+pub mod lists;
 #[cfg(test)]
 mod range_tests;
 #[cfg(test)]
 mod periods_tests;
 
-use std::{collections::{HashMap, HashSet}, ops::Range, sync::Arc};
+use std::sync::Arc;
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray,
@@ -21,12 +21,10 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_query_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, FilteredUnnestCounts, FundedArrowCell, PredicateSelection,
-    SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, can_interleave_layout, conform,
-    copyable, distinct_charges, finish_expression_page, gather_column_cells, gather_column_rows,
-    gather_nullable_column, interleave, owned_projection_bytes, pack_evaluated_column, plain_scalar, poll_nested_batch,
-    projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_layout, scalar_result,
-    observed_scalar_column, size_error, stable_read_layout, take_arrow_rows,
-};
+    SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, conform,
+    finish_expression_page, owned_projection_bytes, pack_evaluated_column, poll_nested_batch,
+    projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result,
+    observed_scalar_column, size_error, };
 
 use rtdb_plan::Expr;
 #[cfg(test)]
@@ -41,23 +39,15 @@ use rtdb_query_functions::projection::validate_kernel_projection;
 use rtdb_query_functions::projection_values::ProjectionValues;
 #[cfg(test)]
 use rtdb_query_functions::projection_values::ProjectionCells;
-use rtdb_plan::OwnedPage;
-use crate::trace::{OperatorCounter, operator_evidence_enabled};
+use crate::expression_execution::ExpressionExecution;
+use crate::trace::OperatorCounter;
 #[cfg(test)]
-use rtdb_plan::{OwnedRow, PageBuilder};
+use fixtures::fixture_context;
+#[cfg(test)]
+mod fixtures;
 
-pub(crate) fn retain_batch_state(input: BoxBatchCursor, reservation: Arc<MemoryReservation>) -> BoxBatchCursor { Box::new(RetainedBatchState { input, _reservation: reservation }) }
-/// Retains the reservation while spending cooperative budget per batch.
-struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReservation> }
-#[async_trait::async_trait]
-impl BatchCursor for RetainedBatchState {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_expr::consume_budget().await;
-        self.input.next_batch().await
-    }
-    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
+pub trait FilterStageObservation: Send + Sync {
+    fn observe_stage(&self, elapsed: std::time::Duration, rows: Option<usize>) -> Result<()>;
 }
 
 #[test]
@@ -87,30 +77,30 @@ fn a_boolean_predicate_selection_keeps_only_valid_true_bits() {
 
 /// Filters batches, evaluating the predicate over whole columns where its plan-time binding against the schema allows,
 /// and row by row, exactly as the row filter does, otherwise.
-pub(crate) struct BatchFilter {
+pub struct BatchFilter {
     input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, stages: Arc<[rtdb_plan::Expr]>,
     compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
-    admissions: Option<Arc<[rtdb_query_operators::Admission]>>, execution: crate::context::Execution,
-    stage_analysis: Vec<Option<Arc<crate::analysis::AnalysisNode>>>,
+    admissions: Option<Arc<[crate::Admission]>>, execution: ExpressionExecution,
+    stage_analysis: Vec<Option<Arc<dyn FilterStageObservation>>>,
     scalar_fallbacks: Option<u64>,
     conjunction: bool,
 }
 impl BatchFilter {
-    pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, predicate: rtdb_plan::Expr, execution: crate::context::Execution) -> Self {
+    pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, predicate: rtdb_plan::Expr, execution: ExpressionExecution) -> Self {
         let compiled: Arc<[Option<rtdb_query_functions::Predicate>]> = Arc::from([rtdb_query_functions::Predicate::bind(&predicate, &schema)]);
-        let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
+        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: Vec::new(), scalar_fallbacks, conjunction: false }
     }
     /// Applies a compiled plan's predicates, sharing their plan-time bindings and admissions with every execution of that plan.
-    pub(crate) fn admitted(input: BoxBatchCursor, predicates: &rtdb_query_operators::Predicates, execution: crate::context::Execution) -> Self {
-        let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
+    pub fn admitted(input: BoxBatchCursor, predicates: &crate::Predicates, execution: ExpressionExecution) -> Self {
+        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self { input, schema: Arc::clone(&predicates.schema), stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
             admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: Vec::new(), scalar_fallbacks,
             conjunction: predicates.conjunction }
     }
     /// Measures each stage, innermost first, as the filter it was fused from; `None` leaves a stage to its operator's wrapper.
-    pub fn observing_stages(mut self, stage_analysis: Vec<Option<Arc<crate::analysis::AnalysisNode>>>) -> Self {
+    pub fn observing_stages(mut self, stage_analysis: Vec<Option<Arc<dyn FilterStageObservation>>>) -> Self {
         debug_assert_eq!(stage_analysis.len(), self.stages.len());
         self.stage_analysis = stage_analysis;
         self
@@ -124,7 +114,7 @@ impl BatchFilter {
     fn prepare_unreached(&self, from: usize) -> Result<()> {
         for (index, stage) in self.stages.iter().enumerate().skip(from) {
             let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
-            if admission.is_some_and(rtdb_query_operators::Admission::admitted) { continue; }
+            if admission.is_some_and(crate::Admission::admitted) { continue; }
             let metadata = self.execution.scope()?;
             self.execution.prepare_expression(stage, &self.schema, &metadata)?;
             if let Some(admission) = admission { admission.admit(); }
@@ -153,7 +143,7 @@ impl BatchCursor for BatchFilter {
                     self.observe_stages(index, stages, &started, None)?;
                     continue 'batches;
                 }
-                batch = batch.select_predicate(&selection, &self.execution.context.memory)?;
+                batch = batch.select_predicate(&selection, self.execution.context.memory())?;
                 self.observe_stages(index, index + 1, &started, Some(batch.len))?;
             }
             return Ok(Some(batch));
@@ -169,15 +159,15 @@ impl BatchCursor for BatchFilter {
 }
 
 /// The rows `predicate` holds at, `Ok(None)` where the row evaluator computes it.
-pub(crate) fn typed_predicate_mask(
+pub fn typed_predicate_mask(
     batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, parameters: rtdb_expr::Parameters<'_>,
 ) -> Result<Option<Vec<bool>>> {
     let Some(truth) = rtdb_query_functions::truth(predicate, schema, batch, parameters)? else { return Ok(None) };
     Ok(Some(truth.into_iter().map(|value| value == Some(true)).collect()))
 }
 
-pub(crate) async fn predicate_selection(
-    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
+pub async fn predicate_selection(
+    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &ExpressionExecution,
 ) -> Result<PredicateSelection> {
     let compiled = rtdb_query_functions::Predicate::bind(predicate, schema);
     admitted_predicate_selection(batch, predicate, schema, execution, compiled.as_ref(), None).await
@@ -185,22 +175,22 @@ pub(crate) async fn predicate_selection(
 
 /// As `predicate_selection`, using `compiled`'s plan-time binding and skipping the type admission of a kernel-evaluated
 /// predicate that `admission` already passed.
-pub(crate) async fn admitted_predicate_selection(
-    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
-    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&rtdb_query_operators::Admission>,
+pub async fn admitted_predicate_selection(
+    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &ExpressionExecution,
+    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::Admission>,
 ) -> Result<PredicateSelection> {
     admitted_predicate_selection_counted(batch, predicate, schema, execution, compiled, admission, None).await
 }
 
 async fn admitted_predicate_selection_counted(
-    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &crate::context::Execution,
-    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&rtdb_query_operators::Admission>, scalar_fallbacks: Option<&mut u64>,
+    batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, execution: &ExpressionExecution,
+    compiled: Option<&rtdb_query_functions::Predicate>, admission: Option<&crate::Admission>, scalar_fallbacks: Option<&mut u64>,
 ) -> Result<PredicateSelection> {
     execution.context.check_cancelled()?;
     let params = execution.parameters.evaluator();
-    let memory = &execution.context.memory;
+    let memory = execution.context.memory();
     if search::shaped(predicate)
-        && let Some((Column::Arrow { array, .. }, reservation)) = search::funded_column(predicate, schema, batch, params, &execution.context)?
+        && let Some((Column::Arrow { array, .. }, reservation)) = search::funded_column(predicate, schema, batch, params, execution.context.as_ref())?
         && let Some(values) = array.as_any().downcast_ref::<BooleanArray>()
     {
         let values = values.clone();
@@ -208,7 +198,7 @@ async fn admitted_predicate_selection_counted(
         return PredicateSelection::from_arrow(values, reservation);
     }
     let prepare_typed = || -> Result<()> {
-        if batch.columns.iter().any(|column| matches!(column, Column::Selected(_))) && !admission.is_some_and(rtdb_query_operators::Admission::admitted) {
+        if batch.columns.iter().any(|column| matches!(column, Column::Selected(_))) && !admission.is_some_and(crate::Admission::admitted) {
             let metadata = execution.scope()?;
             execution.prepare_expression(predicate, schema, &metadata)?;
             if let Some(admission) = admission { admission.admit(); }
@@ -240,7 +230,7 @@ async fn admitted_predicate_selection_counted(
     PredicateSelection::settled(BooleanArray::new(mask.finish(), None), count, reservation)
 }
 
-pub(crate) struct ArrowPredicate<'a> {
+pub struct ArrowPredicate<'a> {
     expression: &'a rtdb_plan::Expr,
     schema: &'a rtdb_plan::Schema,
     kernel: Option<rtdb_query_functions::Predicate>,
@@ -249,7 +239,7 @@ pub(crate) struct ArrowPredicate<'a> {
 }
 
 impl<'a> ArrowPredicate<'a> {
-    pub(crate) fn bind(expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Option<Self> {
+    pub fn bind(expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Option<Self> {
         let bytes = rtdb_plan::expression_allocation_bound(expression).ok()?.checked_mul(4)?.checked_add(256)?;
         let mut reservation = memory.try_reserve(bytes)?;
         let search = search::shaped(expression);
@@ -262,14 +252,14 @@ impl<'a> ArrowPredicate<'a> {
 
     /// Three-valued truth for every pair, or `None` if the layout needs scalar evaluation.
     /// The caller has already prepared the expression against the schema.
-    pub(crate) fn truth(&self, batch: &ColumnBatch, execution: &crate::context::Execution)
+    pub fn truth(&self, batch: &ColumnBatch, execution: &ExpressionExecution)
         -> Result<Option<(Vec<Option<bool>>, Arc<MemoryReservation>)>> {
         execution.context.check_cancelled()?;
         let params = execution.parameters.evaluator();
-        let reservation = execution.context.memory.reserve(batch.len.checked_mul(size_of::<Option<bool>>())
+        let reservation = execution.context.memory().reserve(batch.len.checked_mul(size_of::<Option<bool>>())
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?)?;
         if self.search
-            && let Some((Column::Arrow { array, .. }, _charge)) = search::funded_column(self.expression, self.schema, batch, params, &execution.context)?
+            && let Some((Column::Arrow { array, .. }, _charge)) = search::funded_column(self.expression, self.schema, batch, params, execution.context.as_ref())?
             && let Some(values) = array.as_any().downcast_ref::<BooleanArray>()
         {
             return Ok(Some((values.iter().collect(), reservation)));
@@ -279,7 +269,7 @@ impl<'a> ArrowPredicate<'a> {
     }
 }
 
-pub(crate) struct BatchRow<'a> { pub batch: &'a ColumnBatch, pub row: usize, pub admit_dates: bool }
+pub struct BatchRow<'a> { pub batch: &'a ColumnBatch, pub row: usize, pub admit_dates: bool }
 
 impl rtdb_expr::RowInput for BatchRow<'_> {
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
@@ -442,9 +432,7 @@ mod tests {
         use arrow_array::{RecordBatch, types::Int64Type};
 
         let memory = MemoryBudget::new(1 << 20);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
-            &tokio_util::sync::CancellationToken::new()).unwrap();
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
         let baseline = memory.used_bytes();
         let item = Arc::new(ArrowField::new("item", DataType::Int64, false));
         let lists = FixedSizeListArray::new(item, 2, Arc::new(Int64Array::from(vec![1, 2, 3, 4, 5, 6])), None);
@@ -464,21 +452,21 @@ mod tests {
         let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 2, memory.reserve(4096).unwrap()).unwrap();
 
         let pressure = memory.reserve(memory.available_bytes()).unwrap();
-        assert!(matches!(batch.list_expansion(0, Some(&logical), false, false, &context),
+        assert!(matches!(batch.list_expansion(0, Some(&logical), false, false, context.as_ref()),
             Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted)));
         drop(pressure);
         let wrong_width = LogicalType::List {
             kind: ListKind::FixedSizeList(1), element: Box::new(LogicalType::Scalar(ScalarType::I64)),
         };
-        assert!(batch.list_expansion(0, Some(&wrong_width), false, false, &context).unwrap().is_none());
+        assert!(batch.list_expansion(0, Some(&wrong_width), false, false, context.as_ref()).unwrap().is_none());
         let empty_variable = ListArray::from_iter_primitive::<Int64Type, _, _>([Some(Vec::<Option<i64>>::new())]);
         let field = Arc::new(ArrowField::new("tags", empty_variable.data_type().clone(), true));
         let other = ColumnBatch::settled(vec![Column::Arrow { array: Arc::new(empty_variable), field, logical: None }],
             1, memory.reserve(4096).unwrap()).unwrap();
-        assert!(other.list_expansion(0, Some(&logical.clone().maybe()), false, false, &context).unwrap().is_none());
+        assert!(other.list_expansion(0, Some(&logical.clone().maybe()), false, false, context.as_ref()).unwrap().is_none());
         drop(other);
 
-        let expansion = batch.list_expansion(0, Some(&logical), false, false, &context).unwrap().unwrap();
+        let expansion = batch.list_expansion(0, Some(&logical), false, false, context.as_ref()).unwrap().unwrap();
         let elements = expansion.elements(&expansion.runs);
         drop((owned, batch));
 
@@ -496,9 +484,7 @@ mod tests {
     #[test]
     fn numeric_list_batch_unnest_keeps_null_and_active_fixed_and_variable_children() {
         let memory = MemoryBudget::new(1 << 20);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
-            &tokio_util::sync::CancellationToken::new()).unwrap();
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
         let baseline = memory.used_bytes();
         let element = LogicalType::from_legs([LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F32), LogicalType::Null]);
 
@@ -513,7 +499,7 @@ mod tests {
             let field = Arc::new(rtdb_columnar::to_field("items", &logical).unwrap());
             let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(logical) }], 3, memory.reserve(4096).unwrap()).unwrap();
             let batch = batch.select(&[false, true, true], &memory).unwrap();
-            let output = batch.expand_list(0, Some("ordinal"), true, &context).unwrap().unwrap();
+            let output = batch.expand_list(0, Some("ordinal"), true, context.as_ref()).unwrap().unwrap();
             drop(batch);
             assert_eq!(output.len, 3);
             assert_eq!(output.columns[0].value(0).unwrap(), Value::Null);
@@ -544,11 +530,9 @@ mod tests {
             arrow(Arc::new(StringArray::from(vec![payload.as_str(), "small"])), ScalarType::Utf8),
         ], 2, source.reserve(0).unwrap()).unwrap();
         let memory = MemoryBudget::new(1 << 18);
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
-        let execution = crate::context::Execution { context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None };
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+        let execution = ExpressionExecution { context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap() };
         let modulo = Expr::binary(BinaryOp::Modulo, schema.fields()[0].expression(), Expr::Literal(Value::I64(3)));
         let mut cursor = BatchExpressions::new(Box::new(Input(Some(batch))), schema, vec![modulo], execution);
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -560,10 +544,9 @@ mod tests {
     async fn cosine_cases_keep_double_bits_and_null_only_types_within_the_page_charge() {
         let len = 4096;
         let memory = MemoryBudget::new(1 << 24);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
-        let execution = crate::context::Execution { context: Arc::clone(&context), parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None };
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+        let execution = ExpressionExecution { context: Arc::clone(&context), parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
+            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap() };
         let baseline = memory.used_bytes();
         let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
         let input = single_batch(Some(batch), context);
@@ -605,15 +588,11 @@ mod tests {
     async fn fixed_width_cases_preserve_bits_nulls_and_branch_demand() {
         let len = 192;
         let memory = MemoryBudget::new(1 << 24);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
-            &tokio_util::sync::CancellationToken::new()).unwrap();
-        let execution = crate::context::Execution {
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+        let execution = ExpressionExecution {
             context: Arc::clone(&context),
             parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::context::OuterRows::empty(&memory).unwrap(),
-            bindings: None,
-            analysis: None,
+            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap(),
         };
         let baseline = memory.used_bytes();
         let schema = Schema::new(vec![field(0, ScalarType::I64)]).unwrap();
@@ -901,13 +880,10 @@ mod tests {
             id: ColumnId(0), name: "doc".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty,
         }]).unwrap();
         let memory = MemoryBudget::new(1 << 18);
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
-            &tokio_util::sync::CancellationToken::new()).unwrap();
-        let execution = crate::context::Execution {
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+        let execution = ExpressionExecution {
             context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None,
+            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap(),
         };
         let leaf = Expr::Field {
             expr: Box::new(schema.fields()[0].expression()), name: "selected".into(), data_type: LogicalType::Scalar(ScalarType::I64),
@@ -946,14 +922,11 @@ mod tests {
         BatchExpressions::new(Box::new(RecordProjectionInput(Some(batch))), schema, expressions, record_projection_execution(memory))
     }
 
-    fn record_projection_execution(memory: &Arc<MemoryBudget>) -> crate::context::Execution {
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(memory), Timestamp(0), "UTC", Default::default(),
-            &tokio_util::sync::CancellationToken::new()).unwrap();
-        crate::context::Execution {
+    fn record_projection_execution(memory: &Arc<MemoryBudget>) -> ExpressionExecution {
+        let context = fixture_context(Arc::clone(memory), "UTC", Timestamp(0));
+        ExpressionExecution {
             context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
-            outer: crate::context::OuterRows::empty(memory).unwrap(), bindings: None, analysis: None,
+            outer: crate::expression_execution::OuterRows::empty(memory).unwrap(),
         }
     }
 
@@ -1033,34 +1006,6 @@ mod tests {
         let concatenated = Expr::binary(BinaryOp::Concat, text.clone(), utf8("!"));
         assert!(rtdb_query_functions::Projection::bind(&concatenated, &schema).is_none());
         assert!(!rtdb_query_functions::lowerable(&concatenated) && !projection::shaped(&concatenated));
-    }
-
-    #[tokio::test]
-    async fn computed_group_keys_validate_their_batch_only_where_a_key_is_not_shaped() {
-        let memory = MemoryBudget::new(1 << 20);
-        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Uri)]).unwrap();
-        let uri = LogicalType::Scalar(ScalarType::Uri);
-        let uris = Column::Arrow {
-            array: Arc::new(StringArray::from(vec!["https://xtdb.com", "not a URI"])),
-            field: Arc::new(rtdb_columnar::to_field("uri", &uri).unwrap()), logical: Some(uri),
-        };
-        let expected = uris.validate_readable_cell(1, &memory).unwrap_err();
-        let input = || -> BoxBatchCursor {
-            let numbers = arrow(Arc::new(Int64Array::from(vec![4, 6])), ScalarType::I64);
-            Box::new(RecordProjectionInput(Some(ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap())))
-        };
-        let group = |expr: Expr| rtdb_plan::NamedExpr { field: rtdb_plan::Field { data_type: expr.data_type(), ..field(9, ScalarType::I64) }, expr };
-        let execution = record_projection_execution(&memory);
-
-        let halved = group(Expr::binary(BinaryOp::Divide, schema.fields()[0].expression(), Expr::Literal(Value::I64(2))));
-        let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(), schema.clone(), &[halved], &execution).unwrap();
-        let page = keyed.next_batch().await.unwrap().unwrap();
-        assert_eq!((0..2).map(|row| page.columns[2].value(row).unwrap()).collect::<Vec<_>>(), [Value::I64(2), Value::I64(3)]);
-        drop((page, keyed));
-
-        let concatenated = group(Expr::binary(BinaryOp::Concat, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))));
-        let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(), schema, &[concatenated], &execution).unwrap();
-        assert_eq!(keyed.next_batch().await.err().unwrap(), expected);
     }
 
     #[tokio::test]
@@ -1242,14 +1187,11 @@ mod tests {
         assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(at), timestamp(at + 1)]);
     }
 
-    fn session_execution(memory: &Arc<MemoryBudget>, timezone: &str, at: i64) -> crate::context::Execution {
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(memory), Timestamp(at), timezone, Default::default(),
-            &tokio_util::sync::CancellationToken::new()).unwrap();
-        crate::context::Execution {
+    fn session_execution(memory: &Arc<MemoryBudget>, timezone: &str, at: i64) -> ExpressionExecution {
+        let context = fixture_context(Arc::clone(memory), timezone, Timestamp(at));
+        ExpressionExecution {
             context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
-            outer: crate::context::OuterRows::empty(memory).unwrap(), bindings: None, analysis: None,
+            outer: crate::expression_execution::OuterRows::empty(memory).unwrap(),
         }
     }
 
@@ -4838,29 +4780,29 @@ mod tests {
 }
 
 /// Reorders, selects or renames a batch's columns, for a projection whose expressions are all input columns.
-pub(crate) struct BatchExpressions {
+pub struct BatchExpressions {
     input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, expressions: Arc<[rtdb_plan::Expr]>, clocked: Option<Arc<[rtdb_plan::Expr]>>,
     cosine: Option<Vec<Option<crate::cosine::Projection>>>,
     functions: Arc<[Option<rtdb_query_functions::Projection>]>, functions_clocked: bool,
-    admissions: Arc<[rtdb_query_operators::Admission]>, execution: crate::context::Execution, validate_input: bool,
+    admissions: Arc<[crate::Admission]>, execution: ExpressionExecution, validate_input: bool,
     scalar_fallbacks: Option<u64>,
 }
 impl BatchExpressions {
-    pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, expressions: Vec<rtdb_plan::Expr>, execution: crate::context::Execution) -> Self {
+    pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, expressions: Vec<rtdb_plan::Expr>, execution: ExpressionExecution) -> Self {
         let expressions: Arc<[rtdb_plan::Expr]> = expressions.into();
         let has_clock = expressions.iter().any(projection::has_clock);
         let functions = expressions.iter().map(|expr| {
             (!projection::has_clock(expr)).then(|| rtdb_query_functions::Projection::bind(expr, &schema)).flatten()
         }).collect();
-        let admissions = expressions.iter().map(rtdb_query_operators::Admission::of).collect();
+        let admissions = expressions.iter().map(crate::Admission::of).collect();
         let clocked = (!has_clock).then(|| Arc::clone(&expressions));
-        let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
+        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self { input, schema: Arc::new(schema), expressions, clocked, cosine: None, functions, functions_clocked: !has_clock, admissions, execution, validate_input: false, scalar_fallbacks }
     }
     /// Computes a compiled plan's projections, sharing their plan-time bindings and admissions with every execution of that plan.
-    pub(crate) fn admitted(input: BoxBatchCursor, projections: &rtdb_query_operators::Projections, execution: crate::context::Execution) -> Self {
+    pub fn admitted(input: BoxBatchCursor, projections: &crate::Projections, execution: ExpressionExecution) -> Self {
         let clocked = (!projections.has_clock).then(|| Arc::clone(&projections.expressions));
-        let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
+        let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self { input, schema: Arc::clone(&projections.schema), expressions: Arc::clone(&projections.expressions), clocked, cosine: None,
             functions: Arc::clone(&projections.functions), functions_clocked: !projections.has_clock,
             admissions: Arc::clone(&projections.admissions), execution, validate_input: false, scalar_fallbacks }
@@ -4873,7 +4815,7 @@ impl BatchExpressions {
 
 /// The expressions with each read of the query clock replaced by the instant the evaluator reads, for the kernels;
 /// a read the evaluator fails stays a call, which leaves its expression to the evaluator.
-async fn read_clock(expressions: &Arc<[rtdb_plan::Expr]>, execution: &crate::context::Execution) -> Result<Arc<[rtdb_plan::Expr]>> {
+async fn read_clock(expressions: &Arc<[rtdb_plan::Expr]>, execution: &ExpressionExecution) -> Result<Arc<[rtdb_plan::Expr]>> {
     let mut reads = Vec::new();
     for expression in expressions.iter() {
         expression.visit(&mut |expr| if let rtdb_plan::Expr::Call { name, args, .. } = expr && projection::clock(name, args) && !reads.contains(expr) { reads.push(expr.clone()); });
@@ -4898,7 +4840,7 @@ impl BatchCursor for BatchExpressions {
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         self.execution.context.check_cancelled()?;
         let mut validated = self.validate_input;
-        if validated { batch.validate_readable(&self.execution.context)?; }
+        if validated { batch.validate_readable(self.execution.context.as_ref())?; }
         if self.clocked.is_none() { self.clocked = Some(read_clock(&self.expressions, &self.execution).await?); }
         if !self.functions_clocked {
             let clocked = self.clocked.as_deref().unwrap_or_default();
@@ -4915,11 +4857,11 @@ impl BatchCursor for BatchExpressions {
         let clocked = self.clocked.as_deref().unwrap_or_default();
         if self.cosine.is_none() && batch.len != 0 {
             self.cosine = Some(clocked.iter().map(|expr| {
-                crate::cosine::Projection::bind(expr, &self.schema, &self.execution.parameters, &self.execution.context.memory)
+                crate::cosine::Projection::bind(expr, &self.schema, &self.execution.parameters, self.execution.context.memory())
             }).collect::<Result<_>>()?);
         }
         let parameters = self.execution.parameters.evaluator();
-        let memory = &self.execution.context.memory;
+        let memory = self.execution.context.memory();
         let width = self.expressions.len();
         let base = projection_page_bytes(width)?;
         let mut reservation = memory.reserve(base)?;
@@ -4929,7 +4871,7 @@ impl BatchCursor for BatchExpressions {
         for (index, (expression, kernel)) in self.expressions.iter().zip(clocked).enumerate() {
             if let Some(projection) = self.cosine.as_ref().and_then(|items| items[index].as_ref()) {
                 let bytes = batch.len.checked_mul(9).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-                if let Ok(mut scratch) = self.execution.context.memory.reserve(bytes)
+                if let Ok(mut scratch) = self.execution.context.memory().reserve(bytes)
                     && let Some(column) = projection.column(&batch) {
                     let charge = Arc::get_mut(&mut scratch).expect("Cosine projection owns its reservation");
                     let retained = column.retained_bytes()?;
@@ -4944,7 +4886,7 @@ impl BatchCursor for BatchExpressions {
                     continue;
                 }
             }
-            if let Some(column) = search::column(kernel, &self.schema, &batch, parameters, &self.execution.context)? {
+            if let Some(column) = search::column(kernel, &self.schema, &batch, parameters, self.execution.context.as_ref())? {
                 let lease = Arc::get_mut(&mut reservation).expect("Batch projection owns its reservation");
                 lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
                 columns.push(column);
@@ -5008,13 +4950,13 @@ impl BatchCursor for BatchExpressions {
                 owners[index] = Some(owner);
                 continue;
             }
-            if let Some((column, owner)) = rtdb_query_functions::concat_column(kernel, &self.schema, &batch, &self.execution.context)? {
+            if let Some((column, owner)) = rtdb_query_functions::concat_column(kernel, &self.schema, &batch, self.execution.context.as_ref())? {
                 columns.push(column);
                 owners[index] = Some(owner);
                 continue;
             }
             let check_calendar = |row| self.execution.context.check_cancelled_at(row);
-            let calendar_context = CalendarProjection::new(memory, &self.execution.context.timezone, &check_calendar);
+            let calendar_context = CalendarProjection::new(memory, self.execution.context.timezone(), &check_calendar);
             if let Some((column, owner)) = periods::construct(kernel, &self.schema, &batch, &self.execution.parameters, &calendar_context)? {
                 columns.push(column);
                 owners[index] = Some(owner);
@@ -5069,7 +5011,7 @@ impl BatchCursor for BatchExpressions {
             // The kernels read only layouts they check per batch, but the paths from here read cells the batch has not
             // validated, so a shaped projection the kernels decline validates its batch as an unshaped one does.
             if !validated {
-                batch.validate_readable(&self.execution.context)?;
+                batch.validate_readable(self.execution.context.as_ref())?;
                 validated = true;
             }
             let metadata = self.execution.scope()?;
@@ -5149,7 +5091,7 @@ impl BatchCursor for BatchExpressions {
                     continue;
                 }
             };
-            if let Some((column, scratch)) = scalar_result(&values, &self.execution.context.memory)? {
+            if let Some((column, scratch)) = scalar_result(&values, self.execution.context.memory())? {
                 let bytes = retained.checked_add(column.retained_bytes()?).ok_or_else(size_error)?;
                 let admission = if bytes <= lease.bytes() { Ok(()) } else { lease.grow_to(bytes) };
                 match admission {
@@ -5184,7 +5126,7 @@ fn grow_projection_row(lease: &mut MemoryReservation, bytes: usize) -> Result<()
 }
 
 async fn evaluate_score_column(
-    batch: &ColumnBatch, execution: &crate::context::Execution, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+    batch: &ColumnBatch, execution: &ExpressionExecution, invocation: &rtdb_expr::ExpressionInvocation<'_>,
     scope: &rtdb_expr::EvaluationScope, lease: &mut MemoryReservation, bound: usize,
 ) -> Result<Option<Column>> {
     let retained = lease.bytes();
@@ -5230,13 +5172,10 @@ mod integer_comparison_tests {
         let array: arrow_array::ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(1), None, Some(5), Some(9)]));
         let batch = ColumnBatch::settled(vec![Column::Arrow { field, array, logical: Some(ty.clone()) }], 4, memory.reserve(0).unwrap()).unwrap();
         let schema = Schema::new(vec![rtdb_plan::Field { id: ColumnId(0), name: "n".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty }]).unwrap();
-        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
-        let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
-            &tokio_util::sync::CancellationToken::new()).unwrap();
-        let execution = crate::context::Execution {
+        let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+        let execution = ExpressionExecution {
             context, parameters: Arc::new(rtdb_query_functions::parameters::BoundParameters::infer(Vec::new(), &memory).unwrap()),
-            outer: crate::context::OuterRows::empty(&memory).unwrap(), bindings: None, analysis: None,
+            outer: crate::expression_execution::OuterRows::empty(&memory).unwrap(),
         };
         let column = schema.fields()[0].expression();
         let five = Expr::Literal(Value::I64(5));
@@ -5257,9 +5196,9 @@ mod integer_comparison_tests {
 
 const FILTERED_UNNEST_CANDIDATE_ROWS: usize = 1024;
 
-pub(crate) async fn expand_filtered_list(batch: &ColumnBatch, position: usize, schema: &rtdb_plan::Schema, predicate: &rtdb_plan::Expr,
-    ordinality: Option<&str>, execution: &crate::context::Execution) -> Result<Option<(ColumnBatch, FilteredUnnestCounts)>> {
-    let context = &execution.context;
+pub async fn expand_filtered_list(batch: &ColumnBatch, position: usize, schema: &rtdb_plan::Schema, predicate: &rtdb_plan::Expr,
+    ordinality: Option<&str>, execution: &ExpressionExecution) -> Result<Option<(ColumnBatch, FilteredUnnestCounts)>> {
+    let context = execution.context.as_ref();
     let expected = &schema.fields()[position].data_type;
     let Some(expansion) = batch.list_expansion(position, Some(expected), false, false, context)? else {
         return Ok(None);
@@ -5267,7 +5206,7 @@ pub(crate) async fn expand_filtered_list(batch: &ColumnBatch, position: usize, s
     let candidates = &expansion.runs;
     let candidate_count = candidates.len();
     let mut counts = FilteredUnnestCounts { candidates: candidate_count as u64, survivors: 0 };
-    let mut survivors = UnnestRows::new(&context.memory)?;
+    let mut survivors = UnnestRows::new(context.memory())?;
     if candidate_count != 0 {
         let compiled = rtdb_query_functions::Predicate::bind(predicate, schema);
         for start in (0..candidate_count).step_by(FILTERED_UNNEST_CANDIDATE_ROWS) {
@@ -5276,7 +5215,7 @@ pub(crate) async fn expand_filtered_list(batch: &ColumnBatch, position: usize, s
                 Arc::clone(candidates)
             } else {
                 let end = start + (candidate_count - start).min(FILTERED_UNNEST_CANDIDATE_ROWS);
-                candidates.candidate_window(start..end, &context.memory)?
+                candidates.candidate_window(start..end, context.memory())?
             };
             let window_batch = batch.finish_filtered_unnest(&expansion, &window, ordinality, context)?;
             let selection = admitted_predicate_selection(&window_batch, predicate, schema, execution, compiled.as_ref(), None).await?;
@@ -5295,10 +5234,7 @@ pub(crate) async fn expand_filtered_list(batch: &ColumnBatch, position: usize, s
 #[test]
 fn batch_validation_checks_later_cells_and_only_the_selected_source_positions() {
     let memory = MemoryBudget::new(1 << 20);
-    let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-    let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
-    let context = crate::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
-        &tokio_util::sync::CancellationToken::new()).unwrap();
+    let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
 
     let logical = LogicalType::Scalar(ScalarType::Uri);
     let field = Arc::new(rtdb_columnar::to_field("uri", &logical).unwrap());
@@ -5307,13 +5243,47 @@ fn batch_validation_checks_later_cells_and_only_the_selected_source_positions() 
         array: Arc::clone(&array), field: Arc::clone(&field), logical: Some(logical.clone()),
     }], 2, memory.reserve(0).unwrap()).unwrap();
     let expected = arrow.columns[0].validate_readable_cell(1, &memory).unwrap_err();
-    assert_eq!(arrow.validate_readable(&context).unwrap_err(), expected);
+    assert_eq!(arrow.validate_readable(context.as_ref()).unwrap_err(), expected);
 
     let selected = |cells: Vec<(usize, usize)>| {
         let len = cells.len();
         let column = SelectedColumn::new(vec![Some((Arc::clone(&array), Arc::clone(&field), Some(logical.clone()), None)), None], Arc::new(cells));
         ColumnBatch::settled(vec![Column::Selected(column)], len, memory.reserve(0).unwrap()).unwrap()
     };
-    selected(vec![(1, 0), (0, 0), (0, 0)]).validate_readable(&context).unwrap();
-    assert_eq!(selected(vec![(0, 0), (0, 1)]).validate_readable(&context).unwrap_err(), expected);
+    selected(vec![(1, 0), (0, 0), (0, 0)]).validate_readable(context.as_ref()).unwrap();
+    assert_eq!(selected(vec![(0, 0), (0, 1)]).validate_readable(context.as_ref()).unwrap_err(), expected);
+}
+
+#[cfg(test)]
+mod project_page_tests;
+
+pub fn retain_batch_state(input: BoxBatchCursor, reservation: Arc<MemoryReservation>) -> BoxBatchCursor { Box::new(RetainedBatchState { input, _reservation: reservation }) }
+/// Retains the reservation while spending cooperative budget per batch.
+struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReservation> }
+#[async_trait::async_trait]
+impl BatchCursor for RetainedBatchState {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        rtdb_expr::consume_budget().await;
+        self.input.next_batch().await
+    }
+    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
+}
+
+pub struct BatchProject { input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget> }
+impl BatchProject {
+    pub fn new(input: BoxBatchCursor, positions: Vec<usize>, memory: Arc<MemoryBudget>) -> Self { Self::shared(input, positions.into(), memory) }
+    pub fn shared(input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget>) -> Self { Self { input, positions, memory } }
+}
+#[async_trait::async_trait]
+impl BatchCursor for BatchProject {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        rtdb_expr::consume_budget().await;
+        let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
+        batch.project(&self.positions, &self.memory).map(Some)
+    }
+    fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
+    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }

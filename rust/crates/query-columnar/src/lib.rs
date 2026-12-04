@@ -56,7 +56,7 @@ pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_types::Resul
 }
 
 mod cursors;
-pub use cursors::{BatchProject, coalesce_pages, single_batch};
+pub use cursors::{coalesce_pages, single_batch};
 
 #[cfg(test)]
 mod batch_contract;

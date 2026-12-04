@@ -1,16 +1,15 @@
-use std::{collections::BTreeMap, sync::Arc};
+use super::fixture_context;
+use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, UInt64Array};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, OwnedBatch};
 use rtdb_expr::{ArrowParameterCell, EvalContext, ParameterLookup, Parameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
-use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_keys::storage::cache::BufferPool;
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Timestamp, Value};
-use tokio_util::sync::CancellationToken;
 
-use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn}, crate::columnar::admitted_predicate_selection, rtdb_query_functions::Predicate, crate::context::{Execution, OuterRows}, rtdb_query_functions::parameters::BoundParameters};
+use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Timestamp, Value};
+
+use {rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn}, super::admitted_predicate_selection, rtdb_query_functions::Predicate, crate::expression_execution::{ExpressionExecution, OuterRows}, rtdb_query_functions::parameters::BoundParameters};
 
 fn input(scalar: ScalarType) -> Field {
     Field {
@@ -169,14 +168,10 @@ fn a_range_selection_fits_with_only_bitmap_space_left() {
 #[tokio::test]
 async fn a_declined_physical_layout_keeps_scalar_range_selection() {
     let memory = MemoryBudget::new(1 << 20);
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-    let context = QueryContext::new(
-        catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new(),
-    ).unwrap();
-    let execution = Execution {
+    let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
+    let execution = ExpressionExecution {
         parameters: Arc::new(BoundParameters::infer(vec![], &memory).unwrap()),
-        outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,
+        outer: OuterRows::empty(&memory).unwrap(), context,
     };
     let field = input(ScalarType::I64);
     let schema = Schema::new(vec![field.clone()]).unwrap();

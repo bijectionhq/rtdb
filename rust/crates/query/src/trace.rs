@@ -1,3 +1,4 @@
+use rtdb_query_operators::trace::OperatorCounter;
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
@@ -7,52 +8,6 @@ use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::Result;
 use crate::{QueryContext};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
-
-#[allow(dead_code, reason = "Operator producer changes land independently of the trace contract")]
-pub(crate) enum OperatorCounter {
-    PeakMemoryBytes,
-    InnerExecutions,
-    LeftUnnestCandidates,
-    LeftUnnestSurvivors,
-    PredicateScalarFallbacks,
-    ProjectionScalarFallbacks,
-    ScanDecodedBytes,
-    ScanGatheredBytes,
-    ScanSelectedRows,
-    JoinFilterBuildDistinctKeys,
-    JoinFilterBuildDistinctKeysComplete,
-    JoinFilterAdmittedIids,
-    JoinFilterCheckedHeaders,
-    JoinFilterRejectedHeaders,
-    SpillBytesWritten,
-    WindowInputOrderReused,
-    WindowRowNumberLimit,
-}
-
-impl OperatorCounter {
-    pub(crate) fn record(self, span: &mut dyn TraceSpan, value: u64) {
-        let name = match self {
-            Self::PeakMemoryBytes => "cursor.peak_memory_bytes",
-            Self::InnerExecutions => "cursor.apply.inner_executions",
-            Self::LeftUnnestCandidates => "cursor.left_unnest.candidates",
-            Self::LeftUnnestSurvivors => "cursor.left_unnest.survivors",
-            Self::PredicateScalarFallbacks => "cursor.predicate.scalar_fallbacks",
-            Self::ProjectionScalarFallbacks => "cursor.projection.scalar_fallbacks",
-            Self::ScanDecodedBytes => "cursor.scan.decoded_bytes",
-            Self::ScanGatheredBytes => "cursor.scan.gathered_bytes",
-            Self::ScanSelectedRows => "cursor.scan.selected_rows",
-            Self::JoinFilterBuildDistinctKeys => "cursor.join_filter.build_distinct_keys",
-            Self::JoinFilterBuildDistinctKeysComplete => "cursor.join_filter.build_distinct_keys_complete",
-            Self::JoinFilterAdmittedIids => "cursor.join_filter.admitted_iids",
-            Self::JoinFilterCheckedHeaders => "cursor.join_filter.checked_headers",
-            Self::JoinFilterRejectedHeaders => "cursor.join_filter.rejected_headers",
-            Self::SpillBytesWritten => "cursor.spill.bytes_written",
-            Self::WindowInputOrderReused => "cursor.window.input_order_reused",
-            Self::WindowRowNumberLimit => "cursor.window.row_number_limit",
-        };
-        span.attribute(name, TraceValue::Unsigned(value));
-    }
-}
 
 pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
     context.tracing.parent.is_some() && context.tracing.query_tracer().is_some()
@@ -192,9 +147,11 @@ mod tests {
     use rtdb_keys::storage::cache::BufferPool;
     use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
     use tokio_util::sync::CancellationToken;
-    use crate::{BoundParameters, CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
+    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
+    use rtdb_query_functions::parameters::BoundParameters;
     use rtdb_query_columnar::BoxBatchCursor;
-    use crate::context::{Execution, OuterRows};
+    use crate::context::Execution;
+    use rtdb_query_operators::expression_execution::OuterRows;
     use crate::operators::build_column_pages;
     use rtdb_query_operators::EmittedRelation;
     use super::{CursorTrace, QueryTrace, operator_evidence_enabled, operator_trace};

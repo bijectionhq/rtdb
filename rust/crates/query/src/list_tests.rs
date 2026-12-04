@@ -5,7 +5,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
-use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, rtdb_query_functions::parameters::BoundParameters, rtdb_query_operators::EmittedRelation};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::Execution, rtdb_query_operators::expression_execution::OuterRows, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, rtdb_query_functions::parameters::BoundParameters, rtdb_query_operators::EmittedRelation};
 
 fn execution(batch_rows: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);

@@ -8,7 +8,7 @@ use rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, primitive
 use rtdb_types::{Anomaly, AnomalyKind, ListBuilder, LogicalType, Result, Value};
 
 use super::{BatchRow, size_error};
-use crate::context::Execution;
+use crate::expression_execution::ExpressionExecution;
 
 fn numeric_item(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match expr {
@@ -34,8 +34,8 @@ fn numeric_item(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> bool {
     })
 }
 
-pub(crate) async fn numeric_constructor(
-    expr: &Expr, schema: &Schema, batch: &ColumnBatch, execution: &Execution,
+pub async fn numeric_constructor(
+    expr: &Expr, schema: &Schema, batch: &ColumnBatch, execution: &ExpressionExecution,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Expr::List(items) = expr else { return Ok(None); };
     let Some(count) = items.len().checked_mul(batch.len).filter(|&count| i32::try_from(count).is_ok()) else {
@@ -48,7 +48,7 @@ pub(crate) async fn numeric_constructor(
     }
     let bytes = count.checked_mul(64).and_then(|bytes| bytes.checked_add(4096))
         .and_then(|bytes| bytes.checked_add(batch.len.checked_mul(size_of::<i32>())?)).ok_or_else(size_error)?;
-    let mut owner = match execution.context.memory.reserve(bytes) {
+    let mut owner = match execution.context.memory().reserve(bytes) {
         Ok(owner) => owner,
         Err(error) if error.is(AnomalyKind::ResourceExhausted) => return Ok(None),
         Err(error) => return Err(error),

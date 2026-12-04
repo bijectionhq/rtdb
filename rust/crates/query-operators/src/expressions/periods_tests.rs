@@ -6,22 +6,18 @@ use rtdb_query_columnar::{Column, ColumnBatch};
 use rtdb_query_functions::{calendar::CalendarProjection, parameters::BoundParameters, periods::{bounds, construct, range_bins}};
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
-use crate::QueryContext;
+use super::fixture_context;
 
 #[cfg(test)]
 #[test]
 fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
     use rtdb_columnar::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
+
     use rtdb_types::Timestamp;
-    use tokio_util::sync::CancellationToken;
 
     let memory = MemoryBudget::new(1 << 20);
-    let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))].into(), false).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
-        &CancellationToken::new()).unwrap();
+    let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
     let ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe();
     let input = Field { id: ColumnId(0), name: "endpoint".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty.clone() };
     let schema = Schema::new(vec![input.clone()]).unwrap();
@@ -37,7 +33,7 @@ fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
     ] {
         let period = Expr::Call { name: "period".into(), args,
             return_type: Value::TimestampTzRange { lower: i64::MIN, upper: i64::MAX }.logical_type() };
-        let (column, _owner) = construct(&period, &schema, &batch, &params, &CalendarProjection::new(&context.memory, &context.timezone, &|row| context.check_cancelled_at(row))).unwrap().unwrap();
+        let (column, _owner) = construct(&period, &schema, &batch, &params, &CalendarProjection::new(context.memory(), context.timezone(), &|row| context.check_cancelled_at(row))).unwrap().unwrap();
         assert!(matches!(column, Column::Arrow { .. }));
         assert_eq!(bounds(&column, 0), Some(Some(expected)));
         assert_eq!(bounds(&column, 1), Some(Some((i64::MIN, i64::MAX))));
@@ -50,21 +46,18 @@ mod tests {
 
     use rtdb_columnar::MemoryBudget;
     use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
-    use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
+
     use rtdb_types::CivilDate;
     use rtdb_types::{LogicalType, Result, TimeUnit, Timestamp, Value};
-    use tokio_util::sync::CancellationToken;
 
     use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::{bounds, construct, range_bins, CalendarProjection}};
     use rtdb_query_functions::parameters::BoundParameters;
-    use crate::{QueryContext};
-use rtdb_query_columnar::nonnull;
+    use super::fixture_context;
+    use rtdb_query_columnar::nonnull;
 
-    fn context(timezone: &str) -> Arc<QueryContext> {
+    fn context(timezone: &str) -> Arc<dyn crate::expression_execution::ExpressionContext> {
         let memory = MemoryBudget::new(4 << 20);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source))].into(), false).unwrap();
-        QueryContext::new(catalog, memory, Timestamp(0), timezone, Default::default(), &CancellationToken::new()).unwrap()
+        fixture_context(memory, timezone, Timestamp(0))
     }
 
     fn field(id: u32, data_type: LogicalType) -> Field {
@@ -94,18 +87,18 @@ use rtdb_query_columnar::nonnull;
         Expr::Call { name: name.into(), args, return_type }
     }
 
-    fn batch(schema: &Schema, input: &[Vec<Value>], context: &QueryContext) -> ColumnBatch {
+    fn batch(schema: &Schema, input: &[Vec<Value>], context: &Arc<dyn crate::expression_execution::ExpressionContext>) -> ColumnBatch {
         let columns = schema.fields().iter().zip(input).map(|(field, cells)| Column::Arrow {
             array: rtdb_columnar::build_array(&field.data_type, cells).unwrap(),
             field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
             logical: Some(field.data_type.clone()),
         }).collect();
-        ColumnBatch::settled(columns, input[0].len(), context.memory.reserve(4096).unwrap()).unwrap()
+        ColumnBatch::settled(columns, input[0].len(), context.memory().reserve(4096).unwrap()).unwrap()
     }
 
-    fn scalar(expr: &Expr, schema: &Schema, column_cells: &[Vec<Value>], row: usize, params: &BoundParameters, context: &QueryContext) -> Result<Value> {
+    fn scalar(expr: &Expr, schema: &Schema, column_cells: &[Vec<Value>], row: usize, params: &BoundParameters, context: &Arc<dyn crate::expression_execution::ExpressionContext>) -> Result<Value> {
         let values = column_cells.iter().map(|cells| cells[row].clone()).collect::<Vec<_>>();
-        let context = rtdb_expr::EvalContext { timezone: &context.timezone, parameters: params.evaluator(),
+        let context = rtdb_expr::EvalContext { timezone: context.timezone(), parameters: params.evaluator(),
             parameter_types: Some(params.types()), ..Default::default() };
         rtdb_expr::evaluate_projection(expr, schema, &values, &context)
     }
@@ -120,10 +113,10 @@ use rtdb_query_columnar::nonnull;
         let upper = timestamp(1_615_780_800_000_000_123, TimeUnit::Nanosecond, Some("Europe/Paris"));
         let expr = call("period", vec![date.expression(), parameter(0, &upper)]);
         let open = call("period", vec![date.expression(), Expr::Parameter { index: 1, data_type: LogicalType::Null }]);
-        let params = BoundParameters::infer(vec![upper, Value::Null], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![upper, Value::Null], ctx.memory()).unwrap();
         let input_page = batch(&schema, &input, &ctx);
         for expr in [expr, open] {
-            let (output, _) = construct(&expr, &schema, &input_page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+            let (output, _) = construct(&expr, &schema, &input_page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
             assert!(matches!(output, Column::Arrow { .. }));
             for row in 0..2 {
                 assert_eq!(output.value(row).unwrap(), scalar(&expr, &schema, &input, row, &params, &ctx).unwrap());
@@ -139,11 +132,11 @@ use rtdb_query_columnar::nonnull;
         let from = field(0, timestamp(0, TimeUnit::Second, Some("UTC")).logical_type());
         let schema = Schema::new(vec![from.clone()]).unwrap();
         let period = call("period", vec![from.expression(), Expr::Literal(timestamp(0, TimeUnit::Microsecond, Some("UTC")))]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         for (rows, code) in [([i64::MAX, 1], "xtdb.expression/overflow-error"), ([1, i64::MAX], "xtdb/invalid-period")] {
             let input = [rows.map(|seconds| timestamp(seconds, TimeUnit::Second, Some("UTC"))).to_vec()];
             let page = batch(&schema, &input, &ctx);
-            let error = construct(&period, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).err().unwrap();
+            let error = construct(&period, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).err().unwrap();
             let expected = scalar(&period, &schema, &input, 0, &params, &ctx).unwrap_err();
             assert_eq!(error.code, code);
             assert_eq!(error.code, expected.code);
@@ -165,10 +158,10 @@ use rtdb_query_columnar::nonnull;
             zoned_cast(from.expression(), TimeUnit::Microsecond, "Europe/Paris"),
             zoned_cast(to.expression(), TimeUnit::Microsecond, "Asia/Tokyo"),
         ]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         let page = batch(&schema, &input, &ctx);
-        let baseline = ctx.memory.used_bytes();
-        let (output, owner) = construct(&period, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let baseline = ctx.memory().used_bytes();
+        let (output, owner) = construct(&period, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         let expected = [(1_615_703_400_000_017, 1_615_707_000_000_123), (i64::MIN, 1_615_707_000_000_123),
             (1_615_703_400_000_017, i64::MAX)];
         for (row, expected) in expected.into_iter().enumerate() {
@@ -178,7 +171,7 @@ use rtdb_query_columnar::nonnull;
         assert!(owner.bytes() >= owned_projection_bytes(&output).unwrap());
         drop(output);
         drop(owner);
-        assert_eq!(ctx.memory.used_bytes(), baseline);
+        assert_eq!(ctx.memory().used_bytes(), baseline);
     }
 
     #[test]
@@ -190,10 +183,10 @@ use rtdb_query_columnar::nonnull;
         let to = field(1, upper.logical_type());
         let schema = Schema::new(vec![from.clone(), to.clone()]).unwrap();
         let period = call("period", vec![from.expression(), zoned_cast(to.expression(), TimeUnit::Second, "UTC")]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         let input = [vec![lower], vec![upper]];
         let page = batch(&schema, &input, &ctx);
-        let error = construct(&period, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).err().unwrap();
+        let error = construct(&period, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).err().unwrap();
         let oracle = scalar(&period, &schema, &input, 0, &params, &ctx).unwrap_err();
         assert_eq!(error.code, "xtdb/time-overflow");
         assert_eq!((error.code, error.message, error.context), (oracle.code, oracle.message, oracle.context));
@@ -210,11 +203,11 @@ use rtdb_query_columnar::nonnull;
         let args = vec![stride.expression(), call("lower", vec![period.expression()]),
             call("upper", vec![period.expression()]), parameter(0, &origin)];
         let bins = call("range_bins", args);
-        let params = BoundParameters::infer(vec![origin], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![origin], ctx.memory()).unwrap();
         let input = [vec![interval(0, 0, 2_000_000), interval(0, 0, 3_000_000), interval(1, 0, 0), Value::Null],
             vec![finite.clone(), finite.clone(), Value::TimestampTzRange { lower: 18_000_000_000, upper: i64::MAX }, finite]];
         let page = batch(&schema, &input, &ctx);
-        let (output, _) = range_bins(&bins, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let (output, _) = range_bins(&bins, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         for row in 0..4 {
             assert_eq!(output.value(row).unwrap(), scalar(&bins, &schema, &input, row, &params, &ctx).unwrap());
         }
@@ -231,9 +224,9 @@ use rtdb_query_columnar::nonnull;
         let period = parameter(0, &range);
         let expr = call("range-bins", vec![Expr::Literal(interval(0, 0, 3_000)),
             call("lower", vec![period.clone()]), call("upper", vec![period])]);
-        let params = BoundParameters::infer(vec![range], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![range], ctx.memory()).unwrap();
         let page = batch(&schema, &input, &ctx);
-        let (output, _) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let (output, _) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         assert_eq!(output.value(0).unwrap(), scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap());
     }
 
@@ -249,11 +242,11 @@ use rtdb_query_columnar::nonnull;
             call("single_field_interval", vec![text("1"), text("HOUR"), Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(6))]),
             call("multi_field_interval", vec![text("0:30"), text("HOUR"), Expr::Literal(Value::I64(2)), text("MINUTE"), Expr::Literal(Value::I64(9))]),
         ];
-        let params = BoundParameters::infer(vec![range], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![range], ctx.memory()).unwrap();
         let page = batch(&schema, &input, &ctx);
         for stride in strides {
             let expr = call("range_bins", vec![stride, call("lower", vec![period.clone()]), call("upper", vec![period.clone()])]);
-            let (output, _) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+            let (output, _) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
             assert_eq!(output.value(0).unwrap(), scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap());
         }
     }
@@ -272,7 +265,7 @@ use rtdb_query_columnar::nonnull;
             zoned_cast(to.expression(), micros, "Asia/Tokyo")]);
         let expr = call("range_bins", vec![stride.expression(), call("lower", vec![period.clone()]),
             call("upper", vec![period]), zoned_cast(origin.expression(), micros, "UTC")]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         let input = [
             vec![interval(0, 0, 2_000_000), interval(1, 0, 2_000_000), Value::Null],
             vec![local(1), local(1), local(5_001)],
@@ -281,8 +274,8 @@ use rtdb_query_columnar::nonnull;
                 timestamp(i64::MAX, TimeUnit::Second, None)],
         ];
         let page = batch(&schema, &input, &ctx);
-        let baseline = ctx.memory.used_bytes();
-        let (output, owner) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let baseline = ctx.memory().used_bytes();
+        let (output, owner) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         let Column::Arrow { field, logical: Some(logical), .. } = &output else { panic!("Expected an Arrow list"); };
         assert_eq!(field.as_ref(), &rtdb_columnar::to_field("value", logical).unwrap());
         for row in 0..3 {
@@ -293,7 +286,7 @@ use rtdb_query_columnar::nonnull;
         assert!(owner.bytes() >= owned_projection_bytes(&output).unwrap());
         drop(output);
         drop(owner);
-        assert_eq!(ctx.memory.used_bytes(), baseline);
+        assert_eq!(ctx.memory().used_bytes(), baseline);
     }
 
     #[test]
@@ -309,21 +302,21 @@ use rtdb_query_columnar::nonnull;
         let expr = call("range_bins", vec![Expr::Literal(interval(0, 0, 2_000_000)), from_cast,
             Expr::Literal(timestamp(18_000_005_000, TimeUnit::Microsecond, Some("UTC"))),
             zoned_cast(origin.expression(), TimeUnit::Second, "UTC")]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         let input = [vec![local(0)], vec![local(0)]];
         let page = batch(&schema, &input, &ctx);
-        let (output, _owner) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let (output, _owner) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         assert_eq!(output.value(0).unwrap(), scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap());
 
         let input = [vec![local(i64::MAX)], vec![Value::Null]];
         let page = batch(&schema, &input, &ctx);
-        let (output, _owner) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let (output, _owner) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         assert_eq!(output.value(0).unwrap(), Value::Null);
         assert_eq!(output.value(0).unwrap(), scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap());
 
         let input = [vec![local(i64::MAX)], vec![local(i64::MAX)]];
         let page = batch(&schema, &input, &ctx);
-        let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).err().unwrap();
+        let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).err().unwrap();
         let oracle = scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap_err();
         assert_eq!(error.code, "xtdb/time-overflow");
         assert_eq!((error.code, error.message, error.context), (oracle.code, oracle.message, oracle.context));
@@ -340,10 +333,10 @@ use rtdb_query_columnar::nonnull;
         let period = call("period", vec![from.expression(), Expr::Literal(instant(0))]);
         let expr = call("range_bins", vec![Expr::Literal(interval(1, 0, 0)), call("lower", vec![period.clone()]),
             call("upper", vec![period]), zoned_cast(origin.expression(), TimeUnit::Microsecond, "UTC")]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         let input = [vec![instant(1)], vec![local]];
         let page = batch(&schema, &input, &ctx);
-        let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).err().unwrap();
+        let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).err().unwrap();
         let oracle = scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap_err();
         assert_eq!(error.code, "xtdb/invalid-period");
         assert_eq!((error.code, error.message, error.context), (oracle.code, oracle.message, oracle.context));
@@ -360,13 +353,13 @@ use rtdb_query_columnar::nonnull;
         let truncated = call("date_trunc", vec![Expr::Literal(Value::Utf8("MILLISECOND".into())), stride.expression()]);
         let bins = call("range_bins", vec![truncated, call("lower", vec![period.expression()]),
             call("upper", vec![period.expression()])]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         let input = [
             vec![interval(0, 0, 2_850_000), interval(0, 0, 999_999), Value::Null],
             vec![finite.clone(), open, finite.clone()],
         ];
         let page = batch(&schema, &input, &ctx);
-        let (output, _owner) = range_bins(&bins, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let (output, _owner) = range_bins(&bins, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         for row in 0..3 {
             assert_eq!(output.value(row).unwrap(), scalar(&bins, &schema, &input, row, &params, &ctx).unwrap());
         }
@@ -374,7 +367,7 @@ use rtdb_query_columnar::nonnull;
 
         let input = [vec![interval(0, 0, 999_999)], vec![finite]];
         let page = batch(&schema, &input, &ctx);
-        let error = range_bins(&bins, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).err().unwrap();
+        let error = range_bins(&bins, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).err().unwrap();
         let oracle = scalar(&bins, &schema, &input, 0, &params, &ctx).unwrap_err();
         assert_eq!(error.code, "xtdb.expression/division-by-zero");
         assert_eq!(error.code, oracle.code);
@@ -401,10 +394,10 @@ use rtdb_query_columnar::nonnull;
         let to = field(2, hi.logical_type());
         let schema = Schema::new(vec![stride.clone(), from.clone(), to.clone()]).unwrap();
         let expr = call("range_bins", vec![stride.expression(), from.expression(), to.expression()]);
-        let params = BoundParameters::infer(vec![], &ctx.memory).unwrap();
+        let params = BoundParameters::infer(vec![], ctx.memory()).unwrap();
         let input = [vec![interval(0, 0, 2_000_000)], vec![lo.clone()], vec![hi.clone()]];
         let page = batch(&schema, &input, &ctx);
-        let (output, _) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
+        let (output, _) = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).unwrap().unwrap();
         assert_eq!(output.value(0).unwrap(), scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap());
 
         let zero_micros = interval(0, 0, 999);
@@ -414,7 +407,7 @@ use rtdb_query_columnar::nonnull;
         {
             let input = [strides, vec![lo.clone(); 2], vec![hi.clone(); 2]];
             let page = batch(&schema, &input, &ctx);
-            let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).err().unwrap();
+            let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).err().unwrap();
             assert_eq!(error.code, code);
             assert_eq!(error.code, scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap_err().code);
         }
@@ -424,7 +417,7 @@ use rtdb_query_columnar::nonnull;
         {
             let input = [vec![stride], vec![timestamp(i64::MAX, TimeUnit::Millisecond, None)], vec![hi.clone()]];
             let page = batch(&schema, &input, &ctx);
-            let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(&ctx.memory, &ctx.timezone, &|row| ctx.check_cancelled_at(row))).err().unwrap();
+            let error = range_bins(&expr, &schema, &page, &params, &CalendarProjection::new(ctx.memory(), ctx.timezone(), &|row| ctx.check_cancelled_at(row))).err().unwrap();
             assert_eq!(error.code, code);
             assert_eq!(error.code, scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap_err().code);
         }

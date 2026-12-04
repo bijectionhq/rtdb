@@ -377,7 +377,7 @@ impl BatchCursor for BatchWindow {
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(reused) = self.reused_input_order {
-            crate::trace::OperatorCounter::WindowInputOrderReused.record(span, u64::from(reused));
+            rtdb_query_operators::trace::OperatorCounter::WindowInputOrderReused.record(span, u64::from(reused));
         }
     }
 }

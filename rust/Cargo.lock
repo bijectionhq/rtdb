@@ -6224,12 +6224,15 @@ dependencies = [
  "arrow-buffer",
  "arrow-ipc",
  "arrow-schema",
+ "async-trait",
  "ctr",
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-format",
  "rtdb-java-date",
  "rtdb-keys",
+ "rtdb-metrics",
+ "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-aggregate",
  "rtdb-query-columnar",
@@ -6238,6 +6241,7 @@ dependencies = [
  "rtdb-query-sort",
  "rtdb-types",
  "stacker",
+ "tokio",
  "tokio-util",
 ]
 

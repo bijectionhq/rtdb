@@ -11,7 +11,8 @@ use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly,TimeUnit,Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions,context::OuterRows};
+use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
+use rtdb_query_operators::expression_execution::OuterRows;
 
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,fail_after: Option<usize>,polls: Arc<AtomicUsize>,memory: Arc<MemoryBudget>, width: usize }
 #[async_trait]
@@ -2484,4 +2485,36 @@ async fn grouping_past_the_query_budget_fails_rather_than_spilling() {
     };
     assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted), "{error:?}");
     assert_eq!(execution.context.spill_peak_bytes(), 0);
+}
+
+#[tokio::test]
+async fn computed_group_keys_validate_their_batch_only_where_a_key_is_not_shaped() {
+    use arrow_array::{Int64Array, StringArray};
+
+    let execution = execution_with_budget(QueryOptions::default(), 1 << 20);
+    let memory = Arc::clone(&execution.context.memory);
+    let field = |id, scalar| Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(scalar).maybe() };
+    let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Uri)]).unwrap();
+    let uri = LogicalType::Scalar(ScalarType::Uri);
+    let uris = Column::Arrow {
+        array: Arc::new(StringArray::from(vec!["https://xtdb.com", "not a URI"])),
+        field: Arc::new(rtdb_columnar::to_field("uri", &uri).unwrap()), logical: Some(uri),
+    };
+    let expected = uris.validate_readable_cell(1, &memory).unwrap_err();
+    let input = |context| -> rtdb_query_columnar::BoxBatchCursor {
+        let numbers = Column::Arrow { array: Arc::new(Int64Array::from(vec![4, 6])),
+            field: Arc::new(ArrowField::new("c0", DataType::Int64, true)), logical: Some(LogicalType::Scalar(ScalarType::I64)) };
+        rtdb_query_columnar::single_batch(Some(ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap()), context)
+    };
+    let group = |expr: Expr| rtdb_plan::NamedExpr { field: rtdb_plan::Field { data_type: expr.data_type(), ..field(9, ScalarType::I64) }, expr };
+
+    let halved = group(Expr::binary(BinaryOp::Divide, schema.fields()[0].expression(), Expr::Literal(Value::I64(2))));
+    let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(execution.context.clone()), schema.clone(), &[halved], &execution).unwrap();
+    let page = keyed.next_batch().await.unwrap().unwrap();
+    assert_eq!((0..2).map(|row| page.columns[2].value(row).unwrap()).collect::<Vec<_>>(), [Value::I64(2), Value::I64(3)]);
+    drop((page, keyed));
+
+    let concatenated = group(Expr::binary(BinaryOp::Concat, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))));
+    let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(execution.context.clone()), schema, &[concatenated], &execution).unwrap();
+    assert_eq!(keyed.next_batch().await.err().unwrap(), expected);
 }

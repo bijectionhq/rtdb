@@ -73,7 +73,7 @@ General expressions publish Arrow output, including mixed layouts represented by
 Scans use cached positions in the trie metadata arrays, including borrowed Bloom bytes and zero-copy pages from cache-owned metadata.
 |System and inspection relations synthesize control and metadata records.
 Generic expression evaluation may decode a scalar or a structured operand when its semantics require the full operand.
-See link:../../rust/crates/query/src/operators.rs[dispatch] and link:../../rust/crates/query/src/columnar.rs[expression and selection operators].
+See link:../../rust/crates/query/src/operators.rs[dispatch] and link:../../rust/crates/query-operators/src/expressions.rs[expression and selection operators].
 
 |Literal, list and page operators
 |Literal and evaluated list relations publish Arrow columns.

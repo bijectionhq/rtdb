@@ -59,6 +59,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(index): own artefact build contracts` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-index --lib artefact; cargo check --locked -p rtdb-search -p rtdb-writer --tests.
 
 - `refactor(index): own page and artefact I/O` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-index --lib io; cargo check --locked -p rtdb-erasure -p rtdb-writer --tests.
+- `refactor(query-operators): own column expression execution` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-operators --lib expressions` and `cargo test --locked -p rtdb-query --lib apply_argument_tests`.
 
 - `refactor(writer): writer builds and publishes derived files` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-writer -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-node --test vector`.
 - `refactor(index): own erase-ledger reads` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-index --lib erase_ledger; cargo check --locked -p rtdb-erasure -p rtdb-writer --tests.
