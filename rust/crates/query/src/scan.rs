@@ -3,7 +3,6 @@ use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, Partit
 
 pub(crate) mod basis;
 pub(crate) mod erase_gate;
-mod retained_metadata;
 mod visibility;
 
 use self::basis::bounds;
@@ -43,7 +42,7 @@ use rtdb_query_scan::file_iid_range;
 use rtdb_fold::persisted::{PageReader, arrow_footer_length, read_point_directory};
 #[cfg(test)]
 use rtdb_query_scan::visit_buffered_pages;
-use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
+use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool};
@@ -213,7 +212,7 @@ impl ScanCursor {
             return Err(invalid("archive-history", "An admitted archive relation with FOR ALL SYSTEM_TIME is required"));
         }
         let virtual_metadata = projects_retained_metadata(&scan)
-            && database_partitions.iter().any(retained_metadata::has_sidecar);
+            && database_partitions.iter().any(rtdb_query_scan::has_retained_metadata);
         let pushdowns = if virtual_metadata || archive_history { None } else { pushdowns };
         let accelerate = accelerate && !virtual_metadata && !archive_history && scan.nullness.is_empty();
         if virtual_metadata {
@@ -1395,9 +1394,20 @@ impl PartitionWork for Execution {
             Some(&filter.compiled), Some(&filter.admission)).await
     }
 
-    async fn retained_metadata(&self, read: &PartitionRead<Self>, time: &mut Option<Option<Value>>,
-        rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-        retained_metadata::MetadataRead { read, metadata_time: time }.retained_transaction_metadata(rows, batches).await
+    async fn open_retained_metadata_scan(&self, snapshot: &Snapshot, storage: &Arc<BufferPool>,
+        qualified: rtdb_plan::QualifiedTable, iids: Option<BTreeSet<Iid>>, names: &[&str], valid_time: TemporalFilter,
+    ) -> Result<Option<BoxBatchCursor>> {
+        let Some(table) = self.context.catalog.table(&qualified)? else { return Ok(None); };
+        let columns = names.iter().enumerate().map(|(index, name)| rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(index as u32), name: (*name).to_owned(),
+            qualifier: None, qualified_only: false, unnamed: false, data_type: table.scan_column_type(name),
+        }).collect();
+        let scan = Scan {
+            table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
+            iids, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+        };
+        Box::pin(ScanCursor::over(scan, self.clone(), None, std::slice::from_ref(snapshot), storage, false))
+            .await.map(|cursor| Some(Box::new(cursor) as BoxBatchCursor))
     }
 }
 

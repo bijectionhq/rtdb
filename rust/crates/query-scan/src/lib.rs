@@ -47,3 +47,6 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
 
 mod scan_parts;
 pub use scan_parts::{ScanPart, ScanParts};
+
+mod retained_metadata;
+pub use retained_metadata::has_retained_metadata;

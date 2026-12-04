@@ -12,8 +12,8 @@ use rtdb_format::{data::PutText, metadata::{LeafStatistics, MetadataNode, iid_pa
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};
-use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema};
-use rtdb_query_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
+use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
+use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, Anomaly, EventHeader, EventOp, Iid, Interval, Result, StatsSeed, TableRef, TemporalBounds, Timestamp, Value};
 use rtdb_types::object_keys::TrieKey;
 
@@ -55,8 +55,9 @@ pub trait PartitionWork: BatchWork + Clone + Send + 'static {
     fn admitted_basis(&self, database: &str, upper: Timestamp) -> Result<Option<Basis>>;
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value>;
     async fn select_filter(&self, filter: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection>;
-    async fn retained_metadata(&self, read: &PartitionRead<Self>, time: &mut Option<Option<Value>>,
-        rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<Option<(Column, Arc<MemoryReservation>)>>;
+    async fn open_retained_metadata_scan(&self, snapshot: &Snapshot, storage: &Arc<BufferPool>,
+        qualified: QualifiedTable, iids: Option<BTreeSet<Iid>>, names: &[&str], valid_time: TemporalFilter,
+    ) -> Result<Option<BoxBatchCursor>>;
 }
 
 pub fn projects_retained_metadata(scan: &Scan) -> bool {
@@ -1107,7 +1108,9 @@ impl<W: PartitionWork> PartitionScan<W> {
     ) -> Result<ColumnBatch> {
         let archive_history = projects_archive_history(&self.read.scan);
         let evidence = self.read.execution.admits_range_event_positions(&self.read.scan.table.name);
-        let mut metadata = self.read.execution.retained_metadata(&self.read, &mut self.metadata_time, rows, batches).await?;
+        let mut metadata = crate::retained_metadata::MetadataRead {
+            read: &self.read, metadata_time: &mut self.metadata_time,
+        }.retained_transaction_metadata(rows, batches).await?;
         let page = &self.pages.entries[page].source;
         let memory = self.read.execution.memory();
         let output = gather_with_funded_columns(rows, batches, &self.read.scan.columns, memory, |position| {

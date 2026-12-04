@@ -197,7 +197,8 @@ The host reads the sealing store’s retry counters into its metrics registry.
   The scan task plan and queue are passive, caller-owned transients.
   The point and range paths use the same IID prefix decisions and the same passive scan-source port.
   A partition cursor owns page planning, bitemporal resolution, late materialization and batch gathering.
-  The executor supplies the captured basis, residual evaluator and retained transaction metadata.
+  The executor supplies the captured basis and residual evaluator and opens the retained metadata sidecar on request.
+  The scan projects funded retained transaction metadata alongside resolved events.
   The scan file advances funded prefetches and decodes projected pages on the caller’s task.
   Delegated requests and IID prefixes are passive values, and the funded Arrow IPC frame writer is caller-owned.
   The executor opens fragment scans at the admitted basis and the node supplies dispatch.

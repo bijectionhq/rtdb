@@ -10,7 +10,7 @@ use rtdb_query_columnar::FilteredUnnestCounts;
 use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
-use rtdb_query_operators::EmittedRelation;
+use rtdb_query_operators::{EmittedRelation, pushdown::Pushdowns};
 use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
 use rtdb_query_aggregate::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
 use crate::invalid;
@@ -30,13 +30,13 @@ fn probe_input(runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: O
 }
 
 pub(crate) fn build_batch_input(
-    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, output: BatchOutput,
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, output: BatchOutput,
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
     build_batch_input_with_state(runtime, execution, pushdowns, output, false, false, None)
 }
 
 fn build_batch_input_with_state(
-    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, output: BatchOutput,
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, output: BatchOutput,
     reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
     let mut build = Box::pin(async move {
@@ -70,7 +70,7 @@ fn build_batch_input_with_state(
 }
 
 async fn build_batches_at(
-    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, output: BatchOutput,
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
     use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::single_batch, rtdb_query_aggregate::sort::BatchSort};

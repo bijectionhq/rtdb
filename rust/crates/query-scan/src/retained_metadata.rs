@@ -6,33 +6,31 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, estimate_read_cell_bytes, read_execution_value, read_execution_value_as, validate_readable_cell};
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::live::IndexBatch;
-use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Scan, TemporalFilter};
+use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
 use rtdb_fold::temporal::ResolvedRow;
 use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
 
-use rtdb_query_columnar::{Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
-use super::{ScanCursor, invalid};
-use crate::context::Execution;
-use rtdb_query_scan::{PartitionRead, projects_retained_metadata};
+use rtdb_query_columnar::{BoxBatchCursor, Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
+use crate::{PartitionRead, PartitionWork, invalid, projects_retained_metadata};
 
 fn sidecar() -> TableRef { TableRef::new("xt", "idempotency_receipts") }
 
-pub(super) fn has_sidecar(snapshot: &Snapshot) -> bool {
+pub fn has_retained_metadata(snapshot: &Snapshot) -> bool {
     snapshot.column_names(&sidecar()).contains("user_metadata")
 }
 
-pub(super) struct MetadataRead<'a> {
-    pub read: &'a PartitionRead<Execution>,
+pub(crate) struct MetadataRead<'a, W: PartitionWork> {
+    pub read: &'a PartitionRead<W>,
     pub metadata_time: &'a mut Option<Option<Value>>,
 }
 
-impl MetadataRead<'_> {
-    pub(super) async fn retained_transaction_metadata(
+impl<W: PartitionWork> MetadataRead<'_, W> {
+    pub(crate) async fn retained_transaction_metadata(
         &mut self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-        if !projects_retained_metadata(&self.read.scan) || !has_sidecar(&self.read.snapshot) { return Ok(None); }
+        if !projects_retained_metadata(&self.read.scan) || !has_retained_metadata(&self.read.snapshot) { return Ok(None); }
         let Some(head) = self.read.snapshot.tx_basis() else { return Ok(None); };
-        let memory = Arc::clone(&self.read.execution.context.memory);
+        let memory = Arc::clone(self.read.execution.memory());
         let mut inventory = reserve_rows(&memory, rows.len(), 256)?;
         let snapshot = self.read.snapshot.clone().with_system_time_cap(Some(head.system_time))?;
         let time = if let Some(time) = self.metadata_time.as_ref() {
@@ -140,18 +138,10 @@ impl MetadataRead<'_> {
     async fn retention_scan(
         &mut self, snapshot: &Snapshot, table: TableRef, iids: Option<BTreeSet<Iid>>,
         names: &[&str], valid_time: TemporalFilter,
-    ) -> Result<Option<ScanCursor>> {
+    ) -> Result<Option<BoxBatchCursor>> {
         let qualified = QualifiedTable { database: self.read.scan.table.name.database.clone(), table };
-        let Some(table) = self.read.execution.context.catalog.table(&qualified)? else { return Ok(None); };
-        let columns = names.iter().enumerate().map(|(index, name)| Field {
-            id: ColumnId(index as u32), name: (*name).to_owned(),
-            qualifier: None, qualified_only: false, unnamed: false, data_type: table.scan_column_type(name),
-        }).collect();
-        let scan = Scan {
-            table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
-            iids, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
-        };
-        Box::pin(ScanCursor::over(scan, self.read.execution.clone(), None, std::slice::from_ref(snapshot), &self.read.storage, false)).await.map(Some)
+        self.read.execution.open_retained_metadata_scan(snapshot, &self.read.storage,
+            qualified, iids, names, valid_time).await
     }
 }
 
