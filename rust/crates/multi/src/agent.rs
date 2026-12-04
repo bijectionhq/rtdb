@@ -733,18 +733,26 @@ impl Storage for NodeStorage {
 
     fn durable(&self, db: Db) -> Fut<'_, Option<crate::cell::seam::Durable>> {
         Box::pin(async move {
-            let buffers = self.agent()?.residences.storage().buffers();
+            let agent = self.agent()?;
+            let buffers = agent.residences.storage().buffers();
             let store = buffers.object_store();
-            let Some(checkpoint) = rtdb_db::newest_checkpoint(store.as_ref(), db.0).await? else { return Ok(None) };
-            let root = rtdb_db::object_at(store.as_ref(), db.0, checkpoint.through).await?.root;
-            Ok(Some(crate::cell::seam::Durable { checkpoint, root }))
+            Ok(rtdb_db::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| crate::cell::seam::Durable { point, root }))
         })
     }
 
-    fn loss_successor_root(&self, lost: Db, durable: rtdb_logkeeper::log::Checkpoint, successor: Db) -> Fut<'_, ForkPoint> {
+    fn loss_successor_root(&self, lost: Db, durable: rtdb_logkeeper::log::DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let mut database = self.agent()?.residences.scratch(LineageDbId(lost.0)).await?;
-            let (cold, basis) = database.fork_lost(&durable, successor.0).await?;
+            let (cold, basis) = match &durable {
+                rtdb_logkeeper::log::DurablePoint::Checkpoint(checkpoint) => {
+                    self.agent()?.residences.scratch(LineageDbId(lost.0)).await?.fork_lost(checkpoint, successor.0).await?
+                }
+                rtdb_logkeeper::log::DurablePoint::Fork { .. } | rtdb_logkeeper::log::DurablePoint::Empty => {
+                    let agent = self.agent()?;
+                    let buffers = agent.residences.storage().buffers();
+                    let store = buffers.object_store();
+                    rtdb_db::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
+                }
+            };
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }

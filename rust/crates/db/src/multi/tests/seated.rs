@@ -1047,3 +1047,65 @@ async fn a_fresh_read_settled_on_a_minority_certificate_is_refused() {
     let forged = crate::FreshProbe::new(Arc::new(Forged { inner: handle, forge: forged_minority }), db());
     assert_eq!(forged.cut().await.unwrap_err().code, crate::FENCE_CERTIFICATE);
 }
+
+#[tokio::test]
+async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root_it_names() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+
+    let (point, root) = crate::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
+    let rtdb_stream_log::log::DurablePoint::Checkpoint(checkpoint) = point else { panic!("a flushed database's point is a checkpoint") };
+    assert_eq!(checkpoint.root, root_digest(&root), "the root bytes are the ones its checkpoint names");
+    assert_eq!(Some(*checkpoint), crate::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_basis_and_is_born_of_the_loss() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "inherited")).await.unwrap();
+    let forked = writer.fork_root(&CHILD.to_string(), ForkFrom::Head).await.unwrap();
+    let cold = forked.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
+    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
+    let child = adopt_child(&handle, DbId(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
+    let Head::Cold { basis: child_basis, .. } = child.head.clone() else { panic!("a fork child is born parked") };
+
+    let (point, _) = crate::durable_point(cell.store.as_ref(), CHILD).await.unwrap().expect("a birth root was written");
+    let rtdb_stream_log::log::DurablePoint::Fork { parent, cap } = point else { panic!("an unflushed fork child's point is its birth") };
+    assert_eq!(RootBasis::Fork { parent, cap }, child_basis);
+
+    let successor = Uuid::from_u128(0x3002);
+    let (cold, basis) = crate::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor).await.unwrap();
+    assert_eq!(basis, child_basis, "the successor adopts the lost child's own fork basis");
+    let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("a fork child's successor is born on a fork root") };
+    assert_eq!((fork.parent, fork.cut), (DATABASE, crate::ForkCut::DeclaredLoss));
+    adopt_child(&handle, DbId(successor), cold.root.clone(), basis).await.unwrap();
+    assert_eq!(cell.storage.loss_links([CHILD]).await.unwrap(), [(CHILD, successor)].into(), "the successor is born of the loss");
+    assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&successor.to_string()),
+        "the edge to the parent the basis names is in its manifest");
+}
+
+#[tokio::test]
+async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_born_of_the_loss() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, _) = born(&cell, &log).await;
+
+    let (point, root) = crate::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
+    assert_eq!(point, rtdb_stream_log::log::DurablePoint::Empty);
+    assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: crate::DEFAULT_HISTORY_WINDOW });
+
+    let successor = Uuid::from_u128(0x3003);
+    let (cold, basis) = crate::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor).await.unwrap();
+    assert_eq!(basis, RootBasis::Empty);
+    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: crate::DEFAULT_HISTORY_WINDOW });
+    handle.create(DbId(successor), cold.root.clone()).await.unwrap();
+    assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(), "the successor is born of the loss");
+    assert_eq!(crate::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
+}

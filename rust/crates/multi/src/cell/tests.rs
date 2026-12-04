@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{
-    Appended, BoxFuture, Checkpoint, CheckpointEvidence, DbId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion,
+    Appended, BoxFuture, Checkpoint, CheckpointEvidence, DbId, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion,
     IdentityVerifier, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, RootFetch, SegmentId,
     SegmentRef, Versioned, Witnessed, WriterKey, root_digest,
 };
@@ -25,6 +25,13 @@ use super::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, NOT_LOST, O
 use super::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
+
+/// What the fake storage holds of a database's newest flush.
+#[derive(Clone)]
+struct Flushed {
+    checkpoint: Checkpoint,
+    root: Bytes,
+}
 
 /// The adapter's lifecycle API over these fakes.
 mod lifecycle_api;
@@ -54,7 +61,7 @@ struct FakeWriter {
     /// The segments whose writer storage withdrew on its own (an adapter handoff), shared with the storage double.
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
     /// Each database's newest flushed checkpoint, shared with the storage double.
-    flushed: Arc<Mutex<HashMap<Db, Durable>>>,
+    flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
 }
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
@@ -112,7 +119,7 @@ impl FakeWriter {
         let last_masking = self.log.query(&self.segment).await.map_err(error)?.last_masking;
         let root = root_at(appended.end);
         let checkpoint = self.log.checkpoint(&self.segment, appended.end, root_digest(&root), last_masking).map_err(error)?;
-        self.flushed.lock().insert(Db(self.db.0), Durable { checkpoint: checkpoint.clone(), root });
+        self.flushed.lock().insert(Db(self.db.0), Flushed { checkpoint: checkpoint.clone(), root });
         Ok(checkpoint)
     }
 }
@@ -209,7 +216,7 @@ struct FakeStorage {
     /// Each declared loss's successor `D′` a root was cut for.
     successors: Mutex<Vec<Db>>,
     /// Each database's newest flushed checkpoint, which its writers cut.
-    flushed: Arc<Mutex<HashMap<Db, Durable>>>,
+    flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
 }
 
 const LOSS: &str = "loss:";
@@ -226,7 +233,7 @@ impl FakeStorage {
 
     /// `db`'s newest checkpoint: a writer's flush, the one its head's basis carries (a park or an end), or the one a
     /// `Hot` head's genesis continues, whichever reaches furthest.
-    async fn newest(&self, db: Db) -> Result<Option<Durable>> {
+    async fn newest(&self, db: Db) -> Result<Option<Flushed>> {
         let heads = self.heads.lock().clone();
         let mut found = self.flushed.lock().get(&db).cloned();
         let head = match heads {
@@ -249,7 +256,7 @@ impl FakeStorage {
         if let Some(checkpoint) = carried
             && found.as_ref().is_none_or(|found| found.checkpoint.through < checkpoint.through)
         {
-            found = Some(Durable { root: root_at(checkpoint.through), checkpoint });
+            found = Some(Flushed { root: root_at(checkpoint.through), checkpoint });
         }
         Ok(found)
     }
@@ -306,12 +313,17 @@ impl Storage for FakeStorage {
         })
     }
 
-    fn durable(&self, db: Db) -> Fut<'_, Option<Durable>> { Box::pin(self.newest(db)) }
+    fn durable(&self, db: Db) -> Fut<'_, Option<Durable>> {
+        Box::pin(async move {
+            Ok(self.newest(db).await?.map(|flushed| Durable { point: DurablePoint::Checkpoint(Box::new(flushed.checkpoint)), root: flushed.root }))
+        })
+    }
 
-    fn loss_successor_root(&self, lost: Db, durable: Checkpoint, successor: Db) -> Fut<'_, ForkPoint> {
+    fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
         self.successors.lock().push(successor);
+        let DurablePoint::Checkpoint(durable) = durable else { panic!("the fake flushes every database it loses") };
         let cap = durable.through;
-        ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: Box::new(durable), cap } })
+        ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } })
     }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
@@ -1166,7 +1178,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let evidence = || LossEvidence { keepers: genesis.members[..2].iter().map(|member| member.keeper.0).collect(), ..evidence() };
 
     let orphan = Db(uuid::Uuid::new_v4());
-    let point = storage.loss_successor_root(db, durable.clone(), orphan).await.expect("successor root");
+    let point = storage.loss_successor_root(db, DurablePoint::Checkpoint(Box::new(durable.clone())), orphan).await.expect("successor root");
     o.log.create(db_id(orphan), point.fork_root).await.expect("create");
     assert_eq!(head(&o.log, db).await, before, "the refused declaration sealed nothing");
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED);
@@ -1877,7 +1889,7 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
     let durable = parked_checkpoint(&o, lost).await;
     for parent in [lost, Db(uuid::Uuid::new_v4())] {
         let successor = Db(uuid::Uuid::new_v4());
-        let point = storage.loss_successor_root(parent, durable.clone(), successor).await.expect("successor root");
+        let point = storage.loss_successor_root(parent, DurablePoint::Checkpoint(Box::new(durable.clone())), successor).await.expect("successor root");
         o.log.create(db_id(successor), point.fork_root.clone()).await.expect("create");
         assert!(!storage.may_serve(successor, &point.fork_root).await.expect("may serve"), "a parent with no lost End, or no head");
         assert_eq!(o.lifecycle.wake(successor, false).await.unwrap_err().code, LOSS_UNDECLARED);

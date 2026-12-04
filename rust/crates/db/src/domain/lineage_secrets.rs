@@ -37,7 +37,7 @@ pub(crate) async fn record_birth(store: &dyn ObjectStore, database: Uuid, root: 
     write_birth(store, database, parent).await
 }
 
-async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) -> Result<()> {
+pub(crate) async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) -> Result<()> {
     match store.put(&record_key(database)?, Bytes::copy_from_slice(parent.as_bytes())).await {
         Ok(()) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::fault("rtdb/birth-record",

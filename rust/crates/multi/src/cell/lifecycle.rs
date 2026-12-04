@@ -17,7 +17,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
-use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, Predecessor, SegmentRef, Versioned, WriterKey};
+use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, Predecessor, RootBasis, SegmentRef, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::seam::{ChildWindow, ForkAt, ForkPoint, RestoreMark, RestorePoints, Storage, Writer};
@@ -984,9 +984,8 @@ impl CellLifecycle {
         if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) {
             return Err(not_lost(name, db));
         }
-        // The lost database's newest checkpoint is what survives it (Logkeeper's ruling 5). One never flushed has none:
-        // its loss lands on its birth basis and ends it, with no successor to continue it.
-        // TODO(lk04-s0): decide what a never-flushed database's name answers once its loss ended it.
+        // What survives the lost database is its newest checkpoint, else its birth basis (Logkeeper's ruling 5); a
+        // successor continues it from either.
         let evidence = rtdb_logkeeper::log::LossEvidence {
             keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
             statement: bytes::Bytes::from(evidence.statement.clone()),
@@ -1011,8 +1010,11 @@ impl CellLifecycle {
         let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
         self.arm(&edge, Some(&db.to_string())).await?;
         // Step 2.
-        let point = self.storage.loss_successor_root(db, durable.checkpoint.clone(), successor).await?;
-        rtdb_db::adopt_child(self.own.as_ref(), db_id(successor), point.fork_root, point.basis).await.map_err(log_error)?;
+        let point = self.storage.loss_successor_root(db, durable.point.clone(), successor).await?;
+        match point.basis {
+            RootBasis::Empty => self.own.create(db_id(successor), point.fork_root).await.map(drop).map_err(log_error)?,
+            basis => rtdb_db::adopt_child(self.own.as_ref(), db_id(successor), point.fork_root, basis).await.map(drop).map_err(log_error)?,
+        }
         // Step 3: the fence timer, then the decision.
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
@@ -1022,7 +1024,7 @@ impl CellLifecycle {
             successor: Some((pool_id(&self.options.pool)?, db_id(successor))),
             lost: true,
             evidence: Some(evidence),
-            durable: Some(durable.checkpoint),
+            durable: durable.point.checkpoint().cloned(),
         };
         match self.own.seal(db_id(db), current.version, lost).await {
             Ok(_) => {}

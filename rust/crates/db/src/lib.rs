@@ -18,7 +18,7 @@ pub use multi::{
 pub use rtdb_stream_log::LogId;
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkBasis, ForkFrom, ForkPoint, RestorableRange, adopt_child, close_fork_edge};
 pub use multi::parent_roots::{ParentLogs, ParentRoots};
-pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, newest_checkpoint, newest_cold, newest_root, object_at, put_birth_root};
+pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, durable_point, newest_checkpoint, newest_cold, newest_root, object_at, put_birth_root, put_unflushed_loss_successor};
 pub use multi::{ColdParked, FENCE_CERTIFICATE, FreshCut, FreshProbe, WeakFreshProbe, Won, checked_head, due::{Due, DueKind}};
 #[cfg(any(test, feature = "test-util"))]
 pub use multi::LogCell;

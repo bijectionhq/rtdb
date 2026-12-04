@@ -452,6 +452,54 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
     Ok(())
 }
 
+/// What survives `db` whatever its keepers lose (IDEAL §0.2, Logkeeper's ruling 5), and the root bytes it names: its
+/// newest checkpoint and that root object, or, never flushed, its birth basis and birth root. `None` before its birth
+/// root is written.
+pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
+    if let Some(checkpoint) = newest_checkpoint(store, db).await? {
+        let root = object_at(store, db, checkpoint.through).await?.root;
+        return Ok(Some((DurablePoint::Checkpoint(Box::new(checkpoint)), root)));
+    }
+    let birth = match store.get(&root_key(db, Lsn(0))?).await {
+        Ok(bytes) => RootObject::decode(&bytes)?.image()?,
+        Err(rtdb_storage::Error::MissingObject(_)) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let point = match birth.basis {
+        RootBasis::Empty => DurablePoint::Empty,
+        RootBasis::Fork { parent, cap } => DurablePoint::Fork { parent, cap },
+        _ => return Err(malformed("a birth root object is not on a birth basis")),
+    };
+    Ok(Some((point, birth.root)))
+}
+
+/// Writes the root a declared-loss successor of `lost`, which no checkpoint covers, is born on, before the cell adopts
+/// or creates its head, and returns it with the basis that head takes: `lost`'s own birth basis.
+/// A fork child's successor inherits `lost`'s fork root, cut `DeclaredLoss`, on the same `Fork { parent, cap }`, with
+/// the fork edge in that parent's manifest; one created empty is created empty again.
+/// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
+pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, successor: Uuid) -> Result<(ColdImage, RootBasis)> {
+    let birth = object_at(store, lost, Lsn(0)).await?;
+    let cold = match (birth.decode()?, &birth.basis) {
+        (ColdRoot::Empty { window }, RootBasis::Empty) => {
+            crate::domain::write_birth(store, successor, lost).await?;
+            ColdImage::of(&ColdRoot::Empty { window }, RootBasis::Empty)?
+        }
+        (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
+            crate::domain::write_birth(store, successor, fork.parent).await?;
+            let child = successor.to_string();
+            crate::domain::open_edge(store, fork.parent, &child, 0, Some((fork.at, fork.root))).await?;
+            crate::domain::root_edge(store, fork.parent, &child, fork.at, fork.root).await?;
+            ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork }), birth.basis.clone())?
+        }
+        _ => return Err(malformed("a birth root object is not on its birth basis")),
+    };
+    crate::domain::record_child(store, lost, successor, crate::domain::Birth::DeclaredLoss).await?;
+    store.put(&root_key(successor, Lsn(0))?, cold.object().encode()?).await?;
+    let basis = cold.basis.clone();
+    Ok((cold, basis))
+}
+
 /// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
 pub async fn newest_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdImage>> {
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
