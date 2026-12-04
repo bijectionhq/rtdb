@@ -45,7 +45,7 @@ impl CellLifecycle {
     /// `Hot{me}` with `handed` as the expected version, so no other seal lands between the handoff and this one.
     ///
     /// The planned move's takeover, with the version pinned: the head is read and checked ([`checked`](super::checked),
-    /// `rtdb_writer::checked_head`) first, and the seal goes ahead only if it is still the handed-off `Hot{last_writer}` at
+    /// `rtdb_log::checked_head`) first, and the seal goes ahead only if it is still the handed-off `Hot{last_writer}` at
     /// `handed`. The same timers as a takeover cover it (`CellLifecycle::seal_me`). On winning, the writer opens on
     /// the `Won` this CAS returned (`CellLifecycle::install`, storage's `Won::failover` and `open_writer`, which reads
     /// the head again and appends nothing unless it names that segment at that version).

@@ -5,6 +5,7 @@
 //! the terminal settles it only if a fresh stamp after the acknowledgement places it within the log cutoff.
 //! Otherwise it refuses with `LATE_DURABILITY`, and a term that finds it still pending refuses it the same way.
 
+use rtdb_log::no_writer;
 use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
@@ -21,7 +22,7 @@ use rtdb_types::{Result, Timestamp};
 use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
-use super::{Lsn, pipeline::{Writes, WriteView}, WriterEpoch, no_writer};
+use super::{Lsn, pipeline::{Writes, WriteView}, WriterEpoch};
 use crate::replay::LogCoordinates;
 
 pub(super) enum Ordered {

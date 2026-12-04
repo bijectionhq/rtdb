@@ -4,6 +4,7 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
+use rtdb_log::{checked_head, log_anomaly, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::Digest;
@@ -14,7 +15,7 @@ use uuid::Uuid;
 use logkeeper_contract::{Digest32, Head, HeadVersion, Lsn, Record as LogRecord, Versioned, chain_step, leaf_digest};
 use rtdb_log::DatabaseLog;
 
-use super::{fork::{ForkHistory, Forks}, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly, write_anomaly}};
+use super::{fork::{ForkHistory, Forks}, roots::{ColdImage, ColdRoot}};
 use rtdb_log::db_log::next;
 
 use crate::replay::Committed;
@@ -164,7 +165,7 @@ impl Forks<'_> {
                 cap: time.0, position: restore.position, at: restore.through, root: restore.root, kept: None,
             };
             let restored = current.restored(restore)?;
-            let state = self.database.committed.as_mut().ok_or_else(super::no_writer)?;
+            let state = self.database.committed.as_mut().ok_or_else(rtdb_log::no_writer)?;
             state.transactions.rebase(restored)?;
             state.head = at;
             // The record lives only folded into the root, so the chain links its plaintext in place of a stored frame.

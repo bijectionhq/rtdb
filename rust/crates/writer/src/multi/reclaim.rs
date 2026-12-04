@@ -119,9 +119,9 @@ impl ErasureWork<'_> {
         let head = self.database.catalogs.following(self.database.state().transactions.head().clone());
         let resident: Vec<_> = head.catalog.tables().filter(|table| head.catalog.is_resident(table)).cloned().collect();
         let followed = head.make_resident(&resident).await?;
-        self.database.committed.as_mut().ok_or_else(super::no_writer)?.transactions.rebase(followed)?;
+        self.database.committed.as_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
         let pipeline = self.database.write_view().new_pipeline()?;
-        self.database.write_state.writer.as_mut().ok_or_else(super::no_writer)?.pipeline = pipeline;
+        self.database.write_state.writer.as_mut().ok_or_else(rtdb_log::no_writer)?.pipeline = pipeline;
         Ok(())
     }
 }

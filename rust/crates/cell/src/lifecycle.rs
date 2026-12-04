@@ -790,10 +790,10 @@ pub fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_millis()
 
 pub use rtdb_log::{FENCE_CERTIFICATE, ROOT_UNSETTLED};
 
-/// [`rtdb_writer::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
+/// [`rtdb_log::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
 /// storage, checks it the same way.
 pub fn checked(log: &DatabaseLog, head: &Head) -> Result<()> {
-    rtdb_writer::checked_head(log, head)
+    rtdb_log::checked_head(log, head)
 }
 
 fn not_writing() -> Anomaly {

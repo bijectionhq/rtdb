@@ -33,7 +33,7 @@
       ],
       "require": {
         "database roll passes the current segment and its checkpoint to the seat": "if\\s+!seat\\.writer\\.unfenced\\(seat\\.log\\.reads\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+return\\s+Ok\\(Roll::Fenced\\);\\s+\\}\\s+let\\s+from\\s+=\\s+seat\\.segment\\(\\)\\.id;\\s+let\\s+checkpoint\\s+=\\s+super::roots::newest_checkpoint_in\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+from\\)\\.await\\?;\\s+match\\s+seat\\.writer\\.roll\\(from,\\s+checkpoint\\)\\.await\\s+\\{",
-        "the seat version comes from a fresh head naming its segment": "let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*match head\\.value \\{\\s*Head::Hot \\{ segment, \\.\\. \\} if segment == seat\\.segment\\(\\)\\.id => Ok\\(head\\.version\\),\\s*_ => Err\\(super::no_writer\\(\\)\\),",
+        "the seat version comes from a fresh head naming its segment": "let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*match head\\.value \\{\\s*Head::Hot \\{ segment, \\.\\. \\} if segment == seat\\.segment\\(\\)\\.id => Ok\\(head\\.version\\),\\s*_ => Err\\(rtdb_log::no_writer\\(\\)\\),",
         "the seat reports lost or fenced once and never retries the failed roll": "match\\s+seat\\.writer\\.roll\\(from,\\s+checkpoint\\)\\.await\\s+\\{\\s+Ok\\(end\\)\\s+=>\\s+Ok\\(Roll::InPlace\\(end\\)\\),\\s+Err\\(_\\)\\s+if\\s+!seat\\.writer\\.holds\\(\\)\\.await\\s+=>\\s+Ok\\(Roll::Lost\\),\\s*(?://[^\\n]*\\n\\s*)*Err\\(WriteError::Definite\\(Refusal::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Refusal::Fenced\\)\\)\\s+=>\\s+Ok\\(Roll::Fenced\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(write_anomaly\\(error\\)\\),\\s+\\}"
       }
     },
@@ -66,7 +66,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(super::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.coordinates\\.position\\(end\\)\\?\\),\\s*\\(from, _\\) => from,"
+        "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(rtdb_log::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.coordinates\\.position\\(end\\)\\?\\),\\s*\\(from, _\\) => from,"
       }
     },
     {

@@ -1,3 +1,4 @@
+use rtdb_log::no_writer;
 use rtdb_format::db_log::{Record, StorePurgeClock};
 use rtdb_index::store::{KeyRange, StoreView, store_table};
 use rtdb_index_catalog::Admission;
@@ -6,7 +7,7 @@ use rtdb_index::read_set::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 use super::store_hold::StoreRetention;
-use super::{WriterEpoch, Lsn, db_log_error, next, no_writer};
+use super::{WriterEpoch, Lsn, db_log_error, next};
 
 impl StoreRetention<'_> {
     /// Advisory preflight at the settled Multi writer prefix. Durable

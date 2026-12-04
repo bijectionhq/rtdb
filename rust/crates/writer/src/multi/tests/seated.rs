@@ -354,7 +354,7 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
         "the re-root names the parked root");
     assert_eq!(leaves.len(), 1, "the restore folds one record");
     assert_eq!(*chain, chain_fold_leaves(parked.chain, leaves), "the folded leaves give the restored chain");
-    assert_eq!(crate::checked_head(&handle, &sealed.value), Ok(()));
+    assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
     let restored_chain = *chain;
 
     let woken = wake(&cell, &handle, sealed).await;
@@ -476,7 +476,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
     assert_eq!(fork.root, parked_root.root_publish.root, "the ForkRoot names the publication the parent's root holds");
     assert_eq!(born.version, HeadVersion(1));
     let child = handle.sibling(CHILD);
-    assert_eq!(crate::checked_head(&child, &born.value), Ok(()));
+    assert_eq!(rtdb_log::checked_head(&child, &born.value), Ok(()));
 
     let (won, writer) = seal_hot(&child, born.version).await;
     let mut woken = cell.storage.writer_database(CHILD).await.unwrap();
@@ -1230,8 +1230,8 @@ async fn a_parked_head_passes_the_check_until_its_certificate_is_short_of_a_quor
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
-    assert_eq!(crate::checked_head(&handle, &sealed.value), Ok(()));
-    assert_eq!(crate::checked_head(&handle, &forged_minority(sealed.value)).unwrap_err().code, FENCE_CERTIFICATE,
+    assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
+    assert_eq!(rtdb_log::checked_head(&handle, &forged_minority(sealed.value)).unwrap_err().code, FENCE_CERTIFICATE,
         "a one-reply certificate on a Cold that declares no loss");
 }
 
@@ -1240,9 +1240,9 @@ async fn a_head_stripped_of_its_basis_or_on_a_mismatched_one_is_refused() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
-    assert_eq!(crate::checked_head(&handle, &stripped(sealed.value.clone())).unwrap_err().code, FENCE_CERTIFICATE);
-    assert_eq!(crate::checked_head(&handle, &mismatched(sealed.value)).unwrap_err().code, FENCE_CERTIFICATE);
-    let forged = crate::FreshProbe::new(Forged::over(&handle, stripped));
+    assert_eq!(rtdb_log::checked_head(&handle, &stripped(sealed.value.clone())).unwrap_err().code, FENCE_CERTIFICATE);
+    assert_eq!(rtdb_log::checked_head(&handle, &mismatched(sealed.value)).unwrap_err().code, FENCE_CERTIFICATE);
+    let forged = rtdb_log::FreshProbe::new(Forged::over(&handle, stripped));
     assert_eq!(forged.cut().await.unwrap_err().code, FENCE_CERTIFICATE, "a fresh read settled on a stripped head");
 }
 
@@ -1252,8 +1252,8 @@ async fn a_head_signed_by_identities_the_cell_ca_did_not_issue_is_refused() {
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     let other = Mem::new().log(&cell, KEY, DATABASE);
-    assert_eq!(crate::checked_head(&other, &sealed.value).unwrap_err().code, FENCE_CERTIFICATE);
-    assert_eq!(crate::checked_head(&handle, &sealed.value), Ok(()));
+    assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, FENCE_CERTIFICATE);
+    assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
 }
 
 #[tokio::test]
@@ -1273,8 +1273,8 @@ async fn a_fresh_read_settled_on_a_minority_certificate_is_refused() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, _) = parked_on_a_quorum(&cell, &log).await;
-    assert!(matches!(crate::FreshProbe::new(handle.clone()).cut().await.unwrap(), crate::FreshCut::Cold { .. }));
-    let forged = crate::FreshProbe::new(Forged::over(&handle, forged_minority));
+    assert!(matches!(rtdb_log::FreshProbe::new(handle.clone()).cut().await.unwrap(), rtdb_log::FreshCut::Cold { .. }));
+    let forged = rtdb_log::FreshProbe::new(Forged::over(&handle, forged_minority));
     assert_eq!(forged.cut().await.unwrap_err().code, FENCE_CERTIFICATE);
 }
 

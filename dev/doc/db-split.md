@@ -75,7 +75,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `multi/flush.rs` | `rtdb-writer` | Passive flush cuts, upload state, publication and sealed parked result. |
 | `multi/fork.rs` | `rtdb-writer` | Passive fork origin, restorable range, fork history and root adoption. |
 | `multi/format_gate.rs` | `rtdb-writer` | Passive writer format admission port. |
-| `multi/fresh.rs` | `rtdb-writer` | Passive fresh cut and quorum probes. |
+| `multi/fresh.rs` | `rtdb-log` and `rtdb-writer` | The passive cut and the shared fresh-round monitor live in the log. The writer confirms or withdraws its seat against the cut. |
 | `multi/funded.rs` | `rtdb-writer` | Passive funded order, staged original and settlement. |
 | `multi/ingest.rs` | `rtdb-writer` | Passive source ingest and its credential, driver and write ports. |
 | `multi/obligation_sink.rs` | `rtdb-writer` | Passive port delivering obligations to the caller's cell. |

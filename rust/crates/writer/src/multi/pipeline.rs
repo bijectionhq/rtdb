@@ -1,3 +1,4 @@
+use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},
     sync::Arc,
@@ -40,7 +41,7 @@ use super::flush::UploadedCut;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
-    StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next, no_writer,
+    StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next,
     store_hold::{StoreReadPoint, StoreWatchDrain},
     envelope, erasure_pending, obligation_sink, terminal_outcome,
 };
@@ -80,7 +81,7 @@ enum Command {
     Workload(Box<workload::Request>, Reply<workload::Reply>),
     ScanStoreClosure(Reply<bool>),
     Status(Vec<u8>, Reply<Receipt>),
-    ConfirmRead(super::FreshCut, Reply<()>),
+    ConfirmRead(rtdb_log::FreshCut, Reply<()>),
     Shutdown { reply: Reply<()> },
     PublishStorePurgeFloor {
         since: Basis,
@@ -183,7 +184,7 @@ pub struct WritePipeline {
     append_settlement: Arc<Mutex<()>>,
     tokens: OnceCell<TokenAuthority>,
     /// The writer's fresh probe, read once from the database so a read's round runs outside its lock and command queue.
-    fresh: OnceCell<super::FreshProbe>,
+    fresh: OnceCell<rtdb_log::FreshProbe>,
 }
 
 impl WritePipeline {
@@ -357,15 +358,15 @@ impl WritePipeline {
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
     /// outside the command queue; the cut it returns is then confirmed between commit groups, and the read returns
     /// only once the database covers every commit (`SeatLifecycle::confirm_cut`). Answers the cut the round answered
-    /// at, which the read is at or above ([`super::FreshCut::position`]).
-    pub async fn confirm_read(&self) -> Result<super::FreshCut> {
+    /// at, which the read is at or above ([`rtdb_log::FreshCut::position`]).
+    pub async fn confirm_read(&self) -> Result<rtdb_log::FreshCut> {
         let cut = self.fresh_cut().await?;
         self.request(|reply| Command::ConfirmRead(cut, reply)).await?;
         Ok(cut)
     }
 
     /// The cut of a fresh round sent after this call (`FreshProbe::cut`).
-    async fn fresh_cut(&self) -> Result<super::FreshCut> {
+    async fn fresh_cut(&self) -> Result<rtdb_log::FreshCut> {
         let probe = self.fresh.get_or_try_init(|| async {
             self.database.lock().await.seat_status().fresh_probe().ok_or_else(super::fresh::unprobed)
         }).await?;

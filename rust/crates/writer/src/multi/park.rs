@@ -1,15 +1,16 @@
 //! Park on the head register (SPEC r4 §3.3, §9 Q3): stop, flush, cut a root exact at the head, fence only to learn the
 //! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
 
+use rtdb_log::no_writer;
+use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, FenceCertificate, Head, IdentityVerifier, Lsn, Refusal, SegmentRef, Versioned, WriteError};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
     Owing, WriterEpoch,
     flush::Trigger,
-    no_writer,
     roots::{ColdImage, RootRef, put_cold},
-    seat::{SeatLifecycle, Seating, write_anomaly},
+    seat::{SeatLifecycle, Seating},
 };
 
 fn tail_moving() -> Anomaly {

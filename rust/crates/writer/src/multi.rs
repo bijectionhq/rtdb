@@ -1,3 +1,5 @@
+use rtdb_log::no_writer;
+use rtdb_log::FreshProbe;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
@@ -42,12 +44,11 @@ pub mod backup;
 pub mod restore;
 pub mod roots;
 pub(crate) mod seat;
-pub use seat::{ResealRefused, Roll, Withdrawn, Won, checked_head};
+pub use seat::{ResealRefused, Roll, Withdrawn, Won};
 pub mod parent_roots;
 mod park;
 pub use park::ColdParked;
 mod fresh;
-pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod pipeline;
@@ -842,14 +843,6 @@ fn envelope(record: TransactionRecord, coordinates: LogCoordinates) -> Result<Re
         TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
         TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
     })
-}
-
-pub fn no_writer() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb/no-writer",
-        "This node has no active writer epoch",
-    ).with_kind(rtdb_types::AnomalyKind::NoWriter)
 }
 
 fn follower_unavailable() -> Anomaly {

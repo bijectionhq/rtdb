@@ -3,6 +3,7 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
+use rtdb_log::no_writer;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::{PublishRecord, db_log::Record};
@@ -24,7 +25,7 @@ use rtdb_types::{
     kernel::{RootPublish, ObjectName, ObjectRef, Pos},
 };
 
-use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase, no_writer};
+use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase};
 use crate::domain::RegisteredPin;
 use rtdb_storage::retirements::{self, Retirement};
 use super::roots::RootRef;
@@ -712,7 +713,7 @@ impl FlushRead<'_> {
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
         match self.database.db_log.fresh_head().await.and_then(rtdb_log::db_log::FreshHead::committed).map_err(rtdb_log::db_log::db_log_error)? {
             rtdb_log::db_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
-            rtdb_log::db_log::FreshHead::Fenced | rtdb_log::db_log::FreshHead::Uncommitted => Err(super::no_writer()),
+            rtdb_log::db_log::FreshHead::Fenced | rtdb_log::db_log::FreshHead::Uncommitted => Err(rtdb_log::no_writer()),
         }
     }
 

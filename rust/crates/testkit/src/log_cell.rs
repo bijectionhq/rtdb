@@ -3,6 +3,8 @@
 //! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
 
+use rtdb_log::{checked_head, log_anomaly, no_writer, write_anomaly};
+
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -19,8 +21,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use rtdb_writer::{
-    ColdImage, ColdRoot, DomainStorage, ForkCut, ForkRoot, MultiDatabase, Won, adopt_child, checked_head,
-    log_anomaly, no_writer, roots, write_anomaly,
+    ColdImage, ColdRoot, DomainStorage, ForkCut, ForkRoot, MultiDatabase, Won, adopt_child, roots,
 };
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.

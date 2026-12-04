@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_writer::{FreshProbe, WeakFreshProbe};
+use rtdb_log::{FreshProbe, WeakFreshProbe};
 use rtdb_directory::Db;
 use logkeeper_contract::Lsn;
 use rtdb_log::PoolLog;

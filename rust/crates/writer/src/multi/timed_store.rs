@@ -3,6 +3,7 @@
 //! The effect is admitted while the keepers' signed upper bound precedes `decision_before`, and `decision_before`
 //! is within the log cutoff. A witness taken after the effect is acknowledged bounds when it became durable.
 
+use rtdb_log::no_writer;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_format::db_log::Record;
@@ -15,7 +16,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
-use super::{pipeline::{Writes, WriteView}, next, no_writer};
+use super::{pipeline::{Writes, WriteView}, next};
 use rtdb_log::SignedTime;
 
 /// What the Kernel authorizes: the exact effect record, at its position in this database id's log.

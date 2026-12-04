@@ -133,7 +133,7 @@ A keeper's `Trimmed { floor }` names the highest trimmed position, and RTDB's na
 An append to a segment the keepers expired is refused `Expired` and sets `needs_reseal`; the writer reads it as a fence and self-seals.
 `drop_segment` refuses `NotFenced`, or `Needed { through }` while the head, its predecessor chain or the newest root's `through` still reaches the segment; the writer's epoch trim stops at the first `Needed`.
 A failover's walk checks each predecessor end against the seal its writer signed and the fence certificate under the cell CA (`log::continues`), and `MemoryLog` signs the seals it records and its keepers' fence replies with test identities.
-Every reader of a `Cold` or `End` head checks its `RootBasis` (`rtdb_writer::checked_head`, Logkeeper's `Head::check_basis`) under `Log::verifier`, so a head stripped of its basis, or a minority certificate on a head that declares no loss, is refused `rtdb/fence-certificate`.
+Every reader of a `Cold` or `End` head checks its `RootBasis` (`rtdb_log::checked_head`, Logkeeper's `Head::check_basis`) under `Log::verifier`, so a head stripped of its basis, or a minority certificate on a head that declares no loss, is refused `rtdb/fence-certificate`.
 RTDB's root bytes carry no chain digest and no basis: the head's are the one copy (root format 5).
 A cold restore's seal names the leaf digest of the record it folds, so Logkeeper's `Reroot` basis checks its `through` and chain against the parked root's.
 A declared loss whose fence still reaches a quorum is refused `NotLost` and writes nothing; the segment stays fenced, and a loss is declared of a `Hot` head only.

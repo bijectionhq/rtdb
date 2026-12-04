@@ -1,7 +1,8 @@
 //! Logkeeper's refusals, and the outcome of its writes, as the anomalies the control plane reports.
 
-use logkeeper_contract::{Refusal, WriteError};
-use rtdb_base::{Anomaly, AnomalyCategory};
+use logkeeper_contract::{Head, Refusal, WriteError};
+use crate::DatabaseLog;
+use rtdb_base::{Anomaly, AnomalyCategory, Result};
 
 /// The code of a head whose fence certificate or root basis does not admit the end and chain it records.
 pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
@@ -45,6 +46,85 @@ pub fn log_error(error: Refusal) -> Anomaly {
 pub fn write_error(error: WriteError) -> Anomaly {
     match error {
         WriteError::Definite(refusal) => log_error(refusal),
+        WriteError::Unknown(unknown) => Anomaly::new(AnomalyCategory::Unavailable, LOG_UNKNOWN,
+            format!("The log may or may not have applied the write ({:?})", unknown.cause)),
+    }
+}
+
+/// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
+/// answering `Gone` or `Elsewhere` from it, waking, restoring, reading or forking from it, a timer settling on it. The
+/// register's compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the
+/// `RootBasis` a `Cold` or `End` carries rather than trust whoever wrote it: [`DatabaseLog::check_head`], under the cell
+/// CA's verifier. Refuses [`FENCE_CERTIFICATE`] when:
+/// - the basis does not admit the position and chain the head records: a fence certificate whose replies are not from
+///   distinct members of the sealed segment under keeper identities the cell CA issued, a quorum's certificate on a
+///   declared loss or a minority's anywhere else, a re-root whose leaves do not fold the previous chain to this one, or
+///   an `Empty` basis off position zero. A head stripped of its basis has none of these to show;
+/// - an `End`'s cause is `Lost` and its basis is not a declared loss's, or the other way round.
+///
+/// A `Hot` value passes: keepers and the genesis walk check its genesis.
+pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
+    log.check_head(head).map_err(|_| fence_refused())
+}
+
+pub fn no_writer() -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable,
+        "rtdb/no-writer",
+        "This node has no active writer epoch",
+    ).with_kind(rtdb_base::AnomalyKind::NoWriter)
+}
+
+/// A log refusal as the anomaly a caller of the writer's entry points sees.
+pub fn log_anomaly(error: Refusal) -> Anomaly {
+    match error {
+        Refusal::HeadMoved { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved",
+            "The head moved since it was read"),
+        Refusal::TailBeyondRoot { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/tail-beyond-root",
+            "The log recovered records past the root"),
+        Refusal::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
+        Refusal::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
+        Refusal::ChainMismatch { .. } => Anomaly::fault("rtdb/chain-mismatch",
+            "A park names a log chain digest other than the one its fence recovered"),
+        Refusal::EndMismatch { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/end-mismatch",
+            "The log recovered an end other than the one the terminal seal expected"),
+        Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::fault(FENCE_CERTIFICATE,
+            "A fence certificate or root basis does not admit the recorded end and chain"),
+        Refusal::ForkParent => Anomaly::fault(FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
+        Refusal::RootUnavailable => Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
+            "The fork's parent root could not be read"),
+        Refusal::NotLost => Anomaly::new(AnomalyCategory::Conflict, "rtdb/not-lost",
+            "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
+        Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
+        Refusal::NotInScope => Anomaly::fault("rtdb/log-scope", "The log refused this node's certificate for the database's cell and pool"),
+        Refusal::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
+        Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
+        Refusal::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
+        Refusal::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
+        Refusal::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
+        Refusal::Equivocated { .. } => Anomaly::fault(crate::WRITER_EQUIVOCATED,
+            "An append's seal equivocates with one the keepers hold under the writer's key"),
+        Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::Exhausted => {
+            Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read")
+        }
+        Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
+            "The database still needs the segment"),
+        Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_base::HISTORY_WINDOW,
+            "The read is below what the log retains; its records are in the root a trim was covered by"),
+        memo @ Refusal::MemoTooLarge { .. } => crate::log_error(memo),
+        Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
+        | Refusal::Uncommitted { .. } => {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")
+        }
+    }
+}
+
+/// A log write's failure as the anomaly a caller of the writer's entry points sees: a definite refusal as
+/// [`log_anomaly`] maps it, and an outcome nobody settled as [`LOG_UNKNOWN`], which the caller settles by re-reading
+/// the head before it acts on the write.
+pub fn write_anomaly(error: WriteError) -> Anomaly {
+    match error {
+        WriteError::Definite(refusal) => log_anomaly(refusal),
         WriteError::Unknown(unknown) => Anomaly::new(AnomalyCategory::Unavailable, LOG_UNKNOWN,
             format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }

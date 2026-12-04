@@ -46,8 +46,8 @@
         "rust/crates/writer/src/multi/seat.rs"
       ],
       "require": {
-        "a writer observes its exact won head before opening": "let\\s+head\\s+=\\s+won\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+match\\s+head\\.value\\s+\\{\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+segment\\s+==\\s+won\\.segment\\(\\)\\.id\\s+\\&\\&\\s+head\\.version\\s+==\\s+won\\.version\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Err\\(super::no_writer\\(\\)\\),\\s+\\}",
-        "writer activation follows replay and an epoch check": "self\\.database\\.refresh\\(\\)\\.await\\?;\\s+self\\.database\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\.clone\\(\\)\\);\\s+if\\s+self\\.database\\.state\\(\\)\\.epoch\\s+>\\s+writer_epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(super::no_writer\\(\\)\\);\\s+\\}\\s+self\\.database\\.seat_state\\.epoch\\s+=\\s+Some\\(writer_epoch\\);(?s:(?:(?!\\n    \\}).)*?)self\\.database\\.start_writer\\(writer_epoch,\\s+first\\)\\.await\\?;"
+        "a writer observes its exact won head before opening": "let\\s+head\\s+=\\s+won\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+match\\s+head\\.value\\s+\\{\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+segment\\s+==\\s+won\\.segment\\(\\)\\.id\\s+\\&\\&\\s+head\\.version\\s+==\\s+won\\.version\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\),\\s+\\}",
+        "writer activation follows replay and an epoch check": "self\\.database\\.refresh\\(\\)\\.await\\?;\\s+self\\.database\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\.clone\\(\\)\\);\\s+if\\s+self\\.database\\.state\\(\\)\\.epoch\\s+>\\s+writer_epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+self\\.database\\.seat_state\\.epoch\\s+=\\s+Some\\(writer_epoch\\);(?s:(?:(?!\\n    \\}).)*?)self\\.database\\.start_writer\\(writer_epoch,\\s+first\\)\\.await\\?;"
       }
     },
     {

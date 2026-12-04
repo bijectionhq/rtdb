@@ -5860,6 +5860,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "futures",
  "logkeeper-contract",
  "logkeeper-testkit",
  "rtdb-base",

@@ -7,7 +7,7 @@ use logkeeper_contract::{
     Checkpoint, CheckpointEvidence, Head, HeadVersion, IdentityVerifier, Lsn, Predecessor, Refusal, RootBasis, SegmentRef,
     Versioned, WriteError, Writer, root_digest,
 };
-use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE, LOG_UNKNOWN, SeatWriter, db_log::Epoch};
+use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, db_log::Epoch};
 use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
@@ -43,9 +43,9 @@ impl Won {
     /// no root object covers the walk, and `rtdb/root-mismatch` when the object at the woken root's position is not
     /// the root its genesis names by digest. Refuses `rtdb/no-writer` unless `writer` writes the segment `won` names.
     pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &dyn ObjectStore, won: Versioned<Head>) -> Result<Self> {
-        let Some(current) = won.value.segment() else { return Err(super::no_writer()) };
+        let Some(current) = won.value.segment() else { return Err(rtdb_log::no_writer()) };
         if current.id != writer.segment().id {
-            return Err(super::no_writer());
+            return Err(rtdb_log::no_writer());
         }
         let (root, tail) = walk(&log, store, &current).await?;
         Ok(Self { log, writer, version: won.version, root, tail })
@@ -235,7 +235,7 @@ pub(super) struct SeatState {
     pub(super) epoch: Option<WriterEpoch>,
     pub(super) seating: Seating,
     /// The head register a reader queries once the control plane hands it over.
-    pub(super) fresh: Option<super::FreshProbe>,
+    pub(super) fresh: Option<rtdb_log::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: rtdb_directory::registers::suspension::WriterAdmission,
@@ -281,9 +281,9 @@ impl SeatLifecycle<'_> {
     ) -> Result<()> {
         let database = &mut *self.database;
         let root = match head.value {
-            cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(super::no_writer)?,
+            cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?,
             hot @ Head::Hot { .. } => {
-                let segment = hot.segment().ok_or_else(super::no_writer)?;
+                let segment = hot.segment().ok_or_else(rtdb_log::no_writer)?;
                 let (root, tail) = walk(&log, store, &segment).await?;
                 let clock = database.options.runtime_clock;
                 let seat = Seat {
@@ -301,7 +301,7 @@ impl SeatLifecycle<'_> {
         };
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         database.install_committed(state);
-        database.seat_lifecycle().read_fresh(super::FreshProbe::new(log));
+        database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log));
         if database.db_log.seat().is_some() {
             database.refresh().await?;
         }
@@ -326,7 +326,7 @@ impl SeatLifecycle<'_> {
         let head = won.log.head().await.map_err(log_anomaly)?;
         match head.value {
             Head::Hot { segment, .. } if segment == won.segment().id && head.version == won.version => {}
-            _ => return Err(super::no_writer()),
+            _ => return Err(rtdb_log::no_writer()),
         }
         let cold = won.root.decode()?;
         let opened = won.root.through;
@@ -336,7 +336,7 @@ impl SeatLifecycle<'_> {
                     return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from is not exact where its genesis names it"));
                 }
                 basis.check(&won.log.db, *through, chain, won.root.last_masking, Some(&won.root.root), won.log.verifier.as_ref(), None)
-                    .map_err(|_| fence_certificate())?;
+                    .map_err(|_| fence_refused())?;
                 Some(basis.clone())
             }
             _ => None,
@@ -352,7 +352,7 @@ impl SeatLifecycle<'_> {
         let writer_epoch = WriterEpoch { epoch: Epoch(version.0) };
         self.database.keepers.seat(rtdb_log::KeeperWitness::new(&log));
         if self.database.seat_state.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
-            self.database.seat_state.fresh = Some(super::FreshProbe::new(log.clone()));
+            self.database.seat_state.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
         }
         let clock = self.database.runtime_clock();
         self.database.db_log = self.database.db_log.seated(Seat {
@@ -374,7 +374,7 @@ impl SeatLifecycle<'_> {
         self.database.refresh().await?;
         self.database.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {
-            return Err(super::no_writer());
+            return Err(rtdb_log::no_writer());
         }
         self.database.seat_state.epoch = Some(writer_epoch);
         let unwritten = self.database.state().head == opened;
@@ -451,7 +451,7 @@ impl SeatLifecycle<'_> {
         if !self.database.seat_status().needs_reseal() {
             return Ok(Roll::NotDue);
         }
-        let seat = self.database.db_log.seat().cloned().ok_or_else(super::no_writer)?;
+        let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
         if !seat.writer.unfenced(seat.log.reads.as_ref()).await {
             return Ok(Roll::Fenced);
@@ -481,7 +481,7 @@ impl SeatLifecycle<'_> {
 
     /// Starts a park of the seated writer: admission refuses new batches until [`Self::end_parking`].
     pub(super) fn begin_parking(&mut self) -> Result<WriterSeat> {
-        let Seating::Seated(seat) = self.database.seat_state.seating else { return Err(super::no_writer()) };
+        let Seating::Seated(seat) = self.database.seat_state.seating else { return Err(rtdb_log::no_writer()) };
         self.database.seat_state.seating = Seating::Parking(seat);
         Ok(seat)
     }
@@ -524,7 +524,7 @@ pub(super) async fn seat_version(seat: &Seat) -> Result<HeadVersion> {
     let head = seat.log.head().await.map_err(log_anomaly)?;
     match head.value {
         Head::Hot { segment, .. } if segment == seat.segment().id => Ok(head.version),
-        _ => Err(super::no_writer()),
+        _ => Err(rtdb_log::no_writer()),
     }
 }
 
@@ -537,85 +537,10 @@ pub const REROOT_ROOT: &str = "rtdb/reroot-root";
 /// The code of a cold re-root whose leaves are not the leaf of the `Restored` record its root folded.
 pub const REROOT_LEAVES: &str = "rtdb/reroot-leaves";
 
-/// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
-/// answering `Gone` or `Elsewhere` from it, waking, restoring, reading or forking from it, a timer settling on it. The
-/// register's compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the
-/// `RootBasis` a `Cold` or `End` carries rather than trust whoever wrote it: [`DatabaseLog::check_head`], under the cell
-/// CA's verifier. Refuses [`FENCE_CERTIFICATE`] when:
-/// - the basis does not admit the position and chain the head records: a fence certificate whose replies are not from
-///   distinct members of the sealed segment under keeper identities the cell CA issued, a quorum's certificate on a
-///   declared loss or a minority's anywhere else, a re-root whose leaves do not fold the previous chain to this one, or
-///   an `Empty` basis off position zero. A head stripped of its basis has none of these to show;
-/// - an `End`'s cause is `Lost` and its basis is not a declared loss's, or the other way round.
-///
-/// A `Hot` value passes: keepers and the genesis walk check its genesis.
-pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
-    log.check_head(head).map_err(|_| fence_certificate())
-}
-
 /// The position a database's own root is exact at.
 fn cold_through(cold: &ColdRoot) -> Lsn {
     match cold {
         ColdRoot::Root(root) => root.through,
         ColdRoot::Empty { .. } | ColdRoot::Fork(_) => Lsn(0),
-    }
-}
-
-pub(super) fn fence_certificate() -> Anomaly {
-    Anomaly::fault(FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
-}
-
-/// A log refusal as the anomaly a caller of the writer's entry points sees.
-pub fn log_anomaly(error: Refusal) -> Anomaly {
-    match error {
-        Refusal::HeadMoved { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved",
-            "The head moved since it was read"),
-        Refusal::TailBeyondRoot { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/tail-beyond-root",
-            "The log recovered records past the root"),
-        Refusal::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
-        Refusal::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
-        Refusal::ChainMismatch { .. } => Anomaly::fault("rtdb/chain-mismatch",
-            "A park names a log chain digest other than the one its fence recovered"),
-        Refusal::EndMismatch { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/end-mismatch",
-            "The log recovered an end other than the one the terminal seal expected"),
-        Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::fault(FENCE_CERTIFICATE,
-            "A fence certificate or root basis does not admit the recorded end and chain"),
-        Refusal::ForkParent => Anomaly::fault(FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
-        Refusal::RootUnavailable => Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
-            "The fork's parent root could not be read"),
-        Refusal::NotLost => Anomaly::new(AnomalyCategory::Conflict, "rtdb/not-lost",
-            "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
-        Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => super::no_writer(),
-        Refusal::NotInScope => Anomaly::fault("rtdb/log-scope", "The log refused this node's certificate for the database's cell and pool"),
-        Refusal::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
-        Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
-        Refusal::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
-        Refusal::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
-        Refusal::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
-        Refusal::Equivocated { .. } => Anomaly::fault(rtdb_log::WRITER_EQUIVOCATED,
-            "An append's seal equivocates with one the keepers hold under the writer's key"),
-        Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::Exhausted => {
-            Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read")
-        }
-        Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
-            "The database still needs the segment"),
-        Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_types::HISTORY_WINDOW,
-            "The read is below what the log retains; its records are in the root a trim was covered by"),
-        memo @ Refusal::MemoTooLarge { .. } => rtdb_log::log_error(memo),
-        Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
-        | Refusal::Uncommitted { .. } => {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")
-        }
-    }
-}
-
-/// A log write's failure as the anomaly a caller of the writer's entry points sees: a definite refusal as
-/// [`log_anomaly`] maps it, and an outcome nobody settled as [`LOG_UNKNOWN`], which the caller settles by re-reading
-/// the head before it acts on the write.
-pub fn write_anomaly(error: WriteError) -> Anomaly {
-    match error {
-        WriteError::Definite(refusal) => log_anomaly(refusal),
-        WriteError::Unknown(unknown) => Anomaly::new(AnomalyCategory::Unavailable, LOG_UNKNOWN,
-            format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }

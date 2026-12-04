@@ -4,6 +4,7 @@
 //! in one record, so a batch is ingested exactly once whatever upstream redelivers: the rows at or above the cursor are
 //! the only ones a record takes, and only once that record is appended does the driver acknowledge upstream.
 
+use rtdb_log::no_writer;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index_meta::{EraseRef, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, source_rebound};
@@ -12,7 +13,7 @@ use rtdb_tx::transact::{Cell, Op, Outcome, Receipt, Row, Transact, ValidTime};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Interval, Result, TableRef, Timestamp};
 use uuid::Uuid;
 
-use super::{MultiDatabase, Role, no_writer};
+use super::{MultiDatabase, Role};
 use crate::domain::erase_ledger::{self, PredicateResolver};
 
 fn valid_time(valid_from: Timestamp, valid_to: Option<Timestamp>) -> Result<ValidTime> {

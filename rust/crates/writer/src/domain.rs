@@ -360,7 +360,7 @@ impl DomainStorage {
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
         root_store: &dyn ObjectStore, opening: Option<crate::ColdRoot>,
     ) -> Result<MultiDatabase> {
-        crate::checked_head(&log, &head.value)?;
+        rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_database(log.database()).await?;
         database.seat_lifecycle().open_reader(log, head, root_store, opening).await?;
         Ok(database)

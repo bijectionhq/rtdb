@@ -1155,7 +1155,7 @@ rule FreshReadAnswersByOneRule {
     -- A writer's self-seal is hygiene and never a second reader rule.
     -- Concurrent fresh reads of one database on one node share rounds: a read joins the round not yet sent, or sends one when none is in flight, and never joins a round already in flight.
     -- A round runs outside the writer's command queue and its database lock, so reads waiting on one round never queue behind each other.
-    -- See: writer/src/multi/fresh.rs (FreshProbe), writer/src/multi/pipeline.rs (confirm_read), cell/src/fresh.rs (FreshProbes)
+    -- See: log/src/fresh.rs (FreshProbe), writer/src/multi/pipeline.rs (confirm_read), cell/src/fresh.rs (FreshProbes)
     when: FreshReadInvoked(read, database)
 
     ensures: AnsweredFromRoundSentAfter(read, database)
