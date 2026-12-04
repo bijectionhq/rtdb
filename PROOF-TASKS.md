@@ -204,6 +204,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `dev/doc/db.allium` FoldMeta effects; `dev/doc/crate-graph-target.md` sub-fold list
 - mutation-controls: `FormatFloor::raise` accepting a lower floor; `Source::advance` skipping the owner check; `Retention::expire_pins` keeping an expired pin — each must fail.
 
+- retirement floor (9b0a6098c2): root retirement counts only pins and holds (scoped and Store) live at the witnessed lower bound (`live_pins`, `Retention::live_scoped_hold_floor`, `StoreFence::live_hold_floor`); with no witness, all holds count (retire late, never early). The floor governs root retirement only, never erasure: a held root's pages are patched and punctured by the erase pass expired or not, and nothing in the erase footprint reads a hold floor (checked by reading). Mutation control: `retire_root_objects` using the unfiltered `oldest_hold_floor()` or `oldest_scoped_hold_floor()` must fail.
 ## P20 FoldMeta effect routing, and a refused effect changes nothing
 - status: written e9678a7997
 - files: `rust/crates/index/src/fold_meta.rs` (`FoldMeta::apply_effect`, the dispatcher), landed `25f0c548d6`.
