@@ -128,7 +128,7 @@ impl MultiDatabase {
 
     /// Drops every rolled segment before the Cold seal, cutting a root first where no checkpoint covers them yet: the
     /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it.
-    /// Refuses `rtdb/park-tail-retained` while one stays, which a Store watch's change history can keep.
+    /// Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered `Needed` leaves it.
     async fn drop_rolled_for_park(&mut self, tenure: Tenure) -> Result<()> {
         let rolled_end = match self.stream.seat() {
             Some(seat) if !seat.tail.is_empty() => Lsn(seat.segment.genesis.base.0.saturating_sub(1)),

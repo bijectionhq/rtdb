@@ -740,15 +740,13 @@ impl MultiDatabase {
             && state.transactions.recover_pending().is_none())
     }
 
-    /// Drops each rolled segment the newest root's checkpoint covers, unless a Store watch retains its records.
-    /// Log retention alone: collection protects only the newest root's files (IDEAL §1).
+    /// Drops each rolled segment the newest root's checkpoint covers: nothing reads the log below the newest root, since
+    /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
+    /// newest root's files (IDEAL §1).
     pub(super) async fn drop_covered_segments(&mut self, tenure: Tenure) -> Result<()> {
         let Some(coverage) = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await? else {
             return Ok(());
         };
-        if self.store_watch_retains(coverage.through).await? {
-            return Ok(());
-        }
         self.require_authority(tenure)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
         self.stream.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { crate::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;

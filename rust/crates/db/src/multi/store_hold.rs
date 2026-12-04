@@ -3,13 +3,13 @@ use std::{collections::BTreeSet, sync::{Arc, Weak}, time::{Duration, Instant, Sy
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::db_log::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
 use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect, StoreHeld};
-use rtdb_storage::sealing::{DeliveryDeadline, keyrings::L_KEY};
+use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{Lookup, ReadKey};
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp, rtdb_v1::{At, Basis},
 };
 
-use super::{Lsn, MultiDatabase, Uuid, erasure_pending};
+use super::{MultiDatabase, Uuid, erasure_pending};
 
 mod admission;
 use admission::HeldReadMode;
@@ -28,7 +28,6 @@ pub(super) fn stale_read_turn() -> Anomaly {
 pub struct StoreReadTurn {
     basis: Basis,
     retained_from: Basis,
-    change_history: bool,
     deadline: Option<StoreWatchDeadline>,
     epoch: u64,
     writer_fence_position: Option<u64>,
@@ -88,9 +87,6 @@ impl StoreReadTurn {
 struct InFlightStoreRead {
     retained_from: Basis,
     owner: Weak<()>,
-    change_history: bool,
-    /// The keeper time its hold expires at, past which it retains no change history.
-    expires_at: Option<i64>,
 }
 
 #[derive(Default)]
@@ -102,19 +98,11 @@ impl StoreReads {
         self.0.push(InFlightStoreRead {
             retained_from: turn.retained_from,
             owner: Arc::downgrade(&turn.owner),
-            change_history: turn.change_history,
-            expires_at: turn.deadline.as_ref().map(|deadline| deadline.expires_at.0),
         });
     }
 
     fn reap(&mut self) {
         self.0.retain(|read| read.owner.strong_count() > 0);
-    }
-
-    fn retains_changes_before(&self, through: u64, lower: i64, lapse: i64) -> bool {
-        self.0.iter().any(|read| read.change_history
-            && read.retained_from.position() < through && read.owner.strong_count() > 0
-            && lower < read.expires_at.unwrap_or(i64::MAX).min(lapse))
     }
 
     pub(super) fn check_floor(&mut self, keep_from: u64) -> Result<()> {
@@ -194,13 +182,6 @@ impl<'a> StoreHolds<'a> {
                 "An admitted Store reader still retains history"));
         }
         Ok(())
-    }
-
-    /// A hold's change history is retained until its expiry or `lapse`, whichever is first, even while a watch turn
-    /// is open on it: an undrained watch keeps no segment past either.
-    fn retains_changes_before(&self, through: u64, lower: i64, lapse: i64) -> bool {
-        self.holds().any(|hold| hold.change_history
-            && hold.basis.position() < through && lower < hold.expires_at_micros.min(lapse))
     }
 
     fn count_for(&self, reader: [u8; 32], lower: i64) -> usize {
@@ -310,13 +291,6 @@ fn invalid_hold(message: &str) -> Anomaly {
     Anomaly::fault("rtdb.store/hold-record", message)
 }
 
-/// An open erase's deadline passed under a watch, so its change history below the log's floor is gone: resume from a
-/// fresh basis.
-fn watch_lapsed() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.store/watch-lapsed",
-        "An erase's deadline ended this watch's change history; resume from a fresh basis")
-}
-
 fn watch_gap() -> Anomaly {
     Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
         "The exact Store watch has no current retention receipt")
@@ -391,9 +365,6 @@ impl MultiDatabase {
         }
         let time = self.keeper_time().await?;
         let retained = self.state().store_holds().find(hold, reader, time.upper.0).map_err(|_| watch_gap())?;
-        if change_history && time.lower.0 >= self.watch_history_lapse() {
-            return Err(watch_lapsed());
-        }
         if change_history && (!retained.change_history || hold.basis.position() < self.state().retained_changes_after()?) {
             return Err(watch_gap());
         }
@@ -490,7 +461,6 @@ impl MultiDatabase {
         let turn = StoreReadTurn {
             basis,
             retained_from,
-            change_history: matches!(point, StoreReadPoint::Watch(_)) && retained.is_some(),
             deadline,
             epoch: writer.epoch.0,
             writer_fence_position: head.meta.store_writer_fence_position(),
@@ -607,28 +577,6 @@ impl MultiDatabase {
         }
         let head = self.state().head;
         self.require_store_writer_prefix(writer, head).await
-    }
-
-    /// Whether a Store watch still needs the log records through `through`: an exact watch's change history below it.
-    pub(super) async fn store_watch_retains(&self, through: Lsn) -> Result<bool> {
-        let lower = self.keeper_time().await?.lower.0;
-        Ok(!self.preserves_store_watch_history(through, lower)?)
-    }
-
-    pub(super) fn preserves_store_watch_history(&self, through: Lsn, lower: i64) -> Result<bool> {
-        let state = self.state();
-        let through = state.changes_lost_through(through)?;
-        let lapse = self.watch_history_lapse();
-        Ok(!state.store_holds().retains_changes_before(through, lower, lapse)
-            && !self.store_reads.retains_changes_before(through, lower, lapse))
-    }
-
-    /// The keeper time at which no watch's change history retains log records any longer: an open erase's
-    /// `erase_by − L_KEY`, by which every copy of what it erased, the log's too, must be gone.
-    fn watch_history_lapse(&self) -> i64 {
-        let l_key = i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX);
-        self.state().transactions.head().meta.earliest_erase_by(u64::MAX)
-            .map_or(i64::MAX, |erase_by| erase_by.0.saturating_sub(l_key))
     }
 
     pub(super) async fn store_version_hold(

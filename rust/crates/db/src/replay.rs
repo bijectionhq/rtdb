@@ -572,19 +572,13 @@ impl Committed {
         self.root.as_ref().map(|root| root.root_publish.through.0)
     }
 
-    pub(crate) fn changes_lost_through(&self, through: Lsn) -> Result<u64> {
-        self.coordinates.position(through)
-    }
-
     pub(crate) fn retained_bytes(&self) -> Option<u64> {
         self.retained_bytes_complete.then_some(self.retained_bytes)
     }
 
+    /// The position after which a watch reads Store changes: from the roots and the fold, whatever the log retains.
     pub(crate) fn retained_changes_after(&self) -> Result<u64> {
-        Ok(self.changes_lost_through(Lsn(self.floor.0 - 1))?
-            .max(self.rooted_through().unwrap_or(0))
-            .max(self.store_purge_floor)
-            .max(self.transactions.head().meta.store_history_floor()))
+        Ok(self.store_purge_floor.max(self.transactions.head().meta.store_history_floor()))
     }
 
     /// Validate a materialized Store reply against the current log, without applying its suffix.

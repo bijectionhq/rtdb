@@ -3530,7 +3530,7 @@ rule WriterOpensOnWonHead {
 
 rule ParkSealsColdRoot {
     -- Park stops admission, flushes, fences the writer's own segment and recovers its end E and the log's chain digest there from the fence certificate.
-    -- Before it seals, it drops every rolled segment, cutting a root at its head first where no checkpoint covers them, and refuses `rtdb/park-tail-retained` while one stays: the Cold head names no segment, so no later writer could reach one to drop it.
+    -- Before it seals, it drops every rolled segment, cutting a root at its head first where no checkpoint covers them, and refuses `rtdb/park-tail-retained` while one stays, as a drop the log answers `Needed` leaves it: the Cold head names no segment, so no later writer could reach one to drop it.
     -- The segment the Hot head named is dropped by the parker once the Cold seal is confirmed; one a crash left undropped is found by the next writer from its genesis's Sealed checkpoint, joins its tail, and drops at its next covered drop or park, or is dropped by a cold restore before it re-roots.
     -- If no record followed the root the writer opened from, it orders a witness beacon before cutting a new root, leaving the old root and the data cut intact.
     -- A certificate short of a quorum of replies signed by keeper identities the cell CA issued is refused `rtdb/fence-certificate` before anything is sealed.
@@ -3577,8 +3577,7 @@ rule FreshRead {
 rule WriterCoversRolledSegments {
     -- The log rolls a writer's segment every `D_SEG` or `MAX_SEGMENT_RECORDS` records, whichever comes first (`Log::needs_reseal`), and the writer reseals onto a fresh segment, handing over its old segment's newest checkpoint.
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
-    -- A Store watch keeps the segments its change history needs, until its hold expires or an open erase's `erase_by - L_KEY`, whichever is first, by keeper time; nothing else holds a covered segment back.
-    -- A watch past an open erase's deadline is refused `rtdb.store/watch-lapsed` and resumes from a fresh basis.
+    -- Nothing holds a covered segment back: a Store watch reads its changes from the roots and the fold, never from the log below them.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.
     -- See: db/src/multi/flush.rs (cover_rolled, drop_covered_segments)
     when: SegmentRolled(database)
