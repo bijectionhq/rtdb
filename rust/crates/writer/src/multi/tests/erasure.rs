@@ -1874,7 +1874,7 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::erasure_test::erasure::DISPOSAL_AWAITS_RESOLUTION, rtdb_types::AnomalyCategory::Busy));
-    assert!(!crate::domain::released(cell.store.as_ref(), CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
+    assert!(!rtdb_index::disposal::released(cell.store.as_ref(), CHILD).await.unwrap(), "a release that cannot resolve leaves the roots");
 }
 
 #[tokio::test]

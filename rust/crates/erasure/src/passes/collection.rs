@@ -41,11 +41,11 @@ use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones};
+use rtdb_index::disposal::{DisposalTombstone, disposed, forget_left_child, forget_tombstones};
 use rtdb_storage::versioned::delete_missing_ok;
 use rtdb_crypt::{lineage, lineage_secrets};
 use rtdb_index::catalog::roots::FollowedSuccessors;
-use crate::erasure_writer::domain::{loss_released, released};
+use rtdb_index::disposal::{loss_released, released};
 
 mod retirement_seals;
 mod root_objects;
@@ -125,7 +125,7 @@ pub(crate) enum Disposal {
 }
 
 pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Disposal> {
-    if crate::erasure_writer::domain::disposed(store, db_id).await? {
+    if rtdb_index::disposal::disposed(store, db_id).await? {
         return Ok(Disposal::Disposing);
     }
     let rooted = !store.list(Some(&rtdb_index::placed_roots::roots_prefix_key(db_id)?)).await?.is_empty();
@@ -224,7 +224,7 @@ impl<'a> Reclamation<'a> {
     async fn ends_its_family(&self, db_id: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         for (member, _) in rtdb_crypt::lineage::tree(store, db_id).await? {
-            if !crate::erasure_writer::domain::disposed(store, member).await? { return Ok(false); }
+            if !rtdb_index::disposal::disposed(store, member).await? { return Ok(false); }
         }
         Ok(true)
     }
@@ -984,7 +984,7 @@ impl Reclamation<'_> {
                 reached.push(key);
                 continue;
             }
-            if !crate::erasure_writer::domain::disposed(store, db_id).await? {
+            if !rtdb_index::disposal::disposed(store, db_id).await? {
                 return Err(Anomaly::fault("rtdb/not-disposed", "A disposed database id is no longer marked disposed"));
             }
             let punctured = self.puncture_then_delete(family, db_id, &key, seals.get(&key).copied()).await?;
@@ -1147,7 +1147,7 @@ impl Reclamation<'_> {
             if retirements > 0 { audit.retirements.insert(*member, retirements); }
             let tagged = rtdb_storage::upload_tags::of(store, *member).await?.len();
             if tagged > 0 { audit.tagged.insert(*member, tagged); }
-            if crate::erasure_writer::domain::disposed(store, *member).await? { audit.disposed += 1; }
+            if rtdb_index::disposal::disposed(store, *member).await? { audit.disposed += 1; }
         }
         (audit.strays, audit.unreadable) = self.strays(&audit.members).await?;
         Ok(audit)

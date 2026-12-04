@@ -226,7 +226,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
-        steps = "reclamation.record_disposal(db_id).await?;\n                crate::erasure_writer::domain::DisposalTombstone::write(store, db_id, parent).await?;"
+        steps = "reclamation.record_disposal(db_id).await?;\n                rtdb_index::disposal::DisposalTombstone::write(store, db_id, parent).await?;"
         self.check_rejected_replacements(
             "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
             steps, ("\n                ".join(reversed(steps.splitlines())),),
@@ -490,7 +490,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
     def test_loss_release_must_wait_on_its_origin_when_a_lineage_member_lives(self):
-        live = "if !crate::erasure_writer::domain::disposed(store, member).await? { return Ok(false); }"
+        live = "if !rtdb_index::disposal::disposed(store, member).await? { return Ok(false); }"
         self.check_rejected_replacements(
             "lost-roots", "one live lineage member makes the disposal origin scoped",
             live, (live.replace("Ok(false)", "Ok(true)"),),

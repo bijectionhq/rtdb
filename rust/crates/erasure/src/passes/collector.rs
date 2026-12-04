@@ -36,7 +36,7 @@ impl Collector {
                 ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
                 let parent = rtdb_crypt::lineage::lineage(store, db_id).await?.parent();
                 reclamation.record_disposal(db_id).await?;
-                crate::erasure_writer::domain::DisposalTombstone::write(store, db_id, parent).await?;
+                rtdb_index::disposal::DisposalTombstone::write(store, db_id, parent).await?;
             }
             super::collection::Disposal::Disposing => {}
         }

@@ -161,7 +161,7 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if crate::domain::disposed(self.database.store.as_ref(), child.0).await? {
+            if rtdb_index::disposal::disposed(self.database.store.as_ref(), child.0).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.retention().fork_pin(child.0.as_bytes()) {
@@ -188,7 +188,7 @@ impl Forks<'_> {
         let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
-            if crate::domain::disposed(store, child).await? || rtdb_index::root_registry::has_registered_root(store, child).await? {
+            if rtdb_index::disposal::disposed(store, child).await? || rtdb_index::root_registry::has_registered_root(store, child).await? {
                 self.database.writes().append_control(writer_epoch, Record::ForkReleased { child }).await?;
                 released.push(child);
             }
@@ -196,7 +196,7 @@ impl Forks<'_> {
         if !released.is_empty() {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             for child in released {
-                crate::domain::forget_left_child(self.database.store.as_ref(), self.database.options.database, child).await?;
+                rtdb_index::disposal::forget_left_child(self.database.store.as_ref(), self.database.options.database, child).await?;
             }
             self.database.flush_read().collect_or_warn().await;
         }

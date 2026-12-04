@@ -32,7 +32,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "disposal resolves predicates before the tombstone": "super::collection::Disposal::Undisposed\\s*=>\\s*\\{\\s*ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s*let\\s*parent\\s*=\\s*rtdb_crypt::lineage::lineage\\(store,\\s*db_id\\)\\.await\\?\\.parent\\(\\);\\s*reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s*crate::erasure_writer::domain::DisposalTombstone::write\\(store,\\s*db_id,\\s*parent\\)\\.await\\?;"
+        "disposal resolves predicates before the tombstone": "super::collection::Disposal::Undisposed\\s*=>\\s*\\{\\s*ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s*let\\s*parent\\s*=\\s*rtdb_crypt::lineage::lineage\\(store,\\s*db_id\\)\\.await\\?\\.parent\\(\\);\\s*reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s*rtdb_index::disposal::DisposalTombstone::write\\(store,\\s*db_id,\\s*parent\\)\\.await\\?;"
       }
     },
     {

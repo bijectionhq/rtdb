@@ -1,3 +1,4 @@
+use rtdb_index::disposal::{DisposalTombstone, disposed, forget_left_child};
 use rtdb_index::root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots};
 use rtdb_crypt::{lineage, lineage_secrets};
 use rtdb_store::ObjectStore as _;
@@ -12,9 +13,6 @@ use rtdb_storage::{ObjectStore, sealing::Passthrough, versioned::delete_missing_
 use rtdb_storage::retirements::{self, Retirement};
 
 use crate::{
-    domain::{
-        DisposalTombstone, disposed, forget_left_child,
-    },
     erasure_test::collection::{Collected, Family, Reclamation},
     test_support::{Cell, CHILD, DATABASE},
 };

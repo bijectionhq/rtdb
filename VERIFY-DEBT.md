@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): own disposal tombstone retention` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-writer --lib tests::reclamation and cargo check --locked -p rtdb-erasure --tests.
+
 - `fix(testkit): drop the retired writer roots import` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-testkit --tests.
 
 - `refactor(fold): own birth and loss successor root writes` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-writer -p rtdb-index -p rtdb-multi -p rtdb-testkit --tests and cargo test --locked -p rtdb-writer --lib unflushed_loss.
