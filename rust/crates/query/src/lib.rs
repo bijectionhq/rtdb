@@ -46,7 +46,6 @@ pub use settings::{SnapshotAdmission, SnapshotTokenIssuer, SqlSnapshotView};
 mod pages;
 mod analysis;
 mod batch_join;
-mod explain;
 mod optimize;
 mod materialized;
 mod cross;

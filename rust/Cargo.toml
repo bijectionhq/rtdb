@@ -53,6 +53,7 @@ rtdb-query = { path = "crates/query" }
 rtdb-query-aggregate = { path = "crates/query-aggregate" }
 rtdb-query-columnar = { path = "crates/query-columnar" }
 rtdb-query-functions = { path = "crates/query-functions" }
+rtdb-query-explain = { path = "crates/query-explain" }
 rtdb-query-cursor = { path = "crates/query-cursor" }
 rtdb-query-operators = { path = "crates/query-operators" }
 rtdb-query-set-keys = { path = "crates/query-set-keys" }

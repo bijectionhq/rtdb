@@ -23,7 +23,7 @@ use crate::runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types
 pub struct PreparedQuery { relation: Arc<Relation>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
     compiled: Arc<CompiledQuery>, join_statistics: Option<Arc<JoinStatistics>> }
 #[derive(Clone)]
-enum QueryOutput { Rows, Plan(Arc<crate::explain::ExplainPlan>), Analyze(Schema) }
+enum QueryOutput { Rows, Plan(Arc<rtdb_query_explain::ExplainPlan>), Analyze(Schema) }
 
 impl PreparedQuery {
     /// The same plan, its retained bytes charged to `memory` instead.
@@ -83,7 +83,7 @@ impl PreparedQuery {
         };
         let output = match mode {
             None => QueryOutput::Rows,
-            Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(crate::explain::ExplainPlan::new(&relation, memory)?),
+            Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_query_explain::ExplainPlan::new(&relation, memory)?),
             Some(rtdb_plan::ExplainMode::Analyze) => QueryOutput::Analyze(rtdb_plan::explain_analyze_schema()?),
         };
         relation.validate()?;
@@ -1134,7 +1134,7 @@ fn emit_result_column<'a>(
 
 enum ReportRows {
     Owned { rows: std::vec::IntoIter<Vec<Value>>, _reservation: Arc<MemoryReservation> },
-    Plan { plan: Arc<crate::explain::ExplainPlan>, _reservation: Arc<MemoryReservation> },
+    Plan { plan: Arc<rtdb_query_explain::ExplainPlan>, _reservation: Arc<MemoryReservation> },
 }
 impl Drop for QueryCursor { fn drop(&mut self) { self.context.cancellation.cancel(); self.finish_trace(); } }
 

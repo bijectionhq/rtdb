@@ -1,0 +1,3 @@
+= rtdb-query-explain
+
+Funded plan descriptions and the operator names shared by EXPLAIN, ANALYZE and tracing.

@@ -42,6 +42,8 @@ link:crates/query-aggregate/README.adoc[rtdb-query-aggregate] — Aggregate resu
 
 link:crates/query-columnar/README.adoc[rtdb-query-columnar] — Funded Arrow batches, selected rows, layouts and float-vector packing.
 
+link:crates/query-explain/README.adoc[rtdb-query-explain] — Funded logical plan descriptions and operator names.
+
 link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed vector expression binding and evaluation.
 
 link:crates/query-cursor/README.adoc[rtdb-query-cursor] — Funded rows and pages with passive cursor contracts and scan counters.

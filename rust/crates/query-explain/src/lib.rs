@@ -5,11 +5,10 @@ use rtdb_plan::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, Re
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
 use rtdb_types::{AllocationScope, Keyword, LogicalType, Result, ScalarType, Value};
-use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics};
 use rtdb_base::{clojure_string_hasheq, clojure_symbol_hasheq};
-use crate::invalid;
+use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics};
 
-pub(crate) struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
+pub struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
 impl ExplainPlan {
     pub fn new(relation: &Relation, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let base = rtdb_plan::relation_allocation_bound(relation)?.checked_mul(8).and_then(|bytes| bytes.checked_add(depth_bound(relation, 0).ok()?)).ok_or_else(size_error)?;
@@ -443,7 +442,7 @@ fn describe<'work>(relation: &Relation, work: &'work ExplainWork) -> Result<Desc
     }
     let expression = |expr| form(expr, &input_columns, work);
     let text = |text| work.text(text);
-    let mut op = crate::analysis::operator(relation);
+    let mut op = operator_name(relation);
     let explanation = match relation.node() {
         RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. } => {
             let mut values = ScratchVec::new(work);
@@ -1344,4 +1343,21 @@ mod rendering_tests {
         }
         assert_eq!(memory.used_bytes(), 0);
     }
+}
+
+pub fn operator_name(relation: &Relation) -> &'static str {
+    match relation.node() {
+        RelationNode::Values { .. } | RelationNode::ColumnTable { .. } => "table", RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => "pages", RelationNode::Scan(_) => "scan", RelationNode::Project { .. } | RelationNode::Extend { .. } => "project",
+        RelationNode::Rename { .. } => "rename", RelationNode::Let { .. } => "let", RelationNode::Reference { .. } => "relation",
+        RelationNode::Filter { .. } => "select", RelationNode::Limit { .. } => "top", RelationNode::Distinct { .. } => "distinct",
+        RelationNode::Sort { .. } => "order-by", RelationNode::SortLimit { .. } => "sort", RelationNode::Join { kind, .. } => match kind { rtdb_plan::JoinKind::Inner => "inner-join", rtdb_plan::JoinKind::Cross => "cross-join", rtdb_plan::JoinKind::Left | rtdb_plan::JoinKind::Right => "left-join", rtdb_plan::JoinKind::Full => "full-join", rtdb_plan::JoinKind::Semi => "semi-join", rtdb_plan::JoinKind::Anti => "anti-join", rtdb_plan::JoinKind::Single => "single-join" }, RelationNode::Aggregate { .. } => "group-by", RelationNode::Window { .. } => "window",
+        RelationNode::Set { operator, .. } => match operator { rtdb_plan::SetOperator::Union => "union-all", rtdb_plan::SetOperator::Intersect => "intersection", rtdb_plan::SetOperator::Except => "difference" }, RelationNode::Unnest { .. } => "unnest", RelationNode::List { .. } => "list", RelationNode::Ordinality { .. } => "map",
+        RelationNode::Mark { arguments, .. } => if arguments.is_empty() { "mark-join" } else { "apply-mark-join" },
+        RelationNode::Apply { kind, .. } => match kind { rtdb_plan::ApplyKind::Inner => "apply-cross-join", rtdb_plan::ApplyKind::Left | rtdb_plan::ApplyKind::LeftUnnest => "apply-left-join", rtdb_plan::ApplyKind::Semi => "apply-semi-join", rtdb_plan::ApplyKind::Anti => "apply-anti-join", rtdb_plan::ApplyKind::Exists | rtdb_plan::ApplyKind::Mark => "apply-mark-join", rtdb_plan::ApplyKind::Single | rtdb_plan::ApplyKind::Scalar | rtdb_plan::ApplyKind::Pull | rtdb_plan::ApplyKind::PullMany => "apply-single-join" },
+        RelationNode::PatchGaps { .. } => "patch-gaps",
+    }
+}
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

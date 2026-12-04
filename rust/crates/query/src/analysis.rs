@@ -48,7 +48,7 @@ impl AnalysisNode {
             _ => Attributes::None,
         };
         let children = relation.children().iter().map(|child| Self::build(child, reservation)).collect::<Result<_>>()?;
-        Ok(Arc::new(Self { op: operator(relation), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
+        Ok(Arc::new(Self { op: rtdb_query_explain::operator_name(relation), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
     }
     pub fn child(&self, index: usize) -> Option<Arc<Self>> { self.children.get(index).cloned() }
     pub fn set_pushdowns(&self, pushdowns: &crate::pushdown::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<()> {
@@ -101,18 +101,6 @@ fn micros(value: Duration) -> i64 { value.as_micros().min(i64::MAX as u128) as i
 fn integer(value: u64) -> Value { Value::I64(value.min(i64::MAX as u64) as i64) }
 fn duration(value: i64) -> Value { Value::Duration { value, unit: TimeUnit::Microsecond } }
 
-pub(crate) fn operator(relation: &Relation) -> &'static str {
-    match relation.node() {
-        RelationNode::Values { .. } | RelationNode::ColumnTable { .. } => "table", RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => "pages", RelationNode::Scan(_) => "scan", RelationNode::Project { .. } | RelationNode::Extend { .. } => "project",
-        RelationNode::Rename { .. } => "rename", RelationNode::Let { .. } => "let", RelationNode::Reference { .. } => "relation",
-        RelationNode::Filter { .. } => "select", RelationNode::Limit { .. } => "top", RelationNode::Distinct { .. } => "distinct",
-        RelationNode::Sort { .. } => "order-by", RelationNode::SortLimit { .. } => "sort", RelationNode::Join { kind, .. } => match kind { rtdb_plan::JoinKind::Inner => "inner-join", rtdb_plan::JoinKind::Cross => "cross-join", rtdb_plan::JoinKind::Left | rtdb_plan::JoinKind::Right => "left-join", rtdb_plan::JoinKind::Full => "full-join", rtdb_plan::JoinKind::Semi => "semi-join", rtdb_plan::JoinKind::Anti => "anti-join", rtdb_plan::JoinKind::Single => "single-join" }, RelationNode::Aggregate { .. } => "group-by", RelationNode::Window { .. } => "window",
-        RelationNode::Set { operator, .. } => match operator { rtdb_plan::SetOperator::Union => "union-all", rtdb_plan::SetOperator::Intersect => "intersection", rtdb_plan::SetOperator::Except => "difference" }, RelationNode::Unnest { .. } => "unnest", RelationNode::List { .. } => "list", RelationNode::Ordinality { .. } => "map",
-        RelationNode::Mark { arguments, .. } => if arguments.is_empty() { "mark-join" } else { "apply-mark-join" },
-        RelationNode::Apply { kind, .. } => match kind { rtdb_plan::ApplyKind::Inner => "apply-cross-join", rtdb_plan::ApplyKind::Left | rtdb_plan::ApplyKind::LeftUnnest => "apply-left-join", rtdb_plan::ApplyKind::Semi => "apply-semi-join", rtdb_plan::ApplyKind::Anti => "apply-anti-join", rtdb_plan::ApplyKind::Exists | rtdb_plan::ApplyKind::Mark => "apply-mark-join", rtdb_plan::ApplyKind::Single | rtdb_plan::ApplyKind::Scalar | rtdb_plan::ApplyKind::Pull | rtdb_plan::ApplyKind::PullMany => "apply-single-join" },
-        RelationNode::PatchGaps { .. } => "patch-gaps",
-    }
-}
 pub(crate) fn wrap(input: BoxPageCursor, node: Option<Arc<AnalysisNode>>, memory: &Arc<rtdb_columnar::MemoryBudget>) -> BoxPageCursor {
     match node { Some(node) => Box::new(Measured { input, node, memory: Arc::clone(memory) }), None => input }
 }
