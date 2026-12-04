@@ -599,3 +599,36 @@ impl TryFrom<Hold> for super::Hold {
 fn uuid(bytes: &[u8]) -> Result<Uuid> {
     Uuid::from_slice(bytes).map_err(|err| invalid(err.to_string()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::encoding::{DecodeContext, WireType, encode_key, encode_varint};
+
+    fn field(tag: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        encode_key(tag, WireType::LengthDelimited, &mut bytes);
+        encode_varint(0, &mut bytes);
+        bytes
+    }
+
+    #[test]
+    fn the_envelope_decodes_into_its_oneof_exactly_the_tags_of_kinds_variants() {
+        // prost's generated `Kind::merge` panics on a tag no variant has, so it names the variants' tags.
+        let variants: Vec<u32> = (1..=128)
+            .filter(|&tag| {
+                std::panic::catch_unwind(|| {
+                    let mut kind = None;
+                    Kind::merge(&mut kind, tag, WireType::LengthDelimited, &mut &[0u8][..], DecodeContext::default())
+                }).is_ok()
+            })
+            .collect();
+        assert!(variants.contains(&1), "{variants:?}");
+        for tag in 1..=128 {
+            let decoded = std::panic::catch_unwind(|| Record::decode(&field(tag)[..]))
+                .unwrap_or_else(|_| panic!("the envelope lists tag {tag}, which no variant has"))
+                .unwrap();
+            assert_eq!(decoded.kind.is_some(), variants.contains(&tag), "tag {tag}");
+        }
+    }
+}
