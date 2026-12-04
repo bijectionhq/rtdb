@@ -9,7 +9,7 @@ use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryReservation, read_execution_en
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
 use rtdb_types::{AnomalyKind, LogicalType, Result, ScalarType, Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, plain_scalar}, super::{observed_scalar_column, size_error}};
+use {rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar}, super::size_error};
 use crate::context::Execution;
 
 pub(super) enum Input<'a, T> {

@@ -3,13 +3,15 @@
 #[cfg(test)]
 mod apply;
 mod binary;
-mod calendar;
+#[cfg(test)]
+mod calendar_tests;
 mod concat;
 pub(crate) mod lists;
 #[cfg(test)]
 mod range_tests;
 mod patch;
-pub(crate) mod periods;
+#[cfg(test)]
+mod periods_tests;
 pub(crate) mod search;
 mod tagged_text;
 mod text;
@@ -36,7 +38,7 @@ use rtdb_query_columnar::{
     copyable, distinct_charges, finish_expression_page, gather_column_cells, gather_column_rows,
     gather_nullable_column, interleave, owned_projection_bytes, pack_evaluated_column, plain_scalar,
     projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_layout, scalar_result,
-    stable_read_layout, take_arrow_rows,
+    observed_scalar_column, stable_read_layout, take_arrow_rows,
 };
 
 use rtdb_plan::Expr;
@@ -47,6 +49,7 @@ use rtdb_query_columnar::gather_cells;
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 
 use crate::invalid;
+use rtdb_query_functions::{calendar::{self, CalendarProjection}, periods};
 use rtdb_query_cursor::OwnedPage;
 use crate::trace::{OperatorCounter, operator_evidence_enabled};
 #[cfg(test)]
@@ -5105,17 +5108,19 @@ impl BatchCursor for BatchExpressions {
                 owners[index] = Some(owner);
                 continue;
             }
-            if let Some((column, owner)) = periods::construct(kernel, &self.schema, &batch, &self.execution.parameters, &self.execution.context)? {
+            let check_calendar = |row| self.execution.context.check_cancelled_at(row);
+            let calendar_context = CalendarProjection::new(memory, &self.execution.context.timezone, &check_calendar);
+            if let Some((column, owner)) = periods::construct(kernel, &self.schema, &batch, &self.execution.parameters, &calendar_context)? {
                 columns.push(column);
                 owners[index] = Some(owner);
                 continue;
             }
-            if let Some((column, owner)) = periods::range_bins(kernel, &self.schema, &batch, &self.execution.parameters, &self.execution.context)? {
+            if let Some((column, owner)) = periods::range_bins(kernel, &self.schema, &batch, &self.execution.parameters, &calendar_context)? {
                 columns.push(column);
                 owners[index] = Some(owner);
                 continue;
             }
-            if let Some((column, owner)) = calendar::project(kernel, &self.schema, &batch, &self.execution.parameters, &self.execution.context)? {
+            if let Some((column, owner)) = calendar::project(kernel, &self.schema, &batch, &self.execution.parameters, &calendar_context)? {
                 columns.push(column);
                 owners[index] = Some(owner);
                 continue;
@@ -5577,20 +5582,6 @@ async fn evaluate_score_column(
     Ok(Some(column))
 }
 
-fn observed_scalar_column(values: impl Array + 'static) -> Result<Column> {
-    let len = values.len();
-    let nulls = values.null_count();
-    let (array, nullable): (ArrayRef, bool) = if nulls == len {
-        drop(values);
-        (Arc::new(NullArray::new(len)), true)
-    } else {
-        (Arc::new(values), nulls != 0)
-    };
-    let field = Arc::new(ArrowField::new("value", array.data_type().clone(), nullable));
-    let logical = rtdb_columnar::from_field(&field)?;
-    Ok(Column::Arrow { array, field, logical: Some(logical) })
-}
-
 fn settle_primitive_column(column: &Column, lease: &mut MemoryReservation, retained: usize) -> Result<()> {
     let bytes = retained.checked_add(column.retained_bytes()?).ok_or_else(size_error)?;
     if bytes <= lease.bytes() { lease.shrink_to(bytes) } else { lease.grow_to(bytes) }
@@ -5658,7 +5649,7 @@ pub(crate) mod projection {
         match expr {
             Expr::Column { .. } | Expr::Parameter { .. } | Expr::RowCopy(_) => true,
             Expr::Literal(value) => literal(value),
-            calendar if super::calendar::shaped(calendar) => true,
+            calendar if rtdb_query_functions::calendar::shaped(calendar) => true,
             // Sums and products the native evaluator computes where their operands' layouts allow.
             Expr::Binary { op: rtdb_plan::BinaryOp::Add | rtdb_plan::BinaryOp::Subtract | rtdb_plan::BinaryOp::Multiply, left, right } => shaped(left) && shaped(right),
             Expr::Struct(fields) => fields.iter().all(|(_, field)| shaped(field)),

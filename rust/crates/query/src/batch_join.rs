@@ -19,7 +19,7 @@ use arrow_array::{
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use rtdb_types::{IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use {crate::columnar::{ArrowPredicate, periods, poll_nested_batch}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column}};
+use {crate::columnar::{ArrowPredicate, poll_nested_batch}, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column}};
 use crate::context::Execution;
 use crate::invalid;
 use crate::join_key::JoinLayout;

@@ -12,7 +12,7 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
-fn size_error() -> rtdb_types::Anomaly {
+pub fn size_error() -> rtdb_types::Anomaly {
     invalid("column-size", "Column page exceeds addressable memory")
 }
 

@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query): move calendar and period kernels into the functions crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query calendar_tests` and `cargo test --locked -p rtdb-query periods_tests`.
+
 - `refactor(log): own fresh head probes and checked head reads` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-log --lib fresh::tests and cargo check --locked -p rtdb-writer -p rtdb-cell -p rtdb-multi -p rtdb-testkit --tests.
 
 - `refactor(query): move funded parameters into the functions crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-functions parameters` and `cargo test --locked -p rtdb-query parameters`.

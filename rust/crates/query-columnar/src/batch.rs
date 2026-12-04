@@ -3351,3 +3351,17 @@ pub trait BatchCursor: Send {
     fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { None }
 }
 pub type BoxBatchCursor = Box<dyn BatchCursor>;
+
+pub fn observed_scalar_column(values: impl Array + 'static) -> Result<Column> {
+    let len = values.len();
+    let nulls = values.null_count();
+    let (array, nullable): (ArrayRef, bool) = if nulls == len {
+        drop(values);
+        (Arc::new(NullArray::new(len)), true)
+    } else {
+        (Arc::new(values), nulls != 0)
+    };
+    let field = Arc::new(ArrowField::new("value", array.data_type().clone(), nullable));
+    let logical = rtdb_columnar::from_field(&field)?;
+    Ok(Column::Arrow { array, field, logical: Some(logical) })
+}
