@@ -239,16 +239,21 @@ impl UnitKeyrings {
     /// The object names `ring` records, or `None` where the key home holds no such keyring: none before its publication
     /// is published, and every object it sealed after.
     pub async fn recorded_objects(&self, ring: KeyringId) -> Result<Option<Vec<String>>> {
-        let keyring = self.keyrings.read(home(ring.lineage), &keyring_name(ring.keyring)).await
-            .map_err(|error| Error::Task(format!("Keyring {} does not read: {error}", hex(&ring.keyring))))?;
-        Ok(keyring.map(|keyring| keyring.objects().map(|(_, name)| name.to_owned()).collect()))
+        Ok(self.held(ring).await?.map(|keyring| keyring.objects().map(|(_, name)| name.to_owned()).collect()))
     }
 
     /// The object name `ring` records for each ordinal, or `None` where the key home holds no such keyring.
     pub async fn named_objects(&self, ring: KeyringId) -> Result<Option<BTreeMap<u32, String>>> {
-        let keyring = self.keyrings.read(home(ring.lineage), &keyring_name(ring.keyring)).await
-            .map_err(|error| Error::Task(format!("Keyring {} does not read: {error}", hex(&ring.keyring))))?;
-        Ok(keyring.map(|keyring| keyring.objects().map(|(object, name)| (object, name.to_owned())).collect()))
+        Ok(self.held(ring).await?.map(|keyring| keyring.objects().map(|(object, name)| (object, name.to_owned())).collect()))
+    }
+
+    /// `ring` as the key home holds it: `None` before it is published, and once it is retired.
+    async fn held(&self, ring: KeyringId) -> Result<Option<Keyring>> {
+        match self.keyrings.read(home(ring.lineage), &keyring_name(ring.keyring)).await {
+            Ok(keyring) => Ok(keyring),
+            Err(keyhome::Error::Punctured) => Ok(None),
+            Err(error) => Err(Error::Task(format!("Keyring {} does not read: {error}", hex(&ring.keyring)))),
+        }
     }
 
     /// Retires `ring` once collection has deleted every object it covers, so that no copy of them opens again.
@@ -528,6 +533,19 @@ mod tests {
 
         assert!(matches!(opening.await.unwrap(), Err(Error::Remote { .. })));
         assert!(keyrings.leases.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_retired_keyring_records_no_objects() {
+        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
+        let (seal, _) = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap();
+        publication.publish().await.unwrap();
+        assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec!["~objects/a/0".to_owned()]));
+
+        keyrings.retire(seal.ring()).await.unwrap();
+        assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), None);
+        assert_eq!(keyrings.named_objects(seal.ring()).await.unwrap(), None);
     }
 
     #[tokio::test]
