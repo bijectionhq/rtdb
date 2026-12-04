@@ -118,7 +118,7 @@ pub async fn queue_ready(registers: &Registers, pool: &Pool, stream: &str, obser
         let at = i64::try_from(wait.epoch).map_err(|_| Anomaly::fault("rtdb/source-watch", "The parked epoch exceeds timer range"))?;
         let marker = DueMarker::of_db(pool.clone(), at, DueKind::Source, wait.db);
         registers.timers().arm_named(&marker, "source-watch", Some(&format!("{EPOCH}{}", wait.epoch))).await?;
-        watches.clear(&wait).await?;
+        watches.clear(wait).await?;
     }
     Ok(())
 }
