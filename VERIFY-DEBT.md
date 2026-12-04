@@ -1413,3 +1413,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `dev(crate-graph): enforce bottom-up dependency layers` (arch-doc2): built: no. Run `python3 -I -B tools/crate-graph/ideal.py --self-test` in the final pass. No Cargo verification is owed for the documentation and lint change.
 
 - `refactor(session): own host locale and timezone capture` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib host_date::tests` and `cargo check --locked -p rtdb-host -p rtdb-session`.
+
+- `refactor(metrics): own the Arrow flow recorder` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-metrics --lib stderr_observer_samples_at_the_configured_interval` and `cargo check --locked -p rtdb-host`.

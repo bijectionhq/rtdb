@@ -1,4 +1,3 @@
-mod arrow_flow;
 
 use std::sync::Arc;
 
@@ -73,7 +72,7 @@ pub async fn open_with_memory(
         initialize: |clock: &'static dyn HostClock| {
             rtdb_session::install_host_expression_environment(clock);
             rtdb_session::install_expression_effects();
-            arrow_flow::install(clock);
+            rtdb_metrics::arrow_flow::install(clock);
         },
         ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator),
         ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory),

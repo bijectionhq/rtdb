@@ -14,7 +14,7 @@ struct Stderr {
     next: AtomicU64,
 }
 
-pub(crate) fn install(clock: &dyn HostClock) {
+pub fn install(clock: &dyn HostClock) {
     static STDERR: OnceLock<Option<Stderr>> = OnceLock::new();
     if let Some(observer) = STDERR.get_or_init(|| {
         let every = std::env::var("BIJECTION_ARROW_FLOW_SAMPLE_EVERY").ok()?.parse().ok()?;

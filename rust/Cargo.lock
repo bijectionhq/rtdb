@@ -5765,6 +5765,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "prost",
+ "rtdb-columnar",
  "rtdb-observe",
  "rtdb-types",
  "serde",

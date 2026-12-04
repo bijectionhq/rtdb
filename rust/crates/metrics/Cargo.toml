@@ -11,6 +11,7 @@ default = []
 checkpoint-bench = []
 
 [dependencies]
+rtdb-columnar.workspace = true
 rtdb-observe.workspace = true
 rtdb-types.workspace = true
 keyhome.workspace = true

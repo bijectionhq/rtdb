@@ -1,5 +1,6 @@
 //! Runtime metrics, logging and trace recordings.
 
+pub mod arrow_flow;
 pub mod authority_trace;
 pub mod dst_trace;
 pub mod point_trace;
