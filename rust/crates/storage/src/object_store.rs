@@ -381,19 +381,8 @@ pub trait ObjectStore: Send + Sync {
         self.local_maintenance_store().map_or(AppleSync::Full, LocalStore::apple_sync)
     }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { None }
-    /// Constructs a handle for this store's physical reclamation ledger.
-    /// The caller supplies the authoritative database id and stable ledger cipher.
-    /// Reads authenticate existing revisions. Initialization binds an empty ledger to that pair.
-    fn open_reclamation_ledger(
-        &self,
-        _database: DatabaseId,
-        _cipher: Arc<Cipher>,
-    ) -> rtdb_types::Result<ReclamationLedger> {
-        Err(rtdb_types::Anomaly::unsupported(
-            "rtdb.storage/reclaim-ledger",
-            "The storage does not provide a reclamation ledger",
-        ))
-    }
+    /// This store's part in physical reclamation; `None` reclaims nothing.
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::sealing::LocalErasureCustody>> { None }
     async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
     /// Resolves the single payload named by an authenticated replica delivery.
@@ -642,17 +631,6 @@ pub trait ObjectStore: Send + Sync {
     /// A listing may observe concurrent writes or deletions while enumerating the names.
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>>;
     async fn delete(&self, key: &ObjectKey) -> Result<()>;
-    /// Deletes the granted address and reports the confirmed provider outcome.
-    async fn delete_granted(&self, _deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
-        Err(Error::Closed(
-            "The store has no reclamation provider".into(),
-        ))
-    }
-    /// Reclaims an unreachable immutable object in storage with local settlement.
-    /// A false result leaves the collector's obligation pending.
-    async fn reclaim_unreachable_object(&self, _key: &ObjectKey) -> Result<bool> {
-        Ok(false)
-    }
     /// Drops any copy of the object held on this node, leaving the remote object untouched.
     async fn forget(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
     /// The object as a file on this node's disk, for a reader that maps it rather than holding its bytes; `None` where the store keeps no local file.
@@ -691,23 +669,11 @@ fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Rang
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    fn open_reclamation_ledger(
-        &self,
-        database: DatabaseId,
-        cipher: Arc<Cipher>,
-    ) -> rtdb_types::Result<ReclamationLedger> {
-        let ledger = self.reclamation.get_or_init(Ledger::memory).clone();
-        Ok(ReclamationLedger::new(ledger, database, cipher))
-    }
-
     // The map hands readers owned bytes before the atomic removal.
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
-        self.delete(key).await?;
-        Ok(true)
-    }
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
@@ -767,7 +733,23 @@ impl ObjectStore for MemoryStore {
         self.objects.write().remove(key);
         Ok(())
     }
+}
 
+#[async_trait]
+impl crate::reclaim::Reclamation for MemoryStore {
+    fn open_ledger(
+        &self,
+        database: DatabaseId,
+        cipher: Arc<Cipher>,
+    ) -> rtdb_types::Result<ReclamationLedger> {
+        let ledger = self.reclamation.get_or_init(Ledger::memory).clone();
+        Ok(ReclamationLedger::new(ledger, database, cipher))
+    }
+
+    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
+        self.delete(key).await?;
+        Ok(true)
+    }
     async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
         let key = deletion.key();
         let outcome = if self.objects.write().remove(key).is_some() {
@@ -1400,24 +1382,14 @@ fn read_local_range(path: &Path, key: &ObjectKey, range: Range<u64>) -> Result<B
 
 #[async_trait]
 impl ObjectStore for LocalStore {
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     // An opened immutable inode survives unlink. An unopened one retries the new replay base.
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
-        self.delete(key).await?;
-        Ok(true)
-    }
     fn permits_shared_read_cache(&self) -> bool { true }
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
-    fn open_reclamation_ledger(
-        &self,
-        database: DatabaseId,
-        cipher: Arc<Cipher>,
-    ) -> rtdb_types::Result<ReclamationLedger> {
-        Ok(ReclamationLedger::new(Ledger::local(self), database, cipher))
-    }
     fn syncs_checkpoints(&self) -> bool { true }
 
     fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
@@ -1604,17 +1576,31 @@ impl ObjectStore for LocalStore {
         self.remove_in_region(key.clone(), || ()).await
     }
 
-    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
-        let key = deletion.key().clone();
-        self.remove_in_region(key, move || deletion.confirm(Settled::Deleted)).await
-    }
-
     async fn forget(&self, key: &ObjectKey) -> Result<()> {
         check_key(key)?;
         if self.segments.holds(key)? { return Ok(()); }
         let evicted = self.mapped.lock().evict(&self.path(key));
         drop(evicted);
         Ok(())
+    }
+}
+
+#[async_trait]
+impl crate::reclaim::Reclamation for LocalStore {
+    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
+        self.delete(key).await?;
+        Ok(true)
+    }
+    fn open_ledger(
+        &self,
+        database: DatabaseId,
+        cipher: Arc<Cipher>,
+    ) -> rtdb_types::Result<ReclamationLedger> {
+        Ok(ReclamationLedger::new(Ledger::local(self), database, cipher))
+    }
+    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
+        let key = deletion.key().clone();
+        self.remove_in_region(key, move || deletion.confirm(Settled::Deleted)).await
     }
 }
 

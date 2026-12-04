@@ -98,7 +98,7 @@ impl ReclamationDeleter {
                 "The grant belongs to another database id".into(),
             ));
         }
-        self.objects
+        super::of(self.objects.as_ref())
             .delete_granted(GrantedDeletion {
                 key: grant.object_key()?,
                 grant: grant.grant().clone(),

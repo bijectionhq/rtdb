@@ -516,9 +516,14 @@ impl ObjectStore for ScheduledObjects {
         self.store.delete(key).await
     }
 
+    fn reclamation(&self) -> Option<&dyn rtdb_storage::reclaim::Reclamation> { Some(self) }
+}
+
+#[async_trait]
+impl rtdb_storage::reclaim::Reclamation for ScheduledObjects {
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> rtdb_storage::Result<bool> {
         self.complete("object.reclaim", Some(key)).await?;
-        self.store.reclaim_unreachable_object(key).await
+        rtdb_storage::reclaim::of(&self.store).reclaim_unreachable_object(key).await
     }
 }
 

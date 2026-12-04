@@ -354,19 +354,10 @@ impl RemoteStore {
 
 #[async_trait]
 impl ObjectStore for RemoteStore {
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    fn open_reclamation_ledger(
-        &self,
-        database: crate::reclaim::kernel::DatabaseId,
-        cipher: Arc<crate::sealing::cipher::Cipher>,
-    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
-        use crate::reclaim::ledger::ReclamationLedger;
-
-        Ok(ReclamationLedger::new(self.reclamation_ledger()?, database, cipher))
-    }
-
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(S3ObjectNamespace, String)> {
         Some((self.s3_namespace()?.clone(), self.objects.path(key).ok()?.to_string()))
     }
@@ -581,6 +572,19 @@ impl ObjectStore for RemoteStore {
         }
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         self.io.run_async(async move { objects.delete(&key).await }).await
+    }
+}
+
+#[async_trait]
+impl crate::reclaim::Reclamation for RemoteStore {
+    fn open_ledger(
+        &self,
+        database: crate::reclaim::kernel::DatabaseId,
+        cipher: Arc<crate::sealing::cipher::Cipher>,
+    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
+        use crate::reclaim::ledger::ReclamationLedger;
+
+        Ok(ReclamationLedger::new(self.reclamation_ledger()?, database, cipher))
     }
 
     async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {

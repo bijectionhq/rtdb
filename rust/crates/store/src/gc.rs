@@ -160,7 +160,7 @@ impl GcPlan {
     pub async fn execute(&self, store: &dyn ObjectStore) -> Result<usize> {
         let mut settled = 0;
         for key in &self.keys {
-            match store.reclaim_unreachable_object(key).await {
+            match rtdb_storage::reclaim::of(store).reclaim_unreachable_object(key).await {
                 Ok(true) => settled += 1,
                 Ok(false) => {}
                 Err(error) => return Err(error.into()),

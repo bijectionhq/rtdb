@@ -80,17 +80,10 @@ impl CachedStore {
 #[async_trait]
 #[async_trait]
 impl ObjectStore for CachedStore {
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The read tiers' cached provider: [`crate::sealing::unit_store::UnitStore`] checks what it returns against the
     /// catalog digest and drops a copy that does not match.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    fn open_reclamation_ledger(
-        &self,
-        database: crate::reclaim::kernel::DatabaseId,
-        cipher: Arc<crate::sealing::cipher::Cipher>,
-    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
-        self.remote.open_reclamation_ledger(database, cipher)
-    }
-
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
         self.remote.s3_publication_address(key)
     }
@@ -228,6 +221,20 @@ impl ObjectStore for CachedStore {
         self.remote.delete(key).await?;
         self.cache.invalidate(&self.key(key)?)
     }
+    async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
+    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
+}
+
+#[async_trait]
+impl crate::reclaim::Reclamation for CachedStore {
+    fn open_ledger(
+        &self,
+        database: crate::reclaim::kernel::DatabaseId,
+        cipher: Arc<crate::sealing::cipher::Cipher>,
+    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
+        crate::reclaim::of(self.remote.as_ref()).open_ledger(database, cipher)
+    }
+
     async fn delete_granted(
         &self,
         deletion: crate::reclaim::deletion::GrantedDeletion,
@@ -236,7 +243,7 @@ impl ObjectStore for CachedStore {
         let _operation = self.cache.operations.admit()?;
         let key = self.key(deletion.key())?;
         self.cache.invalidate(&key)?;
-        let outcome = self.remote.delete_granted(deletion).await?;
+        let outcome = crate::reclaim::of(self.remote.as_ref()).delete_granted(deletion).await?;
         self.cache.invalidate(&key)?;
         Ok(outcome)
     }
@@ -244,12 +251,10 @@ impl ObjectStore for CachedStore {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         self.cache.invalidate(&self.key(key)?)?;
-        if !self.remote.reclaim_unreachable_object(key).await? {
+        if !crate::reclaim::of(self.remote.as_ref()).reclaim_unreachable_object(key).await? {
             return Ok(false);
         }
         self.cache.invalidate(&self.key(key)?)?;
         Ok(true)
     }
-    async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
-    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
 }

@@ -331,11 +331,7 @@ impl Puncturing {
 
 #[async_trait]
 impl ObjectStore for Puncturing {
-    fn open_reclamation_ledger(&self, database: rtdb_storage::reclaim::kernel::DatabaseId, cipher: Arc<rtdb_storage::sealing::cipher::Cipher>)
-        -> Result<rtdb_storage::reclaim::ledger::ReclamationLedger> {
-        self.inner.open_reclamation_ledger(database, cipher)
-    }
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> rtdb_storage::Result<bool> { self.inner.reclaim_unreachable_object(key).await }
+    fn reclamation(&self) -> Option<&dyn rtdb_storage::reclaim::Reclamation> { self.inner.reclamation() }
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.inner.head(key).await }
@@ -361,10 +357,6 @@ impl ObjectStore for Puncturing {
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> { self.inner.put_file(key, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
-    async fn delete_granted(&self, deletion: rtdb_storage::reclaim::deletion::GrantedDeletion)
-        -> rtdb_storage::Result<rtdb_storage::reclaim::deletion::ConfirmedDeletion> {
-        self.inner.delete_granted(deletion).await
-    }
 }
 
 #[tokio::test]

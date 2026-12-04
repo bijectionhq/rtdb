@@ -2588,10 +2588,10 @@ mod tests {
             Arc::new(LocalStore::open(directory.path()).unwrap());
         for (original, reopened) in [(Arc::clone(&memory), memory), (local, local_reopened)] {
             let first = original
-                .open_reclamation_ledger(database, Arc::clone(&cipher))
+                .reclamation().unwrap().open_ledger(database, Arc::clone(&cipher))
                 .unwrap();
             let second = reopened
-                .open_reclamation_ledger(database, Arc::clone(&cipher))
+                .reclamation().unwrap().open_ledger(database, Arc::clone(&cipher))
                 .unwrap();
             let installed = first.initialize(7, Bytes::new()).await.unwrap();
             let observed = second.read().await.unwrap();
@@ -2599,7 +2599,7 @@ mod tests {
             assert_eq!(observed.state().epoch(), Some(7));
             assert!(second.initialize(8, Bytes::new()).await.is_err());
             let wrong_database = reopened
-                .open_reclamation_ledger(DatabaseId([5; 32]), Arc::clone(&cipher))
+                .reclamation().unwrap().open_ledger(DatabaseId([5; 32]), Arc::clone(&cipher))
                 .unwrap();
             assert!(wrong_database.read().await.is_err());
         }

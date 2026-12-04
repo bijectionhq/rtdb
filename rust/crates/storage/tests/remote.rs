@@ -12,7 +12,7 @@ async fn remote_reclamation_leaves_an_ungranted_object_pending() {
     let bytes = Bytes::from_static(b"page");
     store.put(&key, bytes.clone()).await.unwrap();
 
-    assert!(!store.reclaim_unreachable_object(&key).await.unwrap());
+    assert!(!rtdb_storage::reclaim::of(&store).reclaim_unreachable_object(&key).await.unwrap());
     assert_eq!(
         store.get_fresh_exact(&key, bytes.len()).await.unwrap(),
         bytes

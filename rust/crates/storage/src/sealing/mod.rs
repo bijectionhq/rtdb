@@ -533,17 +533,10 @@ fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> crate:
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// Unchecked: the catalog digest covers the bytes as stored, which this store decrypts in `get` without exposing,
     /// and the classic deployments it serves have no zone peers whose copies would need checking.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> crate::Result<Bytes> { self.get(key).await }
-    fn open_reclamation_ledger(
-        &self,
-        database: crate::reclaim::kernel::DatabaseId,
-        cipher: Arc<crate::sealing::cipher::Cipher>,
-    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
-        self.inner.open_reclamation_ledger(database, cipher)
-    }
-
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
         self.inner.s3_publication_address(key)
     }
@@ -1005,14 +998,26 @@ impl ObjectStore for EncryptingStore {
         }
         self.inner.delete(key).await
     }
+    async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {
+        self.inner.forget(key).await
+    }
+}
+
+#[async_trait]
+impl crate::reclaim::Reclamation for EncryptingStore {
+    fn open_ledger(
+        &self,
+        database: crate::reclaim::kernel::DatabaseId,
+        cipher: Arc<crate::sealing::cipher::Cipher>,
+    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
+        crate::reclaim::of(self.inner.as_ref()).open_ledger(database, cipher)
+    }
+
     async fn delete_granted(
         &self,
         deletion: crate::reclaim::deletion::GrantedDeletion,
     ) -> crate::Result<crate::reclaim::deletion::ConfirmedDeletion> {
-        self.inner.delete_granted(deletion).await
-    }
-    async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {
-        self.inner.forget(key).await
+        crate::reclaim::of(self.inner.as_ref()).delete_granted(deletion).await
     }
 }
 
