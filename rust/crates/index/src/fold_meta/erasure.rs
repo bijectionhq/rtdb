@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rtdb_types::{Result, Timestamp};
 
-use super::FoldMeta;
+use super::{FoldMeta, Map};
 
 /// The longest the law allows from an erase's recorded system time until its rows are unreadable everywhere. Every
 /// erasure deadline, the eraser's and each descendant's, is capped at that time plus this bound.
@@ -24,31 +24,40 @@ pub enum EraseBy {
     Unknown,
 }
 
+/// The legal deadline of each erase the fold has recorded and whose deadline the head has not passed.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Erasure {
+    /// By the erase's position.
+    pub(super) deadlines: Map<u64, Timestamp>,
+    /// The newest erase dropped from `deadlines` once the head passed its deadline.
+    pub(super) closed_through: Option<u64>,
+}
+
 impl FoldMeta {
     /// Records an erase committed at the head: its deadline is the head's system time plus [`LEGAL_ERASURE_BOUND`].
     /// Erases whose deadline the head has passed are dropped first, oldest first.
     pub fn record_erase(&self) -> Result<Self> {
         let mut next = self.clone();
         let (position, now) = (self.head.basis.position(), self.head.system_time);
-        if next.erase_by.contains_key(&position) { return Ok(next); }
-        while let Some((oldest, deadline)) = next.erase_by.get_min().map(|(at, deadline)| (*at, *deadline)) {
+        if next.erasure.deadlines.contains_key(&position) { return Ok(next); }
+        while let Some((oldest, deadline)) = next.erasure.deadlines.get_min().map(|(at, deadline)| (*at, *deadline)) {
             if deadline >= now { break; }
-            next.erase_by.remove(&oldest);
-            next.erasures_closed_through = Some(next.erasures_closed_through.map_or(oldest, |closed| closed.max(oldest)));
+            next.erasure.deadlines.remove(&oldest);
+            next.erasure.closed_through = Some(next.erasure.closed_through.map_or(oldest, |closed| closed.max(oldest)));
         }
         let deadline = Timestamp(now.0.saturating_add(i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX)));
-        if next.erase_by.len() >= OPEN_ERASURES && let Some(newest) = next.erase_by.get_max().map(|(at, _)| *at) {
-            next.erase_by = next.erase_by.clone().update_with(newest, deadline, std::cmp::min);
+        if next.erasure.deadlines.len() >= OPEN_ERASURES && let Some(newest) = next.erasure.deadlines.get_max().map(|(at, _)| *at) {
+            next.erasure.deadlines = next.erasure.deadlines.clone().update_with(newest, deadline, std::cmp::min);
         } else {
-            next.erase_by.insert(position, deadline);
+            next.erasure.deadlines.insert(position, deadline);
         }
         Ok(next)
     }
 
     /// The legal deadline of the erase at `position`, δ_e itself.
     pub fn erase_by(&self, position: u64) -> EraseBy {
-        if self.erasures_closed_through.is_some_and(|closed| position <= closed) { return EraseBy::Passed; }
-        match self.erase_by.range(..=position).next_back() {
+        if self.erasure.closed_through.is_some_and(|closed| position <= closed) { return EraseBy::Passed; }
+        match self.erasure.deadlines.range(..=position).next_back() {
             Some((_, deadline)) => EraseBy::Due(*deadline),
             None => EraseBy::Unknown,
         }
@@ -57,15 +66,15 @@ impl FoldMeta {
     /// The earliest admission time of an erase this database folded above `position`: its deadline less
     /// [`LEGAL_ERASURE_BOUND`], and the earliest time there is where one above it has closed.
     pub fn erased_since(&self, position: u64) -> Option<Timestamp> {
-        if self.erasures_closed_through.is_some_and(|closed| closed > position) { return Some(Timestamp::MIN); }
+        if self.erasure.closed_through.is_some_and(|closed| closed > position) { return Some(Timestamp::MIN); }
         let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        self.erase_by.range(position..).filter(|(at, _)| **at > position).map(|(_, deadline)| Timestamp(deadline.0.saturating_sub(bound))).min()
+        self.erasure.deadlines.range(position..).filter(|(at, _)| **at > position).map(|(_, deadline)| Timestamp(deadline.0.saturating_sub(bound))).min()
     }
 
     /// The earliest legal deadline of the open erases before `position`, which caps the deadline of the rotation cut
     /// there.
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> {
-        self.erase_by.range(..position).map(|(_, deadline)| *deadline).min()
+        self.erasure.deadlines.range(..position).map(|(_, deadline)| *deadline).min()
     }
 }
 

@@ -49,8 +49,7 @@ impl FoldMeta {
             restores: _, // (2): the parent's restores are positions of the parent's feed
             evicted_restore: _, // (2)
             kept_names: _, // (2)
-            erase_by: _, // (2): the parent's erases before the fork are absent from the copy
-            erasures_closed_through: _, // (2)
+            erasure: _, // (2): the parent's erases before the fork are absent from the copy
             witnessed_lo: _, // (2): the child's own log witnesses its own now
             source, // (1): its owner stays the parent, so the child runs none of it
             source_cursor, // (1)
