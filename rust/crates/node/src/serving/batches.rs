@@ -241,7 +241,7 @@ async fn identities(
 
 fn id_of(event: &StoredEvent) -> Option<EntityId> {
     let StoredOperation::Put(cells) = &event.operation else { return None };
-    cells.get("_id")?.entity_id().ok()
+    cells.get("_id")?.owned_entity_id().ok()
 }
 
 /// The batches a version may belong to, in positions and, for a version that records none, in system time.
