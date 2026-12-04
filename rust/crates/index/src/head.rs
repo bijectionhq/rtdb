@@ -366,7 +366,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::{IndexBatch, StagedWrite, TableWrite};
+    use crate::{StagedWrite, TableWrite};
+    use rtdb_index_live::IndexBatch;
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }

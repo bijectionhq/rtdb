@@ -309,6 +309,9 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-live` owns the passive live row batches and revision proofs.
+The caller-owned transient relation packs those batches while holding stable row addresses for its published prefixes.
+
 `rtdb-index-io` also writes derived files and submits their publication or retirement.
 The passive derived-catalog port supplies the input objects and the files a rebuild replaces.
 

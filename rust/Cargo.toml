@@ -35,6 +35,7 @@ rtdb-storage = { path = "crates/storage" }
 rtdb-crypt = { path = "crates/crypt" }
 rtdb-identity = { path = "crates/identity" }
 rtdb-index = { path = "crates/index" }
+rtdb-index-live = { path = "crates/index-live" }
 rtdb-index-artefact = { path = "crates/index-artefact" }
 rtdb-index-meta = { path = "crates/index-meta" }
 rtdb-index-writer = { path = "crates/index-writer" }

@@ -19,9 +19,9 @@ mod tiered_publication;
 mod trie_catalog;
 pub mod visibility;
 
-pub use catalog::{BoundedCatalog, DefinitionKey, SketchDrop, SketchGeneration, TableCatalog, TableMeta, absent_type, declare_column_types, merge_column_types};
+pub use catalog::BoundedCatalog;
 pub use head::HeadState;
-pub use live::{DEFINITION_ORDINAL, holds_definitions, BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRowLineage, LiveRowProof, LiveTable, LocatedRows, PreparedSearchDelta, RowSource, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
+pub use live::{DEFINITION_ORDINAL, holds_definitions, BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows, PreparedSearchDelta, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;
 pub use snapshot::Snapshot;

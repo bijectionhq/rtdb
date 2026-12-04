@@ -99,7 +99,8 @@ mod capture_tests {
     use rtdb_columnar::MemoryBudget;
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, TableWrite, catalog::{CatalogEvent, pages::read::PageCache}, head::HeadState};
+    use rtdb_index::{LiveIndex, StagedWrite, TableWrite, catalog::{CatalogEvent, pages::read::PageCache}, head::HeadState};
+    use rtdb_index_live::IndexBatch;
     use rtdb_index_meta::FoldMeta;
     use rtdb_query::StatementResidency;
     use rtdb_storage::{MemoryStore, ObjectStore};

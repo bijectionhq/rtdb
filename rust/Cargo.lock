@@ -5619,6 +5619,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-writer",
@@ -5673,6 +5674,19 @@ dependencies = [
  "rtdb-types",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "rtdb-index-live"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "arrow-select",
+ "imbl",
+ "rtdb-columnar",
+ "rtdb-format",
+ "rtdb-types",
 ]
 
 [[package]]
@@ -6003,6 +6017,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-writer",
@@ -6077,6 +6092,7 @@ dependencies = [
  "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
+ "rtdb-index-live",
  "rtdb-java-date",
  "rtdb-observe",
  "rtdb-plan",
@@ -6229,6 +6245,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-java-date",
@@ -6419,6 +6436,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-live",
  "rtdb-java-date",
  "rtdb-metrics",
  "rtdb-observe",
@@ -6485,6 +6503,7 @@ dependencies = [
  "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
+ "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-java-date",
@@ -6827,6 +6846,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-writer",
@@ -6977,6 +6997,7 @@ dependencies = [
  "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
+ "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-writer",

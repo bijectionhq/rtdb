@@ -800,7 +800,7 @@ async fn raw_decimal_cells_survive_source_replay_resolution_sum_and_replica_stag
             assert_eq!(actual.put_types(), expected.put_types());
             for row in 0..expected.len() { assert_eq!(actual.view().read_event(row).unwrap(), expected.view().read_event(row).unwrap()); }
             let events = (0..actual.len()).map(|row| actual.view().read_event(row).unwrap()).collect::<Vec<_>>();
-            let flushed = rtdb_index::IndexBatch::copy_events_with_put_schema(&events, actual.put_types(), &context.memory).unwrap();
+            let flushed = rtdb_index_live::IndexBatch::copy_events_with_put_schema(&events, actual.put_types(), &context.memory).unwrap();
             for row in 0..actual.len() { assert_eq!(flushed.view().read_event(row).unwrap(), actual.view().read_event(row).unwrap()); }
         }
         state.apply(&replica).unwrap();

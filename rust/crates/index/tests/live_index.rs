@@ -22,7 +22,8 @@ fn stage(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64) -> StagedW
 
 #[test]
 fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_release() {
-    use rtdb_index::{IndexBatch, StoredEvent};
+    use rtdb_index::StoredEvent;
+    use rtdb_index_live::IndexBatch;
     use rtdb_types::{DecimalValue, Iid};
     let memory = MemoryBudget::new(16 << 20);
     for precision in [i32::MIN, 0, 1, 256, i32::MAX] {

@@ -30,7 +30,7 @@ use arrow_array::MapArray;
 use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, copy_selected_cells};
-use rtdb_index::IndexBatch;
+use rtdb_index_live::IndexBatch;
 use rtdb_query_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, FilteredUnnestCounts, FundedArrowCell, PredicateSelection,
     SelectedColumn, SelectedRows, StoredVector, UnnestRows, arrow_cell_is_null, can_interleave_layout, conform,

@@ -473,13 +473,13 @@ struct ServingTerms {
 }
 
 struct ServingBatch {
-    _batch: std::sync::Weak<rtdb_index::IndexBatch>,
+    _batch: std::sync::Weak<rtdb_index_live::IndexBatch>,
     first: u32,
     pages: Arc<[Arc<LivePostingPage>]>,
 }
 
 impl ServingTerms {
-    fn covered(&self, batch: &rtdb_index::IndexBatch, row: usize) -> Option<(&LivePostingPage, u32)> {
+    fn covered(&self, batch: &rtdb_index_live::IndexBatch, row: usize) -> Option<(&LivePostingPage, u32)> {
         let source = self.batches.get(&(std::ptr::from_ref(batch) as usize))?;
         let row = source.first.checked_add(u32::try_from(row).ok()?)?;
         let page = source.pages.get(source.pages.partition_point(|page| {
@@ -491,7 +491,7 @@ impl ServingTerms {
 }
 
 impl rtdb_query::LiveSearchTerms for ServingTerms {
-    fn matches(&self, batch: &rtdb_index::IndexBatch, row: usize, query: &rtdb_text::Query) -> Option<bool> {
+    fn matches(&self, batch: &rtdb_index_live::IndexBatch, row: usize, query: &rtdb_text::Query) -> Option<bool> {
         if query.analyzer() != self.analyzer { return None; }
         let (page, row) = self.covered(batch, row)?;
         let matched = !query.terms().is_empty() && query.terms().iter().all(|term| {
@@ -500,7 +500,7 @@ impl rtdb_query::LiveSearchTerms for ServingTerms {
         Some(matched)
     }
 
-    fn score(&self, batch: &rtdb_index::IndexBatch, row: usize, scorer: &rtdb_text::Scorer) -> Option<f64> {
+    fn score(&self, batch: &rtdb_index_live::IndexBatch, row: usize, scorer: &rtdb_text::Scorer) -> Option<f64> {
         if scorer.query().analyzer() != self.analyzer { return None; }
         let (page, row) = self.covered(batch, row)?;
         Some(page.score(row, scorer))
@@ -588,7 +588,7 @@ impl ServingPostings {
 
 #[derive(Clone, Default)]
 struct LivePostings {
-    lineage: Option<rtdb_index::LiveRowProof>,
+    lineage: Option<rtdb_index_live::LiveRowProof>,
     rows: u32,
     pages: Vec<Arc<LivePostingPage>>,
     bytes: usize,
@@ -1285,7 +1285,8 @@ mod tests {
 
     #[test]
     fn arrow_build_live_pages_keep_the_delta_slice_and_its_charge() {
-        use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, StoredEvent, StoredOperation, TableWrite};
+        use rtdb_index::{LiveIndex, StagedWrite, StoredEvent, StoredOperation, TableWrite};
+        use rtdb_index_live::IndexBatch;
         use rtdb_types::{EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value};
 
         let table = TableRef::new("public", "docs");
@@ -1501,7 +1502,8 @@ mod tests {
 mod live_coverage_tests {
     use super::*;
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use rtdb_index::{IndexBatch, LiveTable, TableWrite};
+    use rtdb_index::{LiveTable, TableWrite};
+    use rtdb_index_live::IndexBatch;
     use rtdb_types::{EntityId, Interval, StructFields, TableRef, Timestamp, Value};
 
     #[test]

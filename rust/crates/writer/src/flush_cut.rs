@@ -9,9 +9,8 @@ use rtdb_format::{PublishRecord, ipc::ArrowFileWriter, log::proto::{TemporalMeta
 use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::catalog::BoundedCatalog;
-use rtdb_index::{
-    BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
-};
+use rtdb_index::{BlockPages, FrozenLive, LiveTable, StoredEvent, StoredOperation, TableWrite};
+use rtdb_index_live::IndexBatch;
 use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, UnitName};
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_temporal::time_map::{

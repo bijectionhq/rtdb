@@ -10,7 +10,8 @@ use rtdb_types::object_keys::TableSlug;
 use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
 use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
-use crate::{CatalogTrie, IndexBatch};
+use crate::CatalogTrie;
+use rtdb_index_live::IndexBatch;
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
