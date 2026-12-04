@@ -8,7 +8,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, JoinKind};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
-use {crate::columnar::{ArrowPredicate, poll_nested_batch}, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column}};
+use {crate::columnar::ArrowPredicate, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch}};
 use crate::context::Execution;
 use crate::invalid;
 use crate::join_key::JoinLayout;

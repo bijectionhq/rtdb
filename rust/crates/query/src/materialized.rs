@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_types::{Anomaly, Result};
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::columnar::poll_nested_batch, crate::spill::{SpillFile, SpillReader}};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::poll_nested_batch, crate::spill::{SpillFile, SpillReader}};
 
 pub(crate) struct BindingScope {
     binding: Arc<ReplayBinding>, parent: Option<Arc<Self>>,

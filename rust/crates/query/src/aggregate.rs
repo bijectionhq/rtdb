@@ -129,7 +129,7 @@ impl AggregateCursor {
         let (group_positions, arguments) = positions.split_at(group_width);
         let mut index = BatchKeyIndex::vector_hashing(context)?;
         let (mut columns, reservation) = self.accumulators()?;
-        while let Some(batch) = crate::columnar::poll_nested_batch(batches.as_mut()).await? {
+        while let Some(batch) = rtdb_query_columnar::poll_nested_batch(batches.as_mut()).await? {
             context.check_cancelled()?;
             rtdb_query_set_keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }

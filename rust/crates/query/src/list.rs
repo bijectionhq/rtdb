@@ -89,7 +89,7 @@ impl BatchOrdinality {
 impl rtdb_query_columnar::BatchCursor for BatchOrdinality {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         self.context.check_cancelled()?;
-        let Some(mut batch) = crate::columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
+        let Some(mut batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
         let length = i64::try_from(batch.len).map_err(|_| ordinality_overflow())?;
         let previous = self.relation_rows.unwrap_or(0);
         let end = previous.checked_add(length).ok_or_else(ordinality_overflow)?;

@@ -27,7 +27,7 @@ use rtdb_query_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, FilteredUnnestCounts, FundedArrowCell, PredicateSelection,
     SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, can_interleave_layout, conform,
     copyable, distinct_charges, finish_expression_page, gather_column_cells, gather_column_rows,
-    gather_nullable_column, interleave, owned_projection_bytes, pack_evaluated_column, plain_scalar,
+    gather_nullable_column, interleave, owned_projection_bytes, pack_evaluated_column, plain_scalar, poll_nested_batch,
     projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_layout, scalar_result,
     observed_scalar_column, size_error, stable_read_layout, take_arrow_rows,
 };
@@ -62,11 +62,6 @@ impl BatchCursor for SingleBatch {
         self.context.check_cancelled()?;
         Ok(self.batch.take())
     }
-}
-
-pub(crate) async fn poll_nested_batch(input: &mut dyn BatchCursor) -> Result<Option<ColumnBatch>> {
-    let mut pull = input.next_batch();
-    std::future::poll_fn(|context| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || pull.as_mut().poll(context))).await
 }
 
 pub(crate) fn retain_batch_state(input: BoxBatchCursor, reservation: Arc<MemoryReservation>) -> BoxBatchCursor { Box::new(RetainedBatchState { input, _reservation: reservation }) }

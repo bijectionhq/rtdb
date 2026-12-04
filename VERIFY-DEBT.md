@@ -1158,3 +1158,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(scan): keep extension ports with scan contracts` (codex-split-query2): Run `cargo test --locked -p rtdb-query-scan --lib` and `cargo check --locked -p rtdb-query -p rtdb-node -p rtdb-search -p rtdb-vector -p rtdb-ordered-index --tests`.
 
 - `refactor(query): consolidate system schemas with query operators` (codex-split-query2): Run `cargo check --locked -p rtdb-query-operators -p rtdb-query --tests` and `cargo test --locked -p rtdb-query --lib system`.
+
+- `refactor(join): move Cartesian batch cursors beside columnar pages` (codex-split-query2): Run `cargo test --locked -p rtdb-query-columnar --lib cross`, `cargo check --locked -p rtdb-query --tests`, and `cargo test --locked -p rtdb-query --test operators`.

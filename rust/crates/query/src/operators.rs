@@ -447,7 +447,7 @@ async fn build_batches_at(
         RelationNode::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
             let Some((left, left_projected)) = build_batch_input(runtime.child(0)?, execution.child(0), pushdowns.clone(), output).await? else { return Ok(None); };
             let Some((right, right_projected)) = build_batch_input(runtime.child(1)?, execution.child(1), pushdowns, output).await? else { return Ok(None); };
-            let join = crate::cross::CrossBatchJoin::new(left, right, execution.context);
+            let join = rtdb_query_columnar::CrossBatchJoin::new(left, right, execution.context);
             Ok(Some((Box::new(join), left_projected || right_projected)))
         }
         RelationNode::Join { left, right, kind, condition } => {
@@ -1101,7 +1101,7 @@ impl rtdb_query_columnar::BatchCursor for BatchLimit {
                 self.offset -= input.skip_complete_pages(self.offset)?;
                 if self.offset == 0 && self.remaining == Some(0) { self.input = None; return Ok(None); }
             }
-            let Some(batch) = crate::columnar::poll_nested_batch(input.as_mut()).await? else { self.input = None; return Ok(None); };
+            let Some(batch) = rtdb_query_columnar::poll_nested_batch(input.as_mut()).await? else { self.input = None; return Ok(None); };
             let skipped = self.offset.min(batch.len as u64) as usize;
             self.offset -= skipped as u64;
             let count = self.remaining.unwrap_or(u64::MAX).min((batch.len - skipped) as u64) as usize;
@@ -1161,7 +1161,7 @@ impl BatchDistinct {
 impl rtdb_query_columnar::BatchCursor for BatchDistinct {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         while let Some(input) = self.input.as_mut() {
-            let Some(batch) = crate::columnar::poll_nested_batch(input.as_mut()).await? else {
+            let Some(batch) = rtdb_query_columnar::poll_nested_batch(input.as_mut()).await? else {
                 self.input = None;
                 break;
             };
@@ -1205,12 +1205,12 @@ impl rtdb_query_columnar::BatchCursor for BatchSet {
         let memory = &context.memory;
         if let Some((mut right, projected)) = self.right.take() {
             let mut built = rtdb_query_set_keys::BatchKeyIndex::new(context)?;
-            while let Some(batch) = crate::columnar::poll_nested_batch(right.as_mut()).await? {
+            while let Some(batch) = rtdb_query_columnar::poll_nested_batch(right.as_mut()).await? {
                 built.build(batch, projected, context)?;
             }
             self.built = Some(built);
         }
-        while let Some(batch) = crate::columnar::poll_nested_batch(self.left.as_mut()).await? {
+        while let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.left.as_mut()).await? {
             if batch.len == 0 { continue; }
             validate_set_types(&self.runtime)?;
             let selection = PredicateSelection::build(batch.len, memory, |bits| {
@@ -1251,7 +1251,7 @@ struct BatchUnnest {
 impl rtdb_query_columnar::BatchCursor for BatchUnnest {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         let context = Arc::clone(&self.execution.context);
-        while let Some(batch) = crate::columnar::poll_nested_batch(self.input.as_mut()).await? {
+        while let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? {
             let ordinality = self.ordinality.as_deref();
             let output = if let Some(position) = self.position {
                 batch.expand_list(position, ordinality, self.outer, &context)?
@@ -1388,7 +1388,7 @@ impl rtdb_query_columnar::BatchCursor for BatchFilteredUnnest {
         let plan = &self.expansion;
         loop {
             context.check_cancelled()?;
-            let Some(batch) = crate::columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
+            let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
             if plan.scalar_arguments.iter().all(|&pos| batch.compatible_unnest_argument(pos, &plan.schema.fields()[pos].data_type))
@@ -1563,7 +1563,7 @@ impl BatchApplyPlan {
     }
 
     async fn documents(&self, batch: Arc<rtdb_query_columnar::ColumnBatch>, output: &rtdb_plan::Field) -> Result<rtdb_query_columnar::ColumnBatch> {
-        use {rtdb_query_columnar::ApplyPages, crate::columnar::poll_nested_batch};
+        use {rtdb_query_columnar::ApplyPages, rtdb_query_columnar::poll_nested_batch};
 
         let context = &self.execution.context;
         let memory = &context.memory;
@@ -1630,7 +1630,7 @@ impl BatchApplyPlan {
     }
 
     async fn joined(&self, batch: &Arc<rtdb_query_columnar::ColumnBatch>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        use {rtdb_query_columnar::ApplyPages, crate::columnar::poll_nested_batch};
+        use {rtdb_query_columnar::ApplyPages, rtdb_query_columnar::poll_nested_batch};
         let context = &self.execution.context;
         let mut pages = ApplyPages::new(&context.memory)?;
         let single = matches!(self.kind, ApplyKind::Single | ApplyKind::Scalar);
@@ -1677,7 +1677,7 @@ impl rtdb_query_columnar::BatchCursor for BatchApply {
         let memory = &context.memory;
         loop {
             context.check_cancelled()?;
-            let Some(batch) = crate::columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
+            let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
             batch.validate_readable(context)?;
             let batch = Arc::new(batch);
             if let Some(field) = &plan.document_field { return plan.documents(batch, field).await.map(Some); }
@@ -1701,7 +1701,7 @@ impl rtdb_query_columnar::BatchCursor for BatchApply {
                 }
                 let mut cursor = plan.dependent_batches(&batch, position).await?;
                 let mut first = None;
-                while let Some(page) = crate::columnar::poll_nested_batch(cursor.as_mut()).await? {
+                while let Some(page) = rtdb_query_columnar::poll_nested_batch(cursor.as_mut()).await? {
                     if page.len > 0 { page.validate_readable(context)?; first = Some(page); break; }
                 }
                 match plan.kind {
@@ -1750,7 +1750,7 @@ async fn apply_batch_mark(cursor: &mut rtdb_query_columnar::BoxBatchCursor, mut 
                 }
             }
         }
-        next = crate::columnar::poll_nested_batch(cursor.as_mut()).await?;
+        next = rtdb_query_columnar::poll_nested_batch(cursor.as_mut()).await?;
     }
     Ok(mark)
 }

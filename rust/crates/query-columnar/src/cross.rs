@@ -2,8 +2,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget,MemoryReservation};
 use rtdb_types::Result;
-use crate::{QueryContext, invalid};
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::columnar::poll_nested_batch};
+use crate::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, invalid, poll_nested_batch};
 
 struct LeftPages { pages: Vec<ColumnBatch>,capacity: usize,_reservation: Arc<MemoryReservation> }
 impl LeftPages {
@@ -30,24 +29,24 @@ enum State {
     Done,
 }
 
-pub(crate) struct CrossBatchJoin { state: State, context: Arc<QueryContext> }
+pub struct CrossBatchJoin<W> { state: State, work: Arc<W> }
 
-impl CrossBatchJoin {
-    pub fn new(left: BoxBatchCursor, right: BoxBatchCursor, context: Arc<QueryContext>) -> Self {
-        Self { state: State::Pending { left, right }, context }
+impl<W> CrossBatchJoin<W> {
+    pub fn new(left: BoxBatchCursor, right: BoxBatchCursor, work: Arc<W>) -> Self {
+        Self { state: State::Pending { left, right }, work }
     }
 }
 
 #[async_trait]
-impl BatchCursor for CrossBatchJoin {
+impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        self.context.check_cancelled()?;
+        self.work.check_cancelled()?;
         if matches!(self.state,State::Pending { .. }) {
             let State::Pending { mut left,right } = std::mem::replace(&mut self.state,State::Done) else { unreachable!() };
-            let mut pages = LeftPages::new(&self.context.memory)?;
+            let mut pages = LeftPages::new(self.work.memory())?;
             while let Some(page) = poll_nested_batch(left.as_mut()).await? {
-                self.context.check_cancelled()?;
-                pages.push(page,&self.context.memory)?;
+                self.work.check_cancelled()?;
+                pages.push(page,self.work.memory())?;
             }
             self.state = State::Ready { left: pages,right,current: None,next_left: 0 };
         }
@@ -58,7 +57,7 @@ impl BatchCursor for CrossBatchJoin {
             *next_left = 0;
         }
         let (Some(left),Some(right)) = (left.pages.get(*next_left),current.as_ref()) else { self.state = State::Done;return Ok(None); };
-        let output = ColumnBatch::cross(left, right, product(left.len, right.len)?, &self.context)?;
+        let output = ColumnBatch::cross(left, right, product(left.len, right.len)?, &self.work)?;
         *next_left += 1;
         Ok(Some(output))
     }
@@ -74,12 +73,10 @@ fn size_error() -> rtdb_types::Anomaly { invalid("cross-join-size","Cross join p
 mod tests {
     use super::*;
     use rtdb_plan::{OwnedRow, PageBuilder};
-    use std::{collections::{BTreeMap,VecDeque},sync::atomic::{AtomicBool,AtomicUsize,Ordering}};
+    use std::{collections::VecDeque, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;
-    use rtdb_types::{Anomaly,Timestamp,Value};
-    use tokio_util::sync::CancellationToken;
-    use crate::{CatalogSnapshot,DatabaseSnapshot,QueryOptions};
+    use rtdb_types::{Anomaly, Value};
 
     struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,closed: Arc<AtomicBool>,memory: Arc<MemoryBudget>,fail_at: Option<usize> }
     #[async_trait]
@@ -95,12 +92,23 @@ mod tests {
         }
     }
     impl Drop for Input { fn drop(&mut self) { self.closed.store(true,Ordering::SeqCst); } }
-    fn context(batch_rows: usize) -> Arc<QueryContext> {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)), rtdb_index_reader::open_source);
-        let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
-        QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap()
+    struct Work { memory: Arc<MemoryBudget>, cancelled: AtomicBool }
+
+    impl BatchWork for Work {
+        fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+        fn check_cancelled(&self) -> Result<()> {
+            if self.cancelled.load(Ordering::Acquire) {
+                return Err(Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled"));
+            }
+            Ok(())
+        }
     }
-    fn input(pages: Vec<Vec<i64>>,context: &Arc<QueryContext>) -> (Input,Arc<AtomicUsize>,Arc<AtomicBool>) {
+
+    fn context() -> Arc<Work> {
+        Arc::new(Work { memory: MemoryBudget::new(1 << 24), cancelled: AtomicBool::new(false) })
+    }
+
+    fn input(pages: Vec<Vec<i64>>, context: &Arc<Work>) -> (Input, Arc<AtomicUsize>, Arc<AtomicBool>) {
         let polls = Arc::new(AtomicUsize::new(0));let closed = Arc::new(AtomicBool::new(false));
         (Input { pages: pages.into(),polls: Arc::clone(&polls),closed: Arc::clone(&closed),memory: Arc::clone(&context.memory),fail_at: None },polls,closed)
     }
@@ -110,27 +118,25 @@ mod tests {
 
     #[tokio::test]
     async fn cross_join_retains_left_pages_and_emits_left_major_rows_for_each_page_pair() {
-        for batch_rows in [1,1024] {
-            let context = context(batch_rows);
-            let (left,left_polls,left_closed) = input(vec![vec![1,2],vec![3]],&context);
-            let (right,right_polls,right_closed) = input(vec![vec![10,20],vec![30]],&context);
-            let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
-            assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),vec![vec![Value::I64(1),Value::I64(10)],vec![Value::I64(1),Value::I64(20)],vec![Value::I64(2),Value::I64(10)],vec![Value::I64(2),Value::I64(20)]]);
-            assert_eq!(left_polls.load(Ordering::SeqCst),3);assert!(left_closed.load(Ordering::SeqCst));assert_eq!(right_polls.load(Ordering::SeqCst),1);
-            assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),vec![vec![Value::I64(3),Value::I64(10)],vec![Value::I64(3),Value::I64(20)]]);
-            assert_eq!(right_polls.load(Ordering::SeqCst),1);
-            assert_eq!(cursor.next_batch().await.unwrap().unwrap().len,2);
-            assert_eq!(cursor.next_batch().await.unwrap().unwrap().len,1);
-            assert!(cursor.next_batch().await.unwrap().is_none());assert!(right_closed.load(Ordering::SeqCst));
-            drop(cursor);assert_eq!(context.memory.used_bytes(),0);
-        }
+        let context = context();
+        let (left,left_polls,left_closed) = input(vec![vec![1,2],vec![3]],&context);
+        let (right,right_polls,right_closed) = input(vec![vec![10,20],vec![30]],&context);
+        let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
+        assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),vec![vec![Value::I64(1),Value::I64(10)],vec![Value::I64(1),Value::I64(20)],vec![Value::I64(2),Value::I64(10)],vec![Value::I64(2),Value::I64(20)]]);
+        assert_eq!(left_polls.load(Ordering::SeqCst),3);assert!(left_closed.load(Ordering::SeqCst));assert_eq!(right_polls.load(Ordering::SeqCst),1);
+        assert_eq!(values(cursor.next_batch().await.unwrap().unwrap()),vec![vec![Value::I64(3),Value::I64(10)],vec![Value::I64(3),Value::I64(20)]]);
+        assert_eq!(right_polls.load(Ordering::SeqCst),1);
+        assert_eq!(cursor.next_batch().await.unwrap().unwrap().len,2);
+        assert_eq!(cursor.next_batch().await.unwrap().unwrap().len,1);
+        assert!(cursor.next_batch().await.unwrap().is_none());assert!(right_closed.load(Ordering::SeqCst));
+        drop(cursor);assert_eq!(context.memory.used_bytes(),0);
     }
 
     #[tokio::test]
     async fn cross_join_materializes_arrow_columns_in_left_major_order() {
         use arrow_array::{Int64Array, RecordBatch};
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_query_columnar::Column;
+        use crate::Column;
 
         struct Batches(VecDeque<ColumnBatch>);
         #[async_trait]
@@ -138,7 +144,7 @@ mod tests {
             async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(self.0.pop_front()) }
         }
 
-        let context = context(1);
+        let context = context();
         let input = |pages: Vec<Vec<i64>>| {
             let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)]));
             Box::new(Batches(pages.into_iter().map(|page| {
@@ -152,7 +158,7 @@ mod tests {
             for (column, expected) in batch.columns.iter().zip(expected) {
                 assert!(matches!(column, Column::Selected(_)));
                 let (_, field, logical, _) = column.arrow_cell(0).unwrap().unwrap();
-                let (array, _charge) = rtdb_query_columnar::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
+                let (array, _charge) = crate::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
                 assert_eq!(array.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), expected.as_slice());
             }
         }
@@ -166,7 +172,7 @@ mod tests {
         use arrow_array::{ArrayRef, RecordBatch, StringArray};
         use arrow_schema::{DataType, Field, Schema};
 
-        let context = context(1);
+        let context = context();
         let input = |values: ArrayRef| {
             let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Utf8, false)]));
             let batch = RecordBatch::try_new(schema, vec![values]).unwrap();
@@ -210,9 +216,9 @@ mod tests {
         use arrow_array::{BinaryArray, Int64Array, RecordBatch};
         use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_query_columnar::Column;
+        use crate::Column;
 
-        let context = context(1);
+        let context = context();
         let hidden = 1 << 20;
         let bytes = BinaryArray::new(OffsetBuffer::new(vec![0, hidden as i32].into()),
             Buffer::from_vec(vec![b'x'; hidden]), Some(NullBuffer::new_null(1)));
@@ -228,13 +234,13 @@ mod tests {
         }
         let ty = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Binary).maybe();
         let field = rtdb_columnar::to_field("bytes", &ty).unwrap();
-        let (array, _reservation) = rtdb_query_columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
+        let (array, _reservation) = crate::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
         assert!(array.as_any().downcast_ref::<BinaryArray>().unwrap().value_data().is_empty());
     }
 
     #[tokio::test]
     async fn empty_cross_pages_are_emitted_but_absent_left_still_advances_first_right_page() {
-        let context = context(1);
+        let context = context();
         let (left,_,_) = input(vec![vec![],vec![1]],&context);
         let (right,_,_) = input(vec![vec![],vec![2]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
@@ -248,7 +254,7 @@ mod tests {
 
     #[tokio::test]
     async fn later_left_page_failure_precedes_all_output_and_does_not_poll_right() {
-        let context = context(1);let (mut left,_,left_closed) = input(vec![vec![1]],&context);left.fail_at = Some(1);
+        let context = context();let (mut left,_,left_closed) = input(vec![vec![1]],&context);left.fail_at = Some(1);
         let (right,polls,right_closed) = input(vec![vec![1]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
         assert_eq!(cursor.next_batch().await.err().unwrap().code,"test/input");assert_eq!(polls.load(Ordering::SeqCst),0);
@@ -257,9 +263,9 @@ mod tests {
 
     #[tokio::test]
     async fn canceled_cross_cursor_releases_retained_inputs_but_returned_page_keeps_its_charge() {
-        let context = context(1);let (left,_,_) = input(vec![vec![1],vec![2]],&context);let (right,_,_) = input(vec![vec![3]],&context);
+        let context = context();let (left,_,_) = input(vec![vec![1],vec![2]],&context);let (right,_,_) = input(vec![vec![3]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
-        let page = cursor.next_batch().await.unwrap().unwrap();context.cancellation.cancel();
+        let page = cursor.next_batch().await.unwrap().unwrap();context.cancelled.store(true, Ordering::Release);
         assert_eq!(cursor.next_batch().await.err().unwrap().code,"xtdb/query-cancelled");drop(cursor);assert!(context.memory.used_bytes() > 0);
         assert_eq!(values(page),vec![vec![Value::I64(1),Value::I64(3)]]);assert_eq!(context.memory.used_bytes(),0);
     }

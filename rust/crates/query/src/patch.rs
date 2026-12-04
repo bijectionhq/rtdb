@@ -118,7 +118,7 @@ impl BatchCursor for BatchPatchGaps {
         let layout = &self.layout;
         let context = &layout.execution.context;
         context.check_cancelled()?;
-        let Some(batch) = crate::columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
+        let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
         let [iid, valid_from, valid_to, document] = layout.columns;
         let capacity = batch.len.checked_mul(3).ok_or_else(size_error)?;
         let span_bytes = capacity.checked_mul(size_of::<PatchSpan>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;

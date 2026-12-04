@@ -46,7 +46,6 @@ mod batch_join;
 mod optimize;
 mod join_statistics;
 mod materialized;
-mod cross;
 mod query_cpu;
 mod join_spill;
 mod mark;
