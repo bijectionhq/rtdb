@@ -58,6 +58,7 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the FoldMeta models now cover the surviving sub-folds, and the parked terminal path still binds its position and time check and the pure successor decision before ordering with its recovered seal.
 - question: `rtdb-log` has landed and P25 covers its replay-order binding, but `rtdb-writer` and `rtdb-erasure` have yet to take the remaining `rtdb-db` mounts.
   Which surviving lifecycle registrations, beyond the terminal decisions and seat roll, need new mounts before that split lands?
+- answered: `dev/doc/db-split.md` assigns the destination mounts for `adapter-erase`, `append-witness`, `captured-erasure`, `custody-destroy`, `disposal-tombstone`, `drop-deadline`, `lost-roots`, `multi-replay`, `page-successors`, `predicate-erasure`, `seal-evidence`, `seat-roll`, `source-ingest`, `suspension`, `terminal-disposal`, `terminal-successor`, and `view-cache`. It also assigns the two live Verus mounts, the Lean driver bindings, and the `dst` gate registration. The mixed-write roundtrip driver is `verification/lean/mixed_journal_roundtrip.py`; mount it on `rtdb-writer/src/replay.rs`. Install each mount when its source moves, before deleting `rtdb-db`.
 - answered: preserve exactly the sub-fold method interfaces listed in this task, and `CellLifecycle`'s pure decisions as the lifecycle areas' mount points; the writer and erasure split binds to those when it lands.
 - FoldMeta sub-folds (landed `8daa5f988a`, `821e6a9609`, `bb1bc5bade`, `23e01417eb`, `f15a034fb2`, `495763d88e`, `1c1f83c00c`, then `25f0c548d6`, `eacaca1e30`, `1fd26185fb`): `FoldMeta`'s state is now `Head`, `Lineage`, `StoreFence`, `Custody`, `Retention`, `Erasure`, `Definitions` (`fold_meta/definitions.rs`), `Attachments` (`fold_meta/attachments.rs`), `FormatFloor` (`fold_meta/format_floor.rs`) and `Source` (`fold_meta/source.rs`); nothing is held flat.
   The root encoding goes through `FoldMetaWire` (`fold_meta.rs`), a field-for-field copy of the old layout, so the CBOR bytes are unchanged; `the_root_encoding_keeps_the_field_order` pins the key order.
@@ -86,6 +87,7 @@ No prover runs until the final pass: a written task names its checker command in
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - question: a surviving row can contain the same value as an erased row, and a bloom rebuilt only from surviving rows can still report a false positive for an erased value.
   Does the page obligation mean that no erased version contributes payload or statistics, with summaries equal to recomputation over surviving versions?
+- answered: The page payload and summaries must equal a rebuild over the surviving versions. An erased version contributes no payload or summary inputs. A bloom hit on a value also held by a survivor is correct, and ordinary bloom false positives remain valid.
 - proof: The slot retains its ordering coordinates, the document inputs to the rebuilt summaries are exactly the surviving put payloads, and changing a slotted put's payload or valid span leaves the modeled page unchanged.
   The shell binds the Arrow child rebuild, entity-key clearing, statistics on the replacement batch and installation of the replacement statistics.
 - question: Does the page-value law fix the source schema and original block lengths?
@@ -129,6 +131,7 @@ No prover runs until the final pass: a written task names its checker command in
 - question: `Repr.PointTrace.SamePoint` gives no winner correspondence when a later erasure is visible.
   The range counterexample has the same crossed `eraseBefore 10` on both sides, but only one side retains a version at time 20.
   Should the full catalog trace be re-proved with masked winners at every admitted point, or should the old refusal-based catalog correspondence be retired while that representation proof is replaced?
+- answered: Retire the refusal-based catalog correspondence. Compare masked winners at every admitted catalog point using the read cut and observed head, and derive the catalog range correspondence from those winners.
 - answered: retained change feeds mask earlier groups covered by an erase admitted at the observed head, including when a page ends before the erase.
 - source: `594ff31602` masks those groups in `group_visible` and reserves `Refusal.erased_under_view = 2` in the adapter. The `changes_ignores_erasure` control targets the masking decision.
 - proof: `erasure_mask_projects` and `group_inside_the_latest_erasure_is_masked` replace the refusal laws. They prove masking for visible, unwithheld groups strictly before an erase at or below the observed head, including past the page's end. The Lean correspondence checks the same boundaries.

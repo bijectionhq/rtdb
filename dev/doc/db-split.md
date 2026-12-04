@@ -104,6 +104,39 @@ Inline tests and doctests follow their definitions.
 The current crate graph still contains inversions through lower-band storage and crypt dependencies on `rtdb-reclaim`.
 Those existing edges are separate from the requirement that the writer use the new erasure implementation through the writer's ports.
 
+## Verification mounts for P7
+
+Install the destination mount for each surviving registration in the commit that moves its source.
+Keep each existing check and mutation control bound to the same decision in its new crate.
+The paths below are relative to the named crate’s `src/` directory.
+The erasure mounts are already in `rtdb-erasure` after `cf5e010ad6`.
+
+| Thin shell | `rtdb-writer` destination | `rtdb-erasure` destination |
+|---|---|---|
+| `adapter-erase` | `multi/erase_port.rs` | `passes/adapter_erase.rs` |
+| `append-witness` | `multi/pipeline.rs`, `multi/timed_store.rs`, `replay.rs` | — |
+| `captured-erasure` | `domain/erase_ledger.rs` | `passes/erasure/patch.rs` |
+| `custody-destroy` | `domain/erase_ledger.rs`, `domain/lineage_secrets.rs`, `multi/obligation_sink.rs`, `multi/pipeline.rs`, `multi/reclaim.rs` | `passes/collection.rs`, `passes/erasure.rs` |
+| `disposal-tombstone` | `domain.rs` | `passes/collection.rs`, `passes/collector.rs`, `passes/erasure/plan.rs` |
+| `drop-deadline` | — | `passes/collector.rs`, `passes/erasure.rs` |
+| `lost-roots` | `domain/root_registry.rs`, `log_ended.rs` | `passes/collection.rs` |
+| `multi-replay` | `head.rs`, `multi/flush.rs`, `multi/pipeline.rs`, `multi/seat.rs`, `replay.rs` | — |
+| `page-successors` | `domain/jobs.rs`, `multi/flush.rs`, `multi/pipeline.rs` | `passes/erasure.rs`, `passes/erasure/audit.rs`, `passes/erasure/patch.rs`, `passes/erasure/plan.rs`, `passes/erasure/swap.rs` |
+| `predicate-erasure` | `domain/erase_ledger.rs`, `domain/erase_predicate.rs`, `multi/erase_ledger.rs`, `multi/erase_predicate.rs`, `multi/erasure.rs` | `passes/adapter_erase.rs`, `passes/collector.rs`, `passes/erasure.rs`, `passes/erasure/plan.rs` |
+| `seal-evidence` | `domain/receipt_seals.rs`, `multi/adapter_submit.rs`, `terminal.rs` | `passes/adapter_erase.rs`, `passes/collection.rs`, `passes/erase_progress.rs` |
+| `seat-roll` | `multi/adapter_submit.rs`, `multi/fork.rs`, `multi/fresh.rs`, `multi/park.rs`, `multi/seat.rs` | — |
+| `source-ingest` | `multi/ingest.rs`, `multi/pipeline.rs` | — |
+| `suspension` | `multi/flush.rs`, `multi/pipeline.rs`, `multi/restore.rs`, `multi/seat.rs`, `multi/suspension.rs`, `terminal.rs` | `passes/erasure.rs` |
+| `terminal-disposal` | `log_ended.rs` | — |
+| `terminal-successor` | `domain/lineage.rs`, `head.rs`, `multi/roots.rs` | — |
+| `view-cache` | `domain.rs`, `multi.rs`, `multi/pipeline.rs` | — |
+
+- The live Verus areas `retained_watch_ack` and `retained_store_delivery` mount `rtdb-writer/src/acknowledged.rs` and `rtdb-writer/src/multi/store_hold/admission.rs`, respectively.
+- The Lean source drivers `branch_index_store_put`, `ordered_effect_composition`, `ordered_effect_publication` and the mixed-write roundtrip driver named in P7 mount `rtdb-writer/src/replay.rs`.
+- The `ordered_effect_supplier` driver mounts `rtdb-writer/src/replay.rs` and `rtdb-writer/src/multi/pipeline.rs`.
+- Retarget the `dst` feature registration and exclusion in `verification/rtdb/gate.py` from `rtdb-db` to the crate carrying the writer tests.
+- Keep the pure lifecycle decisions in `rtdb-cell` and the existing Logkeeper replay-order registration in `rtdb-log`.
+
 ## Moves and consumers
 
 1. Move `acknowledged` into `rtdb-writer`. Switch `db::multi::pipeline` to that owner. Carry the Verus cfg and test with the module. Re-point the `retained_watch_ack` mount and discover further mechanical proof path bindings by searching for the old file path.

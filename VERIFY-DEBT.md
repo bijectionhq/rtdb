@@ -49,6 +49,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): extract relational operator rewrites` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-operators --tests` and `cargo test --locked -p rtdb-query --lib optimize::decorrelate_tests`.
 
 - `refactor(query): extract scalar and hashed set keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-set-keys`.
+- `docs(verification): record the remaining db split mounts` (codex-fix-suspend): documentation only. P7 destination rebinds and P8/P11 proof updates remain in the final proof pass.
 
 - `refactor(query): extract accelerator candidate and output contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-node -p rtdb-search -p rtdb-vector -p rtdb-ordered-index --tests` and `cargo test --locked -p rtdb-query-accelerate`.
 
