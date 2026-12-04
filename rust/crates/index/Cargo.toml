@@ -42,10 +42,6 @@ imbl.workspace = true
 store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
 store.workspace = true
 
-[features]
-# Still requested by the rtdb-tx manifest until its test dependencies are migrated.
-test-support = []
-
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }
 
