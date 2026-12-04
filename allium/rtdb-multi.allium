@@ -180,6 +180,7 @@ contract DomainCollection {
         -- A patch is named `patches/<issuer>/<position>-<id>`, so a file's successors name the erase that condemned it and its `erase_by`.
         -- A pass whose punctures land later raises an `ErasureIncident::PunctureLate`: it is counted as `rtdb_erasure_puncture_late_total`, and the pass fails with it after recording its work, so the cell's Erasure timer logs it and fires once more.
         -- Later is judged by the lower bound of a keeper witness over a fresh challenge drawn once the punctures have landed, never by the node's clock; a pass that gets no witness logs the lateness as unjudged.
+        -- Every object an erase job or its audit reaches is sealed; one stored unsealed, which no puncture can make unreadable, is never skipped: the pass refuses with an `ErasureIncident::Unsealed`, counted as `rtdb_erasure_unsealed_total`.
         -- A swap that punctured is recorded beside the issuer's ledger, and every writer of the issuer's subtree appends a masking `Punctured` for it at its next root, once per database.
         -- A database follows the successor, on any page of a file's data object, scoped to it or to the nearest of its ancestors, and reads every other file itself; a copy of a punctured page, a replica included, no longer opens.
         -- A reader resolves a file's successor across every page of its data object before it opens any page of it, so a page past the first of an object replaced whole is read through the successor recorded on the first.

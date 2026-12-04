@@ -107,7 +107,7 @@ pub(crate) fn patch_prefix(domain: &str, issuer: Uuid) -> String {
 }
 
 /// The data object of `file`, as its key, seal and page count, where it is sealed.
-fn data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
+fn sealed_data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
     let Some(data) = &file.data else { return Ok(None) };
     let Some(sealed) = data.sealed.as_ref() else { return Ok(None) };
     let Some(seal) = sealed.seal() else { return Ok(None) };
@@ -115,12 +115,36 @@ fn data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, 
     Ok(Some((ObjectKey::new(published_object_key(name)?)?, seal, sealed.page_count())))
 }
 
-/// Every sealed object of `file`, as its key and seal.
+/// The data object of `file` an erase or its audit reaches, as its key, seal and page count; `None` for a file with no
+/// data object. A data object stored unsealed refuses and raises [`ErasureIncident::Unsealed`].
+fn data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
+    let Some(data) = &file.data else { return Ok(None) };
+    match sealed_data_object(file)? {
+        Some(sealed) => Ok(Some(sealed)),
+        None => Err(unsealed(data)),
+    }
+}
+
+/// Every object of `file`, as its key and seal. An object stored unsealed refuses and raises
+/// [`ErasureIncident::Unsealed`].
 fn sealed_objects(file: &publication::File) -> Result<Vec<(ObjectKey, ObjectName, UnitSeal)>> {
-    file.sealed_objects()
-        .filter_map(|(name, seal)| seal.map(|seal| (name, seal)))
-        .map(|(name, seal)| Ok((ObjectKey::new(published_object_key(name)?)?, name, seal)))
-        .collect()
+    let objects = [file.data.as_ref(), file.metadata.as_ref()].into_iter().flatten()
+        .chain(file.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()));
+    objects.map(|object| {
+        let seal = object.sealed.as_ref().and_then(publication::SealedUnder::seal).ok_or_else(|| unsealed(object))?;
+        let name: ObjectName = object.name.clone().ok_or_else(|| corrupt("an object without a name"))?.try_into()?;
+        Ok((ObjectKey::new(published_object_key(name)?)?, name, seal))
+    }).collect()
+}
+
+/// The refusal of an erase or audit that reaches `object` stored unsealed: no puncture can make it unreadable, so the
+/// erase cannot complete. Raised as [`ErasureIncident::Unsealed`].
+fn unsealed(object: &publication::PhysicalObject) -> Anomaly {
+    let object = object.name.clone().and_then(|name| ObjectName::try_from(name).ok())
+        .and_then(|name| published_object_key(name).ok()).unwrap_or_else(|| "an unnamed object".to_owned());
+    let incident = ErasureIncident::Unsealed { object };
+    incident.raise();
+    ErasureIncident::failure(&[incident])
 }
 
 /// The keyring edits that retire `old`, a file `successor` replaces whole: the successor on its data object's first
@@ -195,7 +219,7 @@ impl Successors for LineageSuccessors {
     async fn follow(&self, file: &Arc<publication::File>) -> Result<Option<Arc<publication::File>>> {
         let mut current = Arc::clone(file);
         for _ in 0..SUCCESSOR_CHAIN {
-            let Some((key, seal, pages)) = data_object(&current)? else { return Ok(Some(current)) };
+            let Some((key, seal, pages)) = sealed_data_object(&current)? else { return Ok(Some(current)) };
             let found = match self.keys.object_successor(&key, seal, pages, self.lineage().await?).await {
                 // Collection punctures what it deletes, so a reader still on a collected root meets the puncture
                 // first; the file's absence is what lets that read restart.
@@ -222,7 +246,7 @@ pub(crate) async fn successor_objects(store: &dyn ObjectStore, keyrings: &UnitKe
     let mut reached = Vec::new();
     let mut pending = vec![file.clone()];
     while let Some(file) = pending.pop() {
-        let Some((key, seal, pages)) = data_object(&file)? else { continue };
+        let Some((key, seal, pages)) = sealed_data_object(&file)? else { continue };
         for (_, successor) in keyrings.fresh_object_successors(&key, seal, pages).await? {
             reached.push(ObjectKey::new(successor.patch.clone())?);
             if let Some(next) = read_patch(store, &successor).await? {
@@ -336,6 +360,9 @@ pub enum ErasureIncident {
     /// `erase_by`: its `pages` are punctured with no successor. The job refuses rather than puncture the file whole,
     /// which would destroy the rows on those pages nobody erased.
     LostPage { issuer: Uuid, position: u64, object: ObjectKey, pages: BTreeSet<u32>, erase_by: Timestamp },
+    /// An erase job or its audit reached `object`, a file's object stored unsealed. No puncture makes it unreadable,
+    /// so the job refuses rather than skip it.
+    Unsealed { object: String },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -359,6 +386,11 @@ impl ErasureIncident {
                 erasure_incidents::record_lost_page();
                 tracing::error!(metric = erasure_incidents::LOST_PAGE_TOTAL, %issuer, position, %object, ?pages, erase_by = erase_by.0,
                     "An erase job cannot rewrite a file holding an erased version: pages of it are punctured with no successor");
+            }
+            Self::Unsealed { object } => {
+                erasure_incidents::record_unsealed();
+                tracing::error!(metric = erasure_incidents::UNSEALED_TOTAL, %object,
+                    "An erase job or its audit reached an object stored unsealed, which no puncture can make unreadable");
             }
         }
     }

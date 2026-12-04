@@ -1526,3 +1526,27 @@ async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_it
     }
     assert_eq!(store_keys_listed(&cell.reader(DATABASE).await).await, vec![b"other".to_vec()]);
 }
+
+#[tokio::test]
+async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incident_rather_than_skip_it() {
+    let (_cell, writer, data) = one_row_of_many_erased().await;
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
+    let patch = crate::domain::erasure::PublishedPatch::assumed(rtdb_store::ObjectKey::new("data/test/patches/unread").unwrap(), DATABASE, 1);
+    let unsealed_data = {
+        let mut file = descriptor.as_ref().clone();
+        file.data.as_mut().unwrap().sealed = None;
+        file
+    };
+    let unsealed_metadata = {
+        let mut file = descriptor.as_ref().clone();
+        file.metadata.as_mut().expect("a flushed file has a metadata object").sealed = None;
+        file
+    };
+    for (what, file) in [("its data object", unsealed_data), ("its metadata object", unsealed_metadata)] {
+        let before = rtdb_maintenance::gc::erasure_incidents::unsealed();
+        let refused = crate::domain::erasure::replaced_erasures(&file, &patch, 0, &BTreeSet::new()).unwrap_err();
+        assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT, "{what}: {refused:?}");
+        assert!(rtdb_maintenance::gc::erasure_incidents::unsealed() > before, "{what}: the incident is counted");
+    }
+}
