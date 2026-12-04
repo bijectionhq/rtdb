@@ -662,14 +662,14 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Row visibility source after the index split
 
-- status: landing
+- status: moved 4876c9af86
 - Row visibility and its winner selection now live in `rust/crates/fold/src/visibility.rs` and `rust/crates/fold/src/visibility/winner.rs`.
 - The current metadata package mounts the same Fold sources while its package consolidation is pending.
 - The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Store resolver source after the index split
 
-- status: landing
+- status: moved e2cb1a7df2
 - The resolver and its proof-bound helpers now live under `rust/crates/fold/src/store.rs` and `rust/crates/fold/src/store/`.
 - The row-effect key lives at `rust/crates/fold/src/store_rows/effect_key.rs`.
 - The current Store and metadata packages mount these sources while their package consolidation is pending.
@@ -677,21 +677,21 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Trie inventory source after the index split
 
-- status: landing
+- status: moved 5f17f804d0
 - The catalog, membership, replayed reset and tiered publication sources now live at their respective paths under `rust/crates/fold/src/`.
 - The current trie inventory package mounts these sources while its package consolidation is pending.
 - The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Catalog publication decisions after the paged catalog split
 
-- status: landing
+- status: moved dc272556f3
 - The catalog publication decisions now compile in `rtdb-fold` from `rust/crates/fold/src/catalog/publish_step.rs`.
 - The paged catalog calls the Fold decision functions through `rtdb_fold::publish_step`.
 - The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Captured snapshot source after the index split
 
-- status: landing
+- status: moved 84192b8e22
 - Snapshot composition now lives at `rust/crates/fold/src/snapshot.rs`.
 - The current snapshot package mounts that source while its package consolidation is pending.
 - The existing verification bindings and their mutation controls follow the new source paths.
