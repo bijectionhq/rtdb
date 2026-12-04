@@ -26,7 +26,7 @@ impl Context<'_> {
         // Binding recurses once per expression level; the parser admits deeper nesting than a worker thread's stack holds.
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.expr_inner(expression, input, replacements)).map_err(|anomaly| {
             if anomaly.context.contains_key("span") { anomaly }
-            else { let span = crate::parse::source_span(self.source, expression.span()); anomaly.with_context("span", serde_json::json!({"start":span.start,"end":span.end})).with_context("position", serde_json::json!(span.start + 1)) }
+            else { let span = crate::parse::source_span(self.input.source, expression.span()); anomaly.with_context("span", serde_json::json!({"start":span.start,"end":span.end})).with_context("position", serde_json::json!(span.start + 1)) }
         })
     }
 
@@ -80,7 +80,7 @@ impl Context<'_> {
             ast::Expr::Value(value) => match &value.value {
                 ast::Value::Placeholder(parameter) => {
                     let index = parameter.strip_prefix('$').and_then(|parameter| parameter.parse::<usize>().ok()).and_then(|index| index.checked_sub(1)).ok_or_else(|| error("Invalid parameter index"))?;
-                    self.binder.parameter(index, self.options.parameter_types.get(&index).cloned().unwrap_or(LogicalType::Nothing))
+                    self.binder.parameter(index, self.input.options.parameter_types.get(&index).cloned().unwrap_or(LogicalType::Nothing))
                 }
                 value => Expr::Literal(crate::types::literal(value)?),
             },
@@ -245,11 +245,11 @@ impl Context<'_> {
                         else if index == 3 { start = Some(value); } else { occurrence = Some(value); }
                     }
                     let optional_form = |value: Option<Value>| -> Result<rtdb_plan::RegexForm> {
-                        Ok(value.as_ref().map(|value| self.forms.literal(value)).transpose()?.unwrap_or_default())
+                        Ok(value.as_ref().map(|value| self.input.forms.literal(value)).transpose()?.unwrap_or_default())
                     };
                     let recipe = rtdb_plan::RegexReplacement {
-                        pattern: self.forms.literal(&pattern)?,
-                        replacement: self.forms.literal(&replacement)?,
+                        pattern: self.input.forms.literal(&pattern)?,
+                        replacement: self.input.forms.literal(&replacement)?,
                         start: optional_form(start)?,
                         occurrence: optional_form(occurrence)?,
                         flags: optional_form(flags)?,
@@ -337,14 +337,14 @@ impl Context<'_> {
             }
             _ => return Err(grammar_rejected(format!("SQL expression {expression}"))),
         };
-        rtdb_plan::bind_clock_timezone(expression,self.cast_timezone)
+        rtdb_plan::bind_clock_timezone(expression,self.input.cast_timezone)
     }
 
     pub(crate) fn series(&self, name: &str, mut args: Vec<Expr>) -> Result<Expr> {
         if !matches!(name, "generate_series" | "range") { return Err(error(format!("Unknown series function: {name}"))); }
         if !(2..=3).contains(&args.len()) { return Err(error(format!("Function {name} requires two or three arguments"))); }
         if args.len() == 2 { args.push(Expr::Literal(Value::I64(1))); }
-        args.push(Expr::Literal(Value::Bool(name == "generate_series" && !self.options.generate_series_end_exclusive)));
+        args.push(Expr::Literal(Value::Bool(name == "generate_series" && !self.input.options.generate_series_end_exclusive)));
         call("generate_series".into(), args)
     }
 

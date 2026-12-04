@@ -59,19 +59,26 @@ impl<'a> FormAllocation<'a> {
     }
 }
 
-pub(crate) struct Context<'a> {
+/// What one statement is bound against, fixed for the whole bind.
+#[derive(Clone, Copy)]
+pub(crate) struct BindInput<'a> {
     pub(crate) forms: FormAllocation<'a>,
-    pub(crate) literals: crate::literal_admission::LiteralAdmission,
     pub(crate) is_explain_plan: bool,
     pub source: &'a str,
     pub catalog: &'a dyn Catalog,
     pub options: &'a PrepareOptions,
     pub cast_timezone: Option<&'a str>,
-    pub binder: Binder,
     temporal: &'a [TemporalClause],
-    used_temporal: BTreeSet<usize>,
     inline_xtql: &'a [crate::inline_xtql::InlineXtql],
     pub(crate) wildcard_renames: &'a [crate::wildcard::WildcardRename],
+    period_columns: &'a BTreeSet<String>,
+}
+
+pub(crate) struct Context<'a> {
+    pub(crate) input: BindInput<'a>,
+    pub(crate) literals: crate::literal_admission::LiteralAdmission,
+    pub binder: Binder,
+    used_temporal: BTreeSet<usize>,
     ctes: BTreeMap<String, Cte>,
     next_symbol: u64,
     next_rewrite_symbol: u64,
@@ -79,7 +86,6 @@ pub(crate) struct Context<'a> {
     pub(crate) outer_scopes: Vec<crate::subquery::CorrelationScope>,
     inferred_group_scopes: Vec<InferredGroupScope>,
     pub(crate) next_parameter: usize,
-    period_columns: &'a BTreeSet<String>,
     notices: Vec<SqlNotice>,
     diagnostics: Vec<PlanningDiagnostic>,
     default_valid: Option<TemporalExtent>,
@@ -109,7 +115,9 @@ pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: 
         fn table(&self, _: &QualifiedTable) -> Result<Option<TableBinding>> { Err(error("Control expression cannot read a table")) }
         fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Err(error("Control expression cannot read a table")) }
     }
-    let mut context = Context { forms, literals: Default::default(), is_explain_plan: false, source, catalog: &ScalarCatalog, options, cast_timezone: None, binder: Binder::default(), temporal: &[], used_temporal: BTreeSet::new(), inline_xtql: &[], wildcard_renames: &[], ctes: BTreeMap::new(), next_symbol: 0, next_rewrite_symbol: 0, hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), next_parameter: 0, period_columns: &BTreeSet::new(), notices: Vec::new(), diagnostics: Vec::new(), default_valid: None, default_system: None };
+    let period_columns = BTreeSet::new();
+    let input = BindInput { forms, is_explain_plan: false, source, catalog: &ScalarCatalog, options, cast_timezone: None, temporal: &[], inline_xtql: &[], wildcard_renames: &[], period_columns: &period_columns };
+    let mut context = Context::new(input, 0);
     context.admit_expression_literals(expression)?;
     let expression = context.expr(expression, &Schema::default(), &BTreeMap::new())?;
     context.literals.check()?;
@@ -219,7 +227,8 @@ fn bind_parsed<T>(
     let scoped_catalog = TransactionCatalog(catalog);
     let catalog: &dyn Catalog = if matches!(statement, Syntax::Records { .. } | Syntax::CreateTable { .. } | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. } | Syntax::GrantRole { .. } | Syntax::Erase(_) | Syntax::Assert(_, _) | Syntax::Standard(ast::Statement::Insert(_) | ast::Statement::Update(_) | ast::Statement::Delete(_))) { &scoped_catalog } else { catalog };
     let is_explain_plan = matches!(statement, Syntax::Standard(ast::Statement::Explain { analyze: false, .. }));
-    let mut context = Context { forms, literals: Default::default(), is_explain_plan, source: parsed.source.input, catalog, options, cast_timezone: Some(&options.default_timezone), binder: Binder::default(), temporal, used_temporal: BTreeSet::new(), inline_xtql: &parsed.inline_xtql, wildcard_renames, ctes: BTreeMap::new(), next_symbol: 0, next_rewrite_symbol: 0, hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), next_parameter, period_columns, notices: Vec::new(), diagnostics: Vec::new(), default_valid: None, default_system: None };
+    let input = BindInput { forms, is_explain_plan, source: parsed.source.input, catalog, options, cast_timezone: Some(&options.default_timezone), temporal, inline_xtql: &parsed.inline_xtql, wildcard_renames, period_columns };
+    let mut context = Context::new(input, next_parameter);
     let (settings, valid, system) = settings.bind(&mut context)?;
     context.default_valid = valid;
     context.default_system = system;
@@ -259,6 +268,14 @@ impl Catalog for TransactionCatalog<'_> {
         self.0.tables(database)
     }
     fn transaction_scoped(&self) -> bool { true }
+}
+
+impl<'a> Context<'a> {
+    fn new(input: BindInput<'a>, next_parameter: usize) -> Self {
+        Self { input, literals: Default::default(), binder: Binder::default(), used_temporal: BTreeSet::new(), ctes: BTreeMap::new(), next_symbol: 0, next_rewrite_symbol: 0,
+            hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), next_parameter, notices: Vec::new(), diagnostics: Vec::new(),
+            default_valid: None, default_system: None }
+    }
 }
 
 impl Context<'_> {
@@ -330,7 +347,7 @@ impl Context<'_> {
         if !valid { return Err(error("LIMIT and OFFSET require an unsigned integer or parameter")); }
         self.expr(expression,&Schema::default(),&BTreeMap::new())
     }
-    pub(crate) fn cast_target(&self, target: &ast::DataType) -> Result<CastTarget> { crate::types::cast_target(target, self.cast_timezone) }
+    pub(crate) fn cast_target(&self, target: &ast::DataType) -> Result<CastTarget> { crate::types::cast_target(target, self.input.cast_timezone) }
     fn statement(&mut self, statement: &Syntax) -> Result<Statement> {
         match statement {
             Syntax::Standard(statement) => self.standard(statement),
@@ -403,7 +420,7 @@ impl Context<'_> {
     }
 
     fn control(&mut self, syntax: &ControlStatement<ast::Expr>) -> Result<Statement> {
-        let control = crate::control::bind_control_expressions(syntax.clone(), self.source, self.options, self.forms)?;
+        let control = crate::control::bind_control_expressions(syntax.clone(), self.input.source, self.input.options, self.input.forms)?;
         for expression in control.expressions() {
             expression.visit(&mut |expression| {
                 if let Expr::Parameter { index, data_type } = expression {
@@ -956,7 +973,7 @@ impl Context<'_> {
                             .unwrap_or_else(|| format!("_column_{}", index + 1)),
                     };
                     let field = self.binder.field(name, None, expression.data_type())?;
-                    if self.is_explain_plan {
+                    if self.input.is_explain_plan {
                         crate::expression::retain_explain_projection_symbol(expr, &mut expression);
                     }
                     projected.push(NamedExpr { field, expr: expression });
@@ -1137,9 +1154,9 @@ impl Context<'_> {
                     return Err(grammar_rejected("Table arguments"));
                 }
                 if *with_ordinality { return Err(unsupported("WITH ORDINALITY requires a list table")); }
-                if let Some(inline) = self.inline_xtql.iter().find(|inline| inline.matches(name)) {
-                    let arguments = inline.parameters.iter().map(|index| (*index,self.options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Nothing))).collect::<Vec<_>>();
-                    let relation = self.forms.compile_query(&inline.query,self.catalog,&mut self.binder,&mut self.next_parameter,&arguments,&self.options.default_timezone).map_err(|error| inline.error(error,self.source))?;
+                if let Some(inline) = self.input.inline_xtql.iter().find(|inline| inline.matches(name)) {
+                    let arguments = inline.parameters.iter().map(|index| (*index,self.input.options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Nothing))).collect::<Vec<_>>();
+                    let relation = self.input.forms.compile_query(&inline.query,self.input.catalog,&mut self.binder,&mut self.next_parameter,&arguments,&self.input.options.default_timezone).map_err(|error| inline.error(error,self.input.source))?;
                     return match alias { Some(alias) => self.alias(relation,alias),None => Ok(relation) };
                 }
                 let names = identifiers(name)?;
@@ -1147,10 +1164,10 @@ impl Context<'_> {
                     let cte_name = names[0].normalized();
                     if let Some(cte) = self.ctes.get(&cte_name).cloned() {
                         let end = name.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
-                        let matched: Vec<_> = self.temporal.iter().enumerate()
+                        let matched: Vec<_> = self.input.temporal.iter().enumerate()
                             .filter(|(_, clause)| Some(clause.owner_end) == end).map(|(index, _)| index).collect();
                         if !matched.is_empty() {
-                            if matched.iter().any(|&index| self.temporal[index].portion || matches!(self.temporal[index].extent, TemporalExtent::FromTo(_, None))) {
+                            if matched.iter().any(|&index| self.input.temporal[index].portion || matches!(self.input.temporal[index].extent, TemporalExtent::FromTo(_, None))) {
                                 return Err(grammar_rejected("A DML-only temporal period specification in a query"));
                             }
                             self.used_temporal.extend(matched);
@@ -1168,7 +1185,7 @@ impl Context<'_> {
                 }
                 if purpose != TablePurpose::Query && names.len() > 2 { return Err(grammar_rejected("A three-part DML target name")); }
                 let (valid_time, system_time, clamp_valid_time) = self.temporal_filters(name, purpose == TablePurpose::Mutation)?;
-                let binding = resolve_table(self.catalog, &names, &self.options.search_path)?;
+                let binding = resolve_table(self.input.catalog, &names, &self.input.options.search_path)?;
                 let qualifier = alias.as_ref().map(|alias| identifier(&alias.name).normalized()).unwrap_or_else(|| binding.name.table.table.clone());
                 let mut visible = alias.as_ref().filter(|alias| !alias.columns.is_empty()).map(|alias| alias.columns.iter().map(|column| identifier(&column.name).normalized()).collect::<Vec<_>>())
                     .unwrap_or_else(|| binding.columns.keys().cloned().collect());
@@ -1184,7 +1201,7 @@ impl Context<'_> {
                     requested.push(written_basis.into());
                 }
                 if purpose != TablePurpose::Erase {
-                    for name in self.period_columns {
+                    for name in self.input.period_columns {
                         if archive_column(name) && (!matches!(&system_time, TemporalFilter::All)
                             || purpose != TablePurpose::Query || !binding.columns.contains_key(name)) {
                             continue;
@@ -1414,7 +1431,7 @@ impl Context<'_> {
 
     pub(crate) fn admit_table_temporal_literals(&mut self, name: &ast::ObjectName) -> Result<()> {
         let end = name.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
-        let clauses = self.temporal.iter().filter(|clause| Some(clause.owner_end) == end);
+        let clauses = self.input.temporal.iter().filter(|clause| Some(clause.owner_end) == end);
         let extents = clauses.clone().filter(|clause| !clause.system).chain(clauses.filter(|clause| clause.system)).map(|clause| clause.extent.clone()).collect::<Vec<_>>();
         for extent in &extents { self.admit_extent_literals(extent)?; }
         Ok(())
@@ -1525,7 +1542,7 @@ impl Context<'_> {
     }
 
     fn check_unconsumed_temporal(&self) -> Result<()> {
-        if self.used_temporal.len() < self.temporal.len() {
+        if self.used_temporal.len() < self.input.temporal.len() {
             return Err(grammar_rejected("A misplaced temporal period specification"));
         }
         Ok(())
@@ -1534,7 +1551,7 @@ impl Context<'_> {
     fn temporal_filters(&mut self, table: &ast::ObjectName, allow_dml_forms: bool) -> Result<(TemporalFilter, TemporalFilter, bool)> {
         let end = table.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
         let mut clauses = Vec::new();
-        for (index, clause) in self.temporal.iter().enumerate() {
+        for (index, clause) in self.input.temporal.iter().enumerate() {
             if Some(clause.owner_end) == end {
                 self.used_temporal.insert(index);
                 clauses.push(clause.clone());
@@ -1564,8 +1581,8 @@ impl Context<'_> {
         grammar_table_name(name)?;
         let parts = identifiers(name)?.iter().map(Identifier::normalized).collect::<Vec<_>>();
         let (database, table) = match parts.as_slice() {
-            [table] => (self.catalog.default_database().to_owned(), TableRef::new(self.options.search_path.first().cloned().unwrap_or_else(|| "public".into()), table)),
-            [schema, table] => (self.catalog.default_database().to_owned(), TableRef::new(schema, table)),
+            [table] => (self.input.catalog.default_database().to_owned(), TableRef::new(self.input.options.search_path.first().cloned().unwrap_or_else(|| "public".into()), table)),
+            [schema, table] => (self.input.catalog.default_database().to_owned(), TableRef::new(schema, table)),
             _ => return Err(grammar_rejected("A DML target name with more than two components")),
         };
         Ok(QualifiedTable { database, table })

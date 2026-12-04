@@ -140,7 +140,7 @@ impl Context<'_> {
         let pairs: &[ast::IdentWithAlias] = match &options.opt_rename { None => &[], Some(ast::RenameSelectItem::Single(pair)) => std::slice::from_ref(pair), Some(ast::RenameSelectItem::Multiple(pairs)) => pairs };
         let mut renames = BTreeMap::new();
         for pair in pairs {
-            let mut columns = self.wildcard_renames.iter().find(|rename| rename.source == pair.ident.span).map(|rename| rename.columns.clone()).unwrap_or_else(|| vec![identifier(&pair.ident)]);
+            let mut columns = self.input.wildcard_renames.iter().find(|rename| rename.source == pair.ident.span).map(|rename| rename.columns.clone()).unwrap_or_else(|| vec![identifier(&pair.ident)]);
             if let Some(qualifier) = qualifier {
                 if columns.len() != 1 { return Err(error("A qualified wildcard renames unqualified columns")); }
                 columns.insert(0, qualifier.clone());
