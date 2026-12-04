@@ -13,8 +13,8 @@ use std::{
     time::Duration,
 };
 
-use keyhome::{BootClock, Key32, KeyBucket, KeyHome, Keyring, KeyringName, Keyrings, Leaf, LeaseClock, LineageSecrets, MemoryKeyBucket, MemoryKms};
-pub use keyhome::{L_KEY, Successor};
+use keyhome::{BootClock, Key32, KeyBucket, KeyHome, Keyring, KeyringName, Keyrings, Leaf, LineageSecrets, MemoryKeyBucket, MemoryKms};
+pub use keyhome::{L_KEY, LeaseClock, Successor};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
 use crate::{Error, ObjectKey, Result};
@@ -97,6 +97,11 @@ impl UnitKeyrings {
     /// The time on the lease clock.
     pub fn now(&self) -> Duration {
         self.clock.now()
+    }
+
+    /// The lease clock, for what else this node leases for at most [`L_KEY`].
+    pub fn clock(&self) -> &Arc<dyn LeaseClock> {
+        &self.clock
     }
 
     /// The keyring `seal` names, and the end of its lease on the lease clock: the copy read within [`L_KEY`], else one

@@ -170,15 +170,18 @@ contract DomainCollection {
         -- A later pass reads a file a database already reads through a successor before it rewrites it, so a replacement is not replaced again for want of a recorded coverage.
         -- That replacement, and an original the locators reach, its routed data pages and every search run it carries, are left as they are only where the pass read them whole and found no erased version; one the page budget leaves unread is rewritten.
         -- Coverage is recorded per database and per root, so a root a descendant cuts after a pass, holding a flush of versions at or below t_e, is walked by a later pass.
-        -- Every read of a database applies the erases of its lineage chain at once, before any job runs: its own erase ledger, every ancestor's and every lost database id's it succeeds, each read whole, entries issued after the fork included.
-        -- It applies the custody revocations its ancestors' ledgers record the same way.
+        -- Every read of a database applies the erases of its lineage chain before any job runs: its own erase ledger, every ancestor's and every lost database id's it succeeds, each read whole, entries issued after the fork included.
+        -- Its own erases apply at once, through its fold; an ancestor's apply to every read of it within `L_KEY` of the ancestor's writer advancing its mark.
+        -- It applies the custody revocations its ancestors' ledgers record the same way, within the same bound.
         -- A read skips every non-erase version of an erased iid at or below its latest t_e, unflushed versions included, and the scan, point reads, ranked search verification and a transaction's read set apply the same rule; the writer's resolver reads its predecessors and constraint counts at a head carrying the erasures its database last read.
         -- A change feed reads through the same rule: no before or after image shows a version it hides, at any position, and a feed whose cursor is below an erase is served before its rewrite runs, as a read at such a cut is.
         -- Only a read or feed below an erase its masks do not hold yet, one whose ledger entry is unwritten or unread while a file or the live index may still hold its rows, refuses `rtdb/erasure-pending`; it clears once the entry is written and read, which is before the erase is acknowledged, never at the rewrite.
         -- A database re-reads its chain's ledgers at a fresh read and at each flush cut, each ledger cached by its newest entry.
         -- Each database has a masking mark, `masking-mark/<domain>/<database>` in the directory's registers, naming the newest entry of its erase ledger and the newest of its revocation records.
         -- Its writer advances the mark by conditional put, never backwards, after writing an entry or record and before acknowledging the erase or revocation, and a writer opening the database advances it over whatever its ledgers hold before serving.
-        -- A re-read reads each mark of the chain and lists a ledger only where the mark is past the entry or record it last read, so a steady read lists nothing; the first read of a ledger lists it whatever its mark.
+        -- A re-read reads the database's own mark afresh and each ancestor's as the node read it within `L_KEY` on its lease clock, the clock its keyrings are leased on, so a steady read costs one mark read per ancestor per `L_KEY`.
+        -- It lists a ledger only where the mark is past the entry or record it last read, so a steady read lists nothing; the first read of a ledger lists it whatever its mark.
+        -- A flush cut and a root's publication read every ancestor's mark afresh, so no object written holds a version an acknowledged erase hides, and so does a reclaim pass a due item drives, since the due item is spent once it runs.
         -- What a database, or one job, holds of its chain's ledgers is bounded by `erase_ledger_bytes` (64 MiB unless a deployment names one), at 64 bytes an erased iid; a refresh past it refuses `Overloaded{erase}` and keeps what it last held.
         -- A flush cut replaces every version its chain's ledgers hide by a payload-free erase of the same iid at the same system time, so no new object holds one.
         -- The classic engine, which has no erase ledger, masks its flush the same way with the erase events its frozen rows hold.
@@ -265,13 +268,14 @@ contract DomainCollection {
         -- Any other missing key refuses `rtdb/unit-unreadable`, a Fault, rather than reading as absent, so a lost key never silently drops live rows.
         -- One decision, `FoldMeta::explain_missing_key`, makes that call for every read that meets a missing key.
         -- A database records each custody revocation of its own history in its erase ledger, as a revocation record naming the groups, once the revocation commits.
-        -- A fork descendant reads its ancestors' revocation records with their ledgers, whether made before or after the fork, and every read of it hides the rows of those groups as it hides its own revoked groups', so no opener meets them.
+        -- A fork descendant reads its ancestors' revocation records with their ledgers, whether made before or after the fork, and every read of it within `L_KEY` of the ancestor's mark advancing hides the rows of those groups as it hides its own revoked groups', so no opener meets them.
+        -- Within that bound a read whose key lease ends before its mark lease may refuse `rtdb/unit-unreadable` for such a row rather than read it as absent.
         -- A descendant whose fold still holds such a group live owes its revocation, which its next reclaim pass commits in its own fold: its files are then tainted and rewritten without the group's versions.
         -- The descendant reports that revocation among its obligations from its ancestors' records as its last ledger read saw them, and a park hands it over as a due item.
         -- A descendant whose ledgers no read has seen yet reports it owed, so that the reclaim pass reads them.
         -- Reporting obligations reads no revocation record: an ancestor's new record reaches the descendant through the due item armed on it, whose pass re-reads the ledgers.
         -- The writer that records a revocation arms a `Revoke` due item on every descendant, so a parked or idle descendant is woken for its reclaim pass.
-        -- A mirrored head masks under the revocation records its ledgers' read saw, and a mark past them in any ancestor sends the read down the confirmed path, as a mark past an erase entry does.
+        -- A mirrored head masks under the revocation records its ledgers' read saw, and a mark past them in any ancestor, as the node read it within `L_KEY`, sends the read down the confirmed path, as a mark past an erase entry does.
 
 }
 

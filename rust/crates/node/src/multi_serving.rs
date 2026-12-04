@@ -2326,6 +2326,7 @@ mod tests {
 
         clock.store(30, Ordering::Relaxed);
         parent.transact(&erase_note(4, 1)).await.unwrap();
+        cell.past_lease();
         child.transact(note(5, 4, "later"), &cancellation).await.unwrap();
         child.coalesced_head().await.unwrap();
         for reply in both_heads(&child, At::Exactly(own)).await {
@@ -2368,6 +2369,7 @@ mod tests {
 
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
         parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        cell.past_lease();
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         let installed = view.custody_scan.clone().expect("the child holds custody groups");
         let mut read = titles(view, &cell).await;
@@ -2413,6 +2415,7 @@ mod tests {
 
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
         parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        cell.past_lease();
         assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's revocation counts as masking past the mirror");
         let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("kept".into())]);
@@ -2497,6 +2500,7 @@ mod tests {
 
         clock.store(30, Ordering::Relaxed);
         parent.transact(&erase_note(3, 1)).await.unwrap();
+        cell.past_lease();
         let titles = imaged_titles(&child).await.unwrap();
         assert!(!titles.contains(&pii), "{titles:?}");
     }
@@ -2520,6 +2524,7 @@ mod tests {
 
         clock.store(30, Ordering::Relaxed);
         parent.transact(&erase_note(3, 1)).await.unwrap();
+        cell.past_lease();
         assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
         let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(30), &cancellation).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));

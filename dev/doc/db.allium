@@ -3443,7 +3443,7 @@ rule ForkReincarnatesCatalog {
     -- How many capped files each table's view still holds is the database's `restoring-indexes` status, reported as a metric per database and per table and on the trace of each scan whose accelerators stood aside.
     -- Compaction rewrites each capped file under its cap in the background; once none remains, `ForkMaterialized` drops the caps.
     -- An erase the parent admits after c reaches the child through the parent's erase job, which reads the root the child reads and records successors the child follows.
-    -- Until the job has run, the child's reads, flushes and compactions apply the parent's erase ledger by reference, its entries after c included (rtdb-multi.allium EraseCoversTheIssuerAndItsDescendants).
+    -- Until the job has run, the child's reads, flushes and compactions apply the parent's erase ledger by reference, its entries after c included: a read within `L_KEY` of the parent's writer advancing its masking mark, a flush or compaction at once (rtdb-multi.allium EraseCoversTheIssuerAndItsDescendants).
     when: ForkReincarnatesCatalog(parent_root, child)
 
     ensures:
@@ -3568,7 +3568,8 @@ rule FreshRead {
     -- An exact-cut mirror answers only while `last_masking` is at or below the cut it holds.
     -- The masking class is an erase, a restore, a revocation or custody transfer, and a `Punctured`.
     -- A writer appends a `Punctured{issuer, erase}` at its next root for each erase of its lineage chain whose job's keyring swap punctured, the job recording each such swap beside the issuer's ledger, so an inherited erase that this log never carried still advances `last_masking`.
-    -- The mirror also answers only while every masking mark of the lineage chain still names the ledger entries and revocation records its head was masked under, so an inherited erase counts as masking from the moment its writer advances the mark, before it is acknowledged and before any job or `Punctured`; a read that finds a mark past them takes the confirmed path, which re-reads the ledgers and republishes the mirror.
+    -- The mirror also answers only while every masking mark of the lineage chain still names the ledger entries and revocation records its head was masked under, the database's own mark read afresh and each ancestor's as the node read it within `L_KEY`.
+    -- So an inherited erase counts as masking within `L_KEY` of its writer advancing the mark, which is before it is acknowledged and before any job or `Punctured`; a read that finds a mark past them takes the confirmed path, which re-reads the ledgers and republishes the mirror.
     -- See: db/src/multi/fresh.rs
     when: FreshReadRequested(database)
 

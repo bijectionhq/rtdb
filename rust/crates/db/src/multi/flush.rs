@@ -302,7 +302,7 @@ impl MultiDatabase {
     /// The upload of the open cut's frozen rows, masked under the lineage chain's ledgers as they stand now.
     async fn cut_upload(&mut self) -> Result<CutUpload> {
         // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
-        self.refresh_ledgers().await?;
+        self.refresh_ledgers_now().await?;
         let erased = self.ledger_reads.current();
         self.masked_under(&self.ledger_reads.mark());
         let state = self.state();
@@ -415,7 +415,7 @@ impl MultiDatabase {
     /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop,
     /// and each whose sketch page this writer cannot read. Answers whether it appended one.
     async fn drop_inherited_sketches(&mut self, tenure: Tenure) -> Result<bool> {
-        self.refresh_ledgers().await?;
+        self.refresh_ledgers_now().await?;
         let tables = self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
         self.append_group(tenure, vec![Record::SketchesDropped { tables }]).await?;
@@ -487,7 +487,7 @@ impl MultiDatabase {
         let retires = self.record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.register_roots(tenure, Some(&root_publish)).await?;
         self.put_root_object(tenure, root_publish.clone(), meta.fork_depth()).await?;
-        self.refresh_ledgers().await?;
+        self.refresh_ledgers_now().await?;
         if !self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current()).is_empty() {
             return Ok(None);
         }

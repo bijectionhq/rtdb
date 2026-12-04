@@ -173,6 +173,7 @@ struct LedgerListing {
     store: Arc<dyn ObjectStore>,
     domain: String,
     marks: Option<crate::domain::erase_ledger::MaskingMarks>,
+    database: Uuid,
 }
 
 impl ExactMirrorView {
@@ -182,9 +183,9 @@ impl ExactMirrorView {
     pub async fn ledgers_unchanged(&self) -> Result<bool> {
         let (Some(mark), Some(revocations)) = (&self.ledgers, &self.revocations) else { return Ok(false) };
         let chain = mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
-        let LedgerListing { store, domain, marks } = &self.listing;
+        let LedgerListing { store, domain, marks, database } = &self.listing;
         if let Some(marks) = marks {
-            return Ok(!revocations.marked_past(marks, mark).await?);
+            return Ok(!revocations.marked_past(marks, *database, mark).await?);
         }
         Ok(!crate::domain::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?
             && !revocations.overtaken(store.as_ref(), domain).await?)
@@ -807,13 +808,25 @@ impl MultiDatabase {
 
     /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost database ids
     /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
+    /// An ancestor's masking reaches it within [`rtdb_storage::sealing::keyrings::L_KEY`].
     pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
+        self.refresh_ledgers_reading(crate::domain::erase_ledger::AncestorMarks::Leased).await
+    }
+
+    /// [`Self::refresh_ledgers`], reading every ancestor's masking mark afresh: what a flush cut, a root and a due
+    /// item's pass read, so that no object written holds a version an acknowledged erase hides.
+    pub(crate) async fn refresh_ledgers_now(&mut self) -> Result<()> {
+        self.refresh_ledgers_reading(crate::domain::erase_ledger::AncestorMarks::Fresh).await
+    }
+
+    async fn refresh_ledgers_reading(&mut self, ancestor_marks: crate::domain::erase_ledger::AncestorMarks) -> Result<()> {
         let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let marks = self.options.domain_storage.masking_marks();
         let erasures = self.ledger_reads.refresh(
             self.store.as_ref(), &self.options.domain, self.options.database, &chain, self.options.erase_ledger_bytes, marks.as_ref(),
+            ancestor_marks,
         ).await?;
         if let Some(writer) = self.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
@@ -873,6 +886,7 @@ impl MultiDatabase {
             snapshot: Arc::clone(&self.exact_mirror),
             listing: LedgerListing {
                 store: Arc::clone(&self.store), domain: self.options.domain.clone(), marks: self.options.domain_storage.masking_marks(),
+                database: self.options.database,
             },
         }
     }

@@ -340,6 +340,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
 
     cell.at(3_000);
     parent.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    cell.past_lease();
     child.refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
 
@@ -355,7 +356,8 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
 
 #[tokio::test]
 async fn an_erase_issued_after_the_fork_hides_the_childs_inherited_and_own_earlier_versions_before_any_job() {
-    let (_cell, _parent, mut child) = erased_in_a_family().await;
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    cell.past_lease();
     child.refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 1, "only row 2 is read: row 1's inherited and own versions are at or below t_e");
 }
@@ -566,7 +568,8 @@ async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     use rtdb_index::catalog::{Limits, UnpublishedBudget};
     use rtdb_query::{CountRange, ReadKey};
-    let (_cell, _parent, mut child) = erased_in_a_family().await;
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    cell.past_lease();
     child.refresh_ledgers().await.unwrap();
     let head = child.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
@@ -1955,25 +1958,30 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
 }
 
 #[tokio::test]
-async fn a_descendants_steady_ledger_reads_list_nothing_and_read_one_mark_per_database_of_its_chain() {
+async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_mark_once_per_l_key() {
     use crate::domain::erase_ledger::{LEDGER_LISTS, MARK_READS};
 
     let lists = || LEDGER_LISTS.with(std::cell::Cell::get);
     let reads = || MARK_READS.with(std::cell::Cell::get);
     let (cell, mut parent, mut child) = erased_in_a_family().await;
+    cell.past_lease();
     child.refresh_ledgers().await.unwrap();
     let (listed, read) = (lists(), reads());
     for _ in 0..10 {
         child.refresh_ledgers().await.unwrap();
     }
     assert_eq!(lists() - listed, 0, "a steady read lists no ledger");
-    assert_eq!(reads() - read, 20, "a steady read reads the child's mark and its parent's");
+    assert_eq!(reads() - read, 10, "a steady read within L_KEY reads only the child's own mark");
     assert_eq!(visible_docs(&child).await, 1);
 
     cell.at(6_000);
     parent.transact(&erase(6, 2)).await.unwrap();
-    let listed = lists();
     child.refresh_ledgers().await.unwrap();
-    assert_eq!(lists() - listed, 1, "the parent's new mark lists its ledger once");
-    assert_eq!(visible_docs(&child).await, 0, "the read hides the row the parent erased since");
+    assert_eq!(visible_docs(&child).await, 1, "within L_KEY the child may still read the row the parent erased");
+
+    cell.past_lease();
+    let (listed, read) = (lists(), reads());
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!((lists() - listed, reads() - read), (1, 2), "past L_KEY the parent's mark is read again, and its ledger listed once");
+    assert_eq!(visible_docs(&child).await, 0, "past L_KEY the child reads the parent's erase");
 }

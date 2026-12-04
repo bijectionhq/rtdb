@@ -5,10 +5,11 @@
 //! Nothing copies an entry. The issuer's compaction masks its own entries; a descendant reads every ancestor's entries
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_directory::{Db, MaskingMark, Registers};
+use rtdb_storage::sealing::keyrings::{L_KEY, LeaseClock};
 use rtdb_index::{LineageErasures, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_store::{ObjectKey, ObjectStore};
@@ -97,16 +98,47 @@ fn counted(counter: &'static std::thread::LocalKey<std::cell::Cell<u64>>) {
     counter.with(|count| count.set(count.get() + 1));
 }
 
-/// Passive: the masking marks of one domain's databases, in the directory's registers. Nobody waits on it.
+/// How a refresh reads an ancestor's masking mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AncestorMarks {
+    /// As this node read it within [`L_KEY`]: a read's, a flush cut's or the mirror's.
+    Leased,
+    /// Afresh: a flush cut's and a root's, so no object written holds a version an acknowledged erase hides, and a pass a
+    /// due item drives, which nothing re-arms if it misses the masking it was armed for.
+    Fresh,
+}
+
+/// Passive: the masking marks of one domain's databases, in the directory's registers, each ancestor's held by this
+/// node for at most [`L_KEY`] on its lease clock. Its clones share what they hold, and nobody waits on it.
 #[derive(Clone)]
 pub(crate) struct MaskingMarks {
     registers: Registers,
     domain: String,
+    clock: Arc<dyn LeaseClock>,
+    /// Each database's mark as last read, with the end of its lease.
+    held: Arc<std::sync::Mutex<BTreeMap<Uuid, (MaskingMark, Duration)>>>,
 }
 
 impl MaskingMarks {
-    pub(crate) fn new(registers: Registers, domain: String) -> Self {
-        Self { registers, domain }
+    pub(crate) fn new(registers: Registers, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
+        Self { registers, domain, clock, held: Arc::default() }
+    }
+
+    /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
+    pub(crate) async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
+        let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&db).copied();
+        match held.filter(|(_, until)| self.clock.now() < *until) {
+            Some((mark, _)) => Ok(mark),
+            None => self.fresh(db).await,
+        }
+    }
+
+    /// `db`'s mark read afresh, which the leases of this node's later reads start from.
+    pub(crate) async fn fresh(&self, db: Uuid) -> Result<MaskingMark> {
+        let started = self.clock.now();
+        let mark = self.read(db).await?;
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(db, (mark, started + L_KEY));
+        Ok(mark)
     }
 
     /// `db`'s mark; a database whose mark was never written reads as having masked nothing.
@@ -456,16 +488,23 @@ impl LedgerReads {
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
     /// `limit` bytes.
     /// `own` is the reading database, whose erases its own log folds; every other ledger's are inherited.
-    /// With `marks`, a ledger is listed only once its database's masking mark is past what was last read of it.
+    /// With `marks`, a ledger is listed only once its database's masking mark is past what was last read of it: `own`'s
+    /// mark read afresh, each other database's as `ancestors` says.
     pub(crate) async fn refresh(
         &mut self, store: &dyn ObjectStore, domain: &str, own: Uuid, chain: &[Uuid], limit: u64, marks: Option<&MaskingMarks>,
+        ancestors: AncestorMarks,
     ) -> Result<Arc<LineageErasures>> {
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
         let mut masked = BTreeMap::new();
         if let Some(marks) = marks {
             for db in chain {
-                masked.insert(*db, marks.read(*db).await?);
+                let mark = match ancestors {
+                    _ if *db == own => marks.read(*db).await?,
+                    AncestorMarks::Leased => marks.leased(*db).await?,
+                    AncestorMarks::Fresh => marks.fresh(*db).await?,
+                };
+                masked.insert(*db, mark);
             }
         }
         let mut read = BTreeMap::new();
@@ -526,11 +565,11 @@ pub(crate) struct RevocationMark(Vec<(Uuid, Option<u64>)>);
 
 impl RevocationMark {
     /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it, or past the
-    /// revocation record `self` records of it.
-    pub(crate) async fn marked_past(&self, marks: &MaskingMarks, ledgers: &LedgerMark) -> Result<bool> {
+    /// revocation record `self` records of it: `own`'s mark read afresh, each other's as leased.
+    pub(crate) async fn marked_past(&self, marks: &MaskingMarks, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {
         for (db, newest) in &ledgers.0 {
             let db = Uuid::from_bytes(*db);
-            let mark = marks.read(db).await?;
+            let mark = if db == own { marks.read(db).await? } else { marks.leased(db).await? };
             let revoked = self.0.iter().find(|(issuer, _)| *issuer == db).map(|(_, newest)| *newest);
             if mark.erase > *newest || revoked.is_some_and(|revoked| mark.revocation > revoked) { return Ok(true); }
         }

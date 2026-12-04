@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
 use rtdb_directory::Registers;
-use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{keyrings::UnitKeyrings, unit_store::UnitStore}};
+use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{keyrings::{LeaseClock, UnitKeyrings}, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_types::{Result, Timestamp};
 use tokio::net::TcpListener;
@@ -101,7 +101,9 @@ pub struct DomainStorage {
     obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
-    masking_marks: Option<Registers>,
+    masking_marks: Option<erase_ledger::MaskingMarks>,
+    /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
+    lease_clock: Arc<dyn LeaseClock>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
     time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
@@ -125,6 +127,7 @@ impl DomainStorage {
     pub fn new(
         domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, keyrings: Arc<UnitKeyrings>, options: DomainOptions,
     ) -> Result<Self> {
+        let lease_clock = Arc::clone(keyrings.clock());
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
         let units = UnitStore::new(Arc::clone(&store), keyrings);
         let units = match &options.read_cache {
@@ -143,7 +146,7 @@ impl DomainStorage {
         let parent_roots = Arc::new(crate::multi::parent_roots::ParentRoots::cached());
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
-            domain, store, keys, options, families, units, buffers, obligation_sink: None, masking_marks: None, format_gate: None,
+            domain, store, keys, options, families, units, buffers, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
             time_witnesses: None, collection_witnesses: None, parent_roots,
         })
     }
@@ -168,7 +171,8 @@ impl DomainStorage {
 
     /// The same domain, whose databases' masking marks live in `registers`.
     pub fn with_masking_marks(self, registers: Registers) -> Self {
-        Self { masking_marks: Some(registers), ..self }
+        let marks = erase_ledger::MaskingMarks::new(registers, self.domain.as_str().to_owned(), Arc::clone(&self.lease_clock));
+        Self { masking_marks: Some(marks), ..self }
     }
 
     /// The same domain, whose databases' masking marks live in a directory of its own, in memory.
@@ -178,7 +182,7 @@ impl DomainStorage {
     }
 
     pub(crate) fn masking_marks(&self) -> Option<erase_ledger::MaskingMarks> {
-        self.masking_marks.clone().map(|registers| erase_ledger::MaskingMarks::new(registers, self.domain.as_str().to_owned()))
+        self.masking_marks.clone()
     }
 
     /// The same domain, whose writers raise a log's format floor only once `gate` admits it.

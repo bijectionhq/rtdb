@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_storage::sealing::keyrings::UnitKeyrings;
+use rtdb_storage::sealing::keyrings::{ManualClock, UnitKeyrings};
 use rtdb_store::MemoryStore;
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Window};
 use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
@@ -58,6 +58,13 @@ struct Cell {
     keyrings: Arc<UnitKeyrings>,
     storage: DomainStorage,
     marks: Arc<Marks>,
+    /// The clock the cell's keyrings and masking marks are leased on.
+    lease: Arc<ManualClock>,
+}
+
+/// Keyrings in memory, leased on `clock`.
+fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
+    futures::executor::block_on(UnitKeyrings::memory(clock.clone())).expect("a key home in memory opens")
 }
 
 impl Cell {
@@ -75,24 +82,32 @@ impl Cell {
     }
 
     fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits) -> Self {
-        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_types::TestLineageSecret), UnitKeyrings::in_memory())
+        let lease = Arc::new(ManualClock::default());
+        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_types::TestLineageSecret), leased_keyrings(&lease), lease)
     }
 
     /// A cell whose databases read their lineage secrets from `secrets`.
     fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
+        let lease = Arc::new(ManualClock::default());
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), secrets, UnitKeyrings::in_memory())
+            rtdb_index::fold_meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
     }
 
-    /// A cell whose units are sealed under `keyrings`.
+    /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
+    /// move.
     fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
         Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), Arc::new(rtdb_types::TestLineageSecret), keyrings)
+            rtdb_index::fold_meta::FoldMetaLimits::default(), Arc::new(rtdb_types::TestLineageSecret), keyrings, Arc::default())
+    }
+
+    /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
+    fn past_lease(&self) {
+        self.lease.advance(rtdb_storage::sealing::keyrings::L_KEY);
     }
 
     fn with_secrets(
         limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
-        lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>,
+        lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
     ) -> Self {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
@@ -126,7 +141,7 @@ impl Cell {
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
-        Self { time_witnesses, logs, store, time, keyrings, storage, marks }
+        Self { time_witnesses, logs, store, time, keyrings, storage, marks, lease }
     }
 
     /// Creates `db_id` born `Cold` on the empty root.
@@ -3008,6 +3023,7 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
 
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.transact(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    cell.past_lease();
     child.refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 1, "the child reads its row of the revoked group as absent before any job");
     assert!(child.revocation_owed(), "the child owes the revocation of the group its fold holds live");
@@ -3094,7 +3110,7 @@ async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_
     parent.transact(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     assert!(due.at(CHILD, ObligationReason::Revoke).is_some());
     let armed = lists();
-    child.refresh_ledgers().await.unwrap();
+    child.refresh_ledgers_now().await.unwrap();
     assert_eq!(lists() - armed, 1, "the due item's pass lists its one ancestor's records once");
     let refreshed = lists();
     for _ in 0..10 {

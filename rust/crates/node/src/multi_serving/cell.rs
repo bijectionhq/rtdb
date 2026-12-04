@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_index::catalog::Limits;
-use rtdb_storage::{cache::BufferPool, sealing::keyrings::UnitKeyrings};
+use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
 use rtdb_store::{MemoryStore, ObjectStore};
 use rtdb_logkeeper::{LogId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
@@ -21,6 +21,8 @@ pub struct TestCell {
     pub memory: Arc<MemoryBudget>,
     pub buffers: Arc<BufferPool>,
     logs: LogCell,
+    /// The clock the cell's keyrings and masking marks are leased on.
+    lease: Arc<ManualClock>,
 }
 
 impl TestCell {
@@ -54,12 +56,19 @@ impl TestCell {
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
+        let lease = Arc::new(ManualClock::default());
+        let keyrings = futures::executor::block_on(UnitKeyrings::memory(lease.clone())).expect("a key home in memory opens");
         let storage = DomainStorage::new(
-            StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options,
+            StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), keyrings, options,
         ).unwrap().with_witnesses(time_witnesses).with_in_memory_masking_marks();
         let logs = LogCell::new(storage, store);
         logs.log().set_limits(Some(LIMITS));
-        Self { memory, buffers: logs.storage().buffers(), logs }
+        Self { memory, buffers: logs.storage().buffers(), logs, lease }
+    }
+
+    /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
+    pub fn past_lease(&self) {
+        self.lease.advance(L_KEY);
     }
 
     pub fn storage(&self) -> &DomainStorage {

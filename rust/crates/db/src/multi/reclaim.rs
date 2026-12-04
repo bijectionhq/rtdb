@@ -67,9 +67,10 @@ impl MultiDatabase {
 
     /// Revokes here each custody group an ancestor's revocation records name that the fold still holds live, so that
     /// its files are rewritten without the group's rows, as for a revocation of the database's own.
+    /// It reads the ancestors' marks afresh: the `Revoke` due item an ancestor armed for it is spent once it runs.
     async fn revoke_inherited(&mut self) -> Result<()> {
         use sha2::{Digest as _, Sha256};
-        self.refresh_ledgers().await?;
+        self.refresh_ledgers_now().await?;
         for group in self.inherited_revocations_owed() {
             let Some(inventory) = self.state().transactions.head().meta.custody_inventory(group) else { continue };
             let digest = Sha256::new().chain_update(b"rtdb.multi/inherited-revocation").chain_update(group).finalize();
