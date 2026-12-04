@@ -87,6 +87,11 @@ impl logkeeper_contract::Reads for BatchedReads {
     fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<BatchSeal>> {
         self.inner.seal_holding(segment, at)
     }
+    fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal)
+        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::RecoveryBound>>
+    {
+        self.inner.recovery_bound(segment, held)
+    }
     fn heads<'a>(&'a self, dbs: &'a [DbRef]) -> logkeeper_contract::BoxFuture<'a, Vec<logkeeper_contract::ReadResult<Option<Versioned<Head>>>>> {
         self.batches.lock().unwrap().push(dbs.len());
         self.inner.heads(dbs)

@@ -1203,6 +1203,11 @@ impl Reads for Forged {
     fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
         self.inner.seal_holding(segment, at)
     }
+    fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal)
+        -> BoxFuture<'a, ReadResult<logkeeper_contract::RecoveryBound>>
+    {
+        self.inner.recovery_bound(segment, held)
+    }
     fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
         self.inner.feed(db, from, max)
     }

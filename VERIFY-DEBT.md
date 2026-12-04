@@ -57,6 +57,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): extract typed predicate comparisons` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-functions --tests` and `cargo test --locked -p rtdb-query --lib columnar::functions`.
 
 - `refactor(query): extract funded rows and cursor contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-cursor --tests` and `cargo test --locked -p rtdb-query --lib pages::tests`.
+- `build(log): pin Logkeeper with the equivocation recovery bound` (codex-equiv-recover): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-cell -p rtdb-multi --tests`.
 
 - `test(node): move the visible row fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-node -p rtdb-e2e -p rtdb-flight-sql --tests`, `cargo test --locked -p rtdb-flight-sql --test flight adapter::erase`, and `cargo test --locked -p rtdb-e2e --test scenarios`.
 

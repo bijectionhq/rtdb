@@ -892,6 +892,11 @@ impl Reads for Hooked {
     fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
         Reads::seal_holding(&*self.inner, segment, at)
     }
+    fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal)
+        -> BoxFuture<'a, ReadResult<logkeeper_contract::RecoveryBound>>
+    {
+        Reads::recovery_bound(&*self.inner, segment, held)
+    }
 }
 
 impl Maintenance for Hooked {
