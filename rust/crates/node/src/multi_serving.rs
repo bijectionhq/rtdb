@@ -2138,7 +2138,7 @@ mod tests {
     async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &MultiServing) {
         let dispatcher = no_workers(cell);
         let mut database = writer.database().lock().await;
-        database.flush().await.unwrap();
+        database.retained_root(None).await.unwrap();
         let root = database.job_root().unwrap();
         for request in cell.storage().compaction_requests(id, root).await.unwrap() {
             if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
@@ -2154,7 +2154,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let written = writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap().basis;
         writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
-        writer.database().lock().await.flush().await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
         let erased = writer.transact(erase_note(3, 1), &cancellation).await.unwrap().basis;
         assert!(notes_tainted(&writer).await, "the flushed file still holds the erased row");
         (cell, Uuid::from_u128(1), writer, written, erased)
@@ -2195,6 +2195,60 @@ mod tests {
             let view = writer.open_view(reply, &notes_at(At::Exactly(written)), false).await.unwrap();
             assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
         }
+    }
+
+    /// Every title a change page over all of `driver`'s history shows, in its before and after images.
+    async fn imaged_titles(driver: &MultiServing) -> Result<Vec<Value>> {
+        let request = Changes {
+            tables: BTreeSet::new(), after: None, until: None, order: ChangeOrder::Ascending,
+            images: ChangeImages::Both, limit: 64, wait: Duration::ZERO,
+        };
+        let page = driver.changes(request, &CancellationToken::new()).await?;
+        Ok(page.groups.iter().flat_map(|group| &group.rows)
+            .flat_map(|row| row.before.iter().chain(&row.after))
+            .filter_map(|image| image.get("title").cloned())
+            .collect())
+    }
+
+    #[tokio::test]
+    async fn a_change_page_shows_no_image_of_an_erased_row() {
+        let (_cell, _clock, writer) = clocked_writer().await;
+        let cancellation = CancellationToken::new();
+        writer.transact(note(1, 1, "pii"), &cancellation).await.unwrap();
+        writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        writer.transact(erase_note(3, 1), &cancellation).await.unwrap();
+        assert_eq!(imaged_titles(&writer).await.unwrap(), vec![Value::Utf8("kept".into())]);
+    }
+
+    #[tokio::test]
+    async fn a_change_page_from_before_an_erase_waits_for_its_rewrite_then_shows_no_image_of_the_row() {
+        let (cell, id, writer, _, _) = erased_in_a_flushed_file().await;
+        assert_eq!(imaged_titles(&writer).await.err().unwrap().code, "rtdb/erasure-pending");
+
+        rewrite_erasures(&cell, id, &writer).await;
+        assert_eq!(imaged_titles(&writer).await.unwrap(), vec![Value::Utf8("kept".into())]);
+    }
+
+    #[tokio::test]
+    async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_after_the_fork() {
+        let (cell, clock, parent) = clocked_writer().await;
+        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let cancellation = CancellationToken::new();
+        parent.transact(note(1, 2, "kept"), &cancellation).await.unwrap();
+        let mut parent = parent.database().lock().await;
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
+        clock.store(20, Ordering::Relaxed);
+        child.transact(note(2, 1, "pii"), &cancellation).await.unwrap();
+        let pii = Value::Utf8("pii".into());
+        assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
+
+        clock.store(30, Ordering::Relaxed);
+        parent.transact(&erase_note(3, 1)).await.unwrap();
+        let titles = imaged_titles(&child).await.unwrap();
+        assert!(!titles.contains(&pii), "{titles:?}");
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.

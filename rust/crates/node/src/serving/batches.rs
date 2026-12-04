@@ -81,8 +81,10 @@ pub(crate) fn store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 }
 
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
-/// ascending by position. A read resuming after a batch a restore undid refuses `rtdb/feed-restored`; a change page
-/// bounds `upper` and reports the marker by `FoldMeta::feed_bound` before it reads.
+/// ascending by position, under the read law: no version an erase or a revocation of the lineage hides is read, and a
+/// read from before an erase whose rewrite has not run refuses `rtdb/erasure-pending`. A read resuming after a batch a
+/// restore undid refuses `rtdb/feed-restored`; a change page bounds `upper` and reports the marker by
+/// `FoldMeta::feed_bound` before it reads.
 pub(crate) async fn read(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: Recent<'_>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
@@ -112,13 +114,22 @@ pub(crate) async fn read(
     } else {
         tables.iter().cloned().collect()
     };
-    let snapshot = super::cut::read(head, current, &super::cut::Reads::Tables(tables.clone())).await?;
+    let scanned = super::cut::Reads::Tables(tables.clone());
+    let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
+    super::cut::require_erasures_rewritten(head, from, &scanned).await?;
+    let snapshot = super::cut::read(head, current, &scanned).await?;
+    let erased = snapshot.lineage_erasures();
     let mut admission = reads::admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
     for table in tables {
+        let masks = erased.table(&table);
         let mut keep = |event: StoredEvent| -> Result<()> {
+            if !matches!(event.operation, StoredOperation::Erase)
+                && masks.is_some_and(|masks| masks.hides(event.iid, event.system_from, event.valid_time)) {
+                return Ok(());
+            }
             match recorded_position(&event) {
                 Some(position) if position <= window.after || position > window.upper => return Ok(()),
                 None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),

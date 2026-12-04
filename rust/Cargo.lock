@@ -5606,6 +5606,7 @@ dependencies = [
  "rtdb-identity",
  "rtdb-index",
  "rtdb-kafka",
+ "rtdb-lineage",
  "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-pg-source",
