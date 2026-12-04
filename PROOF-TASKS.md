@@ -120,6 +120,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P13 A seal re-checks its keyring per object
 - status: todo
+- question: Is lease validity required when the sealer authorizes an object, or when it actually encrypts?
+  `rust/crates/storage/src/sealing/unit_store.rs:176–179` checks the lease before creating the tempfile, and `rust/crates/storage/src/sealing/unit.rs:336–343` performs header writes and blocking plaintext reads before encrypting, without re-checking.
+  For example, a retired ring with one tick left can pass the check, have tempfile creation or the first plaintext read block for two ticks, and encrypt after its lease expires.
+  The brief and Allium currently require the check at encryption.
 - answered: bug, being fixed in source (gate). The lease expiry is carried with the assignment and re-checked at the moment of encryption; an expired lease re-leases (fresh key-home read) or refuses, and never seals. Prove against the fixed code once it lands.
 - files: `rust/crates/storage/src/sealing/keyrings.rs` (`PublicationKeys::{assign, renewed}`, `AssignedKeyring::leased`, `UnitKeyrings::lease`) (w5-custody S3), `rust/crates/storage/src/sealing/unit_store.rs` (`Sealer::{seal, seal_file}`)
 - obligation: every object a publication seals after its first is sealed only under a keyring leased within `L_KEY`, so no object is sealed under a keyring retired, or a lineage destroyed, more than `L_KEY` before the seal.
