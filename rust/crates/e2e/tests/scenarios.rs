@@ -219,6 +219,24 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
     node.kill().await;
 }
 
+// A parked parent's cut time.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create P, write (1,"kept") at position p and time t, then park it: `Cold` on a checkpoint that covers p.
+// 2. The parent's cut time at p, read from storage without waking P, is t.
+// Must NOT happen: no time, or another batch's, for a position the parked root holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parked_parents_cut_time_is_its_batch_time_there() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (kept, kept_micros) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
+    node.checkpoint(parent).await.unwrap();
+    assert!(matches!(head(&node, parent).await, Head::Cold { .. }), "parked");
+    assert_eq!(node.lifecycle().cut_time("parent", kept).await.unwrap(), Some(kept_micros));
+    node.kill().await;
+}
+
 // Restore in place.
 // Setup: one cell, one node.
 // Actions and assertions:

@@ -772,7 +772,8 @@ impl Storage for NodeStorage {
 
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
-            let database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
+            let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
+            database.load_newest_root().await?;
             Ok(database.restore_cap_time(position).await?.map(|time| time.0))
         })
     }
