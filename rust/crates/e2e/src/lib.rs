@@ -553,9 +553,15 @@ impl Node {
         self.lifecycle().log().read(segment, from, 1).await.map(|_| ())
     }
 
-    /// Forces a flush of `db` that publishes a checkpoint, and returns it.
-    pub async fn checkpoint(&self, _db: Db) -> Result<Lsn> {
-        todo!("a forced flush: no flush is reachable from the harness without a db accessor (the writer seam has none)")
+    /// Forces a root of `db` whose checkpoint covers the head, and returns that checkpoint's `through`. The served
+    /// writer exposes no flush to the harness, so this parks `db`: the park cuts a root exact at the recovered end, drops
+    /// every segment that root covers, and seals `Cold` on its checkpoint.
+    pub async fn checkpoint(&self, db: Db) -> Result<Lsn> {
+        self.park(db).await?;
+        match self.head_version(db).await?.0 {
+            Head::Cold { through, .. } => Ok(through),
+            other => Err(Anomaly::fault("rtdb.e2e/checkpoint", format!("the park left {other:?}"))),
+        }
     }
 
     /// One fresh read of `docs` on this node, through the reader rule: the cut it answered at, `_id → v` of the rows

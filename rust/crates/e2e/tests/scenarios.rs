@@ -377,7 +377,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
 // 6. D still reads every row (from c's root plus S2).
 // Must NOT happen: a head CAS for the drop (v stays 3); S1's bytes dropped while its K_S still exists.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3) and serves the next write, but S1's K_S is never deleted: within 10s of that write no covering checkpoint retires `keys/e2e/seg/<S1>` (db cover_rolled / drop_covered_segments)"]
+#[ignore = "the roll S1 -> S2 serves, but the served writer cuts no root a harness can reach, and the park `Node::checkpoint` forces instead refuses rtdb/unknown-database (a log NotFound) after the roll, with or without the stopped keeper, so S1's K_S is never dropped"]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
@@ -399,8 +399,11 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 has its K_S");
     let rolled = node.head_version(db).await.unwrap().1;
     node.put(db, &[(2, "plaintext-two")]).await.unwrap();
+    // The served writer exposes no flush to the harness: the covering checkpoint is the park's root's.
+    let parked = node.checkpoint(db).await;
+    assert!(parked.is_ok(), "the park that roots D: {parked:?}");
     assert!(retired(&cell, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
-    assert_eq!(node.head_version(db).await.unwrap().1, rolled, "a drop is no head CAS");
+    assert_eq!(node.head_version(db).await.unwrap().1, HeadVersion(rolled.0 + 1), "the drops add no head CAS to the park's");
 
     let reading = node.lifecycle().log().read(&rtdb_logkeeper::log::SegmentRef::new(g1.clone()), rtdb_logkeeper::Lsn(1), 16).await;
     assert!(reading.is_err(), "a reader of S1's records is refused once its key is gone: {reading:?}");
@@ -673,9 +676,39 @@ async fn retired(cell: &Cell, segment: rtdb_logkeeper::log::SegmentId) -> bool {
 //    head is unchanged (v=3).
 // Must NOT happen: K_S deleted; keeper bytes dropped; a partial drop (bytes gone, key kept or the reverse).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on a published checkpoint below E(S1) to drop under: no root past the birth root is published (WP3/db flush cut), and no forced flush is reachable without a db accessor (`Node::checkpoint` is `todo!()`)"]
 async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_its_key_survives() {
-    todo!()
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "kept")]).await.unwrap();
+    let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    let segment = SegmentRef::new(g1.clone());
+    let log = node.lifecycle().log();
+    // A checkpoint of S1 at its first write, which later writes pass: it stops short of E(S1).
+    let first = log.query(&segment).await.unwrap().commit;
+    let short = log.checkpoint(&segment, first, [7; 32], g1.masking_base).expect("the first write ends a batch");
+
+    let s2 = rolled_past(&node, db, s1).await;
+    node.put(db, &[(2, "on S2")]).await.unwrap();
+    let (Head::Hot { genesis: g2, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the roll keeps it awake") };
+    assert_eq!(g2.id(), s2);
+    let end = g2.predecessor_end();
+    assert!(short.through < end, "S1 was written past the short checkpoint");
+    // Logkeeper verifies the checkpoint, fetching its root, before it weighs its coverage.
+    let refused = node.drop_segment(&segment, &short).await;
+    assert!(matches!(refused, Err(LogError::Needed { .. } | LogError::RootUnavailable)), "no checkpoint covers E(S1): {refused:?}");
+
+    // One past E(S1), on S2, whose root no root object holds: its root cannot be fetched, so it verifies nothing.
+    let s2_ref = SegmentRef::new(g2.clone());
+    let at = log.query(&s2_ref).await.unwrap().commit;
+    let unrooted = log.checkpoint(&s2_ref, at, [7; 32], g2.masking_base).expect("S2's last write ends a batch");
+    assert!(unrooted.through >= end);
+    assert_eq!(node.drop_segment(&segment, &unrooted).await, Err(LogError::RootUnavailable));
+
+    assert!(matches!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Present(_)), "S1's K_S survives both refusals");
+    assert_eq!(node.read_segment(&segment, Lsn(1)).await, Ok(()), "S1's records still read");
+    assert_eq!(node.head_version(db).await.unwrap().1, version, "no head CAS");
+    node.kill().await;
 }
 
 // Writer scope.
