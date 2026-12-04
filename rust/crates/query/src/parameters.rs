@@ -3,7 +3,8 @@ use std::sync::{Arc, OnceLock};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_types::{AllocationScope, LogicalType, Result, Value};
 
-use crate::{cursor::OwnedRow, invalid};
+use crate::{invalid};
+use rtdb_query_cursor::OwnedRow;
 
 pub struct BoundParameters {
     input: Input,

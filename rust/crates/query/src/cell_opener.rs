@@ -7,11 +7,11 @@ use rtdb_index::visibility::CUSTODY_GROUP_COLUMN;
 use rtdb_types::{Anomaly, Result, Value};
 
 use crate::{
-    analysis::ScanCounts,
     columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch},
     context::Execution,
     label_scope::LabelFilter,
 };
+use rtdb_query_cursor::ScanCounts;
 
 /// One row version of a governed table as a [`CellOpener`] reads it.
 pub struct OpenRow<'a> {

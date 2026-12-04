@@ -1113,7 +1113,7 @@ impl crate::columnar::BatchCursor for BatchLimit {
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(input) = &self.input { input.trace_attributes(span); }
     }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> {
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> {
         self.input.as_ref().and_then(|input| input.scan_counts())
     }
 }

@@ -2,10 +2,12 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaRef};
+#[cfg(test)]
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFunding, copy_array_refs, copy_nullable_cells, estimate_builder_bytes_refs, estimate_copy_cell_bytes, retain_result_array, to_field};
 use rtdb_plan::{Catalog, ExecutionSample, Expr, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
+use rtdb_query_cursor::{BoxCursor, OwnedRow, row_bytes};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use rtdb_types::rtdb_v1::ClaimFootprint;
 
@@ -14,47 +16,6 @@ use crate::parameters::BoundParameters;
 use crate::compiled::{CompiledQuery, Fact};
 use crate::optimize::{JoinStatistics, RecordStatistics};
 use crate::runtime_schema::{EmissionMode, EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
-
-/// A row and the lease charging it; a lease may be shared by the rows of one page, so the row records its own size.
-pub(crate) struct OwnedRow { pub values: Vec<Value>, _reservation: Arc<MemoryReservation>, _bytes: usize }
-impl OwnedRow {
-    pub fn new(values: Vec<Value>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bytes = row_bytes(&values, values.capacity())?;
-        let reservation = memory.reserve(bytes)?;
-        Ok(Self { values, _reservation: reservation, _bytes: bytes })
-    }
-    pub fn with_reservation(values: Vec<Value>, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        let bytes = row_bytes(&values, values.capacity())?;
-        if bytes > reservation.bytes() { return Err(invalid("row-reservation", "Decoded row exceeds its memory reservation")); }
-        Ok(Self { values, _reservation: reservation, _bytes: bytes })
-    }
-    #[cfg(test)]
-    pub fn bytes(&self) -> usize { self._bytes }
-    pub fn copy_parts(parts: &[&[Value]], prefix_nulls: usize, suffix_nulls: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let nulls = prefix_nulls.checked_add(suffix_nulls).ok_or_else(|| invalid("row-size", "Row copy width overflow"))?;
-        let width = parts.iter().try_fold(nulls, |width, part| width.checked_add(part.len()).ok_or_else(|| invalid("row-size", "Row copy width overflow")))?;
-        let base = nulls.checked_mul(std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| invalid("row-size", "Row copy allocation overflow"))?;
-        let bound = parts.iter().flat_map(|part| part.iter()).try_fold(base, |bytes, value| bytes.checked_add(value.retained_bytes()?).ok_or_else(|| invalid("row-size", "Row copy allocation overflow")))?;
-        let reservation = memory.reserve(bound)?;
-        let mut values = Vec::with_capacity(width);
-        values.extend((0..prefix_nulls).map(|_| Value::Null));
-        for part in parts { values.extend(part.iter().cloned()); }
-        values.extend((0..suffix_nulls).map(|_| Value::Null));
-        Self::with_reservation(values, reservation)
-    }
-}
-fn row_bytes(values: &[Value], capacity: usize) -> Result<usize> {
-    let spare = capacity.saturating_sub(values.len()).checked_mul(std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| invalid("row-size", "Retained row capacity overflow"))?;
-    values.iter().try_fold(spare, |bytes, value| bytes.checked_add(value.retained_bytes()?).ok_or_else(|| invalid("row-size", "Retained row size overflow")))
-}
-
-#[async_trait]
-pub(crate) trait RowCursor: Send {
-    async fn next(&mut self) -> Result<Option<OwnedRow>>;
-    fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { None }
-}
-pub(crate) type BoxCursor = Box<dyn RowCursor>;
 
 #[derive(Clone)]
 pub struct PreparedQuery { relation: Arc<Relation>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
@@ -793,7 +754,7 @@ impl crate::columnar::BatchCursor for RowBatchedColumns {
         ColumnBatch::take_ranges(sources, &spans, rows, memory)
     }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
 struct ColumnOutput {

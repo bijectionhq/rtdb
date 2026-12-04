@@ -32,10 +32,11 @@ use rtdb_plan::{Expr, Field};
 use rtdb_temporal::ResolvedRow;
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 
-use crate::{invalid, pages::OwnedPage};
+use crate::{invalid};
+use rtdb_query_cursor::OwnedPage;
 use crate::trace::{OperatorCounter, operator_evidence_enabled};
 #[cfg(test)]
-use crate::{cursor::OwnedRow, pages::PageBuilder};
+use rtdb_query_cursor::{OwnedRow, PageBuilder};
 
 /// One output field of a page.
 pub(crate) enum Column {
@@ -4024,7 +4025,7 @@ pub(crate) trait BatchCursor: Send {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>>;
     fn skip_complete_pages(&mut self, _rows: u64) -> Result<u64> { Ok(0) }
     fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { None }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { None }
 }
 pub(crate) type BoxBatchCursor = Box<dyn BatchCursor>;
 
@@ -4058,7 +4059,7 @@ impl BatchCursor for RetainedBatchState {
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
 pub(crate) fn coalesce_pages(input: BoxBatchCursor, context: Arc<crate::QueryContext>) -> BoxBatchCursor {
@@ -4099,13 +4100,13 @@ impl BatchCursor for CoalescingBatches {
     }
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
-pub(crate) fn batches_from_pages(pages: crate::pages::BoxPageCursor, width: usize, memory: Arc<MemoryBudget>) -> BoxBatchCursor {
+pub(crate) fn batches_from_pages(pages: rtdb_query_cursor::BoxPageCursor, width: usize, memory: Arc<MemoryBudget>) -> BoxBatchCursor {
     Box::new(BatchesFromPages { pages, width, memory })
 }
-struct BatchesFromPages { pages: crate::pages::BoxPageCursor, width: usize, memory: Arc<MemoryBudget> }
+struct BatchesFromPages { pages: rtdb_query_cursor::BoxPageCursor, width: usize, memory: Arc<MemoryBudget> }
 
 #[async_trait::async_trait]
 impl BatchCursor for BatchesFromPages {
@@ -4367,7 +4368,7 @@ impl BatchCursor for BatchFilter {
             OperatorCounter::PredicateScalarFallbacks.record(span, count);
         }
     }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
 /// The rows `predicate` holds at, `Ok(None)` where the row evaluator computes it.
@@ -9095,7 +9096,7 @@ impl BatchCursor for BatchProject {
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
 fn projection_page_bytes(width: usize) -> Result<usize> {
@@ -9475,7 +9476,7 @@ impl BatchCursor for BatchExpressions {
             OperatorCounter::ProjectionScalarFallbacks.record(span, count);
         }
     }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
 fn validate_kernel_projection(expression: &Expr, column: &Column) -> Result<()> {

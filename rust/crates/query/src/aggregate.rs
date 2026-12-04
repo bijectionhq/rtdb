@@ -11,7 +11,7 @@ use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use crate::context::Execution;
 use crate::columnar::{BatchCursor, Column, ColumnBatch, PredicateSelection};
-use crate::cursor::OwnedRow;
+use rtdb_query_cursor::OwnedRow;
 use crate::runtime_schema::{EmissionMode, EmittedRelation};
 use crate::set_keys::{BatchKeyIndex, KeyColumns};
 use crate::sort::NativeKeyKind;

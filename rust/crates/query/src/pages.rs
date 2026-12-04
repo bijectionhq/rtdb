@@ -1,40 +1,9 @@
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::MemoryReservation;
 use rtdb_types::Result;
-use crate::{QueryContext, cursor::{BoxCursor, OwnedRow}, invalid};
-
-pub(crate) struct OwnedPage { rows: std::vec::IntoIter<OwnedRow>, _reservation: Arc<MemoryReservation> }
-impl OwnedPage {
-    pub fn len(&self) -> usize { self.rows.len() }
-    pub fn rows(&self) -> &[OwnedRow] { self.rows.as_slice() }
-    pub fn next(&mut self) -> Option<OwnedRow> { self.rows.next() }
-}
-
-pub(crate) struct PageBuilder { rows: Vec<OwnedRow>, limit: usize, reservation: Arc<MemoryReservation> }
-impl PageBuilder {
-    pub fn new(limit: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bytes = limit.checked_mul(std::mem::size_of::<OwnedRow>()).and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(|| invalid("page-size", "Page row container exceeds addressable memory"))?;
-        let reservation = memory.reserve(bytes)?;
-        Ok(Self { rows: Vec::with_capacity(limit), limit, reservation })
-    }
-    pub fn push(&mut self, row: OwnedRow) -> Result<()> {
-        if self.rows.len() == self.limit { return Err(invalid("page-size", "Page exceeded its reserved row count")); }
-        self.rows.push(row);
-        Ok(())
-    }
-    pub fn len(&self) -> usize { self.rows.len() }
-    pub fn finish(self) -> OwnedPage { OwnedPage { rows: self.rows.into_iter(), _reservation: self.reservation } }
-}
-
-#[async_trait]
-pub(crate) trait PageCursor: Send {
-    async fn next_page(&mut self) -> Result<Option<OwnedPage>>;
-    fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { None }
-}
-pub(crate) type BoxPageCursor = Box<dyn PageCursor>;
+use crate::QueryContext;
+use rtdb_query_cursor::{BoxCursor, BoxPageCursor, OwnedPage, PageBuilder, PageCursor};
 
 pub(crate) fn from_rows(input: BoxCursor, context: Arc<QueryContext>) -> BoxPageCursor {
     Box::new(RowPageCursor { input, context, exhausted: false })
@@ -50,7 +19,7 @@ impl PageCursor for RetainedPageState {
         self.input.next_page().await
     }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
 struct RowPageCursor { input: BoxCursor, context: Arc<QueryContext>, exhausted: bool }
@@ -59,28 +28,25 @@ impl PageCursor for RowPageCursor {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
         self.context.check_cancelled()?;
         if self.exhausted { return Ok(None); }
-        let bytes = self.context.options.batch_rows.checked_mul(std::mem::size_of::<OwnedRow>()).and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(|| invalid("page-size", "Page row container exceeds addressable memory"))?;
-        let reservation = self.context.memory.reserve(bytes)?;
-        let mut rows = Vec::with_capacity(self.context.options.batch_rows);
-        while rows.len() < self.context.options.batch_rows {
+        let mut page = PageBuilder::new(self.context.options.batch_rows, &self.context.memory)?;
+        while page.len() < self.context.options.batch_rows {
             self.context.check_cancelled()?;
             match self.input.next().await? {
-                Some(row) => rows.push(row),
+                Some(row) => page.push(row)?,
                 None => { self.exhausted = true; break; },
             }
         }
-        if rows.is_empty() { return Ok(None); }
-        Ok(Some(OwnedPage { rows: rows.into_iter(), _reservation: reservation }))
+        if page.len() == 0 { return Ok(None); }
+        Ok(Some(page.finish()))
     }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
+    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cursor::RowCursor;
+    use rtdb_query_cursor::{OwnedRow, RowCursor};
     use std::{collections::BTreeMap, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_columnar::MemoryBudget;
     use rtdb_storage::{MemoryStore, cache::BufferPool};

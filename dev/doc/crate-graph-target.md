@@ -143,6 +143,8 @@ flowchart TB
 
 ### Query crates
 
+- `rtdb-query-cursor` owns funded rows and pages with passive cursor contracts and scan counters.
+  Row and page charges live with the passive objects that retain them.
 - `rtdb-query-operators` owns relational decorrelation, child rewrites and optimizer column identifiers.
   Identifier allocation is a passive transient scoped to preparation.
 - `rtdb-query-set-keys` owns scalar key comparison, equality hashes and insertion-ordered hash lookup.

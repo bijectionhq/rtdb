@@ -6,7 +6,8 @@ use rtdb_columnar::{MemoryBudget, OwnedBatch};
 use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, Scan, Schema};
 use rtdb_types::{Anomaly, LogicalType, Result, TableRef, Value};
 
-use crate::{columnar::{BatchCursor, Column, ColumnBatch}, context::Execution, cursor::OwnedRow, invalid, pages::PageBuilder};
+use crate::{columnar::{BatchCursor, Column, ColumnBatch}, context::Execution,  invalid};
+use rtdb_query_cursor::{OwnedRow, PageBuilder};
 
 #[derive(Clone, Default)]
 pub(crate) struct Constraints { bounds: BTreeMap<ColumnId, Vec<(BinaryOp, Expr)>> }

@@ -73,7 +73,7 @@ fn size_error() -> rtdb_types::Anomaly { invalid("cross-join-size","Cross join p
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{cursor::OwnedRow, pages::PageBuilder};
+    use rtdb_query_cursor::{OwnedRow, PageBuilder};
     use std::{collections::{BTreeMap,VecDeque},sync::atomic::{AtomicBool,AtomicUsize,Ordering}};
     use rtdb_storage::{MemoryStore,cache::BufferPool};
     use rtdb_types::{Anomaly,Timestamp,Value};
