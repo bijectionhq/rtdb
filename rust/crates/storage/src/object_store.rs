@@ -216,10 +216,9 @@ pub trait ObjectStore: rtdb_store::ObjectStore {
     /// Whether physical transfers already acquire provider capacity.
     fn has_provider_admission(&self) -> bool { false }
     /// The durability policy used for local filesystem syncs on Apple platforms.
-    fn apple_sync(&self) -> AppleSync {
-        self.local_maintenance_store().map_or(AppleSync::Full, LocalStore::apple_sync)
-    }
-    fn local_maintenance_store(&self) -> Option<&LocalStore> { None }
+    fn apple_sync(&self) -> AppleSync { AppleSync::Full }
+    /// Retains local recovery media while startup opens its checkpoint and replica cursor.
+    async fn recovery_hold(&self) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> { Ok(None) }
     /// This store's part in physical reclamation; `None` reclaims nothing.
     fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::sealing::LocalErasureCustody>> { None }
@@ -1024,7 +1023,13 @@ impl ObjectStore for LocalStore {
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
-    fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
+    async fn recovery_hold(&self) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
+        if self.catalog.is_some() {
+            self.hold_recovery_open().await.map(Some)
+        } else {
+            Ok(None)
+        }
+    }
     fn syncs_checkpoints(&self) -> bool { true }
     async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
@@ -1128,7 +1133,7 @@ impl crate::retirement::Retirement for LocalStore {
         Ok(true)
     }
     fn ledger(&self) -> rtdb_types::Result<Ledger> {
-        Ok(Ledger::local(self))
+        Ok(Ledger::local(self.root(), Arc::clone(&self.io)))
     }
     async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<Settled> {
         self.remove_in_region(key.clone(), move || {

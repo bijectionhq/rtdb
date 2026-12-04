@@ -1311,7 +1311,7 @@ mod tests {
     async fn io_region_classifies_a_missing_object_using_the_current_session_coverage() {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
-        let (ledger, roots) = acknowledged_session_at(Ledger::local(&local)).await;
+        let (ledger, roots) = acknowledged_session_at(rtdb_storage::retirement::of(&local).ledger().unwrap()).await;
         let root = roots.admit(2, 0).unwrap();
         let view = HeldView::rooted(Arc::new(()), root.clone());
         let key = ObjectKey::new("missing").unwrap();
@@ -1361,7 +1361,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         let ledger = Arc::new(ReclamationLedger::new(
-            Ledger::local(&local),
+            rtdb_storage::retirement::of(&local).ledger().unwrap(),
             DatabaseId([11; 32]),
             Arc::new(Cipher::new(&[1; 32]).unwrap()),
         ));
@@ -1720,7 +1720,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let local = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
-            Ledger::local(&local),
+            rtdb_storage::retirement::of(local.as_ref()).ledger().unwrap(),
             DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
@@ -2768,7 +2768,7 @@ mod tests {
         let cipher = Arc::new(Cipher::new(&[5; 32]).unwrap());
         let open = || {
             let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
-            ReclamationLedger::new(Ledger::local(&store), database, Arc::clone(&cipher))
+            ReclamationLedger::new(rtdb_storage::retirement::of(&store).ledger().unwrap(), database, Arc::clone(&cipher))
         };
         let first = open();
         first.initialize(1, Bytes::new()).await.unwrap();

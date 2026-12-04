@@ -13,7 +13,7 @@ use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_types::{Anomaly, Result};
 
-use crate::{AppleSync, IoRegion, LocalStore, object_store::sync_publication_parents};
+use crate::{AppleSync, IoRegion, object_store::sync_publication_parents};
 use rtdb_store::{Error, ObjectKey};
 
 
@@ -86,11 +86,8 @@ impl Ledger {
         Self(Arc::new(StoreLedger { store, base }))
     }
 
-    pub fn local(store: &LocalStore) -> Self {
-        Self(Arc::new(LocalLedger {
-            root: store.root().to_path_buf(),
-            io: Arc::clone(store.io_region()),
-        }))
+    pub fn local(root: &Path, io: Arc<IoRegion>) -> Self {
+        Self(Arc::new(LocalLedger { root: root.to_path_buf(), io }))
     }
 
     pub async fn read(&self) -> Result<LedgerSnapshot> {
@@ -555,21 +552,20 @@ mod tests {
     #[tokio::test]
     async fn local_ledger_rejects_stale_snapshots_across_opens() {
         let directory = tempfile::tempdir().unwrap();
-        let first = Ledger::local(&LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
-        let second = Ledger::local(&LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
+        let first = Ledger::local(directory.path(), IoRegion::new());
+        let second = Ledger::local(directory.path(), IoRegion::new());
         competing_ledger_snapshots(&first, &second).await;
-        let reopened = Ledger::local(&LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
+        let reopened = Ledger::local(directory.path(), IoRegion::new());
         assert_eq!(reopened.read().await.unwrap().revision(), 2);
     }
 
     #[tokio::test]
     async fn local_ledger_refuses_a_malformed_file() {
         let directory = tempfile::tempdir().unwrap();
-        let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         let state_directory = directory.path().join(".tmp");
         fs::create_dir_all(&state_directory).unwrap();
         fs::write(state_directory.join(LEDGER_KEY), MAGIC).unwrap();
-        let Err(error) = Ledger::local(&store).read().await else {
+        let Err(error) = Ledger::local(directory.path(), IoRegion::new()).read().await else {
             panic!("a malformed ledger must not open");
         };
         assert_eq!(error.code, "rtdb.storage/reclaim-ledger");

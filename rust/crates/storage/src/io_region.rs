@@ -174,8 +174,8 @@ impl IoRegion {
     pub async fn reading_recovery<T>(
         store: &dyn crate::ObjectStore, work: impl std::future::Future<Output = rtdb_types::Result<T>>,
     ) -> rtdb_types::Result<T> {
-        match store.local_maintenance_store().filter(|store| crate::catalog_authority::of(*store).defers_trie_releases()) {
-            Some(store) => Self::reading(HeldView::recovery(store.hold_recovery_open().await?), work).await,
+        match store.recovery_hold().await? {
+            Some(hold) => Self::reading(HeldView::recovery(hold), work).await,
             None => work.await,
         }
     }
