@@ -86,7 +86,7 @@ pub use float_text::{java_f32_text, java_f64_text, write_java_float};
 pub use text_fingerprint::text_pair_fingerprint;
 #[cfg(any(test, feature = "test-key"))]
 pub use id::TestLineageSecret;
-pub use id::{HOSTED_RECEIPT_TX_ID, HOSTED_ROOT_RECEIPTS_TABLE, OWNED_ATTEMPT_RELATION, OWNED_PUBLIC_ROOT_VERSIONS_RELATION, OWNED_ROOT_PUBLICATION_RELATION, ROOT_ROW_CARRIERS, SEALED_SEARCH_UNIT_ROWS, SHARED_COLUMN_CARRIERS, EntityId, Iid, LineageKeys, Keyword, LineageSecret, LineageSecrets, ObjectNameKey, OwnedIdentityScan, OwnedRelation, RootRowCarrier, SharedColumnCarrierPrefix, StatsSeed, TableIids, TableRef, is_rank_row_address, sealed_search_inventory_row};
+pub use id::{HOSTED_RECEIPT_TX_ID, HOSTED_ROOT_RECEIPTS_TABLE, OWNED_ATTEMPT_RELATION, OWNED_PUBLIC_ROOT_VERSIONS_RELATION, OWNED_ROOT_PUBLICATION_RELATION, ROOT_ROW_CARRIERS, SEALED_SEARCH_UNIT_ROWS, SHARED_COLUMN_CARRIERS, EntityId, Iid, LineageKeys, Keyword, LineageSecret, LineageSecrets, ObjectNameKey, OwnedIdentityScan, OwnedRelation, OwnerNamespace, RootRowCarrier, SharedColumnCarrierPrefix, StatsSeed, TableIids, TableRef, is_rank_row_address, sealed_search_inventory_row};
 pub use java_map::{compute_if_absent_indices as java_hash_map_compute_if_absent_order, indices as java_hash_map_order, put_all_indices as java_hash_map_put_all_order};
 pub use ordered::{OrderedSet, StructFields, StructFieldsIter};
 pub use logical::{IntervalUnit, ListKind, LogicalType, OWNED_FACT_TEXT_VALUE, RunEndWidth, ScalarType, TimeUnit};

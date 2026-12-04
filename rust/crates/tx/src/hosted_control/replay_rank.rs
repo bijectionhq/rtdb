@@ -242,7 +242,8 @@ fn verify_purge_floors(
         let (owner, _) = table.table.split_once('-').ok_or_else(replay_invalid)?;
         let relation = (owner, name);
         let expected = erases.get(&relation).ok_or_else(replay_invalid)?;
-        let data = lineage_keys.table(&TableRef::new(table.schema.clone(), format!("{owner}-{name}")));
+        let namespace = rtdb_types::OwnerNamespace::of_table(table).ok_or_else(replay_invalid)?;
+        let data = lineage_keys.table(&rtdb_types::OwnedRelation::new(name)?.table_of(&namespace));
         for index in 0..batch.len() {
             let header = batch.header(index)?;
             if !header.written_in(key) || header.valid_time != Interval::ALL {

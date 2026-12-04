@@ -700,7 +700,10 @@ impl OwnedRelation {
         }
     }
 
-    pub fn table(&self, owner: &str) -> TableRef { owned_table(owner, &self.0) }
+    pub fn table(&self, owner: &str) -> TableRef { self.table_of(&OwnerNamespace::of(owner)) }
+
+    /// The data table under an owner namespace read back from a physical table name.
+    pub fn table_of(&self, owner: &OwnerNamespace) -> TableRef { owner.table(&self.0) }
 
     /// Names the obsolete owner-wide marker only to reject pre-cutover history.
     pub fn obsolete_purge_table(owner: &str) -> TableRef { owned_table(owner, ".purges") }
@@ -797,16 +800,37 @@ impl OwnedRelation {
 
 }
 
-fn owned_table(owner: &str, name: &str) -> TableRef {
-    let owner = Sha256::digest(owner.as_bytes());
-    let mut physical = String::with_capacity(65 + name.len());
-    for byte in owner {
-        use fmt::Write;
-        write!(&mut physical, "{byte:02x}").expect("writing to a string cannot fail");
+fn owned_table(owner: &str, name: &str) -> TableRef { OwnerNamespace::of(owner).table(name) }
+
+/// The digest of an owner name that prefixes each of its physical owned tables.
+/// Distinct from the owner name, so a namespace read back from a table can't be hashed again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OwnerNamespace([u8; 32]);
+
+impl OwnerNamespace {
+    pub fn of(owner: &str) -> Self { Self(Sha256::digest(owner.as_bytes()).into()) }
+
+    /// The namespace prefixing an owned physical table name, or `None` when the prefix is not 64 lowercase hex digits.
+    pub fn of_table(table: &TableRef) -> Option<Self> {
+        let (prefix, _) = table.table.split_once('-')?;
+        if prefix.len() != 64 || !prefix.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) { return None; }
+        let mut digest = [0; 32];
+        for (byte, digits) in digest.iter_mut().zip(prefix.as_bytes().as_chunks::<2>().0) {
+            *byte = u8::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?;
+        }
+        Some(Self(digest))
     }
-    physical.push('-');
-    physical.push_str(name);
-    TableRef::new(OWNED_SCHEMA_V1, physical)
+
+    fn table(&self, name: &str) -> TableRef {
+        let mut physical = String::with_capacity(65 + name.len());
+        for byte in self.0 {
+            use fmt::Write;
+            write!(&mut physical, "{byte:02x}").expect("writing to a string cannot fail");
+        }
+        physical.push('-');
+        physical.push_str(name);
+        TableRef::new(OWNED_SCHEMA_V1, physical)
+    }
 }
 
 impl TableRef {
@@ -977,6 +1001,15 @@ mod iid_tests {
     use super::*;
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    #[test]
+    fn a_namespace_read_back_from_a_purge_floor_table_names_the_owners_data_table() {
+        let relation = OwnedRelation::new("fact_docs_search").unwrap();
+        let namespace = OwnerNamespace::of_table(&relation.purge_floor_table("owner")).unwrap();
+        assert_eq!(namespace, OwnerNamespace::of("owner"));
+        assert_eq!(relation.table_of(&namespace), relation.table("owner"));
+        assert_eq!(OwnerNamespace::of_table(&TableRef::new(OWNED_SCHEMA_V1, "owner-fact_docs_search")), None);
+    }
 
     #[test]
     fn the_same_id_in_two_tables_has_two_iids() {
