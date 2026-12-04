@@ -187,6 +187,8 @@ rule PlacementAdmitsLocally {
     -- Preparing an attachment occupies its name in the placement queue until the request completes.
     -- Different names can prepare concurrently up to the placed-open limit.
     -- The catalog owner publishes each successful preparation before it acts on the next local request for that name.
+    -- A membership update replaces one name in the catalog's persistent map.
+    -- A reader holding an earlier catalog version keeps that version's membership.
     -- The catalog owner drains a completed preparation if it observes shutdown before publication.
     -- The node applies backpressure before admitting more preparation requests than the placed-open limit.
     when: NodeAdmittedLocally(db_name, db_config)

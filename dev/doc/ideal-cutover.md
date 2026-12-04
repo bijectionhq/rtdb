@@ -241,3 +241,8 @@ An edit's retry key identifies its durable receipt and, for a set or move, the g
 The timer claims that generation before publishing a Due entry in the database's pool feed shard.
 The event keeps its id across redelivery, and the database keeps its existing residency.
 A pool move transfers the slot state before adopting the destination head.
+
+## Placed-node idle footprint
+
+The local attachment catalog updates one name per attach or detach in a persistent ordered map.
+Readers keep the membership version they captured, and versions share unchanged branches.

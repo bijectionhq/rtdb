@@ -3,12 +3,13 @@ pub use driver::{LocalCatalogDriver, LocalPlacement, PlacedOpenPermit};
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use imbl::OrdMap;
 use parking_lot::RwLock;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result};
 use tokio::sync::Notify;
 
 /// The open databases of a set, by name.
-pub type OpenDatabases<A> = BTreeMap<String, Arc<A>>;
+pub type OpenDatabases<A> = OrdMap<String, Arc<A>>;
 
 /// The head CAS that installed a database's writer on this node: the database, the head version after it and the
 /// segment it installed.
@@ -168,17 +169,14 @@ impl<A: LocalAttachment> LocalCatalog<A> {
         if value.contains_key(database.name()) {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "xtdb/db-exists", "Database already exists").with_context("db-name", database.name().into()));
         }
-        let mut next = value.as_ref().clone();
-        next.insert(database.name().to_owned(), database);
-        *value = Arc::new(next);
+        Arc::make_mut(&mut value).insert(database.name().to_owned(), database);
         Ok(())
     }
     /// Removes `name`'s attachment and cancels it.
     pub fn detach(&self, name: &str) -> Result<()> {
         let mut value = self.value.write();
-        let mut next = value.as_ref().clone();
-        let database = next.remove(name).ok_or_else(|| no_database(name))?;
-        *value = Arc::new(next);
+        if !value.contains_key(name) { return Err(no_database(name)); }
+        let database = Arc::make_mut(&mut value).remove(name).expect("the attachment remains present under the write lock");
         drop(value);
         database.cancel();
         Ok(())

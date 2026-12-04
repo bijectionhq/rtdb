@@ -1341,6 +1341,8 @@ async fn every_reader_of_one_catalog_version_shares_its_open_databases_until_mem
     node.detach_local("shop".into()).await.unwrap();
     assert_eq!(node.catalog().open_database_map().keys().cloned().collect::<Vec<_>>(), ["blog"]);
     assert_eq!(node.catalog().open_databases().keys().cloned().collect::<Vec<_>>(), ["blog"]);
+    assert_eq!(attached.keys().cloned().collect::<Vec<_>>(), ["blog", "shop"]);
+    assert_eq!(first.keys().cloned().collect::<Vec<_>>(), ["shop"]);
     drop((first, attached));
     placed.stop().await;
 }
