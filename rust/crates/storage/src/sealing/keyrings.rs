@@ -564,7 +564,7 @@ mod tests {
         let (seal, _) = publication.assign(&object).await.unwrap();
         publication.publish().await.unwrap();
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
-        let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, tenure: 1 };
+        let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, segment: 1 };
         let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: Puncture::Whole };
         keyrings.erase(publication.ring(), std::slice::from_ref(&edit)).await.unwrap();
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();
@@ -584,8 +584,8 @@ mod tests {
         let (seal, _) = publication.assign(&object).await.unwrap();
         publication.publish().await.unwrap();
         let (issuer, child, parent) = ([1; 16], [2; 16], [4; 16]);
-        let nearer = Successor { patch: "data/test/patches/near".into(), page: 0, scope: issuer, tenure: 1 };
-        let farther = Successor { patch: "data/test/patches/far".into(), page: 0, scope: parent, tenure: 1 };
+        let nearer = Successor { patch: "data/test/patches/near".into(), page: 0, scope: issuer, segment: 1 };
+        let farther = Successor { patch: "data/test/patches/far".into(), page: 0, scope: parent, segment: 1 };
         let edit = ObjectErasure {
             object: object.clone(), seal, successors: vec![(3, nearer.clone()), (1, farther.clone())],
             puncture: Puncture::Pages([3].into()),
@@ -613,7 +613,7 @@ mod tests {
         let issuer = [9; 16];
         assert_eq!(reader.successor(&object, seal, 0, &[issuer]).await.unwrap(), None, "the reader leases the keyring");
 
-        let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, tenure: 1 };
+        let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, segment: 1 };
         let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: Puncture::Keep };
         writer.erase(publication.ring(), &[edit]).await.unwrap();
 
