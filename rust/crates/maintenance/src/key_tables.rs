@@ -66,11 +66,12 @@ impl SegmentCompactor {
                 return Err(crate::closed());
             }
             let meta = self.put_fresh(&mut names, ObjectForm::Opaque, &meta_path).await?;
+            let custody = summary.custody()?.filtered(&job.filtered_custody);
             files.push(publication::File {
                 data: Some(data),
                 metadata: Some(meta),
                 trie_key: Some(key.to_string()),
-                summary: Some(summary),
+                summary: Some(summary.with_custody(&custody)),
                 run_index: Some(run_index.into()),
                 ..Default::default()
             });
@@ -85,6 +86,6 @@ impl SegmentCompactor {
             absorbs_erase: job.erasure.as_ref().map(|mask| mask.witness()),
             horizon: job.horizon,
         };
-        PublishRecord::new(&publication, files)
+        PublishRecord::new(&publication, files)?.filtering(&job.filtered_custody)
     }
 }

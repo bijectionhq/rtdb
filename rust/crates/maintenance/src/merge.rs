@@ -996,7 +996,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                revoked_custody: Default::default(), erasure: None, horizon: None, scoped_erases: Vec::new(),
+                revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon: None, scoped_erases: Vec::new(),
             };
             let path = directory.path().join(format!("{}.arrow", job.table.table));
             let initial = MergeOutput::pending(path, None, &[], schema.clone());
@@ -1045,7 +1045,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Pos(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            revoked_custody: Default::default(), erasure: None, horizon, scoped_erases: Vec::new(),
+            revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon, scoped_erases: Vec::new(),
         };
         let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -1102,7 +1102,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("public", "docs"), base: Pos(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            revoked_custody: Default::default(), erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
+            revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
         };
         let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
         let mut output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;

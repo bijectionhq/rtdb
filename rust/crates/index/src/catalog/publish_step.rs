@@ -120,3 +120,15 @@ pub fn revocation_taints_input(admitted: u64, revoked: u64, may_hold: bool) -> b
 pub fn revocation_witness_covers_input(base: u64, revoked: u64, output_lists_group: bool) -> bool {
     revoked <= base && !output_lists_group
 }
+
+pub fn output_excludes_revoked_group(listed: bool, may_hold: bool, plan_filtered: bool) -> bool {
+    !may_hold && (listed || plan_filtered)
+}
+
+pub fn revocation_carried(base: u64, revoked: u64, filter_full: bool, plan_filtered: bool) -> bool {
+    revoked <= base && filter_full && !plan_filtered
+}
+
+pub fn exclusion_backed_by_plan(excluded: bool, plan_filtered: bool) -> bool {
+    !excluded || plan_filtered
+}

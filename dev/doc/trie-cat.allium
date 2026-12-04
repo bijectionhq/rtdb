@@ -112,13 +112,17 @@ value PartGroup {
 }
 
 value CustodyIndex {
-    -- The custody groups whose protected rows a file may hold, which its summary records: listed, or any.
-    -- A summary lists at most `CUSTODY_INDEX_GROUPS` groups, 16 bytes each and strictly ascending; a file holding rows of more lists none and may hold any group's.
+    -- The custody groups whose protected rows a file may hold, which its summary records: listed, or any group but those it excludes.
+    -- A summary lists at most `CUSTODY_INDEX_GROUPS` groups, 16 bytes each and strictly ascending; a file holding rows of more lists none and may hold any group's but the excluded.
+    -- An unlisted index excludes at most `CUSTODY_INDEX_GROUPS` groups, each one its writer filtered out and its publication's filter set names (rule DecideRevokedInput); a writer that filtered nothing excludes none.
     -- A summary that records no index may hold any group's rows, so an index left out never narrows a selection.
-    -- A descriptor listing a malformed, unordered or over-long index is refused where it is decoded.
+    -- A descriptor listing or excluding a malformed, unordered or over-long set, or both listing and excluding, is refused where it is decoded.
     -- An erasure or revocation of a group selects the files and tables that may hold its rows from these indexes, without reading a file: a revocation taints only the files whose index may hold its group (rule RevokeCustodyGroup).
     -- See: format/src/custody_index.rs
-    groups: Set<Bytes>?   -- null = any group
+    groups: Set<Bytes>?   -- null = any group but `excluding`
+    excluding: Set<Bytes>   -- empty where `groups` is set
+
+    may_hold(group): if groups != null: group in groups else: group not in excluding
 }
 
 value TrieMetadata {
@@ -696,26 +700,30 @@ rule ApplyDerivedPublication {
 rule RecordCustodyIndex {
     -- A flush cut and a compaction measure each page they write and record, with the file's summary, every custody group a put row's group cell names.
     -- A compaction writes a version of a revoked group as a delete, which names no group, so its output stops listing the group.
-    when: FileWritten(file, pages)
+    -- An output past the listed bound excludes the groups of its plan's filter set: of the groups it masks, those of the newest `CUSTODY_INDEX_GROUPS` revocations that still taint a live file of the table.
+    when: FileWritten(file, pages, plan)
 
     ensures:
         file.custody = custody_index(pages.flatMap(p => p.rows).filter(r => r.is_put and r.custody_group != null).map(r => r.custody_group))
+            .filtered(plan.filtered_custody)
 }
 
 invariant CustodyIndexNeverASubset {
     -- A file's index never omits a group it holds rows of, and a table's never omits a group one of its live files may hold.
     -- A selection by index skips every file and table the index excludes, so an omission would leave a revoked or erased group's rows, clear columns included, in a file no rewrite takes.
-    -- Proof: RecordCustodyIndex lists every group a written row names until the bound, past which the index is any; joining two indexes unions their groups or is any; a table's index is the join over its live files, recomputed whenever they change; and an index the summary leaves out, or a descriptor that lists one malformed, is any or refused, never empty.
+    -- An exclusion is a positive claim: the writer masked every version of the group, and the catalog admits it only where the plan's filter set names the group.
+    -- Proof: RecordCustodyIndex lists every group a written row names until the bound, past which the index excludes only groups its writer masked; joining two indexes unions their groups, excludes only what both exclude and no group either lists, or is any; a table's index is the join over its live files, recomputed whenever they change; and an index the summary leaves out, or a descriptor that records one malformed, is any or refused, never empty.
     for table in trie_catalog.tables:
         for trie in trie_catalog.live_tries(table):
             for row in trie.rows where row.is_put and row.custody_group != null:
-                trie.custody.groups = null or row.custody_group in trie.custody.groups
-            trie_catalog.custody(table).groups = null
-                or trie.custody.groups != null and trie.custody.groups.all(g => g in trie_catalog.custody(table).groups)
+                trie.custody.may_hold(row.custody_group)
+            for g in Bytes where trie.custody.may_hold(g):
+                trie_catalog.custody(table).may_hold(g)
 }
 
 rule RevokeCustodyGroup {
-    -- A revocation at position `at` taints each live file admitted before it whose custody index may hold its group, and no other file; a file of any group stays tainted.
+    -- A revocation at position `at` taints each live file judged before it whose custody index may hold its group, and no other file; a file of any group it does not exclude stays tainted.
+    -- A file is judged by its admission, or by the position its publication carried (rule DecideRevokedInput).
     -- It steps no table's `last_erase`, so it taints no file for the erasure rewrite.
     -- The table records it while any live file it taints remains, and drops it once none does.
     -- See: index/src/catalog/publish_step.rs (revocation_taints_input)
@@ -724,31 +732,45 @@ rule RevokeCustodyGroup {
     ensures:
         for table in trie_catalog.tables:
             for trie in trie_catalog.live_tries(table):
-                trie.revoked = trie.revoked or (trie.admitted < at and (trie.custody.groups = null or group in trie.custody.groups))
+                trie.revoked = trie.revoked or (trie.revocation_admitted < at and trie.custody.may_hold(group))
 }
 
 rule DecideRevokedInput {
-    -- A publication consuming a file a revocation taints is refused as a tainted input unless it was planned at or after the revocation and none of its outputs' indexes lists the group.
-    -- A planner at or after the revocation writes the group's versions as deletes, so a measured output lists it no more; a copy, which masks nothing, still lists it.
-    -- An output of any group clears the taint on the plan's position alone.
-    -- A derived publication adding to a trie a revocation taints is refused alike.
-    -- See: index/src/catalog/publish_step.rs (revocation_witness_covers_input)
+    -- A publication planned at or after a revocation clears its taint on an input when every output's index excludes the group: a measured list without it, or an unlisted index excluding it whose plan's filter set names it.
+    -- An unlisted index excluding no such group may hold it, so an output of any group never clears a revocation, whenever it was planned.
+    -- A publication planned at or after the revocation whose filter set is full and leaves the group out carries the taint: its outputs are judged by the input's position, so each that may hold the group stays tainted until a later rewrite filters it.
+    -- Any other publication consuming a tainted input is refused as a tainted input, a copy and one planned before the revocation included.
+    -- A publication with an output excluding a group its filter set does not name is refused, whatever its inputs.
+    -- A derived publication adding to a trie a revocation taints is refused.
+    -- See: index/src/catalog/publish_step.rs (output_excludes_revoked_group, revocation_witness_covers_input, revocation_carried, exclusion_backed_by_plan)
     when: DecideRevokedInput(table, publication, trie, revocation)
     requires: trie.revoked_by(revocation)
 
+    let excluded = publication.outputs.all(o => not o.custody.may_hold(revocation.group) and (o.custody.groups != null or revocation.group in publication.filtered_custody))
+    let carried = publication.filtered_custody.count = CUSTODY_INDEX_GROUPS and revocation.group not in publication.filtered_custody
+
     ensures:
-        if not (revocation.at <= publication.base and not publication.outputs.any(o => o.custody.groups != null and revocation.group in o.custody.groups)):
+        if publication.outputs.any(o => o.custody.excluding.any(g => g not in publication.filtered_custody)):
+            UnbackedCustodyExclusion
+        else if revocation.at <= publication.base and excluded:
+            Cleared
+        else if revocation.at <= publication.base and carried:
+            for o in publication.outputs: o.revocation_admitted = min(o.revocation_admitted, trie.revocation_admitted)
+        else:
             TaintedInput
 }
 
 invariant RevocationTaintsNoFileItCannotReach {
-    -- A file whose index excludes a revoked group is never tainted by its revocation, and one that may hold it stays tainted until a rewrite planned after the revocation, with no output listing the group, replaces it.
+    -- A file whose index excludes a revoked group is never tainted by its revocation, and one that may hold it stays tainted until a rewrite planned after the revocation, every output of which excludes the group, replaces it.
+    -- An output of any group not excluding the revoked one never clears it, so the taint passes to it or the publication is refused.
     -- With CustodyIndexNeverASubset, every live file still holding a revoked group's clear columns is tainted.
+    -- Each such taint clears: a measured output lists no masked group, an output past its bound excludes every group of a filter set below the bound, and a full filter set clears the newest revocations and carries the rest into a later plan's filter set.
     for table in trie_catalog.tables:
         for trie in trie_catalog.live_tries(table):
             for revocation in trie_catalog.revocations(table):
-                trie.revoked_by(revocation) = (trie.admitted < revocation.at and (trie.custody.groups = null or revocation.group in trie.custody.groups))
+                trie.revoked_by(revocation) = (trie.revocation_admitted < revocation.at and trie.custody.may_hold(revocation.group))
 }
+
 
 deferred custody_index
 

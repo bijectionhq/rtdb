@@ -223,6 +223,7 @@ pub struct PublishRecord {
     files: Vec<FileMeta>,
     derivations: Vec<Derivation>,
     retirements: Vec<Retirement>,
+    filtered_custody: std::collections::BTreeSet<crate::CustodyGroup>,
 }
 
 /// The SHA-256 of the file at `path`, which a builder records as its derived file's digest.
@@ -359,6 +360,7 @@ impl PublishRecord {
             horizon: horizon.map(|horizon| horizon.0),
             derivations: Vec::new(),
             retirements: Vec::new(),
+            filtered_custody: None,
         })?;
         if record.publication != *publication {
             return Err(invalid_publication("Publication outputs are not its descriptors' data objects, in order"));
@@ -366,7 +368,18 @@ impl PublishRecord {
         Ok(record)
     }
 
+    /// This record with the custody groups its plan masked whose revocations still tainted an input, which its outputs'
+    /// indexes may exclude; at most [`crate::CUSTODY_INDEX_GROUPS`] of them.
+    pub fn filtering(self, groups: &std::collections::BTreeSet<crate::CustodyGroup>) -> Result<Self> {
+        if groups.is_empty() { return Ok(self); }
+        Self::try_from(proto::Publication { filtered_custody: Some(crate::custody_index::custody_groups_to_wire(groups)), ..self.wire })
+    }
+
     pub fn wire(&self) -> &proto::Publication { &self.wire }
+
+    /// The custody groups the plan masked whose revocations still tainted an input: an output's index may exclude only
+    /// these.
+    pub fn filtered_custody(&self) -> &std::collections::BTreeSet<crate::CustodyGroup> { &self.filtered_custody }
 
     pub fn publication(&self) -> &kernel::Publication { &self.publication }
 
@@ -414,7 +427,17 @@ impl TryFrom<proto::Publication> for PublishRecord {
         if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
             return Err(invalid_publication("A derived publication adds a derived file it retires"));
         }
-        Ok(Self { wire, publication, files, derivations, retirements })
+        let filtered_custody = match &wire.filtered_custody {
+            None => std::collections::BTreeSet::new(),
+            Some(groups) => {
+                let groups = crate::custody_index::custody_groups_of_wire(groups, "A publication's filter set")?;
+                if groups.is_empty() || publication.inputs.is_empty() {
+                    return Err(invalid_publication("A publication records an empty filter set, or one with no input to filter"));
+                }
+                groups
+            }
+        };
+        Ok(Self { wire, publication, files, derivations, retirements, filtered_custody })
     }
 }
 
@@ -670,6 +693,28 @@ mod tests {
             assert!(file_meta(&file).is_err(), "{:?}", file.summary);
             assert!(publication::File::decode_descriptor_body(&file.descriptor_body()).is_err());
         }
+    }
+
+    #[test]
+    fn a_publication_records_a_well_formed_filter_set_only_where_it_has_inputs() {
+        let record = PublishRecord::new(&kernel_publication(), outputs()).unwrap();
+        let groups = std::collections::BTreeSet::from([[3; 16], [1; 16]]);
+        let filtering = record.clone().filtering(&groups).unwrap();
+        assert_eq!(filtering.filtered_custody(), &groups);
+        assert_eq!(PublishRecord::try_from(proto::Publication::from(&filtering)).unwrap(), filtering);
+        assert_eq!(record.clone().filtering(&Default::default()).unwrap(), record, "an empty filter set is recorded as none");
+        let wire = proto::Publication::from(&record);
+        for filtered in [
+            Vec::new(),
+            vec![vec![2; 16], vec![1; 16]],
+            vec![vec![1; 15]],
+            (0..=crate::CUSTODY_INDEX_GROUPS as u8).map(|group| vec![group; 16]).collect(),
+        ] {
+            let filtered_custody = Some(publication::CustodyGroups { groups: filtered });
+            assert!(PublishRecord::try_from(proto::Publication { filtered_custody, ..wire.clone() }).is_err());
+        }
+        let flush = proto::Publication { inputs: Vec::new(), filtered_custody: Some(publication::CustodyGroups { groups: vec![vec![1; 16]] }), ..wire };
+        assert!(PublishRecord::try_from(flush).is_err(), "a publication with no input filters nothing");
     }
 
     #[test]

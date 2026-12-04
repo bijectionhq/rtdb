@@ -123,6 +123,9 @@ message Publication {
         PositionRange positions = 6;
         // Unset for a file that may hold rows of any custody group: past the listed bound, or written without an index.
         CustodyGroups custody = 7;
+        // Set only where `custody` is unset, and never empty: the groups the file's writer filtered out, each the
+        // group of a revocation its publication's `filtered_custody` names, which the file holds no row of.
+        CustodyGroups custody_excluding = 8;
     }
 
     message File {
@@ -168,6 +171,8 @@ message Publication {
     repeated DerivedRetirement retirements = 9;
     // The compaction horizon, in microseconds: versions superseded at or before it are dropped.
     int64 horizon = 10;
+    // The custody groups the plan masked whose revocations still tainted an input: an output may exclude only these.
+    CustodyGroups filtered_custody = 12;
 }
 
 // Files garbage collection deleted, folded only by the catalog.

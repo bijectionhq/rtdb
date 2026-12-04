@@ -337,7 +337,8 @@
 -- A revocation taints each file admitted before it whose custody index may hold the group (trie-cat `RevokeCustodyGroup`, `CustodyIndexNeverASubset`), and its rewrite writes each version of a revoked group as a delete, so its clear columns leave the files as an erased row's do.
 -- A file whose index excludes the group holds no version of it, so a revocation leaves it untainted; a file whose index may hold any group is tainted.
 -- A revocation steps no table's latest erase, so it neither holds a read back as erasure-pending nor makes the erasure rewrite take a file.
--- The planner rewrites a tainted file above level 0 alone when no other job takes it, and only a rewrite planned at or after the revocation whose outputs list the group no more clears its taint (trie-cat `DecideRevokedInput`).
+-- The planner rewrites a tainted file above level 0 alone when no other job takes it, and only a rewrite planned at or after the revocation every output of which excludes the group clears its taint: a measured output lists it no more, and one past its listed bound excludes it only where the plan's filter set names it (trie-cat `DecideRevokedInput`).
+-- An output that may hold any group never clears a revocation; past the filter set's bound its taint passes to the output, which a later rewrite clears.
 -- A table whose files a revocation reaches drops its column sketches, and a flush of rows from before any revocation keeps none of their sketches.
 -- A compaction masks only the revoked groups its inputs' indexes may hold, since no other revoked group has a version among them.
 -- A revocation records no ledger entry, so a read below it waits only on the erases before it.

@@ -9,8 +9,8 @@ use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
 use super::publish_step::{
-    attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available,
-    revocation_witness_covers_input,
+    attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan,
+    input_available, output_excludes_revoked_group, revocation_carried, revocation_witness_covers_input,
 };
 use super::Revocation;
 
@@ -24,12 +24,21 @@ pub struct Life {
     pub first: Pos,
     /// A catalog that reads a file another database id admitted has inherited it.
     pub producer: DatabaseId,
+    /// For a file whose publication carried an input's revocation taint: that input's revocation position, which a
+    /// revocation judges the file by in place of its admission.
+    pub(super) carried: Option<Pos>,
 }
 
 impl Life {
     /// The position the file was admitted at in `own`'s log. An inherited file's admission is a position in an
     /// ancestor's log, which can lie above where `own`'s began, though the file was live from its start.
     pub fn admitted_in(&self, own: DatabaseId) -> Pos { if self.producer == own { self.admitted } else { Pos(0) } }
+
+    /// The position a custody revocation judges the file by in `own`'s log: its admission, or the position of the
+    /// input whose revocation taint its publication carried.
+    pub fn revocation_admitted_in(&self, own: DatabaseId) -> Pos {
+        if self.producer == own { self.carried.unwrap_or(self.admitted) } else { Pos(0) }
+    }
 }
 
 /// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
@@ -94,6 +103,8 @@ pub enum Decision {
     InvalidErasurePosition { erase: Pos, applying: Pos, catalog: Pos },
     ErasedSincePlan(Pos),
     TaintedInput { name: ObjectName, erase: Pos },
+    /// An output's custody index excludes a group its publication's filter set does not name.
+    UnbackedCustodyExclusion(ObjectName),
     MarkerAboveFloor,
     FloorBeyondCut { floor: Pos, at: Pos },
     IncompleteBelow(ObjectName),
@@ -176,13 +187,13 @@ impl TableCat {
     /// The revocation that taints live file `name` in the catalog of `own`, the oldest where several do.
     pub fn revoked_by(&self, name: &ObjectName, own: DatabaseId) -> Option<&Revocation> {
         let (live, life) = (self.live_entry(name)?, self.life_of(name)?);
-        self.revocations.iter().find(|revocation| revocation.taints(life.admitted_in(own), live.descriptor()))
+        self.revocations.iter().find(|revocation| revocation.taints(life.revocation_admitted_in(own), live.descriptor()))
     }
 
     /// `revocations` less those that taint no live file in the catalog of `own`.
     pub fn outstanding(&self, revocations: &[Revocation], own: DatabaseId) -> Vec<Revocation> {
         revocations.iter().filter(|revocation| self.live_files().any(|live| {
-            self.life_of(&live.meta().object.name).is_some_and(|life| revocation.taints(life.admitted_in(own), live.descriptor()))
+            self.life_of(&live.meta().object.name).is_some_and(|life| revocation.taints(life.revocation_admitted_in(own), live.descriptor()))
         })).copied().collect()
     }
 
@@ -286,16 +297,7 @@ impl TableCat {
                 return Decision::TaintedInput { name, erase };
             }
         }
-        let outputs: Vec<rtdb_format::CustodyIndex> = record.wire().outputs.iter().map(rtdb_format::CustodyIndex::of_file).collect();
-        let lists = |group: &rtdb_format::CustodyGroup| outputs.iter().any(|index| index.listed().is_some_and(|groups| groups.contains(group)));
-        if let Some((&name, revocation)) = p.inputs.iter().find_map(|name| {
-            let (live, life) = (self.live_entry(name)?, self.life_of(name)?);
-            self.revocations.iter().find(|revocation| revocation.taints(life.admitted_in(own), live.descriptor())
-                && !revocation_witness_covers_input(p.base.0, revocation.at().0, lists(revocation.group())))
-                .map(|revocation| (name, revocation.at()))
-        }) {
-            return Decision::TaintedInput { name, erase: revocation };
-        }
+        if let Err(refusal) = self.revocation_carry(own, record) { return refusal; }
         if let Some(prune) = p.drop_markers_below {
             if !can_close_below(prune.0, self.floor.0, self.flushed.0) { return Decision::MarkerAboveFloor; }
             if let Some(name) = self.live().filter(|file| !p.inputs.contains(&file.object.name) && self.might_cover_below(file, prune))
@@ -307,6 +309,41 @@ impl TableCat {
         Decision::Applied
     }
 
+    /// What `record` does with each custody revocation tainting one of its inputs in the catalog of `own`.
+    /// It clears one only if planned at or after the revocation with every output's index excluding the group: a
+    /// measured list without it, or an index past its bound whose exclusion of it the plan's filter set backs.
+    /// It carries one, its outputs judged by the input's revocation position, only if planned at or after the revocation
+    /// with a full filter set that leaves the group out, as a plan keeps the newest revocations past the bound.
+    /// Any other is refused, as is an output whose index excludes a group the filter set does not name; an accepted
+    /// record yields the lowest revocation position it carries.
+    fn revocation_carry(&self, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Option<Pos>, Decision> {
+        let p = record.publication();
+        let filtered = record.filtered_custody();
+        let full = filtered.len() == rtdb_format::CUSTODY_INDEX_GROUPS;
+        let outputs: Vec<rtdb_format::CustodyIndex> = record.wire().outputs.iter().map(rtdb_format::CustodyIndex::of_file).collect();
+        if let Some((output, _)) = p.outputs.iter().zip(&outputs).find(|(_, index)| {
+            index.excluded().is_some_and(|excluded| !excluded.iter().all(|group| exclusion_backed_by_plan(true, filtered.contains(group))))
+        }) {
+            return Err(Decision::UnbackedCustodyExclusion(output.name));
+        }
+        let excluded = |group: &rtdb_format::CustodyGroup| outputs.iter()
+            .all(|index| output_excludes_revoked_group(index.listed().is_some(), index.may_hold(group), filtered.contains(group)));
+        let mut carried: Option<Pos> = None;
+        for name in &p.inputs {
+            let (Some(live), Some(life)) = (self.live_entry(name), self.life_of(name)) else { continue };
+            let position = life.revocation_admitted_in(own);
+            for revocation in self.revocations.iter().filter(|revocation| revocation.taints(position, live.descriptor())) {
+                let (base, revoked, group) = (p.base.0, revocation.at().0, revocation.group());
+                if revocation_witness_covers_input(base, revoked, !excluded(group)) { continue; }
+                if !revocation_carried(base, revoked, full, filtered.contains(group)) {
+                    return Err(Decision::TaintedInput { name: *name, erase: revocation.at() });
+                }
+                carried = Some(carried.map_or(position, |lowest| lowest.min(position)));
+            }
+        }
+        Ok(carried)
+    }
+
     /// Applies `record` at `at` in the catalog of `own`, which admits each of its outputs.
     pub fn publish(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
         let p = record.publication();
@@ -315,6 +352,7 @@ impl TableCat {
             other => return Err(CatalogRefusal(other)),
         }
         if record.is_derived() { return Ok(self.derive(record)); }
+        let carried = self.revocation_carry(own, record).map_err(CatalogRefusal)?;
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| Pos(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
@@ -326,7 +364,7 @@ impl TableCat {
         }
         for (file, descriptor) in record.files().iter().zip(&record.wire().outputs) {
             let leaf = Arc::make_mut(next.leaves.entry(file.part.clone()).or_default());
-            leaf.life.insert(file.object.name, Life { admitted: at, removed: None, first, producer: own });
+            leaf.life.insert(file.object.name, Life { admitted: at, removed: None, first, producer: own, carried });
             leaf.live.insert(file.object.name, LiveFile { meta: file.clone(), descriptor: Arc::new(descriptor.clone()) });
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }

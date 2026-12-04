@@ -92,6 +92,10 @@ pub struct CompactionJob {
     /// The custody groups the database has revoked, whose versions the merge writes as deletes, so that its files stop
     /// holding their clear columns, and an ancestor's sealed cells.
     pub(crate) revoked_custody: BTreeSet<[u8; 16]>,
+    /// Of `revoked_custody`, the groups of the newest [`rtdb_format::CUSTODY_INDEX_GROUPS`] revocations that still
+    /// taint a live file of the table: its publication records them, and an output past its listed bound excludes
+    /// them, so that the output clears their taint. An older one keeps its taint until a later rewrite filters it.
+    pub(crate) filtered_custody: BTreeSet<[u8; 16]>,
     /// For a job that consumes a file admitted before the table's latest erase: the erases its merge applies to such
     /// files, which its publication witnesses.
     pub(crate) erasure: Option<EraseMask>,
@@ -112,11 +116,17 @@ impl CompactionJob {
 
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
 
-    /// Keeps of the revoked custody groups only those some input's index says it may hold rows of.
-    fn retain_held_custody(&mut self) {
+    /// Keeps of the revoked custody groups only those some input's index says it may hold rows of, and filters those of
+    /// them whose revocations, the table's outstanding ones' groups oldest first, still taint.
+    fn narrow_custody(&mut self, outstanding: impl DoubleEndedIterator<Item = [u8; 16]>) {
         let inputs = &self.inputs;
         self.revoked_custody.retain(|group| inputs.iter().any(|input| input.custody.may_hold(group)));
+        let revoked = &self.revoked_custody;
+        self.filtered_custody = outstanding.rev().filter(|group| revoked.contains(group)).take(rtdb_format::CUSTODY_INDEX_GROUPS).collect();
     }
+
+    /// The custody groups the job's publication records as filtered.
+    pub fn filtered_custody(&self) -> &BTreeSet<[u8; 16]> { &self.filtered_custody }
 
     pub fn horizon(&self) -> Option<Timestamp> { self.horizon }
 
@@ -246,7 +256,7 @@ pub fn successor_job(tries: &TableTries, index: usize, base: Pos, erase: ScopedE
     let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
     Ok(SuccessorJob(CompactionJob {
         table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-        inputs: vec![input], revoked_custody: BTreeSet::new(), erasure: None, horizon: None, scoped_erases: vec![erase],
+        inputs: vec![input], revoked_custody: BTreeSet::new(), filtered_custody: BTreeSet::new(), erasure: None, horizon: None, scoped_erases: vec![erase],
     }))
 }
 
@@ -311,7 +321,7 @@ fn table_jobs(
     let mut jobs = masked_jobs(tries, base, revoked, mask, fold)?;
     for job in &mut jobs {
         job.horizon = horizon.filter(|_| job.inputs.len() == tries.files().len());
-        job.retain_held_custody();
+        job.narrow_custody(tries.revocations().iter().map(|revocation| *revocation.group()));
     }
     Ok(jobs)
 }
@@ -343,7 +353,7 @@ fn masked_jobs(
         let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
         jobs.push(CompactionJob {
             table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-            inputs: vec![input], revoked_custody: revoked.clone(), erasure: Some(mask.clone()), horizon: None, scoped_erases: Vec::new(),
+            inputs: vec![input], revoked_custody: revoked.clone(), filtered_custody: BTreeSet::new(), erasure: Some(mask.clone()), horizon: None, scoped_erases: Vec::new(),
         });
     }
     Ok(jobs)
@@ -375,7 +385,7 @@ fn cap_rewrites(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], revoked_custody: revoked.clone(), erasure: None, horizon: None, scoped_erases: Vec::new(),
+                inputs: vec![input], revoked_custody: revoked.clone(), filtered_custody: BTreeSet::new(), erasure: None, horizon: None, scoped_erases: Vec::new(),
             })
         })
         .collect()
@@ -400,7 +410,7 @@ fn revocation_rewrites(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], revoked_custody: revoked.clone(), erasure: None, horizon: None, scoped_erases: Vec::new(),
+                inputs: vec![input], revoked_custody: revoked.clone(), filtered_custody: BTreeSet::new(), erasure: None, horizon: None, scoped_erases: Vec::new(),
             })
         })
         .collect()
@@ -426,7 +436,7 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         let inputs: Vec<CompactionInput> = inputs;
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
-            table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, revoked_custody: revoked.clone(), erasure: None,
+            table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, revoked_custody: revoked.clone(), filtered_custody: BTreeSet::new(), erasure: None,
             horizon: None, scoped_erases: Vec::new(),
         });
         return Ok(jobs);
@@ -441,7 +451,7 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         let inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
-            table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve, revoked_custody: revoked.clone(),
+            table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve, revoked_custody: revoked.clone(), filtered_custody: BTreeSet::new(),
             erasure: None, horizon: None, scoped_erases: Vec::new(),
         });
     }
@@ -473,7 +483,7 @@ pub(crate) mod tests {
         let table = TableRef::new("public", table);
         CompactionJob {
             output: TrieKey::l0(Pos(99)).unwrap(), table, base: Pos(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
-            revoked_custody: BTreeSet::new(), erasure, horizon, scoped_erases: Vec::new(),
+            revoked_custody: BTreeSet::new(), filtered_custody: BTreeSet::new(), erasure, horizon, scoped_erases: Vec::new(),
         }
     }
 
@@ -485,14 +495,27 @@ pub(crate) mod tests {
             revoked_custody: revoked.clone(),
             ..job("docs", vec![indexed(1, CustodyIndex::of([[5; 16]])), indexed(2, CustodyIndex::none())], None, None)
         };
-        narrowed.retain_held_custody();
+        narrowed.narrow_custody([[6; 16], [5; 16]].into_iter());
         assert_eq!(narrowed.revoked_custody, BTreeSet::from([[5; 16]]));
+        assert_eq!(narrowed.filtered_custody, BTreeSet::from([[5; 16]]), "only a masked group's revocation is filtered");
         let mut unindexed = CompactionJob {
             revoked_custody: revoked.clone(),
             ..job("docs", vec![indexed(1, CustodyIndex::none()), indexed(2, CustodyIndex::any())], None, None)
         };
-        unindexed.retain_held_custody();
+        unindexed.narrow_custody(std::iter::empty());
         assert_eq!(unindexed.revoked_custody, revoked, "an input that may hold any group keeps every revoked group masked");
+        assert!(unindexed.filtered_custody.is_empty(), "a group no outstanding revocation names is masked but not filtered");
+    }
+
+    #[test]
+    fn a_job_filters_only_the_newest_outstanding_revocations_past_the_bound() {
+        let bound = rtdb_format::CUSTODY_INDEX_GROUPS;
+        let groups: Vec<[u8; 16]> = (0..=bound as u8).map(|group| [group; 16]).collect();
+        let mut wide = CompactionJob { revoked_custody: groups.iter().copied().collect(), ..job("docs", vec![input(1, FileClass::Current, None)], None, None) };
+        wide.narrow_custody(groups.iter().copied());
+        assert_eq!(wide.filtered_custody.len(), bound);
+        assert!(!wide.filtered_custody.contains(&groups[0]), "the oldest revocation past the bound is left tainted");
+        assert!(wide.filtered_custody.contains(&groups[bound]));
     }
 
     #[test]

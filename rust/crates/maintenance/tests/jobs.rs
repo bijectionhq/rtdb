@@ -146,13 +146,15 @@ async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
         .advance(cut(5, 50)).unwrap()
         .apply(FoldMetaEffect::RevokeCustodyGroup { group }).unwrap();
     let revoke = rtdb_index::catalog::Revocation::of(&meta, group, Pos(5)).unwrap().unwrap();
-    let revoked = flushed.step(Pos(5), &revoke).unwrap();
+    let revoked = flushed.step(Pos(5), &revoke).unwrap().with_fold_meta(&meta).unwrap();
     let jobs = available_jobs(&revoked).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![3]],
         "the file of any group and the file listing the group are rewritten; the file listing none is not");
     for job in &jobs {
         assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
         assert_eq!(job.recency_mode(), RecencyMode::Preserve);
+        assert_eq!(job.filtered_custody(), &std::collections::BTreeSet::from([group]),
+            "the rewrite records the group it masks, so that an output past its bound may exclude it");
     }
 }
 

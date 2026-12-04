@@ -17,10 +17,18 @@ pub const CUSTODY_INDEX_GROUPS: usize = 64;
 
 pub type CustodyGroup = [u8; 16];
 
-/// The custody groups whose protected rows a file may hold: those listed, or, unlisted, any.
+/// The custody groups whose protected rows a file may hold: those listed, or, unlisted, any group but those it
+/// excludes.
 /// It never omits a group the file holds, since a caller skips every file whose index excludes a group.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CustodyIndex(Option<BTreeSet<CustodyGroup>>);
+pub struct CustodyIndex(Held);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Held {
+    Listed(BTreeSet<CustodyGroup>),
+    /// At most [`CUSTODY_INDEX_GROUPS`] excluded groups, each one its writer filtered out.
+    Any { excluding: BTreeSet<CustodyGroup> },
+}
 
 impl Default for CustodyIndex {
     fn default() -> Self { Self::none() }
@@ -28,10 +36,16 @@ impl Default for CustodyIndex {
 
 impl CustodyIndex {
     /// The index of a file holding no protected row.
-    pub fn none() -> Self { Self(Some(BTreeSet::new())) }
+    pub fn none() -> Self { Self(Held::Listed(BTreeSet::new())) }
 
     /// The index of a file that may hold rows of any group.
-    pub fn any() -> Self { Self(None) }
+    pub fn any() -> Self { Self::any_excluding(BTreeSet::new()) }
+
+    /// The index of a file that may hold rows of any group but `excluding`'s, of which it keeps at most
+    /// [`CUSTODY_INDEX_GROUPS`]: one it drops may then be held, which never narrows a selection.
+    pub fn any_excluding(excluding: BTreeSet<CustodyGroup>) -> Self {
+        Self(Held::Any { excluding: excluding.into_iter().take(CUSTODY_INDEX_GROUPS).collect() })
+    }
 
     /// The index of a file holding rows of exactly `groups`.
     pub fn of(groups: impl IntoIterator<Item = CustodyGroup>) -> Self {
@@ -39,32 +53,72 @@ impl CustodyIndex {
     }
 
     pub fn with(self, group: CustodyGroup) -> Self {
-        let Some(mut groups) = self.0 else { return Self::any() };
-        groups.insert(group);
-        Self::capped(groups)
+        match self.0 {
+            Held::Listed(mut groups) => {
+                groups.insert(group);
+                Self::capped(groups)
+            }
+            Held::Any { mut excluding } => {
+                excluding.remove(&group);
+                Self(Held::Any { excluding })
+            }
+        }
     }
 
     /// The index of a file holding the rows of files indexed `self` and `other`.
     pub fn join(self, other: Self) -> Self {
         match (self.0, other.0) {
-            (Some(mut left), Some(right)) => {
+            (Held::Listed(mut left), Held::Listed(right)) => {
                 left.extend(right);
                 Self::capped(left)
             }
-            _ => Self::any(),
+            (Held::Listed(listed), Held::Any { mut excluding }) | (Held::Any { mut excluding }, Held::Listed(listed)) => {
+                excluding.retain(|group| !listed.contains(group));
+                Self(Held::Any { excluding })
+            }
+            (Held::Any { excluding: left }, Held::Any { excluding: right }) =>
+                Self(Held::Any { excluding: left.intersection(&right).copied().collect() }),
+        }
+    }
+
+    /// The index of a file its writer wrote with every version of `filtered`'s groups masked: an index past its
+    /// listed bound excludes them. A listed index is measured, so it already lists none of them.
+    pub fn filtered(self, filtered: &BTreeSet<CustodyGroup>) -> Self {
+        match self.0 {
+            Held::Listed(groups) => Self(Held::Listed(groups)),
+            Held::Any { mut excluding } => {
+                excluding.extend(filtered.iter().copied());
+                Self::any_excluding(excluding)
+            }
         }
     }
 
     fn capped(groups: BTreeSet<CustodyGroup>) -> Self {
-        if groups.len() > CUSTODY_INDEX_GROUPS { Self::any() } else { Self(Some(groups)) }
+        if groups.len() > CUSTODY_INDEX_GROUPS { Self::any() } else { Self(Held::Listed(groups)) }
     }
 
     pub fn may_hold(&self, group: &CustodyGroup) -> bool {
-        self.0.as_ref().is_none_or(|groups| groups.contains(group))
+        match &self.0 {
+            Held::Listed(groups) => groups.contains(group),
+            Held::Any { excluding } => !excluding.contains(group),
+        }
     }
 
-    /// The groups listed, `None` where the file may hold any group's rows.
-    pub fn listed(&self) -> Option<&BTreeSet<CustodyGroup>> { self.0.as_ref() }
+    /// The groups listed, `None` where the file may hold rows of groups it does not list.
+    pub fn listed(&self) -> Option<&BTreeSet<CustodyGroup>> {
+        match &self.0 {
+            Held::Listed(groups) => Some(groups),
+            Held::Any { .. } => None,
+        }
+    }
+
+    /// The groups an unlisted index excludes, `None` for a listed one.
+    pub fn excluded(&self) -> Option<&BTreeSet<CustodyGroup>> {
+        match &self.0 {
+            Held::Listed(_) => None,
+            Held::Any { excluding } => Some(excluding),
+        }
+    }
 
     /// The index of a published file, from its summary: any group for a file whose summary records none.
     pub fn of_file(file: &publication::File) -> Self {
@@ -80,7 +134,7 @@ impl CustodyIndex {
         let (field, column) = (&put.fields()[index], put.column(index).as_ref());
         let mut custody = self;
         for row in 0..column.len() {
-            if custody.0.is_none() { break; }
+            if custody.listed().is_none() { break; }
             let cell = rtdb_columnar::ArrowCell { field, array: column, row }.physical()?;
             if let Some(group) = group_cell(cell.field.data_type(), cell.array, cell.row) { custody = custody.with(group); }
         }
@@ -99,29 +153,53 @@ fn group_cell(data_type: &DataType, array: &dyn Array, row: usize) -> Option<Cus
     bytes.try_into().ok()
 }
 
+/// A set of custody groups as a summary or publication records it: each 16 bytes, strictly ascending and at most
+/// [`CUSTODY_INDEX_GROUPS`] of them.
+pub(crate) fn custody_groups_of_wire(groups: &publication::CustodyGroups, what: &str) -> Result<BTreeSet<CustodyGroup>> {
+    if groups.groups.len() > CUSTODY_INDEX_GROUPS {
+        return Err(crate::publication::invalid_publication(format!("{what} lists more than {CUSTODY_INDEX_GROUPS} custody groups")));
+    }
+    let mut set = BTreeSet::new();
+    for bytes in &groups.groups {
+        let group = CustodyGroup::try_from(bytes.as_slice())
+            .map_err(|_| crate::publication::invalid_publication(format!("{what} lists a custody group other than 16 bytes")))?;
+        if set.last().is_some_and(|last| *last >= group) {
+            return Err(crate::publication::invalid_publication(format!("{what} lists its custody groups out of order")));
+        }
+        set.insert(group);
+    }
+    Ok(set)
+}
+
+pub(crate) fn custody_groups_to_wire(groups: &BTreeSet<CustodyGroup>) -> publication::CustodyGroups {
+    publication::CustodyGroups { groups: groups.iter().map(|group| group.to_vec()).collect() }
+}
+
 impl publication::Summary {
-    /// The custody index the summary records: any group where it records none.
+    /// The custody index the summary records: the groups it lists, or any group but those it excludes, or any group
+    /// where it records neither.
     pub fn custody(&self) -> Result<CustodyIndex> {
-        let Some(custody) = &self.custody else { return Ok(CustodyIndex::any()) };
-        if custody.groups.len() > CUSTODY_INDEX_GROUPS {
-            return Err(crate::publication::invalid_publication(format!(
-                "A file summary lists more than {CUSTODY_INDEX_GROUPS} custody groups")));
-        }
-        let mut groups = BTreeSet::new();
-        for bytes in &custody.groups {
-            let group = CustodyGroup::try_from(bytes.as_slice())
-                .map_err(|_| crate::publication::invalid_publication("A file summary lists a custody group other than 16 bytes"))?;
-            if groups.last().is_some_and(|last| *last >= group) {
-                return Err(crate::publication::invalid_publication("A file summary lists its custody groups out of order"));
+        match (&self.custody, &self.custody_excluding) {
+            (None, None) => Ok(CustodyIndex::any()),
+            (Some(listed), None) => Ok(CustodyIndex(Held::Listed(custody_groups_of_wire(listed, "A file summary")?))),
+            (None, Some(excluding)) => {
+                let excluding = custody_groups_of_wire(excluding, "A file summary's exclusion")?;
+                if excluding.is_empty() {
+                    return Err(crate::publication::invalid_publication("A file summary records an empty custody exclusion"));
+                }
+                Ok(CustodyIndex(Held::Any { excluding }))
             }
-            groups.insert(group);
+            (Some(_), Some(_)) => Err(crate::publication::invalid_publication("A file summary both lists and excludes custody groups")),
         }
-        Ok(CustodyIndex(Some(groups)))
     }
 
     pub fn with_custody(self, index: &CustodyIndex) -> Self {
-        let custody = index.listed().map(|groups| publication::CustodyGroups { groups: groups.iter().map(|group| group.to_vec()).collect() });
-        Self { custody, ..self }
+        let (custody, custody_excluding) = match &index.0 {
+            Held::Listed(groups) => (Some(custody_groups_to_wire(groups)), None),
+            Held::Any { excluding } if excluding.is_empty() => (None, None),
+            Held::Any { excluding } => (None, Some(custody_groups_to_wire(excluding))),
+        };
+        Self { custody, custody_excluding, ..self }
     }
 }
 
@@ -142,12 +220,45 @@ mod tests {
 
     #[test]
     fn a_summary_round_trips_its_index_and_records_none_for_any() {
-        for index in [CustodyIndex::none(), CustodyIndex::of([[9; 16], [3; 16]]), CustodyIndex::any()] {
+        let excluding = CustodyIndex::any_excluding(BTreeSet::from([[4; 16], [1; 16]]));
+        for index in [CustodyIndex::none(), CustodyIndex::of([[9; 16], [3; 16]]), CustodyIndex::any(), excluding] {
             let summary = publication::Summary::default().with_custody(&index);
             assert_eq!(summary.custody().unwrap(), index);
         }
         assert_eq!(publication::Summary::default().custody, None);
         assert_eq!(publication::Summary::default().custody().unwrap(), CustodyIndex::any(), "a summary without an index may hold any group");
+    }
+
+    #[test]
+    fn an_unlisted_index_excludes_only_what_every_file_it_joins_excludes_and_what_its_writer_filtered() {
+        let (a, b, c) = ([1; 16], [2; 16], [3; 16]);
+        let wide = CustodyIndex::of((0..=CUSTODY_INDEX_GROUPS as u8).map(|group| [group.wrapping_add(10); 16]));
+        let filtered = wide.clone().filtered(&BTreeSet::from([a, b]));
+        assert!(!filtered.may_hold(&a) && !filtered.may_hold(&b) && filtered.may_hold(&c));
+        assert_eq!(CustodyIndex::of([b]).filtered(&BTreeSet::from([a])), CustodyIndex::of([b]), "a listed index is measured");
+        let joined = filtered.clone().join(CustodyIndex::of([b]));
+        assert!(!joined.may_hold(&a) && joined.may_hold(&b), "a joined file listing a group may hold it");
+        let both = filtered.clone().join(CustodyIndex::any_excluding(BTreeSet::from([a, c])));
+        assert_eq!(both.excluded(), Some(&BTreeSet::from([a])));
+        assert!(filtered.with(a).may_hold(&a), "a row of an excluded group lifts its exclusion");
+        let past = CustodyIndex::any_excluding((0..=CUSTODY_INDEX_GROUPS as u8).map(|group| [group; 16]).collect());
+        assert_eq!(past.excluded().map(BTreeSet::len), Some(CUSTODY_INDEX_GROUPS));
+        assert!(past.may_hold(&[CUSTODY_INDEX_GROUPS as u8; 16]), "an exclusion past its bound is dropped, so the group may be held");
+    }
+
+    #[test]
+    fn a_summary_excluding_a_malformed_or_empty_set_or_also_listing_is_refused() {
+        let excluding = |groups: Vec<Vec<u8>>| publication::Summary {
+            custody_excluding: Some(publication::CustodyGroups { groups }), ..Default::default()
+        };
+        for summary in [
+            excluding(Vec::new()),
+            excluding(vec![vec![2; 16], vec![1; 16]]),
+            excluding((0..=CUSTODY_INDEX_GROUPS as u8).map(|group| vec![group; 16]).collect()),
+            publication::Summary { custody: Some(publication::CustodyGroups { groups: Vec::new() }), ..excluding(vec![vec![1; 16]]) },
+        ] {
+            assert!(summary.custody().is_err(), "{summary:?}");
+        }
     }
 
     #[test]

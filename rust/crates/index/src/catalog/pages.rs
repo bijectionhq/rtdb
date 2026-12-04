@@ -48,7 +48,7 @@ use crate::{SketchDrop, SketchGeneration, TableCatalog, TableMeta, fold_meta::Fo
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 12;
+const PAGE_FORMAT: u32 = 13;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -380,6 +380,8 @@ pub struct TableTries {
     capped_at: Vec<Pos>,
     /// Whether a custody revocation the catalog records taints each of `files`, in the same order.
     revoked: Vec<bool>,
+    /// The custody revocations that still taint a live file of the table, oldest first.
+    revocations: Vec<Revocation>,
     last_erase: Option<Pos>,
 }
 
@@ -400,16 +402,19 @@ impl TableTries {
             firsts: live().map(|file| life(file).map_or(Pos(0), |life| life.first)).collect(),
             admitted: live().map(admitted).collect(),
             capped_at: live().map(capped_at).collect(),
-            revoked: live().map(|file| revocations.iter().any(|revocation| revocation.taints(admitted(file), file.descriptor()))).collect(),
-            last_erase }
+            revoked: live().map(|file| {
+                let position = life(file).map_or(Pos(0), |life| life.revocation_admitted_in(own));
+                revocations.iter().any(|revocation| revocation.taints(position, file.descriptor()))
+            }).collect(),
+            revocations: revocations.to_vec(), last_erase }
     }
     /// The view through `successors`: each file's descriptor as the reading database opens it, and no file an erase
     /// emptied. The catalog's own names stay in [`TableTries::files`].
     async fn follow(self, successors: &dyn super::Successors) -> Result<Self> {
-        let Self { table, files, descriptors, firsts, admitted, capped_at, revoked, last_erase } = self;
+        let Self { table, files, descriptors, firsts, admitted, capped_at, revoked, revocations, last_erase } = self;
         let mut followed = Self {
             table, files: Vec::new(), descriptors: Vec::new(), firsts: Vec::new(), admitted: Vec::new(), capped_at: Vec::new(),
-            revoked: Vec::new(), last_erase,
+            revoked: Vec::new(), revocations, last_erase,
         };
         let files = files.into_iter().zip(descriptors).zip(firsts).zip(admitted).zip(capped_at).zip(revoked);
         for (((((file, descriptor), first), admitted), capped_at), revoked) in files {
@@ -438,6 +443,8 @@ impl TableTries {
     /// Whether a custody revocation taints each of [`TableTries::files`]: it was admitted before the revocation and its
     /// custody index may hold the group, so it may still hold the group's clear columns. In the same order.
     pub fn revoked(&self) -> &[bool] { &self.revoked }
+    /// The custody revocations that still taint a live file of the table, oldest first.
+    pub fn revocations(&self) -> &[Revocation] { &self.revocations }
     /// The position each of [`TableTries::files`] was admitted at in this catalog's own log, in the same order: an
     /// inherited file's is 0, since it was live from that log's start.
     pub fn admitted(&self) -> &[Pos] { &self.admitted }
@@ -540,7 +547,7 @@ impl BoundedCatalog {
                 floor: Pos(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Pos(at), as_of }),
                 l0: wire.l0, retiring: wire.retiring,
             };
-            let custody = custody_of_wire(wire.custody)?;
+            let custody = custody_of_wire(wire.custody, wire.custody_excluding)?;
             let revocations = revocations_of_wire(wire.revocations)?;
             Ok((table, TableSlot { scalars, custody, revocations, page: wire.page.into_ref(), body: None }))
         }).collect::<Result<_>>()?;
@@ -1224,6 +1231,7 @@ impl BoundedCatalog {
                 retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
                 l0: slot.scalars.l0, retiring: slot.scalars.retiring,
                 custody: slot.custody.listed().map(|groups| groups.iter().copied().collect()),
+                custody_excluding: slot.custody.excluded().map(|groups| groups.iter().copied().collect()).unwrap_or_default(),
                 revocations: slot.revocations.iter().map(|revocation| (revocation.at().0, *revocation.group())).collect(),
                 page: WireRef::of(slot.page),
             })).collect::<Result<_>>()?,
@@ -1566,8 +1574,10 @@ struct TopTable {
     retired: Option<(u64, Timestamp)>,
     l0: u32,
     retiring: u64,
-    /// The table's custody index: its groups ascending, `None` for any group.
+    /// The table's custody index: its groups ascending, `None` for any group but `custody_excluding`'s.
     custody: Option<Vec<CustodyGroup>>,
+    /// Empty where `custody` lists the groups: the groups ascending that every live file of the table excludes.
+    custody_excluding: Vec<CustodyGroup>,
     /// The revocations that still taint a live file, by position ascending.
     revocations: Vec<(u64, CustodyGroup)>,
     page: WireRef,
@@ -1683,7 +1693,7 @@ impl TablePage {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireLife { database_id: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64, producer: Digest }
+struct WireLife { database_id: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64, producer: Digest, carried: Option<u64> }
 
 #[derive(Serialize, Deserialize)]
 struct LeafPage {
@@ -1718,7 +1728,7 @@ impl LeafPage {
             live: leaf.live.values().map(|file| file.descriptor().descriptor_body()).collect(),
             life: leaf.life.iter().map(|(name, life)| WireLife {
                 database_id: name.database_id.0, seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
-                first: life.first.0, producer: life.producer.0,
+                first: life.first.0, producer: life.producer.0, carried: life.carried.map(|pos| pos.0),
             }).collect(),
         }
     }
@@ -1733,7 +1743,7 @@ impl LeafPage {
         for life in self.life {
             leaf.life.insert(ObjectName { database_id: DatabaseId(life.database_id), seq: life.seq },
                 Life { admitted: Pos(life.admitted), removed: life.removed.map(Pos), first: Pos(life.first),
-                    producer: DatabaseId(life.producer) });
+                    producer: DatabaseId(life.producer), carried: life.carried.map(Pos) });
         }
         Ok(leaf)
     }
@@ -1758,13 +1768,17 @@ fn revocations_of_wire(revocations: Vec<(u64, CustodyGroup)>) -> Result<Vec<Revo
     Ok(revocations.into_iter().map(|(at, group)| Revocation::recorded(Pos(at), group)).collect())
 }
 
-/// The custody index a top page records for a table: its groups strictly ascending and within the listed bound.
-fn custody_of_wire(groups: Option<Vec<CustodyGroup>>) -> Result<CustodyIndex> {
-    let Some(groups) = groups else { return Ok(CustodyIndex::any()) };
-    if groups.len() > rtdb_format::CUSTODY_INDEX_GROUPS || groups.windows(2).any(|pair| pair[0] >= pair[1]) {
-        return Err(corrupt("A catalog table's custody index is unordered or past its bound"));
+/// The custody index a top page records for a table: its listed or excluded groups strictly ascending and within the
+/// listed bound, and never both.
+fn custody_of_wire(groups: Option<Vec<CustodyGroup>>, excluding: Vec<CustodyGroup>) -> Result<CustodyIndex> {
+    let bounded = |groups: &[CustodyGroup]| groups.len() <= rtdb_format::CUSTODY_INDEX_GROUPS && groups.windows(2).all(|pair| pair[0] < pair[1]);
+    if !bounded(&excluding) || groups.as_deref().is_some_and(|groups| !bounded(groups) || !excluding.is_empty()) {
+        return Err(corrupt("A catalog table's custody index is unordered, past its bound, or both lists and excludes"));
     }
-    Ok(CustodyIndex::of(groups))
+    Ok(match groups {
+        Some(groups) => CustodyIndex::of(groups),
+        None => CustodyIndex::any_excluding(excluding.into_iter().collect()),
+    })
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
@@ -2234,17 +2248,34 @@ mod tests {
         assert_eq!(holding(&rewritten, [7; 16]), BTreeSet::from([docs, archive]));
     }
 
-    /// A rewrite at `at`, planned at `base`, of `input` in `table` into `out`, whose summary records `custody`.
-    fn rewrite_indexed(table: &str, base: u64, input: u64, out: u64, custody: Option<CustodyIndex>) -> CatalogEvent {
+    /// A rewrite, planned at `base` with filter set `filtered`, of `input` in `table` into `out`, whose summary records
+    /// `custody`.
+    fn rewrite_indexed(table: &str, base: u64, input: u64, out: u64, custody: Option<CustodyIndex>, filtered: &[CustodyGroup]) -> CatalogEvent {
         let publication = Publication { table_oid: oid(&TableRef::new("public", table)), base: Pos(base), inputs: vec![output(input).name],
             tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let file = publication::File { summary: custody.map(|custody| publication::Summary::default().with_custody(&custody)), ..l0(out) };
-        CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
+        let record = rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap();
+        CatalogEvent::Publish(record.filtering(&filtered.iter().copied().collect()).unwrap())
+    }
+
+    /// `catalog` with each of `groups` revoked in turn, the first at position `from`, under fold metadata that created
+    /// them all at position 1.
+    fn revoking(catalog: BoundedCatalog, groups: &[CustodyGroup], from: u64) -> BoundedCatalog {
+        use crate::fold_meta::FoldMetaEffect;
+        let cut = |position, time| crate::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], position), system_time: rtdb_types::Timestamp(time) };
+        let mut meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap();
+        for group in groups { meta = meta.apply(FoldMetaEffect::CreateCustodyGroup { group: *group }).unwrap(); }
+        let mut catalog = catalog;
+        for (at, group) in (from..).zip(groups) {
+            meta = meta.advance(cut(at, 10 * at as i64)).unwrap().apply(FoldMetaEffect::RevokeCustodyGroup { group: *group }).unwrap();
+            let revoke = crate::catalog::Revocation::of(&meta, *group, Pos(at)).unwrap().expect("the fold records the revocation here");
+            catalog = catalog.step(Pos(at), &revoke).unwrap();
+        }
+        catalog
     }
 
     #[tokio::test]
-    async fn a_revocation_taints_only_the_files_that_may_hold_its_group_and_only_a_masking_rewrite_clears_them() {
-        use crate::fold_meta::FoldMetaEffect;
+    async fn a_revocation_taints_only_the_files_that_may_hold_its_group_and_only_a_backed_masking_rewrite_clears_them() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let (docs, other, archive) = (TableRef::new("public", "docs"), TableRef::new("public", "other"), TableRef::new("public", "archive"));
@@ -2254,13 +2285,7 @@ mod tests {
             .step(Pos(4), &flush_indexed("other", 0, 3, 102, Some(CustodyIndex::none()))).unwrap()
             .step(Pos(5), &flush_indexed("archive", 0, 4, 103, None)).unwrap();
         let group = [5; 16];
-        let cut = |position, time| crate::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], position), system_time: rtdb_types::Timestamp(time) };
-        let meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap()
-            .apply(FoldMetaEffect::CreateCustodyGroup { group }).unwrap()
-            .advance(cut(7, 70)).unwrap()
-            .apply(FoldMetaEffect::RevokeCustodyGroup { group }).unwrap();
-        let revoke = crate::catalog::Revocation::of(&meta, group, Pos(7)).unwrap().expect("the fold records the revocation here");
-        let revoked = flushed.step(Pos(7), &revoke).unwrap();
+        let revoked = revoking(flushed, &[group], 7);
         let flags = |catalog: &BoundedCatalog, table: &TableRef| {
             let (catalog, table) = (catalog.clone(), table.clone());
             async move { catalog.tries(&table).await.unwrap().revoked().to_vec() }
@@ -2278,16 +2303,51 @@ mod tests {
             Err(CatalogRefusal(decision)) => decision,
             Ok(_) => panic!("the rewrite was applied"),
         };
-        assert_eq!(refused(&rewrite_indexed("docs", 7, 100, 104, Some(CustodyIndex::of([[5; 16]])))),
-            Decision::TaintedInput { name: output(100).name, erase: Pos(7) }, "a copy still listing the group clears nothing");
-        assert_eq!(refused(&rewrite_indexed("docs", 6, 100, 104, Some(CustodyIndex::none()))),
-            Decision::TaintedInput { name: output(100).name, erase: Pos(7) }, "a rewrite planned before the revocation masked nothing");
+        let tainted = |input| Decision::TaintedInput { name: output(input).name, erase: Pos(7) };
+        assert_eq!(refused(&rewrite_indexed("docs", 7, 100, 104, Some(CustodyIndex::of([group])), &[])), tainted(100),
+            "a copy still listing the group clears nothing");
+        assert_eq!(refused(&rewrite_indexed("docs", 6, 100, 104, Some(CustodyIndex::none()), &[])), tainted(100),
+            "a rewrite planned before the revocation masked nothing");
+        assert_eq!(refused(&rewrite_indexed("archive", 7, 103, 105, None, &[])), tainted(103),
+            "an output that may hold any group lists the revoked one");
+        assert_eq!(refused(&rewrite_indexed("archive", 7, 103, 105, Some(CustodyIndex::any_excluding([[9; 16]].into())), &[[9; 16]])),
+            tainted(103), "an output past its bound clears only the groups it excludes");
+        assert_eq!(refused(&rewrite_indexed("archive", 7, 103, 105, Some(CustodyIndex::any_excluding([group].into())), &[[9; 16]])),
+            Decision::UnbackedCustodyExclusion(output(105).name), "an exclusion the plan's filter set does not name is refused");
 
-        let rewritten = revoked.step(Pos(8), &rewrite_indexed("docs", 7, 100, 104, Some(CustodyIndex::none()))).unwrap()
-            .step(Pos(9), &rewrite_indexed("archive", 7, 103, 105, None)).unwrap();
+        let rewritten = revoked.step(Pos(8), &rewrite_indexed("docs", 7, 100, 104, Some(CustodyIndex::none()), &[])).unwrap()
+            .step(Pos(9), &rewrite_indexed("archive", 7, 103, 105, Some(CustodyIndex::any_excluding([group].into())), &[group])).unwrap();
         assert_eq!(flags(&rewritten, &docs).await, [false, false]);
-        assert_eq!(flags(&rewritten, &archive).await, [false], "the rewrite of a file of any group clears it too");
+        assert_eq!(flags(&rewritten, &archive).await, [false], "a wide rewrite whose plan filtered the group clears it");
         assert!(rewritten.table_cat(&docs).unwrap().revocations.is_empty(), "a revocation that taints no live file is dropped");
+    }
+
+    #[tokio::test]
+    async fn a_revocation_past_a_full_filter_set_stays_tainted_on_the_output_until_a_later_rewrite_filters_it() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let archive = TableRef::new("public", "archive");
+        let flushed = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![archive.clone()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush_indexed("archive", 0, 1, 103, None)).unwrap();
+        let bound = rtdb_format::CUSTODY_INDEX_GROUPS;
+        let groups: Vec<CustodyGroup> = (0..=bound as u8).map(|group| [group; 16]).collect();
+        let revoked = revoking(flushed, &groups, 7);
+        let base = 7 + bound as u64;
+        let (oldest, newest) = (groups[0], &groups[1..]);
+        let wide = rewrite_indexed("archive", base, 103, 105, Some(CustodyIndex::any_excluding(newest.iter().copied().collect())), newest);
+        assert_eq!(newest.len(), bound, "the plan's filter set is full");
+        let rewritten = revoked.step(Pos(base + 1), &wide).unwrap();
+        let tries = rewritten.tries(&archive).await.unwrap();
+        assert_eq!(tries.revoked(), [true], "the output carries the taint of the revocation its full filter set left out");
+        assert_eq!(tries.revocations().iter().map(|revocation| *revocation.group()).collect::<Vec<_>>(), [oldest],
+            "the revocations the output excludes are cleared");
+        let narrow = rewrite_indexed("archive", base + 1, 105, 106, Some(CustodyIndex::any_excluding([oldest].into())), &[oldest]);
+        let cleared = rewritten.step(Pos(base + 2), &narrow).unwrap();
+        assert_eq!(cleared.tries(&archive).await.unwrap().revoked(), [false]);
+        assert!(cleared.table_cat(&archive).unwrap().revocations.is_empty());
+        let unfull = rewrite_indexed("archive", base, 103, 105, Some(CustodyIndex::any_excluding(newest[1..].iter().copied().collect())), &newest[1..]);
+        assert_eq!(revoked.step(Pos(base + 1), &unfull).err(), Some(CatalogRefusal(Decision::TaintedInput { name: output(103).name, erase: Pos(7) })),
+            "a filter set below the bound carries nothing");
     }
 
     #[tokio::test]
