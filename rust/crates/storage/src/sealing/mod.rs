@@ -4,6 +4,7 @@ pub mod cipher;
 pub mod keyrings;
 pub mod unit;
 pub mod unit_store;
+pub mod view;
 pub mod plaintext_cache;
 mod classic;
 mod delivery;

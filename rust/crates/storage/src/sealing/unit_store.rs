@@ -24,6 +24,7 @@ use super::{
     keyrings::{ObjectErasure, PublicationKeys, UnitKeyrings},
     plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache},
     unit::{self, FIXED_BYTES, UnitHeader},
+    view::PageView,
 };
 use crate::{
     Error, ExpectedObject, ObjectKey, ObjectStore, Precondition, Result, SealedPages, StoredObject, StoredUnit,
@@ -107,8 +108,10 @@ impl KeyFamily {
 pub struct UnitName(ObjectKey);
 
 impl UnitName {
-    /// `key` as a unit's name: `None` for a key of a plaintext family, and a key in no family refused.
+    /// `key` as a unit's name: `None` for a key of a plaintext family, and a key in no family, or a page view's, which
+    /// is read and never stored, refused.
     pub fn of(key: &ObjectKey) -> Result<Option<Self>> {
+        if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         Ok(KeyFamily::of(key)?.sealed().then(|| Self(key.clone())))
     }
 
@@ -354,6 +357,7 @@ impl UnitStore {
     /// from [`UnitStore::sealing`] carries a tag, so every other store refuses those families.
     async fn sealer(&self, name: &UnitName) -> Result<Sealer<'_>> {
         let key = name.key();
+        if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         let unsealed = || Error::Task(format!("Unit {key} is written only under a publication keyring"));
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage, Some(sealing)) => {
@@ -428,15 +432,71 @@ impl UnitStore {
     }
 
     /// The stored unit `key`'s header, read at the provider: its seal, its pages and the plaintext each covers.
+    /// A page view's is its base unit's, whose pages and plaintext each covers it keeps.
     pub async fn header_of(&self, key: &ObjectKey) -> Result<UnitHeader> {
         if !sealed_family(key)? { return Err(Error::Task(format!("{key} is not a unit"))); }
-        Self::header(&self.inner, key).await
+        match PageView::parse(key)? {
+            Some(view) => Self::header(&self.inner, view.base()).await,
+            None => Self::header(&self.inner, key).await,
+        }
     }
 
     /// What the stored unit `key` is sealed under, read from its header at the provider.
     pub async fn seal_of(&self, key: &ObjectKey) -> Result<UnitSeal> {
-        if !sealed_family(key)? { return Err(Error::Task(format!("{key} is not a unit"))); }
-        Ok(Self::header(&self.inner, key).await?.seal)
+        Ok(self.header_of(key).await?.seal)
+    }
+
+    /// `range` of `view`: each page its overlay names read from the patch page in its place, every other page from
+    /// its base. A view is authenticated page by page by the seals it opens under, since its bytes match no one stored
+    /// digest.
+    async fn view_range(&self, view: &PageView, range: Range<u64>) -> Result<Bytes> {
+        let base = view.base();
+        let header = self.tiered(base, move |store| async move { Self::header(store, base).await }).await?;
+        if range.start > range.end || range.end > header.length {
+            return Err(Error::InvalidRange { key: base.to_string(), start: range.start, end: range.end, length: header.length });
+        }
+        let capacity = usize::try_from(range.end - range.start).map_err(|_| Error::Task("A view range exceeds addressable memory".into()))?;
+        let mut bytes = bytes::BytesMut::with_capacity(capacity);
+        let mut at = range.start;
+        while at < range.end {
+            let page = page_at(&header, base, at)?;
+            let pages = page_range(&header, base, page)?;
+            match view.pages().get(&page) {
+                None => {
+                    let mut end = range.end.min(pages.end);
+                    let mut next = page + 1;
+                    while end < range.end && !view.pages().contains_key(&next) {
+                        end = range.end.min(page_range(&header, base, next)?.end);
+                        next += 1;
+                    }
+                    bytes.extend_from_slice(&self.get_range(base, at..end).await?);
+                    at = end;
+                }
+                Some(patch) => {
+                    let end = range.end.min(pages.end);
+                    let patch_key = &patch.patch;
+                    let patched = self.tiered(patch_key, move |store| async move { Self::header(store, patch_key).await }).await?;
+                    let replaced = page_range(&patched, patch_key, patch.page)?;
+                    if replaced.end - replaced.start != pages.end - pages.start {
+                        return Err(Error::CorruptUnit { key: patch_key.to_string(), reason: format!("patch page {} differs in length from page {page} of {base}", patch.page) });
+                    }
+                    let from = replaced.start + (at - pages.start);
+                    bytes.extend_from_slice(&self.get_range(patch_key, from..from + (end - at)).await?);
+                    at = end;
+                }
+            }
+        }
+        Ok(bytes.freeze())
+    }
+
+    async fn view_length(&self, view: &PageView) -> Result<u64> {
+        let base = view.base();
+        Ok(self.tiered(base, move |store| async move { Self::header(store, base).await }).await?.length)
+    }
+
+    async fn read_view(&self, view: &PageView) -> Result<Bytes> {
+        let length = self.view_length(view).await?;
+        self.view_range(view, 0..length).await
     }
 
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
@@ -542,6 +602,9 @@ impl ObjectStore for UnitStore {
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         if !sealed_family(key)? { return self.inner.head(key).await; }
+        if let Some(view) = PageView::parse(key)? {
+            return Ok(StoredObject { key: key.clone(), size: self.view_length(&view).await? });
+        }
         let length = self.tiered(key, move |store| async move { Ok(Self::header(store, key).await?.length) }).await?;
         Ok(StoredObject { key: key.clone(), size: length })
     }
@@ -553,6 +616,7 @@ impl ObjectStore for UnitStore {
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.get(key).await; }
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
         if let Some(plaintext) = self.cached(key, None) {
             return Ok(plaintext);
         }
@@ -564,6 +628,7 @@ impl ObjectStore for UnitStore {
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn get_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.get_expecting(key, expected).await; }
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
         if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Plaintext(expected))) {
             return Ok(plaintext);
         }
@@ -581,6 +646,7 @@ impl ObjectStore for UnitStore {
         expected: &ExpectedObject,
     ) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.get_expecting_sealed(key, expected).await; }
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
         if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
             return Ok(plaintext);
         }
@@ -591,6 +657,7 @@ impl ObjectStore for UnitStore {
     /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
     /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
+        if PageView::parse(key)?.is_some() { return Ok(()) }
         let (Some(tiers), Some(_)) = (self.tiers(key), expected.length) else { return Ok(()) };
         if tiers.holds(key) { return Ok(()) }
         // A unit's stored length follows from its fixed header; the fill checks the whole copy against `expected`.
@@ -601,6 +668,7 @@ impl ObjectStore for UnitStore {
     }
 
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
+        if let Some(view) = PageView::parse(key)? { return self.read_view(&view).await }
         let sealed = sealed_family(key)?;
         let bytes = self.inner.get_fresh(key).await?;
         if !sealed { return Ok(bytes); }
@@ -609,6 +677,7 @@ impl ObjectStore for UnitStore {
 
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.get_range(key, range).await; }
+        if let Some(view) = PageView::parse(key)? { return self.view_range(&view, range).await }
         let range = &range;
         self.tiered(key, move |store| async move {
             let header = Self::header(store, key).await?;
@@ -660,6 +729,7 @@ impl ObjectStore for UnitStore {
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         KeyFamily::of(key)?;
+        if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         let tiers = self.tiers(key);
         if let Some(tiers) = tiers { tiers.forget(key); }
         self.inner.delete(key).await?;
@@ -669,6 +739,21 @@ impl ObjectStore for UnitStore {
 }
 
 impl ReservedReads for UnitStore {}
+
+/// The page of `header` that holds byte `offset` of its plaintext.
+fn page_at(header: &UnitHeader, key: &ObjectKey, offset: u64) -> Result<u32> {
+    let (mut low, mut high) = (0, header.page_count());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if page_range(header, key, middle)?.end <= offset { low = middle + 1 } else { high = middle }
+    }
+    if low == header.page_count() { return Err(Error::Task(format!("{key} holds no byte {offset}"))) }
+    Ok(low)
+}
+
+fn page_range(header: &UnitHeader, key: &ObjectKey, page: u32) -> Result<Range<u64>> {
+    header.page_range(page).ok_or_else(|| Error::CorruptUnit { key: key.to_string(), reason: format!("no page {page}") })
+}
 
 #[cfg(test)]
 mod tests {
@@ -896,6 +981,35 @@ mod tests {
         assert!(matches!(&erased, Error::KeyPunctured { .. }));
         assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-unreadable");
         assert_eq!(rtdb_types::Anomaly::from(store.get_range(&unit, 0..4).await.unwrap_err()).code, "rtdb/unit-unreadable");
+    }
+
+    #[tokio::test]
+    async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use super::super::{keyrings::Puncture, view::PatchPage};
+        let page = rtdb_format::page_layout::FIXED_PAGE_BYTES as usize;
+        let (raw, store, _) = store().await;
+        let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
+        let original: Vec<u8> = (0..3 * page).map(|byte| (byte / page) as u8 + 1).collect();
+        store.untagged_publication(LINEAGE).put_unit(&name(&base), ObjectForm::Opaque, Bytes::from(original.clone())).await.unwrap();
+        let replacement: Vec<u8> = (0..2 * page).map(|byte| if byte < page { 0 } else { 0xee }).collect();
+        store.untagged_publication(LINEAGE).put_unit(&name(&patch), ObjectForm::Opaque, Bytes::from(replacement)).await.unwrap();
+
+        let view = PageView::new(base.clone(), BTreeMap::from([(1, PatchPage { patch, page: 1 })])).unwrap().key().unwrap();
+        let seal = UnitHeader::parse(&base, &raw.get(&base).await.unwrap()).unwrap().seal;
+        store.erase(seal.ring(), &[ObjectErasure { object: base.clone(), seal, successors: Vec::new(), puncture: Puncture::Pages(BTreeSet::from([1])) }])
+            .await.unwrap();
+
+        let mut expected = original.clone();
+        expected[page..2 * page].fill(0xee);
+        assert_eq!(&store.get(&view).await.unwrap()[..], &expected[..]);
+        assert_eq!(store.head(&view).await.unwrap().size, original.len() as u64);
+        assert_eq!(&store.get_range(&view, (page as u64 - 4)..(page as u64 + 4)).await.unwrap()[..], &[1, 1, 1, 1, 0xee, 0xee, 0xee, 0xee]);
+        assert_eq!(&store.get_range(&base, 0..4).await.unwrap()[..], &[1; 4], "the base's other pages open for everyone");
+        assert!(matches!(store.get_range(&base, page as u64..page as u64 + 4).await, Err(Error::KeyPunctured { .. })),
+            "the patched page of the base opens for no one");
+        assert!(store.untagged_publication(LINEAGE).put_unit(&UnitName(view.clone()), ObjectForm::Opaque, Bytes::new()).await.is_err(),
+            "a view is read and never stored");
     }
 
     /// A store whose keyrings lease on a clock the test moves, keeping plaintext in a cache.
