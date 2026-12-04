@@ -1,3 +1,4 @@
+mod ordered_index_runtime;
 
 use std::sync::Arc;
 
@@ -23,7 +24,7 @@ pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold
     let mut kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>> = default_search(format).artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager, ordered_index_runtime::RUNTIME)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
     ]).collect();
     if kinds.iter().any(|kind| kind.enables_event_history()) {
         kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));
@@ -74,8 +75,8 @@ pub async fn open_with_memory(
             rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },
-        ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator),
-        ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory),
+        ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ordered_index_runtime::RUNTIME)),
+        ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory::new(ordered_index_runtime::RUNTIME)),
     };
     Node::open_with_memory(options, services, memory, assembly).await
 }

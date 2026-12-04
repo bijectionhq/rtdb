@@ -7,7 +7,7 @@ use rtdb_query::{OrderedIndexInventory, OrderedIndexStorage, QueryContext};
 use rtdb_types::{Result, TableRef};
 
 use super::{
-    definition_allocation_overflow, definitions, format_error,
+    OrderedIndexRuntime, definition_allocation_overflow, definitions, format_error,
     maintenance::{open_index, source_frontier}, tree::Tree,
 };
 
@@ -17,16 +17,23 @@ async fn checkpoint_file_bytes(
     storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
     snapshot: &rtdb_fold::snapshot::Snapshot,
     definition: &super::Definition,
+    runtime: OrderedIndexRuntime,
 ) -> Result<Option<(i64, i64)>> {
     let (pages, Some(manifest)) = open_index(storage, snapshot, definition, &context.memory).await? else {
         return Ok(None);
     };
-    let tree = Tree::new(storage, &pages, &context.memory, manifest.scope).await?;
+    let tree = Tree::new(storage, &pages, &context.memory, manifest.scope, runtime).await?;
     let bytes = manifest.file_bytes(&tree, &context.cancellation).await?;
     Ok(Some((manifest.through, i64::try_from(bytes).map_err(format_error)?)))
 }
 
-pub struct Inventory;
+pub struct Inventory {
+    runtime: OrderedIndexRuntime,
+}
+
+impl Inventory {
+    pub fn new(runtime: OrderedIndexRuntime) -> Self { Self { runtime } }
+}
 
 #[async_trait::async_trait]
 impl OrderedIndexInventory for Inventory {
@@ -75,7 +82,7 @@ impl OrderedIndexInventory for Inventory {
         let mut rows = Vec::new();
         while let Some((definition, (_, snapshot, payload))) = indexes.pop_first() {
             context.check_cancelled()?;
-            let Some((through_block, bytes)) = checkpoint_file_bytes(context, &database.storage, &snapshot, &definition).await? else {
+            let Some((through_block, bytes)) = checkpoint_file_bytes(context, &database.storage, &snapshot, &definition, self.runtime).await? else {
                 continue;
             };
             let super::Definition { table, name, version, columns } = definition;

@@ -2,6 +2,7 @@ mod accelerate;
 mod checkpoint;
 mod correction;
 mod domain;
+mod effects;
 mod ipc;
 mod key;
 mod lane;
@@ -28,6 +29,8 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 pub use accelerate::OrderedIndexAccelerator;
+pub use effects::{DecodeScheduler, DecodeWork, OrderedIndexRuntime};
+pub use tree::DecodedPage;
 pub use lane::OrderedIndexArtefacts;
 pub use maintenance::OrderedIndexMaintenance;
 pub use usage::Inventory;

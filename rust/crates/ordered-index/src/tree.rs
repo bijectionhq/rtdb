@@ -16,10 +16,10 @@ use rtdb_keys::storage::IoRegion;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{AnomalyKind, EventHeader, Iid, Interval, Result, Timestamp};
 use ring::digest::{SHA256, digest};
-use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+use tokio_util::sync::CancellationToken;
 
 use super::{
-    correction, format_error, ipc,
+    OrderedIndexRuntime, correction, format_error, ipc,
     key::{Atom, AtomRef, Bucket},
     maintenance::cancelled,
     pack::PackPages,
@@ -790,12 +790,15 @@ pub(super) struct ReachablePages {
     allocations: Vec<Arc<MemoryReservation>>,
 }
 
+pub struct DecodedPage(Arc<Node>, usize);
+
 pub(super) struct Tree {
     pub storage: Arc<BufferPool>,
     pub pages: Arc<PackPages>,
     pub scope: u64,
     pub memory: Arc<MemoryBudget>,
     decoded: Mutex<DecodedPages>,
+    pub runtime: OrderedIndexRuntime,
 }
 
 impl Tree {
@@ -804,6 +807,7 @@ impl Tree {
         pages: &Arc<PackPages>,
         memory: &Arc<MemoryBudget>,
         scope: u64,
+        runtime: OrderedIndexRuntime,
     ) -> Result<Self> {
         Ok(Self {
             storage: storage.clone(),
@@ -811,6 +815,7 @@ impl Tree {
             scope,
             memory: memory.clone(),
             decoded: Mutex::default(),
+            runtime,
         })
     }
 
@@ -913,16 +918,14 @@ impl Tree {
         .await?;
         let workers = overlap_decode && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES
             && bytes.starts_with(&ipc::CONTINUATION);
-        let (node, retained) = if workers
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-            && runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
-        {
+        let (node, retained) = if workers {
             let pointer = Arc::clone(pointer);
-            let work = IoRegion::inherit_reading(async move {
-                Self::decode_opened_page(&pointer, bytes, opening)
+            let work = Box::pin(async move {
+                let (node, retained) = Self::decode_opened_page(&pointer, bytes, opening)?;
+                Ok(DecodedPage(node, retained))
             });
-            AbortOnDropHandle::new(runtime.spawn(work)).await
-                .map_err(|error| format_error(format!("Ordered index page decode task failed: {error}")))??
+            let DecodedPage(node, retained) = self.runtime.decoder.decode(work).await?;
+            (node, retained)
         } else {
             Self::decode_opened_page(pointer, bytes, opening)?
         };
@@ -1786,7 +1789,7 @@ mod count_tests {
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(1 << 20);
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let revision = Key::Revision(IndexRevision::through_time(Timestamp(1)));
         let root = tree.edit(None, vec![(revision, Some(Item::Revision(None)))])
             .await?.unwrap();
@@ -1798,7 +1801,7 @@ mod count_tests {
         changed[0] ^= 1;
         pages.replace_staged(pointer.generation, &pointer.digest, Bytes::from(changed));
 
-        let reopened = Tree::new(&storage, &pages, &memory, 0).await?;
+        let reopened = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let error = reopened.open(&Link::Stored(pointer)).await.unwrap_err();
         assert_eq!(error.message.as_deref(), Some("Ordered index page checksum mismatch"));
         Ok(())
@@ -1810,7 +1813,7 @@ mod count_tests {
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let token = CancellationToken::new();
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let address = |n: u16| {
             let mut iid = Iid::MIN;
             iid.0[..2].copy_from_slice(&n.to_be_bytes());
@@ -1833,7 +1836,7 @@ mod count_tests {
         bytes[0] ^= 1;
         pages.replace_staged(skipped.generation, &skipped.digest, Bytes::from(bytes));
 
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let addresses = [0, 2, 5, 106, 107, 300, 318, 320].map(address);
         let addresses = addresses.each_ref();
         let spans = tree.spans_in_order(&root, &addresses, &token).await?;
@@ -1847,11 +1850,22 @@ mod count_tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ordered_replay_overlapped_branch_decode_validates_the_reference() -> Result<()> {
+        struct SpawnDecode;
+
+        impl crate::DecodeScheduler for SpawnDecode {
+            fn decode(&self, work: crate::DecodeWork) -> crate::DecodeWork {
+                Box::pin(async move {
+                    tokio::spawn(work).await.map_err(format_error)?
+                })
+            }
+        }
+
+        let runtime = OrderedIndexRuntime { decoder: &SpawnDecode };
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let token = CancellationToken::new();
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, runtime).await?;
         let edits = (0..1200).map(|n| {
             (Key::Revision(IndexRevision::through_time(Timestamp(n))), Some(Item::Revision(None)))
         }).collect();
@@ -1859,7 +1873,7 @@ mod count_tests {
         let mut pointer = tree.persist(&root, 0, &mut BTreeMap::new(), &token).await?;
         let bytes = pages.staged_bytes(pointer.generation, &pointer.digest).expect("the branch is staged");
         assert!(bytes.starts_with(&ipc::CONTINUATION) && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES);
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, runtime).await?;
         let valid = tree.open_page(&Link::Stored(Arc::clone(&pointer)), false, true).await?;
         assert_eq!(valid.entries, 1200);
         Arc::make_mut(&mut pointer).entries += 1;
@@ -1874,7 +1888,7 @@ mod count_tests {
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
         let cancel = CancellationToken::new();
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let edits = (0..150)
             .map(|n| (Key::Revision(IndexRevision::through_time(Timestamp(n))), Some(Item::Revision(None))))
             .collect();
@@ -1883,7 +1897,7 @@ mod count_tests {
             .persist(&root, 0, &mut BTreeMap::new(), &cancel)
             .await?;
         assert_eq!(pointer.entries, 150);
-        let reopened = Tree::new(&storage, &pages, &memory, 0).await?;
+        let reopened = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let mut reachable = ReachablePages::default();
         reopened.mark(Arc::clone(&pointer), &mut reachable, &cancel).await?;
         assert!(reachable.keys.len() > 1);

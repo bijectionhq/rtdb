@@ -29,7 +29,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Definition, definitions,
+    Definition, OrderedIndexRuntime, definitions,
     key::{Atom, AtomRef, Bucket, Family, family},
     maintenance::{cancelled, open_index, read_root, source_frontier},
     postings::{Kind, Tuple},
@@ -39,10 +39,16 @@ use super::{
 const BATCH_ROWS: usize = 128;
 const MAX_CANDIDATES: usize = 16_384;
 
-pub struct OrderedIndexAccelerator;
+pub struct OrderedIndexAccelerator {
+    runtime: OrderedIndexRuntime,
+}
 
-async fn collect_candidates(request: &ScanRequest<'_>) -> Result<Option<OrderedIidBuffer>> {
-    let Some(OrderedScan::Payload { mut candidates, .. }) = exact(request, None, &[]).await? else {
+impl OrderedIndexAccelerator {
+    pub fn new(runtime: OrderedIndexRuntime) -> Self { Self { runtime } }
+}
+
+async fn collect_candidates(request: &ScanRequest<'_>, runtime: OrderedIndexRuntime) -> Result<Option<OrderedIidBuffer>> {
+    let Some(OrderedScan::Payload { mut candidates, .. }) = exact(request, None, &[], runtime).await? else {
         return Ok(None);
     };
     let collected: Result<_> = async {
@@ -65,14 +71,14 @@ impl ScanAccelerator for OrderedIndexAccelerator {
     fn accepts_arrow_iids(&self) -> bool { true }
 
     async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
-        let Some(ids) = collect_candidates(request).await? else { return Ok(None); };
+        let Some(ids) = collect_candidates(request, self.runtime).await? else { return Ok(None); };
         let mut keys = BTreeSet::new();
         for iid in ids.iter() { keys.insert(iid); }
         Ok(Some(keys))
     }
 
     async fn select_candidates(&self, request: &ScanRequest<'_>) -> Result<Option<ScanSelection>> {
-        let Some(ids) = collect_candidates(request).await? else { return Ok(None); };
+        let Some(ids) = collect_candidates(request, self.runtime).await? else { return Ok(None); };
         Ok(Some(ScanSelection { iids: ids.into_sorted_membership()?, scores: None }))
     }
 
@@ -85,7 +91,7 @@ impl ScanAccelerator for OrderedIndexAccelerator {
         if window.end > MAX_CANDIDATES {
             return Ok(None);
         }
-        exact(request, Some(window), projection).await
+        exact(request, Some(window), projection, self.runtime).await
     }
 }
 
@@ -93,6 +99,7 @@ async fn exact(
     request: &ScanRequest<'_>,
     window: Option<RowRange<usize>>,
     projection: &[usize],
+    runtime: OrderedIndexRuntime,
 ) -> Result<Option<OrderedScan>> {
     let table = &request.scan.table.name.table;
     if table.schema == super::CATALOG.0
@@ -103,7 +110,7 @@ async fn exact(
     {
         return Ok(None);
     }
-    match seek(request, window, projection).await {
+    match seek(request, window, projection, runtime).await {
         Err(error) if error.category == AnomalyCategory::Interrupted => Err(error),
         Err(_) => Ok(None),
         found => found,
@@ -114,6 +121,7 @@ async fn seek(
     request: &ScanRequest<'_>,
     window: Option<RowRange<usize>>,
     projection: &[usize],
+    runtime: OrderedIndexRuntime,
 ) -> Result<Option<OrderedScan>> {
     let Some(read) = request.read.narrowed_to(request.snapshot) else {
         return Ok(None);
@@ -161,7 +169,7 @@ async fn seek(
             }
             None
         };
-        if let Some(found) = use_index(request, definition, &fields, range, top, projection, &constants).await?
+        if let Some(found) = use_index(request, definition, &fields, range, top, projection, &constants, runtime).await?
         {
             return Ok(Some(found));
         }
@@ -654,6 +662,7 @@ async fn use_index(
     top: Option<Top>,
     projection: &[usize],
     constants: &Constants<'_>,
+    runtime: OrderedIndexRuntime,
 ) -> Result<Option<OrderedScan>> {
     let residuals = request
         .scan
@@ -700,7 +709,7 @@ async fn use_index(
         return Ok(None);
     }
     let scope = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.scope);
-    let tree = Tree::new(request.storage, &pages, request.memory, scope).await?;
+    let tree = Tree::new(request.storage, &pages, request.memory, scope, runtime).await?;
     let system_at = request.bounds.system_time.lower();
     let Some(root) = read_root(
         &tree,

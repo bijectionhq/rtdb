@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Definition, DefinitionSet, checkpoint, definitions, format_error,
+    Definition, DefinitionSet, OrderedIndexRuntime, checkpoint, definitions, format_error,
     pack::{self, Chain, PackPages, PackSpan},
     projection::{Changes, EventOrder, RevisionRoots},
     tree::{AddressRef, Root, Tree},
@@ -44,6 +44,7 @@ pub struct OrderedIndexMaintenance {
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
     stager: &'static dyn ArtefactStager,
+    runtime: OrderedIndexRuntime,
 }
 
 impl OrderedIndexMaintenance {
@@ -55,6 +56,7 @@ impl OrderedIndexMaintenance {
         storage: Arc<BufferPool>,
         memory: Arc<MemoryBudget>,
         stager: &'static dyn ArtefactStager,
+        runtime: OrderedIndexRuntime,
     ) -> Self {
         Self {
             database,
@@ -62,6 +64,7 @@ impl OrderedIndexMaintenance {
             storage,
             memory,
             stager,
+            runtime,
         }
     }
 
@@ -175,7 +178,7 @@ impl OrderedIndexMaintenance {
         let head = chain.head();
         let checkpoint = checkpoint::latest(&pages, Some(head), &self.memory).await?
             .ok_or_else(incomplete_source)?;
-        let tree = Tree::new(&self.storage, &pages, &self.memory, checkpoint.scope).await?;
+        let tree = Tree::new(&self.storage, &pages, &self.memory, checkpoint.scope, self.runtime).await?;
         let mut sources = trie_sources(snapshot, &definition.table, tail)?;
         for (trie, source) in tail.iter().zip(&mut sources) {
             if trie.key.level() != 0 && trie.first.is_none_or(|first| first.0 as i64 <= head.through) {
@@ -230,7 +233,7 @@ impl OrderedIndexMaintenance {
         let inputs = erase_cuts(&self.storage, &self.memory, &sources, definition.columns.as_slice(), cancellation).await?;
         let pages = PackPages::over(self.storage.object_store(), None);
         let scope = u64::try_from(through).map_err(format_error)? + 1;
-        let tree = Tree::new(&self.storage, &pages, &self.memory, scope).await?;
+        let tree = Tree::new(&self.storage, &pages, &self.memory, scope, self.runtime).await?;
         let mut roots = RevisionRoots::default();
         let masks = Some(snapshot);
         let rows = replay_merged(&tree, definition, &sources, inputs, through, &mut roots, cancellation, masks).await?;
@@ -1187,7 +1190,7 @@ mod tests {
             drop(other_work);
             assert_eq!(std::mem::take(&mut *store.reads.lock()), vec![None]);
 
-            let tree = Tree::new(&storage, &PackPages::empty(), &memory, inputs.cuts.scope).await?;
+            let tree = Tree::new(&storage, &PackPages::empty(), &memory, inputs.cuts.scope, crate::effects::test::RUNTIME).await?;
             let mut roots = RevisionRoots::default();
             assert_eq!(replay_flushed(&tree, &definition, &sources, inputs, &mut roots, &cancellation, None).await?, 4);
             let reads = std::mem::take(&mut *store.reads.lock());
@@ -1246,7 +1249,7 @@ mod tests {
         let memory = MemoryBudget::new(32 << 20);
         let cancellation = CancellationToken::new();
         let definition = Definition { name: "ordered".into(), table: TableRef::new("public", "orders"), columns: vec!["key".into()], version: 0 };
-        let tree = Tree::new(&storage, &PackPages::empty(), &memory, 5).await?;
+        let tree = Tree::new(&storage, &PackPages::empty(), &memory, 5, crate::effects::test::RUNTIME).await?;
         let cuts = ErasureCuts::default();
         let result = flushed_changes(&tree, &definition, &source, &cancellation, Some(&cuts), None).await;
         let error = result.err().expect("the replacement range must be refused");

@@ -14,16 +14,17 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
 
-use super::OrderedIndexMaintenance;
+use super::{OrderedIndexMaintenance, OrderedIndexRuntime};
 
 /// The ordered-index artefact kind: install it in a domain's kinds to maintain its databases' ordered indexes.
 pub struct OrderedIndexArtefacts {
     stager: &'static dyn ArtefactStager,
+    runtime: OrderedIndexRuntime,
 }
 
 impl OrderedIndexArtefacts {
-    pub fn new(stager: &'static dyn ArtefactStager) -> Self {
-        Self { stager }
+    pub fn new(stager: &'static dyn ArtefactStager, runtime: OrderedIndexRuntime) -> Self {
+        Self { stager, runtime }
     }
 }
 
@@ -32,7 +33,7 @@ impl ArtefactKind<PartitionValue> for OrderedIndexArtefacts {
 
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(OrderedIndexBuilder {
-            maintenance: OrderedIndexMaintenance::new(database.name, database.store, database.storage, database.memory, self.stager),
+            maintenance: OrderedIndexMaintenance::new(database.name, database.store, database.storage, database.memory, self.stager, self.runtime),
             clock: database.clock,
         }))
     }

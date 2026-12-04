@@ -598,7 +598,7 @@ mod tests {
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let token = CancellationToken::new();
         let original: Vec<_> = (0..100).map(|id| put(id, 0, Interval::ALL, id)).collect();
         let through = IndexRevision::through_time(Timestamp(1));
@@ -611,7 +611,7 @@ mod tests {
         live.push(erased);
         live.push(put(20, 2, Interval::ALL, 1000));
         let replay = changes(&live, &memory, &token);
-        let tree = Tree::new(&storage, &pages, &memory, 0).await?;
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await?;
         let replayed = replay.read(&tree, Some(Link::Stored(pointer)), through, EventOrder::OldestFirst, &token).await?;
         let expected: Vec<_> = original.iter().enumerate().filter(|(id, _)| *id != 10)
             .map(|(id, event)| (100 + id as i128, event.iid)).collect();
@@ -626,7 +626,7 @@ mod tests {
         let pages = PackPages::empty();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let original = put(1, 0, Interval::from_micros(0, 16).unwrap(), 90);
@@ -669,7 +669,7 @@ mod tests {
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
         let memory = MemoryBudget::new(32 << 20);
         let pages = PackPages::empty();
-        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let mut first = put(1, 40, Interval::ALL, 2);
@@ -696,7 +696,7 @@ mod tests {
         let pages = PackPages::empty();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let mut first = put(1, 0, Interval::ALL, 2);
@@ -730,7 +730,7 @@ mod tests {
         let pages = PackPages::empty();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
         let memory = MemoryBudget::new(32 << 20);
-        let tree = Tree::new(&storage, &pages, &memory, 0).await.unwrap();
+        let tree = Tree::new(&storage, &pages, &memory, 0, crate::effects::test::RUNTIME).await.unwrap();
         let token = CancellationToken::new();
         let mut roots = RevisionRoots::default();
         let original = put(1, 0, Interval::ALL, 2);

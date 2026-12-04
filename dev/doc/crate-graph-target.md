@@ -285,5 +285,5 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-writer` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 
 `cut-query` also owns the ordered-index effects recorded in `tools/crate-graph/purity.allow`.
-The cache and replay code in `lib.rs`, `maintenance.rs` and `pack.rs` uses concrete runtime synchronization, `tree.rs` inspects the runtime.
+The cache and replay code in `lib.rs`, `maintenance.rs` and `pack.rs` uses concrete runtime synchronization.
 Move those effects behind caller-supplied ports.

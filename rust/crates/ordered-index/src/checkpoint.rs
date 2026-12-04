@@ -320,7 +320,7 @@ mod tests {
         };
         let span = Span { valid: Interval::ALL, tuple };
         let staging = PackPages::empty();
-        let tree = Tree::new(&storage, &staging, &memory, 0).await?;
+        let tree = Tree::new(&storage, &staging, &memory, 0, crate::effects::test::RUNTIME).await?;
         let root = tree.edit(
             None,
             vec![
@@ -356,7 +356,7 @@ mod tests {
         assert!(latest(&pages, Some(PackSpan { erase_mask: [0; 32], ..span_record }), &memory).await.is_err());
         let reopened = latest(&pages, Some(span_record), &memory).await?.unwrap();
         assert_eq!((reopened.through, reopened.source_rows), (7, 129));
-        let reader = Tree::new(&storage, &pages, &memory, reopened.scope).await?;
+        let reader = Tree::new(&storage, &pages, &memory, reopened.scope, crate::effects::test::RUNTIME).await?;
         assert!(reopened.file_bytes(&reader, &token).await? > reopened.manifest_bytes);
         let wanted = IndexRevision { time: Timestamp(10), transaction: 64 };
         let (revision, root) = reopened.roots().at(&reader, wanted).await?.unwrap();
