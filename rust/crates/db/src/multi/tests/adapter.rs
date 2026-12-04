@@ -336,7 +336,41 @@ async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_positi
         selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
     }).await.unwrap();
     let position = erased.basis.position();
-    seals_exactly(writer.write_view().exact_seal(position).await.unwrap(), position);
+    let crate::EraseSeal::Exact(sealed) = erased.seal.clone() else { panic!("an erase that committed is sealed exactly: {:?}", erased.seal) };
+    let kept = crate::WriterSeal::decode(&sealed.bytes().unwrap()).unwrap();
+    let seal = kept.seal.expect("an exact seal");
+    assert!(seal.verifies_batch(&kept.genesis.header()), "the receipt verifies from its own genesis and seal, with nothing else");
+    assert_eq!(seal.last.0, position, "of the batch the erase ends");
+    let retried = crate::erase_rows(&mut writer, crate::EraseRows {
+        table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
+        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
+    }).await.unwrap();
+    assert_eq!(retried.seal, erased.seal, "a retry answers the seal kept at the first answer");
+}
+
+#[tokio::test]
+async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    for retry in 1..=3 {
+        let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
+        let receipt = submit(&mut writer, epoch, write).await;
+        seals_exactly(writer.write_view().adapter_seal(&receipt, true).await.unwrap(), receipt.basis.position());
+        assert!(writer.write_view().adapter_seal(&receipt, false).await.unwrap().is_none(), "no exact seal unasked");
+    }
+}
+
+#[tokio::test]
+async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_none() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writer_epoch = writer.authority().unwrap();
+    let beacon = rtdb_format::db_log::Record::Beacon;
+    let end = writer.writes().append_group(writer_epoch, vec![beacon.clone(), beacon]).await.unwrap().0;
+    assert!(writer.write_view().exact_seal(end - 1).await.unwrap().is_none(), "a cut inside a batch has no exact seal");
+    seals_exactly(writer.write_view().exact_seal(end).await.unwrap(), end);
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
 //! What the erase job and an adapter's erase record of their own progress beside a database's erase ledger
 //! (`erase_ledger`): each database an erase covered and through which root, each object its audit read clean, the
-//! landings of punctures no witness judged yet, and an adapter erase request's selector, selection, attempt and frame.
+//! landings of punctures no witness judged yet, and an adapter erase request's selector, selection, attempt, frame and
+//! seal.
 //! The ledger's writer reads none of them.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +18,7 @@ use super::erase_ledger;
 pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> Vec<String> {
     let mut prefixes = Vec::from(erase_ledger::prefixes(domain, issuer));
     prefixes.extend([format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer),
-        selections(domain, issuer), frames(domain, issuer), attempts(domain, issuer),
+        selections(domain, issuer), frames(domain, issuer), seals(domain, issuer), attempts(domain, issuer),
         format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), unjudged_prefix(domain, issuer)]);
     prefixes
 }
@@ -149,6 +150,33 @@ pub(crate) async fn record_frame(sealing: &dyn ObjectStore, domain: &str, issuer
 /// The frame digest [`record_frame`] recorded for the erase request under `key`, or `None` while it has not answered.
 pub(crate) async fn frame(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.get(&frame_key(domain, issuer, key)?).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn seals(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/seals/{}", issuer.simple())
+}
+
+fn seal_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
+    use sha2::{Digest as _, Sha256};
+    Ok(ObjectKey::new(format!("{}/{}", seals(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+}
+
+/// Records `seal`, the writer's exact seal of the batch ending at the cut the erase request under `key` answered, with
+/// its segment genesis, through `sealing`, create-only: a racing attempt's record stands, and every retry answers it.
+pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], seal: Bytes) -> Result<()> {
+    match erase_ledger::put_unit(sealing, seal_key(domain, issuer, key)?, seal).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The seal [`record_seal`] recorded for the erase request under `key`, or `None` while it has not answered.
+pub(crate) async fn seal(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
+    match store.get(&seal_key(domain, issuer, key)?).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),

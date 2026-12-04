@@ -39,7 +39,13 @@ A seal is covering or exact (`SealKind`).
 A covering seal is the writer's seal of its committed tip, at or above the cut: it shows the cut is committed, and an auditor reaches the cut from it only through a seal path that may not survive the segment's drop.
 An exact seal is the seal of the batch that holds the cut, which verifies on its own with its genesis: it is what a consequence a third party audits later anchors to.
 Submit, read and changes ask for either with `seal_evidence`, covering by default; an erase is always exact.
-An exact seal never falls back to a covering one: where the writer cannot sign it, the request is refused `SealUnavailable` naming the cut, and a write's effect stands.
+Seal receipts follow SEALREC-v1:
+- A custody consequence's reply, an erase today, takes its exact seal before it is sent and keeps it, so every retry answers the same seal.
+- An exact seal always inlines its segment genesis, which names the writer key and, by its id, the chain base, so the receipt verifies forever with nothing else.
+- A write that may need one ends its own batch: an erase and a submit asking for EXACT each commit alone, and are sealed before any later write.
+- Only a read or a change page asking EXACT at a cut inside a batch, and a resend whose batch the writer no longer holds, are refused `SealUnavailable` naming the cut; an exact seal never falls back to weaker evidence.
+- No seal holds a segment: segments drop on their own schedule.
+- The keepers' fence certificate in a genesis predecessor shows only "committed at or before its end": RTDB never sends it as seal evidence, and a custody receipt must refuse it.
 `heads` serves no database route: it answers each named database from its head register, authorized as a read of it, and never wakes one.
 
 Read, changes, hold, and handoff each send one request and half-close their input.

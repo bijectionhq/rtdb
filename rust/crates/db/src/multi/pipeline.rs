@@ -117,7 +117,8 @@ enum Command {
         epoch: u64,
         principal: [u8; 32],
         submit: Box<rtdb_tx::adapter::Submit>,
-        reply: Reply<Receipt>,
+        exact: bool,
+        reply: Reply<(Receipt, Option<super::adapter_submit::WriterSeal>)>,
     },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     BindSource {
@@ -247,10 +248,12 @@ impl WritePipeline {
     }
 
     /// Resolves an adapter submission on the writer even if the caller drops the reply.
+    /// The adapter's submit, applied in its own batch; with `exact`, an applied one's seal of that batch, signed before
+    /// any later write.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit,
-    ) -> Result<Receipt> {
-        self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), reply }).await
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool,
+    ) -> Result<(Receipt, Option<super::adapter_submit::WriterSeal>)> {
+        self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), exact, reply }).await
     }
 
     /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
@@ -766,11 +769,14 @@ async fn run(
                 let result = Box::pin(async { database.lock().await.flush_writer().park().await }).await;
                 let _ = reply.send(result);
             }
-            Command::AdapterSubmit { epoch, principal, submit, reply } => {
+            Command::AdapterSubmit { epoch, principal, submit, exact, reply } => {
                 let result = Box::pin(async {
-                    database.lock().await.writes().adapter_submit(epoch, principal, *submit).await
+                    let mut database = database.lock().await;
+                    let receipt = database.writes().adapter_submit(epoch, principal, *submit).await?;
+                    let seal = database.write_view().adapter_seal(&receipt, exact).await?;
+                    Ok((receipt, seal))
                 }).await;
-                let appended = result.as_ref().is_ok_and(|receipt| {
+                let appended = result.as_ref().is_ok_and(|(receipt, _)| {
                     !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter::Evidence::Applied { .. }))
                 });
                 let _ = reply.send(result);

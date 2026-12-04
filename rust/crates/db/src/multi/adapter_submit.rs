@@ -45,6 +45,26 @@ pub struct WriterSeal {
     pub seal: Option<BatchSeal>,
 }
 
+impl WriterSeal {
+    /// `genesis length u32 ‖ SegmentGenesis::bytes ‖ BatchSeal::put`, for a seal kept beside a receipt; `None` without a seal.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        let seal = self.seal.as_ref()?;
+        let genesis = self.genesis.bytes();
+        let mut out = Vec::with_capacity(4 + genesis.len() + logkeeper_contract::BATCH_SEAL_BYTES);
+        out.extend_from_slice(&u32::try_from(genesis.len()).ok()?.to_be_bytes());
+        out.extend_from_slice(&genesis);
+        seal.put(&mut out);
+        Some(out)
+    }
+
+    /// The seal [`Self::bytes`] encoded.
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let (length, rest) = bytes.split_first_chunk::<4>()?;
+        let (genesis, seal) = rest.split_at_checked(usize::try_from(u32::from_be_bytes(*length)).ok()?)?;
+        Some(Self { genesis: SegmentGenesis::decode(genesis)?, seal: Some(BatchSeal::decode(seal)?) })
+    }
+}
+
 fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::new(AnomalyCategory::Conflict, ADAPTER_FENCED, "The adapter writer binding was superseded");
     match current {
@@ -154,6 +174,19 @@ impl WriteView<'_> {
             Err(Refusal::NotFound | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter) => Ok(None),
             Err(error) => Err(rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error))),
         }
+    }
+
+    /// With `exact`, the seal of the batch an applied adapter receipt committed: a submission the writer applies now ends
+    /// its own batch, so it always has one, and a replayed receipt has one while the writer still holds its batch end.
+    pub async fn adapter_seal(&self, receipt: &Receipt, exact: bool) -> Result<Option<WriterSeal>> {
+        if !exact || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
+            return Ok(None);
+        }
+        let seal = self.exact_seal(receipt.basis.position()).await?;
+        if seal.is_none() && !receipt.replayed {
+            return Err(Anomaly::fault("rtdb.adapter/submit-unsealed", "An adapter submit did not end its own batch, so its writer cannot seal it"));
+        }
+        Ok(seal)
     }
 
     fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {

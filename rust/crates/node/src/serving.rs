@@ -503,9 +503,10 @@ pub trait Adapter: Send + Sync {
     async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter>;
 
     /// The adapter's submit, under the writer epoch its exchange bound.
+    /// With `exact`, an applied submission's seal of the batch it ends, signed before any later write.
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
-    ) -> Result<rtdb_tx::transact::Receipt>;
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_db::WriterSeal>)>;
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
     async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff>;

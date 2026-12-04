@@ -205,12 +205,17 @@ async fn tip_evidence(call: &AdapterCall) -> Option<proto::SealEvidence> {
     Some(rtdb_adapter::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
-/// The writer's seal of the batch ending at `cut`, or `SealUnavailable` naming the cut: an exact seal never falls back
-/// to a covering one.
+/// The writer's seal of the batch ending at `cut`, taken now, or `SealUnavailable` naming the cut: a read cannot make
+/// its cut end a batch, and an exact seal never falls back to a covering one.
 async fn exact_evidence(call: &AdapterCall, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
-    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let adapter = call.adapter("rtdb/adapter-seal", "This attachment has no adapter writer")?;
     let exact = adapter.adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| refusal_of(&error))?;
+    sealed_exactly(exact, cut)
+}
+
+/// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
+fn sealed_exactly(exact: Option<rtdb_node::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
     Ok(rtdb_adapter::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
 }
@@ -286,11 +291,10 @@ impl AdapterEraseRoute for NodeErase {
             position,
             time_micros: (position > 0).then_some(erased.system_time.0),
         };
-        // A predicate that resolved no entity committed nothing: its cut is the one it resolved at, no consequence of it.
-        let committed = !matches!(request.selector, Some(Selector::Predicate(_))) || erased.resolved > 0;
-        let sealed = match committed {
-            true => asked_evidence(call, proto::SealKind::Exact, &cut).await?,
-            false => None,
+        let sealed = match erased.seal {
+            rtdb_node::EraseSeal::NothingCommitted => None,
+            rtdb_node::EraseSeal::Exact(seal) => Some(sealed_exactly(Some(seal), &cut)?),
+            rtdb_node::EraseSeal::Unavailable => Some(sealed_exactly(None, &cut)?),
         };
         Ok(EraseRecorded {
             cut: Some(cut),
@@ -446,13 +450,17 @@ impl AdapterSubmitRoute for NodeSubmit {
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
         let principal = rtdb_tx::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
-        let receipt = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
-            .adapter_submit(writer.epoch.0, principal, submit, &call.cancellation).await
+        let kind = request.seal_evidence();
+        let (receipt, exact) = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
+            .adapter_submit(writer.epoch.0, principal, submit, kind == proto::SealKind::Exact, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                let sealed = asked_evidence(call, request.seal_evidence(), &cut).await?;
+                let sealed = match kind {
+                    proto::SealKind::Covering => tip_evidence(call).await,
+                    proto::SealKind::Exact => Some(sealed_exactly(exact, &cut)?),
+                };
                 Ok(SubmitResult::Applied(proto::Applied { sealed, ..applied }))
             }
             answered => Ok(answered),

@@ -1154,7 +1154,10 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- An applied submit, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal, and a submit exchange carries each segment's genesis once.
     -- A covering seal is the writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above that cut: it shows the cut committed, and reaches the cut only through a seal path.
     -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed; it is what a custody consequence anchors to.
-    -- A request chooses covering by default or exact, an erase is always exact, and an exact seal the writer cannot sign refuses the request with the cut rather than falling back to a covering one.
+    -- A request chooses covering by default or exact, and an erase is always exact.
+    -- A custody receipt takes its exact seal before it is sent and keeps it for every retry, and inlines its segment genesis, so it verifies with nothing else after the segment is dropped.
+    -- A write that may need an exact seal ends its own batch, so only a read or a change page at a cut inside a batch, or a resend whose batch the writer no longer holds, is refused for want of one, never answered with weaker evidence.
+    -- No seal holds a segment, and the keepers' fence certificate of a segment's end is never sent as seal evidence.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)
 

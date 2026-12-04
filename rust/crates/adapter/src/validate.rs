@@ -209,11 +209,11 @@ pub(super) fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Resul
     }
 }
 
-/// The seal kind a reply carries is the one asked for: an exact seal is never absent and never covering, and a reply
-/// asked for none of the exact kind carries none.
+/// The seal kind a reply carries is the one asked for: an exact seal is never absent, never covering, and always inlines
+/// its genesis, so a receipt verifies with nothing else; a reply asked for a covering seal carries no exact one.
 pub(super) fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -> Result<(), Status> {
     let valid = match asked {
-        proto::SealKind::Exact => sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact),
+        proto::SealKind::Exact => sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty()),
         proto::SealKind::Covering => sealed.is_none_or(|sealed| sealed.kind() == proto::SealKind::Covering),
     };
     match valid {

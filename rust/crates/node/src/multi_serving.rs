@@ -1173,10 +1173,10 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
-    ) -> Result<rtdb_tx::transact::Receipt> {
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_db::WriterSeal>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit))
+            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit, exact))
                 .await.ok_or_else(interrupted)?
         }).await
     }

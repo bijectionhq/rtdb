@@ -90,6 +90,19 @@ pub struct ErasedRows {
     /// `T_INFLIGHT` as this database answered: no work opened before the erase is served past its admission time plus
     /// this.
     pub inflight: std::time::Duration,
+    pub seal: EraseSeal,
+}
+
+/// The writer's seal an erase receipt anchors to, obtained before the first answer and kept beside it, so every retry
+/// answers the same one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EraseSeal {
+    /// The erase transacted nothing: no batch holds a consequence of it.
+    NothingCommitted,
+    /// The seal of the batch ending at the erase's position, with its segment genesis.
+    Exact(crate::WriterSeal),
+    /// A retry whose first answer predates kept seals, and whose batch the writer no longer holds.
+    Unavailable,
 }
 
 /// What an erase request's selector resolved to, recorded under its key before the erase transacts: keyed iids and
@@ -176,11 +189,11 @@ impl AdapterErase<'_> {
             let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
             return Ok(ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
-                frame_digest, scope: Vec::new(), inflight: self.site.erase_inflight.duration(),
+                frame_digest, scope: Vec::new(), inflight: self.site.erase_inflight.duration(), seal: EraseSeal::NothingCommitted,
             });
         }
-        let receipt = match self.recorded_receipt(&key).await? {
-            Some(receipt) => receipt,
+        let (receipt, fresh) = match self.recorded_receipt(&key).await? {
+            Some(receipt) => (receipt, false),
             None => {
                 if !self.never_committed(&key).await? {
                     return Err(Anomaly::new(AnomalyCategory::NotFound, KEY_EXPIRED,
@@ -209,10 +222,10 @@ impl AdapterErase<'_> {
                     requires: vec![],
                     custody_request_digest: None,
                     request_memory: None,
-                }).await?
+                }).await?, true)
             }
         };
-        self.erased(&key, receipt, resolved, unmatched).await
+        self.erased(&key, receipt, resolved, unmatched, fresh).await
     }
 
     /// Whether no erase under `key`, whose receipt this database no longer holds, can have committed: none answered,
@@ -266,7 +279,7 @@ impl AdapterErase<'_> {
 
     /// What a recorded erase's receipt reports to the adapter, with what its selector resolved to.
     async fn erased(
-        &self, key: &[u8], receipt: rtdb_tx::transact::Receipt, resolved: u64, unmatched: Vec<EraseKey>,
+        &self, key: &[u8], receipt: rtdb_tx::transact::Receipt, resolved: u64, unmatched: Vec<EraseKey>, fresh: bool,
     ) -> Result<ErasedRows> {
         match receipt.outcome {
             Outcome::Then => {}
@@ -278,12 +291,37 @@ impl AdapterErase<'_> {
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
         let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
+        let seal = self.erase_seal(key, receipt.basis.position()).await?;
+        if fresh && seal == EraseSeal::Unavailable {
+            return Err(Anomaly::fault("rtdb.adapter/erase-unsealed", "An erase did not end its own batch, so its writer cannot seal it"));
+        }
         let entry = crate::domain::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
             .await?;
         Ok(ErasedRows {
             basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
-            scope: entry.scope(), inflight: entry.inflight()?.duration(),
+            scope: entry.scope(), inflight: entry.inflight()?.duration(), seal,
         })
+    }
+
+    /// The exact seal the erase request under `key`, committed at `position`, answers: the one its first answer kept,
+    /// else the writer's seal of the batch ending there, kept create-only before it is answered.
+    async fn erase_seal(&self, key: &[u8], position: u64) -> Result<EraseSeal> {
+        let store = self.site.store.as_ref();
+        let (domain, database) = (&self.site.domain, self.site.database);
+        if let Some(kept) = crate::domain::erase_progress::seal(store, domain, database, key).await? {
+            return crate::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+                .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"));
+        }
+        let Some(bytes) = self.db.write_view().exact_seal(position).await?.and_then(|seal| seal.bytes()) else {
+            return Ok(EraseSeal::Unavailable);
+        };
+        let publication = self.db.erasure().erase_publication();
+        crate::domain::erase_progress::record_seal(publication.store.as_ref(), domain, database, key, bytes::Bytes::from(bytes)).await?;
+        publication.keys.publish().await?;
+        let kept = crate::domain::erase_progress::seal(store, domain, database, key).await?
+            .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not read back"))?;
+        crate::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+            .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"))
     }
 }
 

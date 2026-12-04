@@ -29,7 +29,7 @@ pub use multi::seat::{SeatLifecycle, SeatStatus};
 pub use multi::{ColdParked, FreshCut, FreshProbe, ResealRefused, Roll, WeakFreshProbe, Withdrawn, Won, checked_head};
 #[cfg(feature = "test-util")]
 pub use multi::test_support;
-pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows, erase_rows};
+pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows, erase_rows};
 pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::flush::{FlushRead, FlushWriter};
 pub use multi::pipeline::{WriteView, Writes};

@@ -512,7 +512,7 @@ fn submit_frames(
                 Ok(SubmitResult::Applied(mut applied)) => {
                     validate::applied(&applied, &database, requested)?;
                     validate::seal_kind(applied.sealed.as_ref(), seal_kind)?;
-                    if let Some(sealed) = applied.sealed.as_mut() {
+                    if let Some(sealed) = applied.sealed.as_mut().filter(|sealed| sealed.kind() == proto::SealKind::Covering) {
                         match carried_genesis.as_ref() == Some(&sealed.segment_id) {
                             true => sealed.genesis = Bytes::new(),
                             false => carried_genesis = Some(sealed.segment_id.clone()),

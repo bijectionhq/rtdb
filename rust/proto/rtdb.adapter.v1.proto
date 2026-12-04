@@ -163,10 +163,12 @@ message Applied {
   // SHA-256 of the committed frame bytes at cut.position.
   bytes batch_digest = 3;
   // The writer's seal of the kind the request's seal_evidence asked for. A
-  // covering seal is absent when the writer could not seal its tip; an exact
-  // one is never absent: without it the submit is refused SealUnavailable,
-  // naming this cut. A submit exchange carries each segment's genesis once,
-  // on the first reply sealed in it.
+  // covering seal is absent when the writer could not seal its tip. An exact
+  // one is always present for a submission applied now, which ends its own
+  // batch and is sealed before any later write; a resend whose batch the
+  // writer no longer holds is refused SealUnavailable, naming this cut. A
+  // submit exchange carries a segment's genesis once among covering seals;
+  // an exact seal always inlines it.
   SealEvidence sealed = 4;
 }
 
@@ -179,13 +181,31 @@ message Applied {
 // segments holding it are dropped and their keys destroyed.
 //
 // EXACT anchors a consequence a third party may audit later: the seal of the
-// batch that holds the cut, which verifies on its own with its genesis. Until
-// Logkeeper's seal also binds where its batch begins, RTDB serves an exact
-// seal only for a cut that ends its batch, so a client checks
-// seal.last = cut.position. Where the writer cannot sign that seal (the cut
-// is inside a batch, or in a segment the writer no longer holds) the request
-// is refused SealUnavailable: an exact seal never falls back to a covering
-// one.
+// batch that holds the cut. Until Logkeeper's seal also binds where its batch
+// begins, RTDB serves an exact seal only for a cut that ends its batch, so a
+// client checks seal.last = cut.position.
+//
+// Seal receipts, SEALREC-v1:
+//   - A custody consequence's reply obtains its exact seal before it is
+//     sent, and keeps it, so every retry answers the same seal. The erase
+//     reply is the one such reply today; a seal_terminal, a fork and a
+//     revocation reply carry none yet.
+//   - An exact seal is self-contained: its SealEvidence always inlines the
+//     segment genesis, which names the writer key and, by its id, the chain
+//     base, so the receipt verifies forever with nothing else, after the
+//     segment is dropped and its key destroyed.
+//   - A write that may need one ends its own batch, so the seal is there to
+//     take: an erase and a submit asking for EXACT each commit alone. Only a
+//     read or a change page asking EXACT at a cut inside a batch, which it
+//     cannot end, and a resend whose batch the writer no longer holds, are
+//     refused SealUnavailable. An exact seal never falls back to weaker
+//     evidence.
+//   - No seal holds a segment: a segment is dropped on its own schedule,
+//     whatever a client still holds.
+//   - The keepers' fence certificate in a genesis predecessor shows only
+//     that the history was committed at or before its end: weaker evidence,
+//     for a cut that never got a receipt. RTDB never sends it as a
+//     SealEvidence, and a custody receipt must refuse it.
 //
 // Requests choose with seal_evidence, COVERING by default. Erase replies
 // always carry EXACT.
@@ -640,7 +660,8 @@ message EraseRecorded {
   // The frame identity of cut, as a read at cut with require_cut_evidence
   // reports it: genesis only for a predicate erase that resolved no entity
   // at position 0. RTDB records it with the first answer, so an identical
-  // retry reports it after the log no longer holds the frame.
+  // retry reports it after the log no longer holds the frame. An erase that
+  // committed carries its exact seal, taken and kept before the first answer.
   ReadCutEvidence evidence = 5;
   // T_INFLIGHT the erase recorded when it was admitted: delivery of a SQL query
   // result opened before the erase is refused rtdb/erased-since-basis, and
@@ -1163,10 +1184,10 @@ message Refusal {
     bytes successor_database_id = 1;
     Cut final = 2;
   }
-  // An exact seal was asked for, or an erase needs one, and the writer could
-  // not sign the seal of the batch at cut. A write's effect stands at cut:
-  // resending it under the same retry key answers the recorded outcome again,
-  // with a fresh attempt at its seal. A read or a page may be retried as is.
+  // An exact seal was asked for and the writer cannot sign the seal of the
+  // batch at cut: a read or a page whose cut lies inside a batch, or a
+  // resent write whose batch the writer no longer holds, never a write
+  // applied now. A write's effect stands at cut.
   message SealUnavailable { Cut cut = 1; }
 
   oneof reason {

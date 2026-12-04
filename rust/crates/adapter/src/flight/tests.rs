@@ -1943,3 +1943,33 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     let exact_without_evidence = proto::ReadRequest { seal_evidence: proto::SealKind::Exact.into(), ..Default::default() };
     assert!(validate::read(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
 }
+
+#[test]
+fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
+    let segments = SealedSubmits::new(1);
+    let (signer, genesis) = &segments.segments[0];
+    let chain = logkeeper_contract::chain_base(genesis.id());
+    let seal = crate::seal_evidence::tests::seal(signer, genesis, 10, chain, chain, 10);
+    let receipt = |sealed: proto::SealEvidence| proto::EraseRecorded {
+        cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: 10, time_micros: Some(51) }),
+        erase_by_micros: 1_051,
+        resolved: 1,
+        unmatched: Vec::new(),
+        evidence: Some(proto::ReadCutEvidence { sealed: Some(sealed), ..held_evidence(1) }),
+        inflight_micros: 3_600_000_000,
+    };
+    let exact = crate::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
+    assert!(validate::erase_recorded(&receipt(exact.clone()), &DATABASE).is_ok());
+    let (inlined, verified) = crate::seal_evidence::decode(&exact, None).unwrap();
+    assert!(crate::seal_evidence::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
+    let covering = crate::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
+    assert!(validate::erase_recorded(&receipt(covering), &DATABASE).is_err(), "a custody receipt never carries a covering seal");
+    let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
+    assert!(validate::erase_recorded(&receipt(bare), &DATABASE).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
+}
+
+#[tokio::test]
+async fn an_exact_seal_in_a_submit_exchange_always_inlines_its_genesis() {
+    let seals = applied_seals(SealedSubmits::new(1), proto::SealKind::Exact).await;
+    assert!(seals.iter().all(|seal| seal.as_ref().is_ok_and(|seal| !seal.genesis.is_empty())), "{seals:?}");
+}

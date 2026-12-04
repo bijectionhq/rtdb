@@ -3,12 +3,14 @@
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
+   "rtdb.adapter/erase-unsealed",
    "rtdb.adapter/fenced",
    "rtdb.adapter/frame-unavailable",
    "rtdb.adapter/invalid-submit-frame",
    "rtdb.adapter/not-a-byte-table",
    "rtdb.adapter/replay",
    "rtdb.adapter/submit-shape",
+   "rtdb.adapter/submit-unsealed",
    "rtdb.auth/http",
    "rtdb.auth/http-limit",
    "rtdb.auth/invalid-response",
@@ -880,6 +882,7 @@
    "rtdb/erase-family-forbidden",
    "rtdb/erase-frame",
    "rtdb/erase-outcome",
+   "rtdb/erase-seal",
    "rtdb/erase-selection",
    "rtdb/erase-selector",
    "rtdb/erased-since-basis",
