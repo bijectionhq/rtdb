@@ -464,9 +464,19 @@ pub(crate) struct AssignedKeyring {
 }
 
 impl AssignedKeyring {
-    /// The keyring, unless its lease has ended on the lease clock: checked at the moment of encryption.
+    /// The keyring, unless its lease has ended on the lease clock.
     pub(crate) fn leased(&self) -> Option<Arc<Keyring>> {
-        (self.clock.now() < self.until).then(|| Arc::clone(&self.keyring))
+        self.holds().then(|| Arc::clone(&self.keyring))
+    }
+
+    fn holds(&self) -> bool {
+        self.clock.now() < self.until
+    }
+}
+
+impl super::unit::SealingKeyring for AssignedKeyring {
+    fn current(&self) -> Option<&Keyring> {
+        self.holds().then_some(&*self.keyring)
     }
 }
 
@@ -806,6 +816,54 @@ mod tests {
             .await.unwrap();
         let renewed = publication.renewed(&object, assigned).await.unwrap();
         assert!(renewed.leased().unwrap().is_punctured(keyhome::Leaf { object: 0, page: 0 }), "the ended lease is read again from the key home");
+    }
+
+    /// A plaintext source that moves the lease clock past `L_KEY` once `lapse_after` of its bytes have been read.
+    struct LapsingSource<'a> {
+        body: &'a [u8],
+        clock: Arc<ManualClock>,
+        lapse_after: usize,
+        read: usize,
+    }
+
+    impl std::io::Read for LapsingSource<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = std::io::Read::read(&mut &self.body[self.read..], buffer)?;
+            if self.read < self.lapse_after && self.read + count >= self.lapse_after {
+                self.clock.advance(L_KEY);
+            }
+            self.read += count;
+            Ok(count)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {
+        use rtdb_format::page_layout::{FIXED_PAGE_BYTES, PageLayout};
+
+        use super::super::unit::{self, LeaseEnded};
+
+        let clock = Arc::new(ManualClock::default());
+        let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        publication.assign(&ObjectKey::new("~objects/f/0").unwrap()).await.unwrap();
+        let object = ObjectKey::new("~objects/f/1").unwrap();
+        let assigned = publication.assign(&object).await.unwrap();
+        let body = (0..FIXED_PAGE_BYTES as usize + 9).map(|byte| (byte % 251) as u8).collect::<Vec<_>>();
+        let layout = PageLayout::fixed(body.len() as u64);
+
+        let mut source = LapsingSource { body: &body, clock: clock.clone(), lapse_after: FIXED_PAGE_BYTES as usize + 1, read: 0 };
+        let mut sink = Vec::new();
+        let stopped = unit::seal_stream(&assigned, assigned.seal, &object, &layout, &mut source, &mut sink).unwrap();
+        assert!(matches!(stopped, Err(LeaseEnded)), "the lease lapsed while the second chunk was read");
+        let header = unit::UnitHeader::parse(&object, &sink).unwrap();
+        assert_eq!(header.sealed_length() - sink.len() as u64, 9 + 16, "the chunk read across the lapse is never encrypted");
+
+        let renewed = publication.renewed(&object, assigned).await.unwrap();
+        let mut sealed = Vec::new();
+        unit::seal_stream(&renewed, renewed.seal, &object, &layout, &mut &body[..], &mut sealed).unwrap().unwrap();
+        assert_eq!(&unit::open(&renewed.leased().unwrap(), &object, &sealed).unwrap()[..], &body[..],
+            "the seal is retried under a fresh lease");
     }
 
     #[tokio::test]

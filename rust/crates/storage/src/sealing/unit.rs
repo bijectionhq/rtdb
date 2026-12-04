@@ -306,31 +306,50 @@ impl<'a> Frames<'a> {
     }
 }
 
+/// The keyring a seal encrypts under, asked for again before each chunk is encrypted.
+pub(crate) trait SealingKeyring {
+    /// The keyring, or `None` once it may no longer seal.
+    fn current(&self) -> Option<&Keyring>;
+}
+
+#[cfg(test)]
+impl SealingKeyring for Keyring {
+    fn current(&self) -> Option<&Keyring> { Some(self) }
+}
+
+/// A seal stopped before a chunk because its keyring could no longer seal; nothing it wrote is a unit.
+#[derive(Debug)]
+pub(crate) struct LeaseEnded;
+
 /// Seals `plaintext`, laid out in `layout`'s pages, as the unit stored at `object`, as object `seal.object` of `keyring`.
-pub fn seal(keyring: &Keyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, plaintext: &[u8]) -> crate::Result<Bytes> {
+pub(crate) fn seal(
+    keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, plaintext: &[u8],
+) -> crate::Result<Result<Bytes, LeaseEnded>> {
     if layout.length() != plaintext.len() as u64 {
         return Err(Error::Task(format!("The page layout of unit {object} does not tile its plaintext")));
     }
+    if keyring.current().is_none() { return Ok(Err(LeaseEnded)) }
     let header = UnitHeader::fresh(object, seal, layout)?;
-    let frames = Frames::new(keyring, &header, object);
     let mut sealed = Vec::with_capacity(usize::try_from(header.sealed_length()).unwrap_or(0));
     sealed.extend_from_slice(&header.encode());
     for (chunk, entry) in header.entries.iter().enumerate() {
         let start = entry.start as usize;
         let mut buffer = plaintext[start..start + entry.length as usize].to_vec();
-        frames.seal(chunk, &mut buffer)?;
+        let Some(current) = keyring.current() else { return Ok(Err(LeaseEnded)) };
+        Frames::new(current, &header, object).seal(chunk, &mut buffer)?;
         sealed.extend_from_slice(&buffer);
     }
-    Ok(sealed.into())
+    Ok(Ok(sealed.into()))
 }
 
 /// Seals the plaintext `source` yields, laid out in `layout`'s pages, into `sink`, and returns the SHA-256 digest and
 /// length of the sealed bytes.
-pub fn seal_stream(
-    keyring: &Keyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl Read, sink: &mut impl Write,
-) -> crate::Result<([u8; 32], u64)> {
+pub(crate) fn seal_stream(
+    keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl Read,
+    sink: &mut impl Write,
+) -> crate::Result<Result<([u8; 32], u64), LeaseEnded>> {
+    if keyring.current().is_none() { return Ok(Err(LeaseEnded)) }
     let header = UnitHeader::fresh(object, seal, layout)?;
-    let frames = Frames::new(keyring, &header, object);
     let mut digest = Context::new(&SHA256);
     let io = |error| Error::io("unit", error);
     let encoded = header.encode();
@@ -339,7 +358,8 @@ pub fn seal_stream(
     for (chunk, entry) in header.entries.iter().enumerate() {
         let mut buffer = vec![0; entry.length as usize];
         source.read_exact(&mut buffer).map_err(io)?;
-        frames.seal(chunk, &mut buffer)?;
+        let Some(current) = keyring.current() else { return Ok(Err(LeaseEnded)) };
+        Frames::new(current, &header, object).seal(chunk, &mut buffer)?;
         sink.write_all(&buffer).map_err(io)?;
         digest.update(&buffer);
     }
@@ -347,7 +367,7 @@ pub fn seal_stream(
         return Err(Error::Task(format!("The source of unit {object} is longer than its page layout")));
     }
     let digest = digest.finish().as_ref().try_into().map_err(|_| Error::Task("SHA-256 has 32 bytes".into()))?;
-    Ok((digest, header.sealed_length()))
+    Ok(Ok((digest, header.sealed_length())))
 }
 
 /// Opens a whole sealed unit under `keyring`, the keyring its header names.
@@ -416,7 +436,7 @@ mod tests {
     }
 
     fn sealed(keys: &Keyring, name: &ObjectKey, body: &[u8]) -> Bytes {
-        seal(keys, SEAL, name, &PageLayout::fixed(body.len() as u64), body).unwrap()
+        seal(keys, SEAL, name, &PageLayout::fixed(body.len() as u64), body).unwrap().unwrap()
     }
 
     /// A columnar layout: a schema page, `batches` pages of a metadata chunk and two column chunks, and a footer page.
@@ -456,7 +476,7 @@ mod tests {
         let (keys, name) = (keyring(), object("~objects/a/6"));
         let layout = columnar(4);
         let body = plaintext(layout.length() as usize);
-        let sealed = seal(&keys, SEAL, &name, &layout, &body).unwrap();
+        let sealed = seal(&keys, SEAL, &name, &layout, &body).unwrap().unwrap();
         let header = UnitHeader::parse(&name, &sealed).unwrap();
         assert_eq!(header.page_count() as usize, layout.page_count(), "one keyring leaf per columnar page");
         let second_batch = header.page_range(2).unwrap();
@@ -470,7 +490,7 @@ mod tests {
     fn a_columns_chunk_is_sealed_under_its_own_chunk_key() {
         let (keys, name) = (keyring(), object("~objects/a/7"));
         let layout = columnar(1);
-        let sealed = seal(&keys, SEAL, &name, &layout, &plaintext(layout.length() as usize)).unwrap();
+        let sealed = seal(&keys, SEAL, &name, &layout, &plaintext(layout.length() as usize)).unwrap().unwrap();
         let header = UnitHeader::parse(&name, &sealed).unwrap();
         let frames = Frames::new(&keys, &header, &name);
         let columns: Vec<usize> = (0..header.entries.len()).filter(|chunk| header.entries[*chunk].of != ChunkOf::Page).collect();
@@ -490,7 +510,7 @@ mod tests {
         let (keys, name) = (keyring(), object("~objects/a/1"));
         let body = plaintext(FIXED_PAGE_BYTES as usize + 9);
         let mut sealed = Vec::new();
-        let (digest, length) = seal_stream(&keys, SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap();
+        let (digest, length) = seal_stream(&keys, SEAL, &name, &PageLayout::fixed(body.len() as u64), &mut &body[..], &mut sealed).unwrap().unwrap();
         let expected: [u8; 32] = ring::digest::digest(&SHA256, &sealed).as_ref().try_into().unwrap();
         assert_eq!((digest, length), (expected, sealed.len() as u64));
         assert_eq!(&open(&keys, &name, &sealed).unwrap()[..], &body[..]);

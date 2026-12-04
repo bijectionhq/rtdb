@@ -137,8 +137,8 @@ enum SealedBody {
 }
 
 /// One publication's sealer: each unit it seals takes its ordinal and a fresh lease of the publication's keyring from
-/// [`PublicationKeys::assign`], re-checked when it encrypts and leased again if it has ended, so nothing is sealed
-/// under a keyring retired or a lineage destroyed past `L_KEY`.
+/// [`PublicationKeys::assign`], checked again before each chunk is encrypted and leased again if it has ended, so
+/// nothing is sealed under a keyring retired or a lineage destroyed past `L_KEY`.
 struct Sealer<'a> {
     keys: &'a PublicationKeys,
 }
@@ -147,22 +147,25 @@ impl Sealer<'_> {
     async fn seal(&self, name: UnitName, form: ObjectForm, plaintext: &Bytes) -> Result<SealedUnit> {
         let key = name.key();
         let layout = PageLayout::of(form, plaintext).map_err(|error| malformed(key, error))?;
-        let assigned = self.keys.renewed(key, self.keys.assign(key).await?).await?;
-        let seal = assigned.seal;
-        let keyring = assigned.leased().ok_or_else(|| lease_ended(key))?;
-        let sealed = unit::seal(&keyring, seal, key, &layout, plaintext)?;
-        let stored = StoredUnit {
-            sha256: sha256(&sealed), length: plaintext.len() as u64,
-            sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
-        };
-        Ok(SealedUnit { name, body: SealedBody::Bytes(sealed), stored })
+        let mut assigned = self.keys.assign(key).await?;
+        for _ in 0..SEAL_ATTEMPTS {
+            assigned = self.keys.renewed(key, assigned).await?;
+            let seal = assigned.seal;
+            let Ok(sealed) = unit::seal(&assigned, seal, key, &layout, plaintext)? else { continue };
+            let stored = StoredUnit {
+                sha256: sha256(&sealed), length: plaintext.len() as u64,
+                sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
+            };
+            return Ok(SealedUnit { name, body: SealedBody::Bytes(sealed), stored });
+        }
+        Err(lease_ended(key))
     }
 
-    /// The blocking job can start after the lease it was handed has ended, so it checks the lease once the file is
-    /// read and before it encrypts, and hands an ended one back to be leased again.
+    /// The blocking job can start, or block on the tempfile and the file's reads, after the lease it was handed has
+    /// ended; the seal stops at the first chunk whose lease has ended and hands the assignment back to be leased again.
     async fn seal_file(&self, name: UnitName, form: ObjectForm, source: &Path) -> Result<SealedUnit> {
         let mut assigned = self.keys.assign(name.key()).await?;
-        for _ in 0..SEAL_FILE_ATTEMPTS {
+        for _ in 0..SEAL_ATTEMPTS {
             assigned = self.keys.renewed(name.key(), assigned).await?;
             let seal = assigned.seal;
             let (object, path) = (name.key().clone(), source.to_path_buf());
@@ -173,9 +176,10 @@ impl Sealer<'_> {
                 let length = plaintext.metadata().map_err(io)?.len();
                 let layout = PageLayout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
                 plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
-                let Some(keyring) = assigned.leased() else { return Ok(Err(assigned)) };
+                if assigned.leased().is_none() { return Ok(Err(assigned)) }
                 let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
-                let (sha256, _) = unit::seal_stream(&keyring, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?;
+                let Ok((sha256, _)) = unit::seal_stream(&assigned, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?
+                else { return Ok(Err(assigned)) };
                 sealed.as_file().sync_all().map_err(io)?;
                 Ok(Ok((sealed, sha256, length, layout.page_count() as u32)))
             }).await.map_err(|error| Error::Task(error.to_string()))??;
@@ -191,8 +195,8 @@ impl Sealer<'_> {
     }
 }
 
-/// How many times a file is read for sealing before a keyring lease that keeps ending first refuses it.
-const SEAL_FILE_ATTEMPTS: usize = 2;
+/// How many times a unit is sealed before a keyring lease that keeps ending first refuses it.
+const SEAL_ATTEMPTS: usize = 2;
 
 /// The refusal of a seal whose publication keyring's lease ended before encryption, after it was leased again.
 fn lease_ended(key: &ObjectKey) -> Error {

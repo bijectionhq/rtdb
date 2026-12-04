@@ -51,7 +51,7 @@ The lineage key is deleted only once the family's last member is disposed and ev
 ### 1.3 Keyrings, page keys and chunk keys
 
 `PublicationKeys` creates one keyring create-only at a publication's first upload, assigns each object an ordinal in upload order, and records every object name in one update at publish (`storage/src/sealing/keyrings.rs`).
-Each assignment carries the end of its keyring lease, and the sealer checks it again at the moment of encryption: an ended lease is replaced by a fresh key-home read (`PublicationKeys::renewed`), or the seal is refused, so no object is sealed under an expired lease.
+Each assignment carries the end of its keyring lease, and the seal checks it again immediately before each chunk's AEAD, after that chunk's plaintext is read (`unit::SealingKeyring`): a seal whose lease has ended stops, and is retried under a fresh key-home read (`PublicationKeys::renewed`) or refused, so no chunk is encrypted under an expired lease.
 A keyring is a GGM cover over `(object, page)` leaves, 16 bits each; a page puncture adds at most 32 nodes (1,312 B), an object puncture at most 16 (656 B) (`keyhome/src/ggm.rs`).
 It also records successors, `Successor { patch, page, scope, segment }` (`keyhome/src/keyring.rs`); format `KEYRING_FORMAT = 3`.
 Every change is a set addition applied by compare-and-swap to the keyring as freshly read, so a seed a concurrent puncture removed cannot return (`Keyrings::update`).
