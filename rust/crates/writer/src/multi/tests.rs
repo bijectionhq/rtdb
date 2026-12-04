@@ -4668,7 +4668,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     let again = crate::erasure_test::adapter_erase::erase_rows(&mut writer, adapter_erase(11, IssuerAndDescendants)).await.expect("the same erase under a new key commits");
     assert!(again.erase_by >= again.system_time);
     assert_eq!(visible_adapter_rows(&writer).await, 0);
-    let ledger = rtdb_index::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
+    let ledger = rtdb_index_ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
         .await.unwrap();
     assert!(ledger.len() <= 2, "one entry per committed erase, and the refused attempt adds none: {ledger:?}");
     writer.erasure_work().refresh_ledgers().await.unwrap();

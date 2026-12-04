@@ -1,4 +1,4 @@
-use rtdb_index::erase_ledger;
+use rtdb_index_ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_index::placed_roots::{ColdRoot, newest_cold};
 use rtdb_index::root_registry::{RegisteredRoot, read_registry, root_ref};

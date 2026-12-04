@@ -30,7 +30,7 @@ use rtdb_index_pages::Successors;
 
 use rtdb_storage::custody_due;
 mod dispatch;
-use rtdb_index::erase_ledger;
+use rtdb_index_ledger::erase_ledger;
 mod jobs;
 
 pub(crate) use jobs::DomainJobs;

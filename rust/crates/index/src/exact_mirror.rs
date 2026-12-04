@@ -8,7 +8,9 @@ use rtdb_storage::ObjectStore;
 use rtdb_types::{Result, rtdb_v1::Basis};
 use uuid::Uuid;
 
-use crate::{erase_ledger::{self, MaskingMarks, RevocationMark}, head::HeadState};
+use rtdb_index_ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
+
+use crate::head::HeadState;
 
 /// The committed head and the masks it was built with, swapped whole on each install.
 pub struct VerifiedExactState {

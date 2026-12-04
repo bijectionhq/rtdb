@@ -5328,6 +5328,7 @@ dependencies = [
  "rtdb-index-footprint",
  "rtdb-index-inventory",
  "rtdb-index-io",
+ "rtdb-index-ledger",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
@@ -5762,11 +5763,11 @@ dependencies = [
  "rtdb-cache",
  "rtdb-columnar",
  "rtdb-crypt",
- "rtdb-directory",
  "rtdb-format",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-inventory",
+ "rtdb-index-ledger",
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -5774,7 +5775,6 @@ dependencies = [
  "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-keys",
- "rtdb-lineage",
  "rtdb-log",
  "rtdb-storage",
  "rtdb-store",
@@ -5858,6 +5858,28 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-index-ledger"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "ciborium",
+ "rtdb-columnar",
+ "rtdb-directory",
+ "rtdb-index-mask",
+ "rtdb-index-meta",
+ "rtdb-keys",
+ "rtdb-lineage",
+ "rtdb-storage",
+ "rtdb-store",
+ "rtdb-testkit",
+ "rtdb-types",
+ "serde",
+ "tokio",
  "uuid",
 ]
 
@@ -6179,6 +6201,7 @@ dependencies = [
  "rtdb-index-catalog",
  "rtdb-index-inventory",
  "rtdb-index-io",
+ "rtdb-index-ledger",
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -7482,6 +7505,7 @@ dependencies = [
  "rtdb-index-footprint",
  "rtdb-index-inventory",
  "rtdb-index-io",
+ "rtdb-index-ledger",
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
