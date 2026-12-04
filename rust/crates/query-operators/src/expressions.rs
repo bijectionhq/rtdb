@@ -44,7 +44,7 @@ use crate::trace::OperatorCounter;
 #[cfg(test)]
 use fixtures::fixture_context;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 #[cfg(test)]
 mod group_projection_tests;
 

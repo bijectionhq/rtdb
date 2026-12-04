@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::expression_execution::ExpressionContext;
 
-pub(super) fn fixture_context(memory: Arc<MemoryBudget>, timezone: &str, now: impl Into<Instant>) -> Arc<dyn ExpressionContext> {
+pub(crate) fn fixture_context(memory: Arc<MemoryBudget>, timezone: &str, now: impl Into<Instant>) -> Arc<dyn ExpressionContext> {
     Arc::new(FixtureContext { memory, timezone: timezone.into(), now: now.into(), cancellation: CancellationToken::new(), owner: CancellationToken::new() })
 }
 
