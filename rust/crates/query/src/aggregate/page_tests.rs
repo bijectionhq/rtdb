@@ -1353,7 +1353,7 @@ fn numeric_winner_keeps_nan_bits_and_signed_zero_across_input_routes() {
     ] {
         let mut state = ScalarAccumulator::default();
         state.numeric_extremum(NumericCell::Float64(typed), &output, minimum).unwrap();
-        state.scalar_extremum(&Value::F64(generic), &output, minimum, &execution, &execution.context.memory).unwrap();
+        state.scalar_extremum(&Value::F64(generic), &output, minimum, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
         let ScalarState::F64(winner) = state.accumulator else { panic!("Expected an inline numeric winner"); };
         assert_eq!(winner.to_bits(), expected.to_bits());
     }
@@ -1419,7 +1419,7 @@ fn date64_extremum_keeps_the_first_tick_on_a_calendar_day() {
     let mut states = ScalarGroups::new(&execution).unwrap();
     states.ensure(2).unwrap();
     states.values[0].date_extremum(-1, true, true);
-    states.values[0].scalar_extremum(&Value::DateMilli(-3), &output.data_type, true, &execution, &execution.context.memory).unwrap();
+    states.values[0].scalar_extremum(&Value::DateMilli(-3), &output.data_type, true, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
     let (column, _charge) = fixed_scalar_results(&states, &AggregateFunction::Min, &output, &execution.context).unwrap().unwrap();
     assert_eq!(column.value(0).unwrap(), Value::DateMilli(-1));
     assert_eq!(column.value(1).unwrap(), Value::Null);

@@ -1,3 +1,4 @@
+use rtdb_query_cursor::EmissionMode;
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, RecordBatchOptions};
@@ -15,7 +16,7 @@ use crate::{QueryContext, context::{Execution, cancelled}, invalid};
 use crate::parameters::BoundParameters;
 use crate::compiled::{CompiledQuery, Fact};
 use crate::optimize::{JoinStatistics, RecordStatistics};
-use crate::runtime_schema::{EmissionMode, EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
+use crate::runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
 #[derive(Clone)]
 pub struct PreparedQuery { relation: Arc<Relation>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,

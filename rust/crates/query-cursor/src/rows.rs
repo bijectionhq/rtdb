@@ -94,3 +94,12 @@ impl ScanCounts {
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EmissionMode { ArrowFields, Execution }
+
+impl EmissionMode {
+    pub fn field_type(self, ty: &rtdb_types::LogicalType) -> rtdb_types::LogicalType {
+        match self { Self::ArrowFields => ty.clone(), Self::Execution => rtdb_columnar::execution_type(ty) }
+    }
+}

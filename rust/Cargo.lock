@@ -6133,6 +6133,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-accelerate",
+ "rtdb-query-aggregate",
  "rtdb-query-columnar",
  "rtdb-query-cursor",
  "rtdb-query-functions",
@@ -6169,6 +6170,21 @@ dependencies = [
  "rtdb-plan",
  "rtdb-storage",
  "rtdb-text",
+ "rtdb-types",
+]
+
+[[package]]
+name = "rtdb-query-aggregate"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "rtdb-columnar",
+ "rtdb-expr",
+ "rtdb-format",
+ "rtdb-java-date",
+ "rtdb-plan",
+ "rtdb-query-cursor",
  "rtdb-types",
 ]
 

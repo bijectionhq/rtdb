@@ -1882,7 +1882,7 @@ mod template_tests {
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let compiled = crate::compiled::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [LogicalType::Scalar(ScalarType::I64)];
-        let mode = crate::runtime_schema::EmissionMode::Execution;
+        let mode = rtdb_query_cursor::EmissionMode::Execution;
         let kept = nodes(&compiled.emit(&relation, &catalog(), &integers, &query, mode).unwrap());
         let fresh = nodes(&EmittedRelation::emit(Arc::clone(&relation), &catalog(), &integers, &query, mode).unwrap());
         assert_eq!(kept.len(), fresh.len());

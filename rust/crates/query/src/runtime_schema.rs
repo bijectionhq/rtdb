@@ -1,3 +1,4 @@
+use rtdb_query_cursor::EmissionMode;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
@@ -56,15 +57,6 @@ pub(crate) fn declared_parameter_types(relation: &Relation, width: usize, mode: 
 /// Result fields emitted from the plan and a catalog snapshot, with their memory reservation.
 pub struct RuntimeSchema { schema: Schema, _reservation: Arc<MemoryReservation> }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EmissionMode { ArrowFields, Execution }
-
-impl EmissionMode {
-    pub(crate) fn field_type(self, ty: &L) -> L {
-        match self { Self::ArrowFields => ty.clone(), Self::Execution => rtdb_columnar::execution_type(ty) }
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Emitter<'a> {
     catalog: &'a CatalogSnapshot,
@@ -85,7 +77,7 @@ enum EmittedNode {
     Leaf,
     Unary(Arc<EmittedRelation>),
     Binary(Arc<EmittedRelation>, Arc<EmittedRelation>),
-    Aggregate { input: Arc<EmittedRelation>, types: Vec<crate::aggregate::AggregateTypes> },
+    Aggregate { input: Arc<EmittedRelation>, types: Vec<rtdb_query_aggregate::AggregateTypes> },
 }
 
 impl EmittedRelation {
@@ -99,7 +91,7 @@ impl EmittedRelation {
             _ => Err(invalid("runtime-plan", "Runtime relation child is absent")),
         }
     }
-    pub fn aggregates(&self) -> Result<&[crate::aggregate::AggregateTypes]> {
+    pub fn aggregates(&self) -> Result<&[rtdb_query_aggregate::AggregateTypes]> {
         match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid("runtime-plan", "Runtime relation is not an aggregate")) }
     }
     pub(crate) fn operators(&self) -> &crate::compiled::Operators { &self.operators }
@@ -344,7 +336,7 @@ fn relation_types_at(relation: &Arc<Relation>, emitter: &Emitter<'_>) -> Result<
                 let input_type = expression.argument.as_ref().map(|argument| type_of(argument, &input)).transpose()?.unwrap_or(L::Nothing);
                 if let Some(filter) = &expression.filter { type_of(filter, &input)?; }
                 for order in &expression.order_by { type_of(&order.expr, &input)?; }
-                let types = crate::aggregate::AggregateTypes::derive(expression, input_type, groups.is_empty(), emitter.mode)?;
+                let types = rtdb_query_aggregate::AggregateTypes::derive(expression, input_type, groups.is_empty(), emitter.mode)?;
                 fields.push(field_type(&expression.field, types.output_type().clone()));
                 aggregates.push(types);
             }

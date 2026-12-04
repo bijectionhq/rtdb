@@ -336,7 +336,7 @@ fn interval_order(left: &Value, right: &Value, a: IntervalParts, b: IntervalPart
     Ok(nanos(a).cmp(&nanos(b)))
 }
 
-pub(crate) fn float_order(left: f64, right: f64) -> Ordering {
+pub fn float_order(left: f64, right: f64) -> Ordering {
     match (left.is_nan(), right.is_nan()) {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,

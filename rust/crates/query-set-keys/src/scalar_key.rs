@@ -242,19 +242,11 @@ impl<'a> ScalarKey<'a> {
     }
 
     pub fn ordered_compare(self, other: Self) -> Option<Ordering> {
-        fn floats(left: f64, right: f64) -> Ordering {
-            match (left.is_nan(), right.is_nan()) {
-                (true, true) => Ordering::Equal,
-                (true, false) => Ordering::Greater,
-                (false, true) => Ordering::Less,
-                (false, false) => left.total_cmp(&right),
-            }
-        }
         Some(match (self, other) {
             (Self::Signed(left), Self::Signed(right)) => left.cmp(&right),
-            (Self::Signed(left), Self::Float(right)) => floats(left as f64, right),
-            (Self::Float(left), Self::Signed(right)) => floats(left, right as f64),
-            (Self::Float(left), Self::Float(right)) => floats(left, right),
+            (Self::Signed(left), Self::Float(right)) => rtdb_expr::float_order(left as f64, right),
+            (Self::Float(left), Self::Signed(right)) => rtdb_expr::float_order(left, right as f64),
+            (Self::Float(left), Self::Float(right)) => rtdb_expr::float_order(left, right),
             (Self::Bool(left), Self::Bool(right)) => left.cmp(&right),
             (Self::Text(left), Self::Text(right)) => left.as_bytes().cmp(right.as_bytes()),
             (Self::Bytes(left), Self::Bytes(right)) => left.cmp(right),

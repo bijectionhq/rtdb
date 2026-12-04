@@ -56,6 +56,7 @@ MAP = {
     'rtdb-query-cursor': ('fold', 2, 'Funded rows and pages with passive cursor contracts and scan counters.'),
     'rtdb-query-functions': ('fold', 4, 'Typed SQL predicate comparison kernels.'),
     'rtdb-query-columnar': ('fold', 3, 'Arrow predicate masks, layout checks and funded float-vector packing and relayout.'),
+    'rtdb-query-aggregate': ('fold', 4, 'Aggregate result typing, scalar reducers and percentile ranks.'),
     'rtdb-query': ('fold', 5, 'read: scans, operators, cursors'),
     'rtdb-ordered-index': ('fold', 6, 'ordered secondary-index replay, seek and inventory'),
     'rtdb-search': ('fold', 6, 'full-text search artefacts'),

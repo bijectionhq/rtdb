@@ -1,0 +1,3 @@
+= rtdb-query-aggregate
+
+Aggregate result typing, scalar reducers and percentile ranks.

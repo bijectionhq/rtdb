@@ -143,6 +143,8 @@ flowchart TB
 
 ### Query crates
 
+- `rtdb-query-aggregate` owns aggregate result typing, scalar reducers and percentile ranks.
+  Types are passive values, and scalar accumulators are caller-owned transients.
 - `rtdb-query-columnar` owns arrow predicate masks, layout checks and funded float-vector packing and relayout.
   Masks and packed vectors are passive values that own their memory charges.
 - `rtdb-query-functions` owns typed SQL predicate comparison kernels.

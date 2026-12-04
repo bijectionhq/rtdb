@@ -1,3 +1,4 @@
+use rtdb_query_cursor::EmissionMode;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -5,7 +6,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Relation, Schema};
 use rtdb_types::{Anomaly, AnomalyKind, LogicalType as L, Result};
 
-use crate::runtime_schema::{EmissionMode, EmittedRelation, declared_parameter_types, expression_bound, schema_bound};
+use crate::runtime_schema::{EmittedRelation, declared_parameter_types, expression_bound, schema_bound};
 use crate::{CatalogSnapshot, invalid};
 
 /// A prepared query compiled once for each parameter-type signature it runs with, beside what its relation alone decides.
