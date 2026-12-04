@@ -63,9 +63,6 @@ impl FoldMeta {
             format_floor: FormatFloor(format_floor), // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
             source, // (1): its owner stays the parent, so the child runs none of it
-            source_cursor, // (1)
-            source_replay_below, // (1)
-            source_reinstated, // (1)
             limits: _, // (2)
             read_masks: _, // (2)
         } = parent;
@@ -108,9 +105,6 @@ impl FoldMeta {
             format_floor: FormatFloor(*format_floor),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             source: source.clone(),
-            source_cursor: source_cursor.clone(),
-            source_replay_below: source_replay_below.clone(),
-            source_reinstated: source_reinstated.clone(),
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })

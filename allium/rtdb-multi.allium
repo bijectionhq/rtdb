@@ -1257,7 +1257,7 @@ rule RebindReplacesTheRunningSource {
     -- A BindSource on a database that runs a source replaces the binding under a new bound_at, so a batch read under the old one is refused; an UnbindSource stops the source.
     -- Either way the replaced binding's cursor joins the furthest cursor any binding read, so a later binding replays below it through the erase filter.
     -- A driver that cannot resume a snapshot it lost restarts the same way, from upstream's start, rather than resuming against a different snapshot.
-    -- See: index/src/fold_meta/source.rs (bind_source, unbind_source), db/src/multi/ingest.rs (restart_source)
+    -- See: index/src/fold_meta/source.rs (Source::bind, Source::unbind), db/src/multi/ingest.rs (restart_source)
     when: SourceRebound(database)
 
     requires: SourceRunsOn(database)

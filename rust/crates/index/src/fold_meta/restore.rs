@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{Definitions, FoldMeta, ForkCap, Head, Map, SourceBinding, custody::Custody, lineage::Lineage};
+use super::{Definitions, FoldMeta, ForkCap, Head, Map, SourceBinding, custody::Custody, lineage::Lineage, source::Source};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -108,14 +108,11 @@ impl FoldMeta {
             format_floor,
             erasure,
             source,
-            source_cursor,
-            source_replay_below,
-            source_reinstated,
             limits,
             read_masks: _,
         } = pinned;
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
-        let source = source.map(|binding| SourceBinding { rewound: true, ..binding });
+        let source = Source { binding: source.binding.map(|binding| SourceBinding { rewound: true, ..binding }), ..source };
         let definitions = definitions.iter().filter_map(|(table, history)| {
             let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
             (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
@@ -146,9 +143,6 @@ impl FoldMeta {
             format_floor,
             erasure,
             source,
-            source_cursor,
-            source_replay_below,
-            source_reinstated,
             limits,
             read_masks: super::super::read::MaskMemo::default(),
         })

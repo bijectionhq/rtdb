@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};
 use serde::{Deserialize, Serialize};
 
-use super::FoldMeta;
+use super::{Cut, FoldMeta, Map};
 
 /// Which read of upstream a row comes from. A snapshot re-reads upstream's whole state as it stands, rows an RTDB erase
 /// removed included; a stream reads what upstream wrote after.
@@ -139,15 +139,26 @@ pub struct SourceBinding {
     pub snapshot_until: Option<SourceCursor>,
 }
 
+/// The external source this database declared, or inherited from a fork parent, which then owns it, and what its
+/// bindings have read.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Source {
+    pub(super) binding: Option<SourceBinding>,
+    pub(super) cursor: Option<SourceCursor>,
+    /// The furthest any binding of the source read: a rebind starts below it, and its rows below it replay through the
+    /// erase filter.
+    pub(super) replay_below: Option<SourceCursor>,
+    /// Each entity a stream-phase put was ingested for after the erases that had removed it, with those erases.
+    pub(super) reinstated: Map<(TableRef, Iid), BTreeSet<EraseRef>>,
+}
+
 impl FoldMeta {
     /// The source this database runs, if it is bound, is its owner and has not been rewound.
-    pub fn running_source(&self) -> Option<&SourceBinding> {
-        self.source.as_ref().filter(|binding| binding.owner == self.head.cut.basis.database_id() && !binding.rewound)
-    }
+    pub fn running_source(&self) -> Option<&SourceBinding> { self.source.running(self.head.cut.basis.database_id()) }
 
-    pub fn source_binding(&self) -> Option<&SourceBinding> { self.source.as_ref() }
+    pub fn source_binding(&self) -> Option<&SourceBinding> { self.source.binding.as_ref() }
 
-    pub fn source_cursor(&self) -> Option<&SourceCursor> { self.source_cursor.as_ref() }
+    pub fn source_cursor(&self) -> Option<&SourceCursor> { self.source.cursor.as_ref() }
 
     /// Which read of upstream the row at `position` belongs to: a Postgres snapshot batch, or a partitioned log's row
     /// below the binding's `snapshot_until`, is a snapshot; every other row is the stream.
@@ -155,7 +166,7 @@ impl FoldMeta {
         let snapshot = match position {
             SourcePosition::Pg(PgPosition::Snapshot { .. }) => true,
             SourcePosition::Pg(PgPosition::Stream { .. }) => false,
-            SourcePosition::Offset { .. } => self.source.as_ref().and_then(|binding| binding.snapshot_until.as_ref())
+            SourcePosition::Offset { .. } => self.source.binding.as_ref().and_then(|binding| binding.snapshot_until.as_ref())
                 .is_some_and(|until| !until.admits(position).unwrap_or(true)),
         };
         if snapshot { SourcePhase::Snapshot } else { SourcePhase::Stream }
@@ -163,55 +174,62 @@ impl FoldMeta {
 
     /// The erases a stream-phase put of `iid` in `table` was ingested after, which no longer filter a snapshot's read of it.
     pub fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
-        self.source_reinstated.get(&(table.clone(), iid))
+        self.source.reinstated.get(&(table.clone(), iid))
     }
 
     /// The furthest any binding of the source read. A row below it was read before, so it replays through the erase
     /// filter however the binding that reads it again started, whether from an explicit cursor or from upstream's start.
-    pub fn source_replay_below(&self) -> Option<&SourceCursor> { self.source_replay_below.as_ref() }
+    pub fn source_replay_below(&self) -> Option<&SourceCursor> { self.source.replay_below.as_ref() }
+}
 
-    pub(super) fn bind_source(&mut self, binding: SourceBinding, cursor: Option<SourceCursor>) -> Result<()> {
-        if binding.owner != self.head.cut.basis.database_id() {
+/// Only the database `own` that bound the source changes it, at its head `head`.
+impl Source {
+    fn running(&self, own: [u8; 16]) -> Option<&SourceBinding> {
+        self.binding.as_ref().filter(|binding| binding.owner == own && !binding.rewound)
+    }
+
+    pub(super) fn bind(&mut self, binding: SourceBinding, cursor: Option<SourceCursor>, head: Cut) -> Result<()> {
+        if binding.owner != head.basis.database_id() {
             return Err(not_owner());
         }
         self.retire_cursor()?;
-        self.source = Some(SourceBinding { rewound: false, bound_at: self.head.cut.basis.position(), ..binding });
-        self.source_cursor = cursor;
+        self.binding = Some(SourceBinding { rewound: false, bound_at: head.basis.position(), ..binding });
+        self.cursor = cursor;
         Ok(())
     }
 
-    /// Stops the database's source: its cursor joins what earlier bindings read, so a later binding replays below it
-    /// through the erase filter.
-    pub(super) fn unbind_source(&mut self) -> Result<()> {
-        if self.source.as_ref().is_none_or(|binding| binding.owner != self.head.cut.basis.database_id()) {
+    /// Stops the source: its cursor joins what earlier bindings read, so a later binding replays below it through the
+    /// erase filter.
+    pub(super) fn unbind(&mut self, own: [u8; 16]) -> Result<()> {
+        if self.binding.as_ref().is_none_or(|binding| binding.owner != own) {
             return Err(not_owner());
         }
         self.retire_cursor()?;
-        self.source = None;
+        self.binding = None;
         Ok(())
     }
 
     /// Folds the current cursor into the furthest any binding read, and clears it.
     fn retire_cursor(&mut self) -> Result<()> {
-        let read = [self.source_replay_below.take(), self.source_cursor.take()];
-        self.source_replay_below = read.into_iter().flatten().try_fold(None, |furthest: Option<SourceCursor>, cursor| {
+        let read = [self.replay_below.take(), self.cursor.take()];
+        self.replay_below = read.into_iter().flatten().try_fold(None, |furthest: Option<SourceCursor>, cursor| {
             Ok::<_, Anomaly>(Some(match furthest { Some(furthest) => furthest.advanced_by(&cursor)?, None => cursor }))
         })?;
         Ok(())
     }
 
-    pub(super) fn advance_source(&mut self, bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated>) -> Result<()> {
-        let Some(binding) = self.running_source() else { return Err(not_owner()); };
+    pub(super) fn advance(&mut self, own: [u8; 16], bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated>) -> Result<()> {
+        let Some(binding) = self.running(own) else { return Err(not_owner()); };
         if binding.bound_at != bound_at {
             return Err(rebound());
         }
         for Reinstated { table, iid, erases } in reinstated {
             let key = (table, iid);
-            let mut held = self.source_reinstated.get(&key).cloned().unwrap_or_default();
+            let mut held = self.reinstated.get(&key).cloned().unwrap_or_default();
             held.extend(erases);
-            self.source_reinstated.insert(key, held);
+            self.reinstated.insert(key, held);
         }
-        self.source_cursor = Some(match &self.source_cursor {
+        self.cursor = Some(match &self.cursor {
             Some(cursor) => cursor.advanced_by(&end)?,
             None => end,
         });
@@ -307,7 +325,7 @@ mod tests {
         let bound_at = bound.source_binding().unwrap().bound_at;
         let read = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 9), (1, 4)]), reinstated: Vec::new() })?;
         let mut stopped = read.clone();
-        stopped.source.as_mut().unwrap().rewound = true;
+        stopped.source.binding.as_mut().unwrap().rewound = true;
         let rebound = stopped.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: Some(partitions(&[(0, 2)])) })?;
         assert_eq!(rebound.source_cursor(), Some(&partitions(&[(0, 2)])));
         assert_eq!(rebound.source_replay_below(), Some(&partitions(&[(0, 9), (1, 4)])), "the explicit cursor does not lower it");
