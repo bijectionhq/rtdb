@@ -428,6 +428,7 @@ impl Cell {
             clock,
             disposal_pace: Duration::from_secs(60),
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
+            search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,

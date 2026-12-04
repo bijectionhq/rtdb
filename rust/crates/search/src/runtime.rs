@@ -1187,10 +1187,27 @@ impl SearchRuntime {
     }
 }
 
+pub struct SearchRunAudit;
+
+#[async_trait::async_trait]
+impl rtdb_index::artefact::SearchAudit for SearchRunAudit {
+    fn record_reveals_values(&self, record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
+        crate::file::record_reveals_values(record)
+    }
+
+    async fn visit_run_versions(
+        &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_format::keys::TableSlug,
+        run: &rtdb_format::log::proto::SearchRun,
+        visit: &mut (dyn FnMut(rtdb_types::Iid, rtdb_types::Timestamp, u64) -> Result<()> + Send),
+    ) -> Result<usize> {
+        visit_run_versions(storage, memory, slug, run, visit).await
+    }
+}
+
 /// The IID, system time and event ordinal of every document of the logical search run `run` over the table `slug`
 /// names, read from the run's object as it is stored now, under the columns its root records: what an erase's audit
 /// reads to confirm that no erased version remains in a reachable run. Returns the number of document pages read.
-pub async fn visit_run_versions(
+async fn visit_run_versions(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_format::keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
     mut visit: impl FnMut(rtdb_types::Iid, rtdb_types::Timestamp, u64) -> Result<()> + Send,
 ) -> Result<usize> {

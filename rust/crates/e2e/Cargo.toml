@@ -21,6 +21,7 @@ rtdb-db.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
 rtdb-index.workspace = true
+rtdb-search.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
 rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }

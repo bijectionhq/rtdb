@@ -97,6 +97,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
         disposal_pace: Duration::from_secs(60),
         artefact_kinds: Vec::new(),
+        search_audit: Arc::new(rtdb_search::SearchRunAudit),
         read_cache: None,
         plaintext_cache: None,
         lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),

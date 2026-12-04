@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_format::{keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactRecord, ArtefactScope}};
-use rtdb_storage::ObjectKey;
-use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion, TableRef};
+use rtdb_format::{keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactRecord, ArtefactScope, SearchRun}};
+use rtdb_storage::{ObjectKey, cache::BufferPool};
+use rtdb_types::{Anomaly, Iid, MemoryBudget, Result, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::{PartitionState, PartitionValue, TrieCatalog, TrieState};
@@ -110,6 +110,18 @@ pub trait ArtefactKind: Send + Sync {
     fn name(&self) -> &str;
     fn enables_event_history(&self) -> bool { false }
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>>;
+}
+
+/// Content inspection of persisted search files during erasure.
+#[async_trait]
+pub trait SearchAudit: Send + Sync {
+    fn record_reveals_values(&self, record: &ArtefactRecord) -> bool;
+
+    /// Visits every version in the run and returns the number of document pages read.
+    async fn visit_run_versions(
+        &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, run: &SearchRun,
+        visit: &mut (dyn FnMut(Iid, Timestamp, u64) -> Result<()> + Send),
+    ) -> Result<usize>;
 }
 
 /// Where the lane records the files it builds: every derived publication goes through the writer's catalog.

@@ -26,7 +26,6 @@ rtdb-fold = { path = "../fold" }
 rtdb-identity.workspace = true
 rtdb-format.workspace = true
 rtdb-index.workspace = true
-rtdb-search.workspace = true
 rtdb-storage.workspace = true
 rtdb-temporal.workspace = true
 rtdb-tx.workspace = true
@@ -51,6 +50,7 @@ uuid.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
+rtdb-search.workspace = true
 rtdb-identity = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
 rtdb-db = { path = ".", features = ["test-util"] }

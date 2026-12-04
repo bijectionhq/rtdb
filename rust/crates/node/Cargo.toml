@@ -10,7 +10,7 @@ publish.workspace = true
 default = ["search"]
 checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-storage/checkpoint-bench"]
 dst = ["rtdb-db/dst"]
-testing = ["rtdb-db/test-util", "rtdb-types/test-key"]
+testing = ["dep:rtdb-search", "rtdb-db/test-util", "rtdb-types/test-key"]
 search = ["dep:rtdb-search", "dep:rtdb-text"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
@@ -74,6 +74,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-search.workspace = true
 rtdb-index = { workspace = true, features = ["test-support"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-db = { workspace = true, features = ["test-util"] }

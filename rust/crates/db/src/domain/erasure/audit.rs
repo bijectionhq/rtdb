@@ -2,7 +2,7 @@ use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::{keys::TableSlug, log::proto::publication};
-use rtdb_index::{CatalogTrie, catalog::NoSuccessors, footprint::ErasedSubjects};
+use rtdb_index::{CatalogTrie, artefact::SearchAudit, catalog::NoSuccessors, footprint::ErasedSubjects};
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_types::{MemoryBudget, Result, TableRef, kernel::UnitSeal};
 use tokio_util::sync::CancellationToken;
@@ -82,6 +82,7 @@ pub(super) struct ContentAudit<'a> {
     subjects: &'a ErasedSubjects,
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
+    search: Arc<dyn SearchAudit>,
     /// Each object read clean, by [`erase_progress::audited_name`]: by an earlier pass, or by this one.
     clean: BTreeSet<String>,
     /// Each object this pass found holding a subject, so that it is read once.
@@ -187,8 +188,8 @@ impl<'a> ContentAudit<'a> {
                 None => {
                     let t_e = erased.t_e;
                     let mut holds = false;
-                    let read = rtdb_search::visit_run_versions(&self.buffers, &self.memory, slug, &run,
-                        |iid, system_from, ordinal| {
+                    let read = self.search.visit_run_versions(&self.buffers, &self.memory, slug, &run,
+                        &mut |iid, system_from, ordinal| {
                             holds |= subjects.get(&iid).is_some_and(|through| (system_from, ordinal) <= (t_e, *through));
                             Ok(())
                         }).await;
@@ -207,10 +208,10 @@ impl<'a> ContentAudit<'a> {
 
 /// Whether `file`'s catalog record carries bytes a value derives outside the sealed units an erase punctures: valid-time
 /// bounds finer than `rtdb_format::catalog_time`'s grain, or a derived file's record that reveals a value.
-fn value_bearing(file: &publication::File) -> bool {
+fn value_bearing(file: &publication::File, search: &dyn SearchAudit) -> bool {
     let temporal = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|metadata| metadata.temporal_metadata.as_ref());
     temporal.is_some_and(|temporal| !rtdb_format::catalog_time::is_coarsened(temporal))
-        || file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()).any(rtdb_search::record_reveals_values)
+        || file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()).any(|record| search.record_reveals_values(record))
 }
 
 pub(crate) struct ErasureAudit<'a> {
@@ -228,7 +229,7 @@ impl<'a> ErasureAudit<'a> {
     ) -> ContentAudit<'content> {
         ContentAudit {
             subjects, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes), memory: Arc::clone(&self.storage.options.memory),
-            clean, held: BTreeSet::new(), record, remaining: self.storage.options.erase_audit_pages, unfinished: false,
+            search: Arc::clone(&self.storage.options.search_audit), clean, held: BTreeSet::new(), record, remaining: self.storage.options.erase_audit_pages, unfinished: false,
         }
     }
 
@@ -317,7 +318,7 @@ impl<'a> ErasureAudit<'a> {
                         }
                         runs.extend(content.holding_runs(table, &slug, descriptor).await?);
                         held.extend(erased.held_artefacts(table, descriptor).await?);
-                        if value_bearing(descriptor) {
+                        if value_bearing(descriptor, self.storage.options.search_audit.as_ref()) {
                             bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
                         }
                     }

@@ -57,6 +57,7 @@ impl TestCell {
             clock,
             disposal_pace: Duration::from_secs(5 * 60),
             artefact_kinds,
+            search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),

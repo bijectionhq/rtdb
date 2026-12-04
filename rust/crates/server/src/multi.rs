@@ -63,6 +63,7 @@ mod storage {
             clock,
             disposal_pace: settings.collection_interval,
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
+            search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: cache.cloned(),
             plaintext_cache: plaintext_cache(settings, memory)?,
             lineage_secrets,

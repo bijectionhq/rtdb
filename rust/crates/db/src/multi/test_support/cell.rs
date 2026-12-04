@@ -135,6 +135,7 @@ impl Cell {
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
             disposal_pace: Duration::from_secs(60),
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
+            search_audit: Arc::new(rtdb_search::SearchRunAudit),
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,

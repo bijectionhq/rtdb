@@ -273,3 +273,10 @@ Mutable binder state is scoped to the preparation call.
 `rtdb-session` owns the passive SQL session and its per-command settings, submission permits and commit results.
 The session reads its clock, captures its basis and submits through `SessionService`.
 The node supplies typed query captures and open transactions through the passive `SessionCapture` and `TransactionWrite` ports.
+
+### Wave 5 · side-index plug-ins
+
+Search, vector, spatial and ordered indexes supply their read or build ports through node wiring.
+The erasure audit receives the persisted search-file inspector independently of which indexes the node builds or accelerates.
+`SearchAudit` is the fold's passive port for this inspection.
+`SearchRunAudit` reads the persisted search format on the audit caller's task and owns no state.

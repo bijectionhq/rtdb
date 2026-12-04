@@ -290,7 +290,7 @@ impl<'a> CatalogStatsReader<'a> {
 /// a tree locator that names more than its root's position, in the record's stats or in the run it records, or
 /// lifespan sections finer than one section held to `rtdb_format::catalog_time`'s grain.
 /// An erase's audit fails while a reachable record of an erased table carries one.
-pub fn record_reveals_values(record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
+pub(crate) fn record_reveals_values(record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
     use rtdb_format::catalog_time::is_coarse;
     let stats = record.stats.as_deref().and_then(CatalogStatsReader::open);
     let locator = stats.as_ref().and_then(|reader| reader.0.schema().metadata().get(ROOT_LOCATOR).cloned());
