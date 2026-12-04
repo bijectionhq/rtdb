@@ -137,7 +137,7 @@ impl ServerDriver {
     pub(crate) async fn run_dst(
         self,
         incoming: tokio::sync::mpsc::Receiver<tokio::io::DuplexStream>,
-        io: rtdb_logkeeper::testing::dst::Io,
+        io: rtdb_simulation::scheduler::Io,
         placement: u64,
     ) -> Result<()> {
         let cancellation = self.service.0.cancellation.clone();

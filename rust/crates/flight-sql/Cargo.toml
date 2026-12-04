@@ -64,7 +64,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
-rtdb-logkeeper = { path = "../logkeeper", features = ["dst"] }
+rtdb-simulation.workspace = true
 logkeeper-contract = { workspace = true }
 logkeeper-testkit = { workspace = true }
 hyper-util = { version = "=0.1.18", features = ["tokio"] }

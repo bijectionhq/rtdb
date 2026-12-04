@@ -10,9 +10,6 @@ pub use tier::{LogTier, Scale, Zones, ca_verifier, connect, keeper_directory, ke
 
 mod tier;
 
-#[cfg(any(test, feature = "testing"))]
-pub mod testing;
-
 /// The keepers' transport identity for an identity-lane node identity: its
 /// chain and key as they stand now, and the cell's trust anchors.
 pub(crate) fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<logkeeper_net::NodeIdentity> {

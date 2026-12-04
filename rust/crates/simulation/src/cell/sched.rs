@@ -1,6 +1,6 @@
 use std::{future::Future, io};
 
-use rtdb_logkeeper::testing::dst::{Decision, Effect, Io, Outcome, Quiescence, Scheduler};
+use crate::scheduler::{Decision, Effect, Io, Outcome, Quiescence, Scheduler};
 use tokio::runtime::{Builder, RngSeed};
 
 use super::plan::component_seed;

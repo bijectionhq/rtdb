@@ -9,7 +9,7 @@ description = "RTDB cell: names, routes, members, timers and the database lifecy
 
 [features]
 # The cell's test fixture (`testing`), for crates that test over a cell of memory logs.
-test-util = ["rtdb-logkeeper/testing", "dep:logkeeper-testkit"]
+test-util = ["dep:logkeeper-testkit"]
 
 [dependencies]
 logkeeper.workspace = true
@@ -41,7 +41,6 @@ uuid.workspace = true
 [dev-dependencies]
 logkeeper-testkit.workspace = true
 rtdb-identity = { workspace = true, features = ["test-util"] }
-rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

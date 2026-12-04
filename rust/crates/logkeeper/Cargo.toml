@@ -13,12 +13,6 @@ tokio = { workspace = true, features = ["rt", "sync"] }
 logkeeper = { workspace = true, features = ["stream"] }
 logkeeper-net = { workspace = true, features = ["tls"] }
 
-[features]
-# Test support for RTDB's log callers.
-testing = []
-# The scheduled-effect queue of the deterministic Flight tests.
-dst = ["testing"]
-
 [dev-dependencies]
 bytes.workspace = true
 logkeeper-proto.workspace = true

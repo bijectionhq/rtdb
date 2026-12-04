@@ -8,7 +8,7 @@ use crate::flight_client::{Client, connect_linked_store_channel};
 #[test]
 fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_through_flight() {
     use crate::rtdb::store::v1 as store;
-    use rtdb_logkeeper::testing::dst::{Decision, Outcome, Quiescence, Scheduler};
+    use rtdb_simulation::scheduler::{Decision, Outcome, Quiescence, Scheduler};
 
     async fn append(client: &mut Client, request: &store::AppendRequest) -> (u64, i64) {
         let reply = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.unwrap();
@@ -72,10 +72,10 @@ fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_throu
 /// Runs `scenario` under the shared scheduler, then replays its recorded schedule and expects the same trace.
 fn replays_identically<F, Fut>(seed: u64, scenario: F)
 where
-    F: Fn(rtdb_logkeeper::testing::dst::Io) -> Fut + Send + Sync + 'static,
+    F: Fn(rtdb_simulation::scheduler::Io) -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = ()>,
 {
-    use rtdb_logkeeper::testing::dst::{Decision, Outcome, Quiescence, Scheduler};
+    use rtdb_simulation::scheduler::{Decision, Outcome, Quiescence, Scheduler};
 
     let run = move |replay: Option<&[Decision]>| -> Vec<Decision> {
         let quiescence = Quiescence::default();

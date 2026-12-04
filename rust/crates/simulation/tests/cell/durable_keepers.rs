@@ -17,15 +17,13 @@ use logkeeper_keeper::{SegmentStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
 use rtdb_log::address::{db_ref, successor_ref};
-use rtdb_logkeeper::{
-    LogTier,
-    testing::dst::{Effect, Io, Outcome, Owner},
-};
+use rtdb_logkeeper::LogTier;
 use rtdb_simulation::{
     clock::VirtualClock,
     keepers::{KeeperCopy, KeeperMedia, RecordCopies, acknowledged_copies},
     registers::ScheduledRegisters,
     sched::run_seed,
+    scheduler::{Effect, Io, Outcome, Owner},
 };
 use rtdb_types::Timestamp;
 use tokio::time::Instant;

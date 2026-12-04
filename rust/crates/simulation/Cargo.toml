@@ -23,7 +23,7 @@ dst = [
 [dependencies]
 rtdb-java-date.workspace = true
 bytes = { workspace = true, optional = true }
-rtdb-logkeeper = { path = "../logkeeper", features = ["dst"], optional = true }
+rtdb-logkeeper = { path = "../logkeeper", optional = true }
 rtdb-types = { path = "../types", default-features = false }
 serde_json = { workspace = true, optional = true }
 logkeeper = { workspace = true, features = ["stream"], optional = true }
@@ -36,6 +36,7 @@ logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-log.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

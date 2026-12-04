@@ -17,3 +17,4 @@ pub mod replay;
 #[cfg(feature = "dst")]
 #[path = "cell/sched.rs"]
 pub mod sched;
+pub mod scheduler;

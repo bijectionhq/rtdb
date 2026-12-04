@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::BoxFuture;
-use rtdb_logkeeper::testing::dst::{Effect, Io, Owner};
+use crate::scheduler::{Effect, Io, Owner};
 
 pub struct ScheduledRegisters {
     store: Arc<dyn RegisterStore>,

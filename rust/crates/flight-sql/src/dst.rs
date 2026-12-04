@@ -21,7 +21,7 @@ use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransp
 use rtdb_format::db_log::ObjectId;
 use logkeeper_contract::{Lsn, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
-use rtdb_logkeeper::testing::dst::{Effect, Io, Owner};
+use rtdb_simulation::scheduler::{Effect, Io, Owner};
 use rtdb_node::{
     ApplicationPlacement, Clock, MultiServing, Node, NodeOptions,
     NodeServices, TestCell,
@@ -589,7 +589,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_logkeeper::testing::dst::{Outcome, Quiescence, Scheduler};
+    use rtdb_simulation::scheduler::{Outcome, Quiescence, Scheduler};
 
     #[test]
     fn scheduled_flight_loses_requests_before_and_replies_after_service() {

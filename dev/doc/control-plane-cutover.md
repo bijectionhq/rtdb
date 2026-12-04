@@ -515,7 +515,7 @@ stamps, archive and log contract): `Keepers`, `Keepers::stamp`, `HeadLin`, `conf
 `LogSpec`, the history proofs (`proof.rs`), the stream and genesis text forms, the system trace with its fixture and
 scenarios, the W9 `gate.sh` and the legacy `60294046` pin.
 RTDB's log readers and writers keep their own `DbLogError`/`Page` vocabulary (`rtdb_logkeeper::log`),
-and the Flight DST effect queue is RTDB's (`rtdb_logkeeper::testing::dst`).
+and the Flight DST effect queue is RTDB's (`rtdb_simulation::scheduler`).
 
 **Closed by storage's writer-seam rounds 3 and 4** (`f4e7999506`, `edc5bb4db9`, `b74e972cc4`, `d154db8655`,
 `d290ce43b8`, `c7bf0db7d6`): the mirror carries `Next::End{lost, evidence}` and the control plane passes the

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::BoxFuture;
-use rtdb_logkeeper::testing::dst::{Decision, Effect, Outcome};
+use rtdb_simulation::scheduler::{Decision, Effect, Outcome};
 use rtdb_simulation::{registers::ScheduledRegisters, sched::run_seed};
 
 #[derive(Default)]
