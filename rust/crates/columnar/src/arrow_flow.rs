@@ -135,7 +135,7 @@ pub fn sample() -> Option<Sample> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let settings = settings()?;
     let operation = NEXT.fetch_add(1, Ordering::Relaxed);
-    (operation % settings.every.get() == 0).then_some(Sample {
+    operation.is_multiple_of(settings.every.get()).then_some(Sample {
         session: settings.session,
         operation,
         parent: current(),

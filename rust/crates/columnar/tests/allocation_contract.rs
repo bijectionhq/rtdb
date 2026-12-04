@@ -163,7 +163,7 @@ fn columnar_and_foundation_budgets_share_the_same_lease_type_and_charge() {
 
 #[test]
 fn wide_sparse_nested_documents_estimate_their_builders_once_per_type_node() {
-    let scalar = |seed: usize| match seed % 3 { 0 => Value::I64(seed as i64), 1 => Value::Utf8(format!("v{seed}")), _ => Value::Bool(seed % 2 == 0) };
+    let scalar = |seed: usize| match seed % 3 { 0 => Value::I64(seed as i64), 1 => Value::Utf8(format!("v{seed}")), _ => Value::Bool(seed.is_multiple_of(2)) };
     let nested = |seed: usize, depth: usize| (0..depth).fold(scalar(seed), |value, level| Value::Struct(StructFields::from([(format!("n{}_{level}", seed % 7), value)])));
     let values: Vec<_> = (0..40).map(|doc| Value::Struct((0..12).map(|field| (format!("f{}", (doc * 7 + field) % 60), nested(doc + field, 1 + (doc + field) % 5))).collect())).collect();
     let logical = LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>());

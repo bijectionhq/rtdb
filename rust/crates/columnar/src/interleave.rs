@@ -17,7 +17,7 @@ pub fn interleave(arrays: &[&dyn Array], cells: &[(usize, usize)]) -> Result<Arr
     match arrays.first().map(|array| array.data_type()) {
         Some(DataType::Union(fields, arrow_schema::UnionMode::Dense)) =>
             interleave_union(fields, arrays, cells.iter().copied(), cells.len(), Padding::Null, interleave),
-        _ => arrow_select::interleave::interleave(arrays, cells).map_err(|error| invalid(error)),
+        _ => arrow_select::interleave::interleave(arrays, cells).map_err(invalid),
     }
 }
 
@@ -323,7 +323,7 @@ where C: Copy + From<(usize, usize)> + Into<Cell> {
         select(&children, &picks[id as usize])
     }).collect::<Result<Vec<_>>>()?;
     Ok(Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children)
-        .map_err(|error| invalid(error))?))
+        .map_err(invalid)?))
 }
 
 fn copy_flat_cells(arrays: &[&dyn Array], cells: Selection<'_>) -> Result<ArrayRef> {

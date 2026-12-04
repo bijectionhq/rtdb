@@ -12,7 +12,7 @@ fn extension(name: &str, data_type: DataType, extension: &str) -> Field {
 
 fn source(value: &Value) -> RecordBatch {
     let logical = value.logical_type();
-    RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &logical).unwrap()])), vec![copy_array(&logical, &[value.clone()]).unwrap()]).unwrap()
+    RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &logical).unwrap()])), vec![copy_array(&logical, std::slice::from_ref(value)).unwrap()]).unwrap()
 }
 
 #[test]

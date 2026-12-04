@@ -569,7 +569,7 @@ mod model {
     pub enum Arm {
         Acknowledged(i64),
         Propose {
-            next: ErasureState,
+            next: Box<ErasureState>,
             attempt: ArmAttempt,
             born: Option<u64>,
         },
@@ -600,7 +600,7 @@ mod model {
                 ArmAttempt::propose(readback, Some(previous.deadline), sample, policy)?;
             previous.deadline = deadline;
             return Ok(Arm::Propose {
-                next,
+                next: Box::new(next),
                 attempt,
                 born: None,
             });
@@ -625,7 +625,7 @@ mod model {
             },
         );
         Ok(Arm::Propose {
-            next,
+            next: Box::new(next),
             attempt,
             born: Some(to),
         })
@@ -736,10 +736,12 @@ mod model {
         StalePlan,
     }
 
+    pub type PublishRotation<'a, N> = (&'a RotationPlan<N>, &'a BTreeMap<N, BTreeSet<N>>);
+
     pub fn admit_publish<'a, N: Ord>(
         state: &ErasureState,
         manifest: &'a BTreeMap<N, ManifestEntry<'_>>,
-        rotation: Option<(&'a RotationPlan<N>, &'a BTreeMap<N, BTreeSet<N>>)>,
+        rotation: Option<PublishRotation<'a, N>>,
     ) -> Result<(), PublishRefusal<'a, N>> {
         for (unit, entry) in manifest {
             let dirty = state
@@ -1490,7 +1492,7 @@ mod model {
             deadline,
         });
         Ok(Arm::Propose {
-            next,
+            next: Box::new(next),
             attempt,
             born: None,
         })
@@ -2059,8 +2061,8 @@ mod model {
     pub enum LedgerArm {
         Acknowledged(i64),
         Propose {
-            ledger: crate::State,
-            erase: ErasureState,
+            ledger: Box<crate::State>,
+            erase: Box<ErasureState>,
             attempt: ArmAttempt,
         },
     }
@@ -2109,7 +2111,7 @@ mod model {
                     None => ledger.clone(),
                 };
                 Ok(LedgerArm::Propose {
-                    ledger,
+                    ledger: Box::new(ledger),
                     erase: next,
                     attempt,
                 })

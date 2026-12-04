@@ -152,7 +152,7 @@ fn signed_decimal_precision_preserves_metadata_and_accepts_full_signed_coefficie
             }
         }
         let value = Value::Decimal(DecimalValue::new(bytes, digits - 1, 0, width).unwrap());
-        assert!(build_array(&value.logical_type(), &[value.clone()]).is_err());
+        assert!(build_array(&value.logical_type(), std::slice::from_ref(&value)).is_err());
         let copied = rtdb_columnar::copy_array(&value.logical_type(), std::slice::from_ref(&value)).unwrap();
         assert_eq!(read_value(&to_field("value", &value.logical_type()).unwrap(), copied.as_ref(), 0).unwrap(), value);
         for precision in [i32::MIN, -1, 0] {
@@ -179,7 +179,7 @@ fn typed_decimal_copy_rejects_metadata_relabeling_and_invalid_width_at_every_dep
     let mut malformed = if let Value::Decimal(value) = value { value } else { unreachable!() };
     malformed.unscaled.pop();
     let malformed = Value::Decimal(malformed);
-    assert!(rtdb_columnar::copy_array(&malformed.logical_type(), &[malformed.clone()]).is_err());
+    assert!(rtdb_columnar::copy_array(&malformed.logical_type(), std::slice::from_ref(&malformed)).is_err());
     for (key, text) in [(rtdb_columnar::INTERNAL_DECIMAL_PRECISION_KEY, "256"), (rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY, "129")] {
         let field = arrow_schema::Field::new("value", arrow_schema::DataType::Decimal128(2, 2), false).with_metadata(std::collections::HashMap::from([(key.to_owned(), text.to_owned())]));
         assert!(from_field(&field).is_err());

@@ -2207,7 +2207,7 @@ mod tests {
                 .unwrap()
                 .erasure_state(database)
                 .unwrap(),
-            next
+            *next
         );
     }
 

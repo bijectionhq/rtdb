@@ -202,7 +202,7 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
     }
     if let DataType::RunEndEncoded(ends, values) = target.data_type()
         && !matches!(source.data_type(), DataType::RunEndEncoded(source_ends, _) if source_ends.data_type() == ends.data_type()) {
-        if let DataType::RunEndEncoded(source_ends, source_values) = source.data_type() {
+        if let DataType::RunEndEncoded(_, source_values) = source.data_type() {
             let data = array.to_data();
             let runs = selected_runs(&data)?;
             let (field, child) = relayout_in(make_array(data.child_data()[1].slice(runs.start, runs.len())), source_values, values, event, result)?;

@@ -227,7 +227,7 @@ fn adapting_struct_order_preserves_declared_metadata_and_values() {
     let target = Schema::new(vec![Field::new("v", DataType::Struct(fields), false).with_metadata(std::collections::HashMap::from([("caller".into(), "retained".into())]))]);
     let value = Value::Struct(StructFields::from([("a".into(), Value::Utf8("text".into())), ("z".into(), Value::I64(7))]));
     let logical = value.logical_type();
-    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &logical).unwrap()])), vec![copy_array(&logical, &[value.clone()]).unwrap()]).unwrap();
+    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &logical).unwrap()])), vec![copy_array(&logical, std::slice::from_ref(&value)).unwrap()]).unwrap();
     let structure = source.column(0).as_any().downcast_ref::<StructArray>().unwrap();
     assert_eq!(structure.fields()[0].name(), "a");
     let address = structure.column(0).as_any().downcast_ref::<StringArray>().unwrap().value_data().as_ptr();
@@ -467,7 +467,7 @@ fn nested_list_layout_keeps_child_names_metadata_and_retained_buffers() {
     let memory = MemoryBudget::new(1 << 23);
     let value = Value::list(vec![Value::Struct(StructFields::from([("a".into(), Value::I64(5)), ("z".into(), Value::Utf8("nested".into()))]))]);
     let logical = value.logical_type();
-    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &logical).unwrap()])), vec![copy_array(&logical, &[value.clone()]).unwrap()]).unwrap();
+    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &logical).unwrap()])), vec![copy_array(&logical, std::slice::from_ref(&value)).unwrap()]).unwrap();
     let child = Field::new("items", DataType::Struct(vec![Field::new("z", DataType::Utf8, false), Field::new("a", DataType::Int64, false)].into()), false)
         .with_metadata(std::collections::HashMap::from([("source".into(), "declared".into())]));
     let target = Schema::new(vec![Field::new("v", DataType::List(Arc::new(child)), false)]);
@@ -540,8 +540,8 @@ fn a_nullable_vector_union_conforms_to_its_declared_plain_layout_with_typed_comp
     use arrow_array::{ArrayRef, FixedSizeListArray, Float32Array};
     let memory = MemoryBudget::new(1 << 22);
     let vector = LogicalType::List { kind: rtdb_types::ListKind::FixedSizeList(2), element: Box::new(LogicalType::Scalar(ScalarType::F32).maybe()) };
-    let vector_field = to_field(&rtdb_columnar::leg_name(&vector).unwrap(), &vector).unwrap();
-    let null_field = to_field(&rtdb_columnar::leg_name(&LogicalType::Null).unwrap(), &LogicalType::Null).unwrap();
+    let vector_field = to_field(rtdb_columnar::leg_name(&vector).unwrap(), &vector).unwrap();
+    let null_field = to_field(rtdb_columnar::leg_name(&LogicalType::Null).unwrap(), &LogicalType::Null).unwrap();
     let DataType::FixedSizeList(item, _) = vector_field.data_type() else { panic!("vector layout") };
     let vectors = FixedSizeListArray::new(Arc::clone(item), 2, Arc::new(Float32Array::from(vec![Some(-0.0), None, Some(f32::NAN), Some(2.5)])), None);
     let fields = UnionFields::try_new(vec![0, 1], vec![vector_field.clone(), null_field]).unwrap();

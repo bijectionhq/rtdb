@@ -422,10 +422,9 @@ fn finish_decimal<T: arrow_array::types::DecimalType>(
     array: arrow_array::PrimitiveArray<T>, precision: i32, scale: i32, check_precision: bool,
     coefficient: impl Fn(T::Native) -> i256,
 ) -> Result<ArrayRef> {
-    if check_precision && let Some(bound) = crate::decimal::precision_bound(precision) {
-        if array.iter().flatten().any(|value| !crate::decimal::fits_precision(coefficient(value), Some(bound))) {
-            return Err(crate::decimal::precision_error());
-        }
+    if check_precision && let Some(bound) = crate::decimal::precision_bound(precision)
+        && array.iter().flatten().any(|value| !crate::decimal::fits_precision(coefficient(value), Some(bound))) {
+        return Err(crate::decimal::precision_error());
     }
     Ok(Arc::new(array.with_data_type(T::TYPE_CONSTRUCTOR(crate::decimal_storage_precision(precision), crate::decimal_storage_scale(scale)))))
 }
@@ -1364,7 +1363,7 @@ mod tests {
             ).unwrap());
             for value in [decimal(-99, 2), decimal(99, 2), decimal(coefficient, 77)] {
                 let field = to_field("value", &value.logical_type()).unwrap();
-                let array = build_array(&value.logical_type(), &[value.clone()]).unwrap();
+                let array = build_array(&value.logical_type(), std::slice::from_ref(&value)).unwrap();
                 assert_eq!(read_value(&field, array.as_ref(), 0).unwrap(), value);
             }
             for value in [decimal(-100, 2), decimal(100, 2), decimal(0, 0)] {
@@ -1372,7 +1371,7 @@ mod tests {
             }
         }
         let min = Value::Decimal(DecimalValue::new(i256::MIN.to_be_bytes().to_vec(), 77, 0, 256).unwrap());
-        let actual = build_array(&min.logical_type(), &[min.clone()]).unwrap().to_data();
+        let actual = build_array(&min.logical_type(), std::slice::from_ref(&min)).unwrap().to_data();
         assert_eq!(actual.buffers()[0].as_slice(), i256::MIN.to_le_bytes());
         let too_wide = Value::Decimal(DecimalValue::new(i256::MIN.to_be_bytes().to_vec(), 76, 0, 256).unwrap());
         let refused = build_array(&too_wide.logical_type(), &[too_wide]).unwrap_err();
