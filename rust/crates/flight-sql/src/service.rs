@@ -22,7 +22,7 @@ pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 fn routed_answer_deadline(grant: Option<DeliveryDeadline>, streaming: bool) -> Option<DeliveryDeadline> {
     if !streaming { return grant; }
     // Later batches may load encrypted objects whose delivery grants last only one answer window.
-    let window = DeliveryDeadline::answer_window();
+    let window = DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock);
     Some(grant.map_or(window, |grant| grant.earlier(window)))
 }
 
@@ -1109,17 +1109,17 @@ mod tests {
         use std::time::Duration;
         use rtdb_storage::{HeldView, ReadLease, sealing::PlaintextView};
 
-        let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20));
+        let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock);
         let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
-            Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60)))));
+            Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60), &rtdb_metrics::ProcessClock))));
         let long = long.transport_deadline().unwrap();
         let selected = routed_answer_deadline(Some(long), true).unwrap();
         assert!(long.covers(selected));
         assert!(!selected.covers(long));
-        assert!(DeliveryDeadline::answer_window().covers(selected));
+        assert!(DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock).covers(selected));
 
         let short = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
-            Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5)))));
+            Some(Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5), &rtdb_metrics::ProcessClock))));
         let short = short.transport_deadline().unwrap();
         let selected = routed_answer_deadline(Some(short), true).unwrap();
         assert!(short.covers(selected) && selected.covers(short));

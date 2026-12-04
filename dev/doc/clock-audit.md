@@ -73,18 +73,18 @@ Status:
 | `storage/src/publication_batch/segments.rs:101` | `Instant::now` | metrics | `checkpoint-bench` origin. | kept |
 | `storage/src/publication_batch/segments.rs:103` | `Instant::now` | metrics | `checkpoint-bench` start. | kept |
 | `storage/src/publication_batch/segments.rs:212` | `Instant::now` | metrics | `checkpoint-bench` phase timing. | kept |
-| `storage/src/read_lease.rs:44` | `Instant::now` | lease | Converts the lease's cutoffs to a local wakeup for work holding plaintext. | runtime clock |
-| `storage/src/read_lease.rs:52` | `Instant::now` | lease | Remaining allowance of the provider cutoff. | runtime clock |
-| `storage/src/read_lease.rs:89` | `Instant::now` | lease | Refuses work past the provider cutoff. | runtime clock |
-| `storage/src/sealing/delivery.rs:53` | `Instant::now` | lease | Opens a `GRANT_WINDOW` answer window. | runtime clock |
-| `storage/src/sealing/delivery.rs:54` | `SystemTime::now` | lease | Its wall half, relayed to the gateway. | kept: the runtime has no wall clock |
-| `storage/src/sealing/delivery.rs:65` (×2) | `Instant::now`, `SystemTime::now` | lease | `is_live`: both clocks must still be before the cutoff, so either can only end delivery earlier. | runtime clock; wall half kept |
-| `storage/src/sealing/delivery.rs:74` | `Instant::now` | lease | A relayed deadline becomes a local one, capped at `GRANT_WINDOW`. | runtime clock |
-| `storage/src/sealing/delivery.rs:76` | `SystemTime::now` | lease | The relayed wall deadline against this host's wall clock; the monotonic `GRANT_WINDOW` cap bounds it whatever the skew. | kept |
-| `storage/src/sealing/delivery.rs:409` | `Instant::now` | lease | A unit grant's window. | runtime clock |
-| `storage/src/sealing/delivery.rs:410` | `SystemTime::now` | lease | Its wall half. | kept |
-| `storage/src/sealing/delivery.rs:573` | `Instant::now` | lease | Limits a release permit to its read lease. | runtime clock |
-| `storage/src/sealing/delivery.rs:574` | `SystemTime::now` | lease | Its wall half. | kept |
+| `storage/src/read_lease.rs:44` | `Instant::now` | lease | Converts the lease's cutoffs to a local wakeup for work holding plaintext. | injected host clock |
+| `storage/src/read_lease.rs:52` | `Instant::now` | lease | Remaining allowance of the provider cutoff. | injected host clock |
+| `storage/src/read_lease.rs:89` | `Instant::now` | lease | Refuses work past the provider cutoff. | injected host clock |
+| `storage/src/sealing/delivery.rs:53` | `Instant::now` | lease | Opens a `GRANT_WINDOW` answer window. | injected host clock |
+| `storage/src/sealing/delivery.rs:54` | `SystemTime::now` | lease | Its wall half, relayed to the gateway. | injected host clock |
+| `storage/src/sealing/delivery.rs:65` (×2) | `Instant::now`, `SystemTime::now` | lease | `is_live`: both clocks must still be before the cutoff, so either can only end delivery earlier. | injected host clock |
+| `storage/src/sealing/delivery.rs:74` | `Instant::now` | lease | A relayed deadline becomes a local one, capped at `GRANT_WINDOW`. | injected host clock |
+| `storage/src/sealing/delivery.rs:76` | `SystemTime::now` | lease | The relayed wall deadline against this host's wall clock; the monotonic `GRANT_WINDOW` cap bounds it whatever the skew. | injected host clock |
+| `storage/src/sealing/delivery.rs:409` | `Instant::now` | lease | A unit grant's window. | injected host clock |
+| `storage/src/sealing/delivery.rs:410` | `SystemTime::now` | lease | Its wall half. | injected host clock |
+| `storage/src/sealing/delivery.rs:573` | `Instant::now` | lease | Limits a release permit to its read lease. | injected host clock |
+| `storage/src/sealing/delivery.rs:574` | `SystemTime::now` | lease | Its wall half. | injected host clock |
 | `tx/src/transact/store_clock.rs:46` | `Instant::now` | pacing | How long the ordering turn waits before reporting a clock that has not caught up. | runtime clock |
 
 No read decides an expiry, a deadline, a pin or hold lifetime, or a condemned-past-deadline judgement.

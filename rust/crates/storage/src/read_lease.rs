@@ -1,5 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
+use rtdb_types::HostClock;
 use tokio::time::Instant;
 
 use crate::{Error, LeaseCutoff, Result};
@@ -14,7 +15,7 @@ pub fn lease_admits(now: i64, deadline: i64) -> bool {
 /// Collection never waits for a lease: it bounds work that holds plaintext or a provider's grant, not file retention.
 pub struct ReadLease {
     clocked: Option<ClockedCutoff>,
-    provider: Option<Instant>,
+    provider: Option<ProviderCutoff>,
 }
 
 /// A cutoff on a monotonic clock the caller supplies, such as the node's, so simulated time can drive it.
@@ -24,6 +25,22 @@ struct ClockedCutoff {
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
+#[derive(Clone, Copy)]
+struct ProviderCutoff {
+    deadline: Instant,
+    clock: &'static dyn HostClock,
+}
+
+impl ProviderCutoff {
+    fn remaining(self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::from_std(self.clock.runtime_now()))
+    }
+
+    fn is_live(self) -> bool {
+        Instant::from_std(self.clock.runtime_now()) < self.deadline
+    }
+}
+
 impl ReadLease {
     /// A lease that admits requests strictly before `deadline` on `clock`'s monotonic microseconds.
     pub fn new(deadline: i64, clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
@@ -31,17 +48,17 @@ impl ReadLease {
     }
 
     /// A provider's monotonic cutoff can shorten a serving view across clock origins.
-    pub fn until(deadline: Instant) -> Self {
-        Self { clocked: None, provider: Some(deadline) }
+    pub fn until(deadline: Instant, clock: &'static dyn HostClock) -> Self {
+        Self { clocked: None, provider: Some(ProviderCutoff { deadline, clock }) }
     }
 
     /// The provider's original monotonic cutoff, if this lease carries one.
-    pub fn provider_cutoff(&self) -> Option<Instant> { self.provider }
+    pub fn provider_cutoff(&self) -> Option<Instant> { self.provider.map(|cutoff| cutoff.deadline) }
 
     /// Converts both cutoffs to a local wakeup for work holding plaintext.
-    pub fn local_cutoff(&self) -> Result<Instant> {
+    pub fn local_cutoff(&self, clock: &dyn HostClock) -> Result<Instant> {
         self.check()?;
-        let sampled = tokio::time::Instant::now();
+        let sampled = Instant::from_std(clock.runtime_now());
         sampled.checked_add(self.remaining()).ok_or_else(|| Error::Closed("The read lease cutoff is unrepresentable".into()))
     }
 
@@ -49,7 +66,7 @@ impl ReadLease {
         let clocked = self.clocked.as_ref().map_or(Duration::MAX, |cutoff| {
             Duration::from_micros(u64::try_from(cutoff.deadline.saturating_sub((cutoff.clock)())).unwrap_or_default())
         });
-        self.provider.map_or(clocked, |deadline| clocked.min(deadline.saturating_duration_since(tokio::time::Instant::now())))
+        self.provider.map_or(clocked, |cutoff| clocked.min(cutoff.remaining()))
     }
 
     /// The earlier of two leases; a query over several databases holds every one of them.
@@ -63,7 +80,7 @@ impl ReadLease {
             (mine, None) => mine.clone(),
         };
         let provider = match (self.provider, other.provider) {
-            (Some(mine), Some(theirs)) => Some(mine.min(theirs)),
+            (Some(mine), Some(theirs)) if theirs.deadline < mine.deadline => Some(theirs),
             (mine, theirs) => mine.or(theirs),
         };
         Arc::new(Self { clocked, provider })
@@ -86,7 +103,7 @@ impl ReadLease {
         if !self.clocked.as_ref().is_none_or(|cutoff| lease_admits((cutoff.clock)(), cutoff.deadline)) {
             return Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked });
         }
-        if !self.provider.is_none_or(|deadline| tokio::time::Instant::now() < deadline) {
+        if !self.provider.is_none_or(ProviderCutoff::is_live) {
             return Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider });
         }
         Ok(())
@@ -140,14 +157,14 @@ mod tests {
     fn clocked_and_provider_cutoffs_both_survive_nested_admission() {
         let now = Arc::new(AtomicI64::new(8_000_000_000));
         let clocked = lease(8_000_000_010, &now);
-        let provider = Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60)));
+        let provider = Arc::new(ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(60), &rtdb_metrics::ProcessClock));
         let combined = provider.earlier(clocked.clone());
         assert!(combined.provider_cutoff().is_some());
         assert!(combined.remaining() <= Duration::from_micros(10));
         now.store(8_000_000_011, Ordering::SeqCst);
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked })));
         now.store(8_000_000_000, Ordering::SeqCst);
-        let expired_provider = Arc::new(ReadLease::until(tokio::time::Instant::now()));
+        let expired_provider = Arc::new(ReadLease::until(tokio::time::Instant::now(), &rtdb_metrics::ProcessClock));
         let combined = clocked.earlier(expired_provider);
         assert!(combined.remaining().is_zero());
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })), "an expired provider lease raises the typed expiry");
@@ -155,7 +172,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_provider_lease_expires_on_the_runtime_clock() {
-        let lease = ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5));
+        let lease = ReadLease::until(tokio::time::Instant::now() + Duration::from_secs(5), &rtdb_metrics::ProcessClock);
         assert!(lease.check().is_ok());
         assert_eq!(lease.remaining(), Duration::from_secs(5));
         tokio::time::advance(Duration::from_secs(5)).await;

@@ -4,7 +4,6 @@ clock	rust/crates/db/src/multi/store_hold.rs	clock	1
 clock	rust/crates/storage/src/cache.rs	clock	2
 clock	rust/crates/storage/src/disk_cache/ranges.rs	clock	3
 clock	rust/crates/storage/src/publication_batch/segments.rs	clock	4
-clock	rust/crates/storage/src/sealing/delivery.rs	clock	5
 purity	rust/crates/columnar/src/arrow_flow.rs	clock	1
 purity	rust/crates/columnar/src/arrow_flow.rs	env	1
 purity	rust/crates/expr/src/evaluate/reader.rs	runtime	3

@@ -219,8 +219,8 @@ impl CatalogSnapshot {
             .chain(self.delivery_owner.as_ref().map(|(_, cutoff)| *cutoff)).min();
         match (self.read_lease.clone(), cutoff) {
             (lease, None) => lease,
-            (Some(lease), Some(cutoff)) => Some(lease.earlier(Arc::new(rtdb_storage::ReadLease::until(cutoff)))),
-            (None, Some(cutoff)) => Some(Arc::new(rtdb_storage::ReadLease::until(cutoff))),
+            (Some(lease), Some(cutoff)) => Some(lease.earlier(Arc::new(rtdb_storage::ReadLease::until(cutoff, &rtdb_metrics::ProcessClock)))),
+            (None, Some(cutoff)) => Some(Arc::new(rtdb_storage::ReadLease::until(cutoff, &rtdb_metrics::ProcessClock))),
         }
     }
     pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {
@@ -733,7 +733,7 @@ impl QueryContext {
         ).await.flatten().ok_or_else(cancelled)??;
         let lease = self.catalog.read_lease();
         let work = rtdb_storage::IoRegion::retaining(self.clone(), rtdb_storage::IoRegion::leased(lease.clone(), work));
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory)));
+        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), &rtdb_metrics::ProcessClock));
         let work = plaintext.reading(async {
             for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
                 if let Some(read) = partition.certified_read() {
@@ -742,7 +742,7 @@ impl QueryContext {
             }
             let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
             let answer = if let Some(lease) = lease {
-                let deadline = lease.local_cutoff()?;
+                let deadline = lease.local_cutoff(&rtdb_metrics::ProcessClock)?;
                 tokio::time::timeout_at(deadline, work).await.map_err(|_| Anomaly::from(lease.check().err()
                     .unwrap_or(rtdb_storage::Error::ReadLeaseExpired { cutoff: rtdb_storage::LeaseCutoff::Clocked })))?
             } else {
@@ -800,14 +800,14 @@ impl QueryContext {
 
     pub fn with_plaintext(mut self: Arc<Self>) -> Arc<Self> {
         if self.plaintext.is_none() {
-            let view = PlaintextView::new(Arc::clone(&self.memory));
+            let view = PlaintextView::new(Arc::clone(&self.memory), &rtdb_metrics::ProcessClock);
             Arc::make_mut(&mut self).plaintext = Some(view);
         }
         self
     }
 
     pub async fn delivery_grant(self: &Arc<Self>) -> Result<PlaintextDelivery> {
-        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory)));
+        let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), &rtdb_metrics::ProcessClock));
         let view = self.catalog.held_view().await?;
         let lease = self.catalog.read_lease();
         let work = rtdb_storage::IoRegion::leased(lease.clone(), self.grant_delivery(&plaintext));
@@ -839,7 +839,7 @@ impl QueryContext {
 
     pub async fn retain_wire_scope(&self, until: Instant) -> Result<()> {
         if self.catalog.read_lease().is_some_and(|lease| {
-            lease.local_cutoff().map_or(true, |cutoff| cutoff < until)
+            lease.local_cutoff(&rtdb_metrics::ProcessClock).map_or(true, |cutoff| cutoff < until)
         }) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/unretained",
                 "The catalog lease cannot cover the exact read scope"));

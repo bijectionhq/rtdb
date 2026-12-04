@@ -471,7 +471,7 @@ impl StoreRetention<'_> {
                 if remaining == 0 {
                     return Err(watch_gap());
                 }
-                let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining))
+                let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining), &rtdb_metrics::ProcessClock)
                     .ok_or_else(watch_gap)?;
                 Some(StoreWatchDeadline { expires_at, transport })
             }

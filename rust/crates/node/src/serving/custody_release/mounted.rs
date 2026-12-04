@@ -733,7 +733,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         u64::try_from(first.expires_at.0)
             .ok()
             .and_then(|micros| micros.checked_mul(1_000))
-            .and_then(DeliveryDeadline::from_wire_nanos)
+            .and_then(|until| DeliveryDeadline::from_wire_nanos(until, &rtdb_metrics::ProcessClock))
             .ok_or_else(release_unavailable)
     }
 

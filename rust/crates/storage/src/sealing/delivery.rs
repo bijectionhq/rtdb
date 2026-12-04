@@ -14,6 +14,7 @@ use std::{
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_metrics::authority_trace::CertifiedRead;
+use rtdb_types::HostClock;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
 
 use super::{ObjectCipher, UnitOperation};
@@ -37,32 +38,33 @@ pub async fn drain_unit_delivery() {
 pub struct DeliveryDeadline {
     instant: Instant,
     wall: SystemTime,
+    clock: &'static dyn HostClock,
 }
 
 impl DeliveryDeadline {
-    fn sampled(now: Instant, wall: SystemTime, until: Instant) -> Self {
-        Self { instant: until, wall: wall.checked_add(until.saturating_duration_since(now)).unwrap_or(wall) }
+    fn sampled(now: Instant, wall: SystemTime, until: Instant, clock: &'static dyn HostClock) -> Self {
+        Self { instant: until, wall: wall.checked_add(until.saturating_duration_since(now)).unwrap_or(wall), clock }
     }
 
     /// Bound a transport by the allowance at one original clock sample.
-    pub fn from_clock_sample(instant: Instant, wall: SystemTime, allowance: Duration) -> Option<Self> {
-        Some(Self { instant: instant.checked_add(allowance)?, wall: wall.checked_add(allowance)? })
+    pub fn from_clock_sample(instant: Instant, wall: SystemTime, allowance: Duration, clock: &'static dyn HostClock) -> Option<Self> {
+        Some(Self { instant: instant.checked_add(allowance)?, wall: wall.checked_add(allowance)?, clock })
     }
 
-    pub fn answer_window() -> Self {
-        let now = tokio::time::Instant::now();
-        Self::sampled(now, SystemTime::now(), now + GRANT_WINDOW)
+    pub fn answer_window(clock: &'static dyn HostClock) -> Self {
+        let now = Instant::from_std(clock.runtime_now());
+        Self::sampled(now, clock.wall_now(), now + GRANT_WINDOW, clock)
     }
 
     pub fn earlier(self, other: Self) -> Self {
-        Self { instant: self.instant.min(other.instant), wall: self.wall.min(other.wall) }
+        Self { instant: self.instant.min(other.instant), wall: self.wall.min(other.wall), clock: self.clock }
     }
 
     pub fn covers(self, other: Self) -> bool {
         self.instant >= other.instant && self.wall >= other.wall
     }
 
-    pub fn is_live(self) -> bool { tokio::time::Instant::now() < self.instant && SystemTime::now() < self.wall }
+    pub fn is_live(self) -> bool { Instant::from_std(self.clock.runtime_now()) < self.instant && self.clock.wall_now() < self.wall }
 
     pub fn instant(self) -> Instant { self.instant }
 
@@ -70,12 +72,12 @@ impl DeliveryDeadline {
         self.wall.duration_since(UNIX_EPOCH).ok()?.as_nanos().try_into().ok()
     }
 
-    pub fn from_wire_nanos(until: u64) -> Option<Self> {
-        let now = tokio::time::Instant::now();
+    pub fn from_wire_nanos(until: u64, clock: &'static dyn HostClock) -> Option<Self> {
+        let now = Instant::from_std(clock.runtime_now());
         let wall = UNIX_EPOCH.checked_add(Duration::from_nanos(until))?;
-        let remaining = wall.duration_since(SystemTime::now()).ok()?.min(GRANT_WINDOW);
+        let remaining = wall.duration_since(clock.wall_now()).ok()?.min(GRANT_WINDOW);
         if remaining.is_zero() { return None; }
-        Some(Self { instant: now.checked_add(remaining)?, wall })
+        Some(Self { instant: now.checked_add(remaining)?, wall, clock })
     }
 
     pub async fn writing<T>(self, work: impl Future<Output = io::Result<T>>) -> io::Result<T> {
@@ -113,6 +115,7 @@ pub trait PlaintextReleaseCheck: Send + Sync {
 
 /// A conservative inventory of the exact keys and checks for an execution's answer.
 pub struct PlaintextView {
+    clock: &'static dyn HostClock,
     memory: Arc<MemoryBudget>,
     units: Mutex<BTreeMap<(usize, ObjectKey), Arc<Unit>>>,
     certified_reads: Mutex<BTreeMap<[u8; 16], (Arc<CertifiedRead>, Arc<MemoryReservation>)>>,
@@ -134,8 +137,9 @@ struct ProtectedCut {
 }
 
 impl PlaintextView {
-    pub fn new(memory: Arc<MemoryBudget>) -> Arc<Self> {
+    pub fn new(memory: Arc<MemoryBudget>, clock: &'static dyn HostClock) -> Arc<Self> {
         Arc::new(Self {
+            clock,
             memory,
             units: Mutex::new(BTreeMap::new()),
             certified_reads: Mutex::new(BTreeMap::new()),
@@ -178,8 +182,8 @@ impl PlaintextView {
 
 
     /// Preserve the first cutoff for this subject through response handoff.
-    pub fn track_release_check(key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>) -> rtdb_types::Result<()> {
-        Self::track_release_check_until(key, owner, DeliveryDeadline::answer_window())
+    pub fn track_release_check(key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>, clock: &'static dyn HostClock) -> rtdb_types::Result<()> {
+        Self::track_release_check_until(key, owner, DeliveryDeadline::answer_window(clock))
     }
 
     pub fn track_release_check_until(
@@ -278,8 +282,8 @@ impl PlaintextView {
         let mut deadline = None;
         let mut custody = Vec::new();
         for unit in units {
-            let now = tokio::time::Instant::now();
-            let wall = SystemTime::now();
+            let now = Instant::from_std(self.clock.runtime_now());
+            let wall = self.clock.wall_now();
             let mut cutoff = now + GRANT_WINDOW;
             let read_lease = unit.read_lease.lock().clone();
             if let Some(lease) = &read_lease {
@@ -294,7 +298,7 @@ impl PlaintextView {
             if cutoff <= now {
                 return Err(expired());
             }
-            let sampled = DeliveryDeadline::sampled(now, wall, cutoff);
+            let sampled = DeliveryDeadline::sampled(now, wall, cutoff, self.clock);
             let cached = *unit.expires.lock();
             let expires = match cached.filter(|expires| expires.is_live() && expires.instant > now + Duration::from_secs(1)) {
                 Some(expires) => expires.earlier(sampled),
@@ -307,7 +311,7 @@ impl PlaintextView {
                         .await
                         .map_err(|_| expired())??;
                     let (until, held) = checked.granted()?;
-                    let cutoff = until.map_or(sampled, |until| DeliveryDeadline::sampled(now, wall, until.min(cutoff)));
+                    let cutoff = until.map_or(sampled, |until| DeliveryDeadline::sampled(now, wall, until.min(cutoff), self.clock));
                     if let Some(held) = held {
                         custody.push(held);
                     } else {
@@ -332,6 +336,7 @@ impl PlaintextView {
         let certified_reads = self.certified_reads.lock();
         let trace_bytes = self.memory.reserve(certified_reads.len().saturating_mul(std::mem::size_of::<Arc<CertifiedRead>>()))?;
         let mut delivery = PlaintextDelivery {
+            clock: self.clock,
             certified_reads: certified_reads.values().map(|(read, _)| read.clone()).collect(),
             _trace_bytes: trace_bytes,
             deadline,
@@ -398,6 +403,7 @@ fn expired() -> rtdb_types::Anomaly {
 }
 
 pub struct PlaintextDelivery {
+    clock: &'static dyn HostClock,
     certified_reads: Vec<Arc<CertifiedRead>>,
     _trace_bytes: Arc<MemoryReservation>,
     deadline: Option<DeliveryDeadline>,
@@ -413,8 +419,8 @@ pub struct ReleasePermit {
 }
 
 impl ReleasePermit {
-    pub fn new(deadline: Instant, hold: impl Send + Sync + 'static) -> Self {
-        Self { lease: Arc::new(ReadLease::until(deadline)), hold: Arc::new(hold) }
+    pub fn new(deadline: Instant, hold: impl Send + Sync + 'static, clock: &'static dyn HostClock) -> Self {
+        Self { lease: Arc::new(ReadLease::until(deadline, clock)), hold: Arc::new(hold) }
     }
 }
 
@@ -438,10 +444,10 @@ impl PlaintextDelivery {
     }
 
     fn limit(&mut self, lease: Arc<ReadLease>) {
-        let sampled = tokio::time::Instant::now();
-        let wall = SystemTime::now();
+        let sampled = Instant::from_std(self.clock.runtime_now());
+        let wall = self.clock.wall_now();
         let cutoff = sampled.checked_add(lease.remaining()).unwrap_or(sampled);
-        let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff);
+        let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff, self.clock);
         self.deadline = Some(self.deadline.map_or(cutoff, |prior| prior.earlier(cutoff)));
         self.lease = Some(self.lease.take().map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())));
     }
@@ -556,7 +562,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_answer_window_closes_on_the_runtime_clock() {
-        let window = DeliveryDeadline::answer_window();
+        let window = DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock);
         tokio::time::advance(GRANT_WINDOW - Duration::from_millis(1)).await;
         assert!(window.is_live());
         tokio::time::advance(Duration::from_millis(1)).await;
@@ -564,10 +570,30 @@ mod tests {
         assert!(window.writing(async { Ok(()) }).await.is_err());
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_relayed_answer_window_can_expire_on_wall_time_alone() {
+        struct WallClock(AtomicI64);
+
+        impl HostClock for WallClock {
+            fn runtime_now(&self) -> std::time::Instant { Instant::now().into_std() }
+            fn steady_now(&self) -> std::time::Instant { self.runtime_now() }
+            fn wall_now(&self) -> SystemTime {
+                UNIX_EPOCH + Duration::from_secs(self.0.load(Ordering::SeqCst) as u64)
+            }
+        }
+
+        static CLOCK: WallClock = WallClock(AtomicI64::new(0));
+        let window = DeliveryDeadline::from_wire_nanos(Duration::from_secs(1).as_nanos() as u64, &CLOCK).unwrap();
+        assert!(window.is_live());
+        CLOCK.0.store(1, Ordering::SeqCst);
+        assert!(Instant::now() < window.instant());
+        assert!(!window.is_live());
+    }
+
     #[tokio::test]
     async fn detached_reply_spends_dependencies_of_the_replayed_snapshot() {
         let memory = MemoryBudget::new(64 << 10);
-        let original = PlaintextView::new(memory.clone());
+        let original = PlaintextView::new(memory.clone(), &rtdb_metrics::ProcessClock);
         let key: Arc<dyn ObjectCipher> = Arc::new(AvailableKey);
         let name = ObjectKey::new("tables/data").unwrap();
         let dependencies = original.reading(async {
@@ -575,7 +601,7 @@ mod tests {
             PlaintextDependencies::capture(&memory).unwrap()
         }).await;
 
-        let reply = PlaintextView::new(memory.clone());
+        let reply = PlaintextView::new(memory.clone(), &rtdb_metrics::ProcessClock);
         reply.reading(async {
             let caller = PlaintextScopes::capture();
             tokio::spawn(caller.reading(async move { dependencies.admit().unwrap() })).await.unwrap();
@@ -606,7 +632,7 @@ mod tests {
         let name = ObjectKey::new("tables/data").unwrap();
         let original = Bytes::from_static(b"cached plaintext");
         store.put(&name, original.clone()).await.unwrap();
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10));
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_metrics::ProcessClock);
         let plaintext = view.reading(store.read_object(&name, ObjectRead::Whole)).await.unwrap();
         assert_eq!(plaintext, original);
 
@@ -618,7 +644,7 @@ mod tests {
     async fn socket_write_checks_again_after_work_runs_in_the_same_poll() {
         use tokio::io::AsyncWriteExt;
 
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10));
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_metrics::ProcessClock);
         let now = Arc::new(AtomicI64::new(0));
         let clock: Arc<dyn Fn() -> i64 + Send + Sync> = {
             let now = now.clone();
@@ -640,7 +666,7 @@ mod tests {
     #[tokio::test]
     async fn buffered_plaintext_cannot_renew_past_its_read_lease() {
         let memory = MemoryBudget::new(64 << 10);
-        let view = PlaintextView::new(memory);
+        let view = PlaintextView::new(memory, &rtdb_metrics::ProcessClock);
         let key: Arc<dyn ObjectCipher> = Arc::new(AvailableKey);
         let name = ObjectKey::new("table/data").unwrap();
         let now = Arc::new(AtomicI64::new(0));

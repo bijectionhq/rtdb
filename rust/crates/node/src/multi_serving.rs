@@ -937,7 +937,7 @@ impl ServingDriver for MultiServing {
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
             let deadline = started + rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
-            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer))))
+            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer), &rtdb_metrics::ProcessClock)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -1122,8 +1122,8 @@ impl Adapter for MultiServing {
 
         self.serve(async {
             let deadline = Instant::now() + PLAINTEXT_DELIVERY_WINDOW;
-            let lease = Arc::new(ReadLease::until(deadline));
-            let view = PlaintextView::new(Arc::clone(&self.memory));
+            let lease = Arc::new(ReadLease::until(deadline, &rtdb_metrics::ProcessClock));
+            let view = PlaintextView::new(Arc::clone(&self.memory), &rtdb_metrics::ProcessClock);
             let rows = cancellation.run_until_cancelled(view.reading(async {
                 let head = Arc::new(self.current_head().await?);
                 let held = HeldView::catalog_at(
