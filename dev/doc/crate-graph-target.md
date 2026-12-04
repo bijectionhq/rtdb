@@ -198,6 +198,19 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 A protocol service decodes, calls the session and encodes; everything else moves to the session or the writer.
 Functions with ten or more parameters (`storage::read`, `index::apply`, `tx::resolve_store`, `search::open`) are missing a value type: a `ReadRequest`, an `ApplyInput` or a `ResolveContext` that the callers build once.
 
+### `rtdb-types`' domain records move with their owners
+
+Fix 9 moved the Java compatibility modules `java_text`, `java_case` and `legacy_zone` into `rtdb-compat` and deleted `java_hash_map`.
+The domain records fix 9 also named are a design item rather than a move:
+
+- `owned_world`, `owned_schema`, `owned_changes` and `fixed_range` belong to the fold, but `TableRef` in `types::id` has methods that take `OwnedSchema` and `OwnedWorld` and that check `PLACED_ATTEMPT_OUTCOME_TABLE`.
+  Those methods become fold-side extension functions, a trait in `rtdb-index` implemented for `TableRef`, and then the records move to the fold.
+- `placed_attempt` and `assertion` belong to the writer, but `format` and `storage` read `placed_attempt` from below the writer, and `types::error` and `types::time` read `assertion`.
+  They move once those readers take only the narrower value they use.
+- `sql_time` and `duration_text` stay in base.
+  They parse SQL literals for `format`, `plan`, `pg-codec`, `query` and `sql`, and in `rtdb-compat` they would put the locale tables into `format`'s build.
+- `jvm_number`, `java_map`, `java_date`, `calendar`, `zone`, `tzdb` and `clojure_index` stay as long as `Value`, `kernel`, `pg`, `version` and the list values read them.
+
 ## Sequencing
 
 - Wave 1, under way: the equivalence moves of [crate-graph.md](crate-graph.md) §6 fixes 1 and 3–7 and 9, plus the upward-edge ratchet.
