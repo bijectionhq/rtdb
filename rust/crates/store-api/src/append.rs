@@ -44,7 +44,7 @@ impl<P: StoreAppendPort> StoreAppendInput<P> {
         let alt_has_bound = request.claim_alternative.as_ref().is_some_and(|alt| alt.bound.is_some() || alt.bound_group);
         let alt_claims_empty = request.claim_alternative.as_ref().is_none_or(|alt| alt.claims.is_empty());
         let has_alternative = request.claim_alternative.is_some();
-        let window_preview = request.window.as_ref().map_or(Window::default(), |window| Window {
+        let window_preview = request.window.as_ref().map_or(AppendWindow::default(), |window| AppendWindow {
             not_before: window.not_before.map(Timestamp),
             before: window.before.map(Timestamp),
         });
@@ -79,7 +79,7 @@ impl<P: StoreAppendPort> StoreAppendInput<P> {
         }).transpose()?;
         // Placeholder, bound, derive and window errors are the request's, decided before anything is ordered.
         P::check_writes(&writes, &bounds, &request.derives).map_err(error::anomaly)?;
-        let window = request.window.take().map_or(Window::default(), |window| Window {
+        let window = request.window.take().map_or(AppendWindow::default(), |window| AppendWindow {
             not_before: window.not_before.map(Timestamp),
             before: window.before.map(Timestamp),
         });
