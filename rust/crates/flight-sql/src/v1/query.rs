@@ -432,9 +432,6 @@ impl Service {
             .map_err(error::anomaly)?;
         let replica = self.exact_replica(call)?;
         let authority = if request.page.is_some() {
-            if !replica.driver.supports_query_tokens() {
-                return Err(error::unsupported("query.page"));
-            }
             Some(replica.driver.token_authority().ok_or_else(|| error::unsupported("query.page"))?)
         } else {
             None
@@ -603,7 +600,7 @@ impl Service {
         if request.require_clear_rank_input && (
             !request.track || !matches!(selection, Some(Selection::Exactly(_)))
                 || request.custody_release_evidence || visibility.is_some()
-                || driver.is_none_or(|driver| !driver.supports_query_tokens() || !driver.features().contains(&super::CLEAR_RANK_INPUT))
+                || driver.is_none_or(|driver| !driver.features().contains(&super::CLEAR_RANK_INPUT))
                 || !database.wire_tokens_supported()
         ) {
             return Err(error::unsupported(super::CLEAR_RANK_INPUT));
@@ -630,7 +627,7 @@ impl Service {
         if request.observe_applied_position && (
             !call.session.caller.verified_credential || visibility.is_some()
                 || call.session.fresh_replica
-                || driver.is_none_or(|driver| !driver.supports_query_tokens())
+                || driver.is_none()
                 || !database.wire_tokens_supported()
         ) {
             return Err(error::unsupported(super::APPLIED_POSITION));
@@ -640,7 +637,7 @@ impl Service {
                 self.authorize_scoped_custody(call)?;
             } else {
                 self.custody_route(call)?;
-                if driver.is_none_or(|driver| !driver.supports_query_tokens()) || !database.wire_tokens_supported() {
+                if driver.is_none() || !database.wire_tokens_supported() {
                     return Err(error::unsupported("custody release proof"));
                 }
             }
@@ -650,7 +647,7 @@ impl Service {
             scope.hold = scoped_hold.as_ref().map(|hold| hold.id);
         }
         let authority = if request.track || request.page.is_some() || request.observe_receiver_clock || request.custody_release_evidence && visibility.is_none() {
-            if !database.wire_tokens_supported() || driver.is_some_and(|driver| !driver.supports_query_tokens()) {
+            if !database.wire_tokens_supported() {
                 return Err(error::unsupported(if request.track { "query.track" } else { "query.page" }));
             }
             Some(database.token_authority().await.map_err(error::anomaly)?)

@@ -27,6 +27,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types,compat): LegacyTimeZone lives in rtdb-compat` (cgmove): not built; run `cargo check --locked -p rtdb-types -p rtdb-compat -p rtdb-server --tests`, `cargo test --locked -p rtdb-compat --test legacy_zone` and `cargo test --locked -p rtdb-compat legacy_zone`.
 - `tidy(storage): drop the search release checks no caller asks` (w5-iface): run `cargo check --locked -p rtdb-storage --tests`; nothing was compiled.
 - `tidy(node): drop the funded serving verbs no attachment serves` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`; nothing was compiled.
+- `tidy(node,flight-sql): query tokens are not a serving capability` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-flight-sql --test flight v1_contract`; nothing was compiled.
 
 ## Regressions
 

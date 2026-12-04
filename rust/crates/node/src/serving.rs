@@ -551,8 +551,6 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))
     }
 
-    fn supports_query_tokens(&self) -> bool { true }
-
     fn supports_row_visibility(&self) -> bool { false }
 
     async fn check_custody_delivery(&self, groups: &BTreeSet<CustodyGroupId>, _cancellation: &CancellationToken) -> Result<()> {

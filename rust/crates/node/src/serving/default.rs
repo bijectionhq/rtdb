@@ -75,7 +75,6 @@ impl DefaultServing {
 impl ServingDriver for DefaultServing {
     fn database_id(&self) -> [u8; 16] { self.handle.authority().database_id }
     fn uses_database_tokens(&self) -> bool { true }
-    fn supports_query_tokens(&self) -> bool { true }
     fn supports_row_visibility(&self) -> bool { self.tokens.supported() }
 
     fn features(&self) -> &[&str] {

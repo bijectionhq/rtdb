@@ -163,7 +163,7 @@ impl Service {
                 } else {
                     vec!["managed-workload.read-root", "query", "query.linearizable", "changes", changes::PROGRESS_ONLY]
                 };
-                if !custody_reader && driver.supports_query_tokens() && database.wire_tokens_supported() {
+                if !custody_reader && database.wire_tokens_supported() {
                     features.extend(["query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS]);
                 }
                 if !custody_reader && driver.features().contains(&rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS) {
@@ -197,12 +197,9 @@ impl Service {
                     features.push("query".into());
                     let supports_page = if call.session.exact_replica().is_some() {
                         let replica = self.exact_replica(&call)?;
-                        replica.driver.supports_query_tokens() && replica.driver.token_authority().is_some()
+                        replica.driver.token_authority().is_some()
                     } else {
-                        self.0.node.catalog().database(&call.database).ok().is_some_and(|database| {
-                            database.wire_tokens_supported()
-                                && database.serving_driver().is_none_or(|driver| driver.supports_query_tokens())
-                        })
+                        self.0.node.catalog().database(&call.database).ok().is_some_and(|database| database.wire_tokens_supported())
                     };
                     if supports_page {
                         features.push("query.page".into());
@@ -244,9 +241,7 @@ impl Service {
                             features.extend(["sql.search-analyzer-stats", "sql.cosine-distance-f32", "sql.ranked-window", "sql.spatial-predicates"]
                                 .map(str::to_owned));
                         }
-                        if features.iter().any(|feature| feature == "query") && database.wire_tokens_supported()
-                            && database.serving_driver().is_none_or(|driver| driver.supports_query_tokens())
-                        {
+                        if features.iter().any(|feature| feature == "query") && database.wire_tokens_supported() {
                             for feature in ["query.track", "query.page"] {
                                 if !features.iter().any(|existing| existing == feature) {
                                     features.push(feature.into());
