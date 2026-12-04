@@ -778,4 +778,5 @@ RTDB checks that the exact cut and chain are the predecessor of the replacement 
 The current Logkeeper authority can install that successor when the verified bound is also the fenced end.
 When the fence reaches a different end or chain, the database stays quarantined.
 A `drop` can end a quarantined database without opening a writer or folding its tail.
-The terminal head retains the fenced segment for disposal and forensic access by authorized keeper operators.
+Keeper disposal stays pending while a rootless terminal head retains the segment.
+The deployment delete API refuses an erasure receipt for an active quarantine.

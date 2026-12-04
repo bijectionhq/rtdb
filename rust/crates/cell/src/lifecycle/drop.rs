@@ -16,11 +16,23 @@ use super::{CellLifecycle, ended};
 impl CellLifecycle {
     /// Drop: `dispose` timer, then `seal(End)`, then the name `Dropped`. Disposal follows from the timer.
     pub async fn drop_name(&self, name: &str) -> Result<Outcome> {
+        self.drop_binding(name, None).await
+    }
+
+    /// The control plane's explicit drop of a quarantined database, which can retain log segments.
+    pub async fn drop_quarantined(&self, name: &str, db: Db) -> Result<Outcome> {
+        self.drop_binding(name, Some(db)).await
+    }
+
+    async fn drop_binding(&self, name: &str, quarantine: Option<Db>) -> Result<Outcome> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
-        match self.end_database(db, true).await? {
+        if quarantine.is_some_and(|expected| expected != db) {
+            return Ok(Outcome::Gone);
+        }
+        match self.end_database(db, quarantine.is_some()).await? {
             Outcome::Done => {}
             other => return Ok(other),
         }
@@ -41,7 +53,7 @@ impl CellLifecycle {
         self.end_database(db, false).await
     }
 
-    async fn end_database(&self, db: Db, explicit_drop: bool) -> Result<Outcome> {
+    async fn end_database(&self, db: Db, drop_quarantine: bool) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         // Step 1: before the decision.
@@ -50,9 +62,13 @@ impl CellLifecycle {
         // Step 2: End first.
         // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Done) };
-        if explicit_drop
+        let quarantined = self.registers.quarantines().quarantine(&self.options.cell, db).await?
+            .is_some_and(|record| record.active());
+        if quarantined && !drop_quarantine {
+            return Err(rtdb_directory::registers::quarantine::quarantined(db));
+        }
+        if quarantined
             && let Some(segment) = current.value.segment()
-            && self.registers.quarantines().quarantine(&self.options.cell, db).await?.is_some_and(|record| record.active())
         {
             self.end_quarantined(db, current.version, &segment).await?;
         } else {

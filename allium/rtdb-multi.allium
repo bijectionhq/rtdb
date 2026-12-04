@@ -1186,6 +1186,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- Resolving the incident may continue the database only through the verified held seal chain, with later records excluded.
     -- The current authority admits acceptance when the fenced end and chain equal the bound, and otherwise retains quarantine.
     -- An explicit drop ends the quarantined database without opening a writer or folding its tail.
+    -- A rootless drop retains log disposal as an obligation, and an active quarantine refuses a deployment erasure receipt.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)
 

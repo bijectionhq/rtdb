@@ -104,7 +104,8 @@ async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_cha
             assert_eq!(accepted.unwrap_err().code, "rtdb.multi/quarantine-head-outside-bound");
             assert_eq!(head(&x.log, db).await, before);
             assert!(quarantines.quarantine(x.lifecycle.cell(), db).await.unwrap().unwrap().active());
-            assert_eq!(x.lifecycle.drop_name(name).await.unwrap(), Outcome::Done);
+            assert_eq!(x.lifecycle.drop_name(name).await.unwrap_err().code, rtdb_types::WRITER_QUARANTINED);
+            assert_eq!(x.lifecycle.drop_quarantined(name, db).await.unwrap(), Outcome::Done);
             assert!(matches!(head(&x.log, db).await.value, Head::End { root: None, .. }));
         } else {
             assert_eq!(accepted.unwrap(), Outcome::Done);

@@ -765,6 +765,7 @@ impl LifecycleApi {
 
     /// Reads the drop's reply from its deadline record while the record is retained.
     async fn dropped(&self, pool: &Pool, db: Db) -> Result<Option<Done>> {
+        self.registers().quarantines().require_clear(self.cell(), db).await?;
         Ok(self.registers().drops().dropped(pool, db).await?.map(|record| {
             Done::Dropped(proto::Dropped { database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros })
         }))

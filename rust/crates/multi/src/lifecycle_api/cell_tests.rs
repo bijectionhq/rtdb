@@ -1167,6 +1167,29 @@ async fn an_operators_drop_records_the_deadline_its_disposal_pages_against() {
 }
 
 #[tokio::test]
+async fn a_quarantined_drop_does_not_issue_an_erasure_receipt() {
+    use rtdb_directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+
+    let registers = registers();
+    let (api, local) = local(&registers);
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.unwrap();
+    let db = db_of(&LEDGER);
+    local.node.lifecycle.wake(db, false).await.unwrap();
+    let current = local.node.db(db).head().await.unwrap();
+    let record = QuarantineRecord {
+        genesis: current.value.segment().unwrap().genesis.bytes(), held: None, sent: Vec::new(),
+        status: QuarantineStatus::Pending,
+    };
+    registers.quarantines().record(local.node.lifecycle.cell(), db, &record).await.unwrap();
+
+    let request = delete_deployment("ledger");
+    let refusal = Err(Reason::WriterQuarantined(Empty {}));
+    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, refusal);
+    local.node.lifecycle.drop_quarantined("ledger", db).await.unwrap();
+    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, refusal);
+}
+
+#[tokio::test]
 async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_again() {
     let registers = registers();
     let (api, local) = local(&registers);

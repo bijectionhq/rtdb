@@ -753,6 +753,13 @@ impl Agent {
     /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     pub async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
+        let db = Db(ended.db());
+        if self.registers.quarantines().quarantine(self.cell.cell(), db).await?.is_some_and(|record| record.active())
+            && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
+        {
+            self.page_unfinished_drop(db.0).await;
+            return Ok(Some(SystemClock.unix_millis() + DISPOSAL_RETRY_MS));
+        }
         let step = self.dispose_step(ended).await;
         if !matches!(step, Ok(None)) {
             self.page_unfinished_drop(ended.db()).await;

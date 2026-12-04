@@ -35,7 +35,6 @@ impl MultiDatabase {
 
     pub(super) async fn quarantine_writer(&mut self, held: Option<BatchSeal>, sent: BatchSeal) {
         self.seat_state.epoch = None;
-        self.seat_state.seating = super::seat::Seating::HandedOff;
         self.writes().withdraw_writer();
         self.clear_exact_mirror();
         let seat = self.db_log.seat().expect("an equivocated append has a seat").clone();
@@ -50,11 +49,12 @@ impl MultiDatabase {
                 status: QuarantineStatus::Pending,
             }
         });
-        if let Err(error) = self.check_quarantine(&seat.log).await
-            && error.code != WRITER_QUARANTINED
-        {
-            tracing::error!(target: "rtdb::incident", database = %self.options.database, %error,
-                "The writer's quarantine could not be recorded");
+        match self.check_quarantine(&seat.log).await {
+            Err(error) if error.code != WRITER_QUARANTINED => {
+                tracing::error!(target: "rtdb::incident", database = %self.options.database, %error,
+                    "The writer's quarantine could not be recorded");
+            }
+            _ => self.seat_state.seating = super::seat::Seating::HandedOff,
         }
         drop(seat.writer.withdraw().await);
         if let Some(held) = held

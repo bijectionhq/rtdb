@@ -97,6 +97,18 @@ impl ControlPlane {
             }
             Request::Drop { name } => {
                 let pool = self.edge.route(&name).await?;
+                if let Some(db) = self.bound(&pool, &name).await?
+                    && self.registers().quarantines().quarantine(&self.control.cell, db).await?.is_some_and(|record| record.active())
+                {
+                    let acted = self.act(&pool, Some(db), &Act::DropQuarantined { name, db }).await?;
+                    return match acted.outcome.outcome()? {
+                        Outcome::Done | Outcome::Gone => {
+                            lifecycle_api::forget_fork_decision(self.registers(), &self.control.cell, db).await?;
+                            Ok(Reply::Done)
+                        }
+                        other => Err(unexpected(&other)),
+                    };
+                }
                 match lifecycle_api::drop_named(self.registers(), &self.control.cell, self, &pool, &name).await? {
                     Outcome::Done | Outcome::Gone => Ok(Reply::Done),
                     other => Err(unexpected(&other)),
