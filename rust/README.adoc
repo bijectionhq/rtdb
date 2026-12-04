@@ -100,7 +100,7 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-artefact` owns the passive artefact builder contract, job, input and staged-file values.
 
-`rtdb-index-live` owns live tables, staged writes, frozen blocks, stable row addresses and revision proofs.
+`rtdb-index-live` owns live tables, transaction buffers, staged writes, frozen blocks, stable row addresses and revision proofs.
 
 `rtdb-index-snapshot` owns the passive captured snapshot, read custody and snapshot memos.
 

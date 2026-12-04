@@ -1,9 +1,10 @@
 //! The `xt` catalog tables a decision writes as ordinary rows, in the same staged write as the
 //! change they describe. Queries read them like any table; nothing synthesises them at a cut.
 
+use rtdb_index_snapshot::Snapshot;
 use std::collections::BTreeSet;
 
-use rtdb_index::TransactionBuffer;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_types::{
     EntityId, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis,
 };
@@ -40,7 +41,7 @@ impl Changes {
 
     /// `before` is the metadata the record started from: a declaration rewrites only the rows of
     /// the names it added, changed or removed.
-    pub(super) fn write(self, before: &FoldMeta, after: &FoldMeta, cut: Cut, buffer: &mut TransactionBuffer) -> Result<()> {
+    pub(super) fn write(self, before: &FoldMeta, after: &FoldMeta, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
         if !self.declared.is_empty() {
             declare_catalogs(buffer)?;
         }
@@ -61,12 +62,12 @@ impl Changes {
 fn text() -> LogicalType { LogicalType::Scalar(ScalarType::Utf8) }
 fn binary() -> LogicalType { LogicalType::Scalar(ScalarType::Binary) }
 
-fn declare(buffer: &mut TransactionBuffer, table: TableRef, columns: StructFields<LogicalType>) -> Result<()> {
+fn declare(buffer: &mut TransactionBuffer<Snapshot>, table: TableRef, columns: StructFields<LogicalType>) -> Result<()> {
     buffer.declare_table(table.clone(), columns.keys().cloned())?;
     buffer.declare_document_types(&table, &columns)
 }
 
-fn declare_catalogs(buffer: &mut TransactionBuffer) -> Result<()> {
+fn declare_catalogs(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
     let integer = LogicalType::Scalar(ScalarType::I64);
     let boolean = LogicalType::Scalar(ScalarType::Bool);
     let shared = StructFields::from([
@@ -120,12 +121,12 @@ fn declare_catalogs(buffer: &mut TransactionBuffer) -> Result<()> {
 
 fn version(cut: Cut) -> Value { Value::I64(i64::try_from(cut.basis.position()).unwrap_or(i64::MAX)) }
 
-fn remove(buffer: &mut TransactionBuffer, table: TableRef, id: String) -> Result<()> {
+fn remove(buffer: &mut TransactionBuffer<Snapshot>, table: TableRef, id: String) -> Result<()> {
     buffer.delete(table, &EntityId::String(id), Interval::ALL)
 }
 
 fn write_definition(
-    buffer: &mut TransactionBuffer, cut: Cut, table: &TableRef, previous: &BranchTable, definition: &BranchTable,
+    buffer: &mut TransactionBuffer<Snapshot>, cut: Cut, table: &TableRef, previous: &BranchTable, definition: &BranchTable,
 ) -> Result<()> {
     for (name, index) in &definition.indexes {
         if previous.indexes.get(name) == Some(index) { continue; }
@@ -250,7 +251,7 @@ fn grouped_row(table: &TableRef, name: &str, rule: &GroupedCount) -> StructField
     cells
 }
 
-fn declare_custody_catalogs(buffer: &mut TransactionBuffer) -> Result<()> {
+fn declare_custody_catalogs(buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
     declare(buffer, custody_groups(), StructFields::from([
         ("_id".into(), text()),
         ("inventory_sha256".into(), binary()),
@@ -269,7 +270,7 @@ fn declare_custody_catalogs(buffer: &mut TransactionBuffer) -> Result<()> {
 
 fn basis_value(basis: Basis) -> Value { Value::Binary(basis.to_bytes().to_vec()) }
 
-fn write_custody(buffer: &mut TransactionBuffer, meta: &FoldMeta, group: CustodyGroupId) -> Result<()> {
+fn write_custody(buffer: &mut TransactionBuffer<Snapshot>, meta: &FoldMeta, group: CustodyGroupId) -> Result<()> {
     if let Some(entry) = meta.custody_inventory(group) {
         buffer.put(custody_groups(), StructFields::from([
             ("_id".into(), Value::Utf8(format!("{:032x}", u128::from_be_bytes(entry.group)))),

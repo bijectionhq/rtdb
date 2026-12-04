@@ -18,6 +18,7 @@ regex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-index-live.workspace = true
 rtdb-store.workspace = true
 rtdb-cache.workspace = true
 rtdb-session.workspace = true
@@ -29,7 +30,6 @@ rtdb-testkit.workspace = true
 rtdb-trie.workspace = true
 rtdb-query.workspace = true
 rtdb-columnar.workspace = true
-rtdb-storage.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tokio-util.workspace = true
 

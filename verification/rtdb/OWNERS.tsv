@@ -90,7 +90,7 @@ rust/crates/index-store/**	r-w9-retire-docs
 rust/crates/index/src/store/**	r-w9-retire-docs
 rust/crates/index-meta/src/fold_meta/custody*	r-w7-erase
 rust/crates/index/src/visibility*	r-w4-query
-rust/crates/index/src/live.rs	r-w4-query
+rust/crates/index-live/src/transaction*	r-w4-query
 rust/crates/index-inventory/**	r-w5-compaction
 rust/crates/index-inventory/src/trie_catalog/edges.rs	r-w3-storage
 rust/crates/index-inventory/src/trie_catalog/naming.rs	r-w3-storage

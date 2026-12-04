@@ -1,3 +1,4 @@
+
 use rtdb_store::ObjectStore as _;
 use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
 use rtdb_query_columnar::BatchCursor;
@@ -8,7 +9,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::{data::{StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_inventory::CatalogTrie;
-use rtdb_index::TransactionBuffer;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::ObjectKey;

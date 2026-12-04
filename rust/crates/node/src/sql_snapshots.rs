@@ -81,7 +81,8 @@ fn overlaid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::PartitionState;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_index_snapshot::Snapshot;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, SqlSnapshotView};

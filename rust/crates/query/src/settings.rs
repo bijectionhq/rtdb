@@ -1,3 +1,4 @@
+
 use rtdb_types::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::MemoryReservation;
@@ -425,7 +426,8 @@ pub fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anoma
 mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::PartitionState;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_cache::cache::BufferPool;

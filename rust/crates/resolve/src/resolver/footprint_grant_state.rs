@@ -1,6 +1,7 @@
 //! Durable RTDB resolver driver for SS8 footprint grants, work-keyed OCC
 //! debits, strict work-key age rotation, lease-loss transfer, and all-writer
 //! (Flight + SQL) fencing.
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, builder::StringBuilder, cast::AsArray};
@@ -777,7 +778,8 @@ mod tests {
 
     #[tokio::test]
     async fn rotation_can_publish_one_funded_waiter_without_changing_event_bytes() -> Result<()> {
-        use rtdb_index::{PartitionState, TransactionBuffer};
+        use rtdb_index::PartitionState;
+        use rtdb_index_live::TransactionBuffer;
         use rtdb_types::{TransactionKey, TxId};
 
         let memory = MemoryBudget::new(1 << 24);

@@ -9,7 +9,8 @@ use arrow_schema::{DataType, Schema};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_format::transit::{self, TransitValue as T};
-use rtdb_index::{TransactionBuffer, read::Read};
+use rtdb_index_live::TransactionBuffer;
+use rtdb_index::read::Read;
 use rtdb_index_live::StagedWrite;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_cache::cache::BufferPool;
@@ -549,7 +550,7 @@ impl<'a> OpenTransaction<'a> {
         Ok(Self::with_buffer(base, buffer, options, context))
     }
 
-    fn with_buffer(base: Read, buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
+    fn with_buffer(base: Read, buffer: TransactionBuffer<Snapshot>, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
         Self {
             reads: TransactionReads::new(base, options, context),
@@ -1161,7 +1162,7 @@ fn mutation_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<OutputColum
 }
 
 fn stage_mutation_tombstones(
-    buffer: &mut TransactionBuffer, table: &TableRef, batch: &RecordBatch, kind: MutationKind,
+    buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch: &RecordBatch, kind: MutationKind,
     system_time: Timestamp, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     if let Ok(Some(())) = mutation_tombstone_batch(batch, kind, system_time, memory)
@@ -2115,7 +2116,7 @@ mod tests {
                 vec![None, None, Some(20), None], vec![None, Some(40), None, None],
             ), &input_memory)?;
             let selection = page.batch().slice(1, 2);
-            let tombstones = |buffer: &mut TransactionBuffer, table, kind| {
+            let tombstones = |buffer: &mut TransactionBuffer<Snapshot>, table, kind| {
                 if typed { stage_mutation_tombstones(buffer, table, &selection, kind, key.system_time, &memory) }
                 else { mutation_events(&selection, kind, key.system_time, |event| buffer.append_to(table, event).map(drop)) }
             };

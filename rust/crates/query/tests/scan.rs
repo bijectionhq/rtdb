@@ -8,7 +8,8 @@ use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_format::{data::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
-use rtdb_index::{PartitionState, PartitionValue, TransactionBuffer};
+use rtdb_index::{PartitionState, PartitionValue};
+use rtdb_index_live::TransactionBuffer;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
@@ -23,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn iid(id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(&table()).of(id) }
 fn document(id: i64, value: Value) -> StructFields<Value> { StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), value)]) }
-fn tx(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64, system: i64) -> TransactionBuffer {
+fn tx(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64, system: i64) -> TransactionBuffer<Snapshot> {
     TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(id), system_time: Timestamp(system) }, Arc::clone(budget)).unwrap()
 }
 fn timestamp(value: i64) -> Value { Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }

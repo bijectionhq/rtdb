@@ -1,3 +1,4 @@
+
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef};
@@ -52,7 +53,8 @@ pub(super) fn assert_control_bytes(
     memory: &Arc<MemoryBudget>, table: &rtdb_types::TableRef, expected: rtdb_types::StructFields<Value>,
     positioned: ArrayRef, sibling: Option<rtdb_types::StructFields<Value>>,
 ) -> Result<()> {
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::PartitionState;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_types::{EntityId, EventHeader, EventOp, Interval, StructFields, Timestamp, TransactionKey, TxId};
 
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };

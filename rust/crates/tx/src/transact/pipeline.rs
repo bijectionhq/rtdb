@@ -829,7 +829,7 @@ mod reclaim_tests {
                 basis: basis(position),
                 system_time: Timestamp(time),
             };
-            let write = rtdb_index::TransactionBuffer::new(
+            let write = rtdb_index_live::TransactionBuffer::new(
                 head.snapshot.clone(),
                 db_writer::tx_key(cut)?,
                 Arc::clone(&budget),

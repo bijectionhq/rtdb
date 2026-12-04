@@ -22,7 +22,8 @@ use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
-use crate::{HeadState, TransactionBuffer};
+use crate::HeadState;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::StagedWrite;
 use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
@@ -67,7 +68,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
 
 /// `base` with the writes `buffer` holds over it, for the transaction buffering them to read its own writes.
 /// `buffer` must have been opened on `base`'s snapshot, so that every filter `base` applied still applies.
-pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer) -> Result<Read> {
+pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer<Snapshot>) -> Result<Read> {
     let snapshot = buffer.snapshot()?;
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&base.head.catalog), meta: Arc::clone(&base.head.meta) }, cut: base.cut })
 }

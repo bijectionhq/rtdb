@@ -1,3 +1,4 @@
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -143,7 +144,8 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::collections::BTreeMap;
 
-    use rtdb_index::{HeadState, PartitionState, TransactionBuffer};
+    use rtdb_index::{HeadState, PartitionState};
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_index_pages::{BoundedCatalog, PageCache};
     use rtdb_index_meta::{Cut, FoldMeta};
     use rtdb_index_mask::{LineageErasures, ErasedSubjects};

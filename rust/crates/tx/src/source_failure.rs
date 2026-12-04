@@ -1,9 +1,10 @@
 //! A source transaction that failed for a reason other than the caller's, with what the reference's `CrashLogger.withCrashLog`
 //! is given when the failure came from a put, delete or erase.
 
+use rtdb_index_snapshot::Snapshot;
 use std::sync::Arc;
 
-use rtdb_index::TransactionBuffer;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_index_live::LiveTable;
 use rtdb_types::{Anomaly, Result, TableRef};
 
@@ -54,7 +55,7 @@ pub fn document_write(operation: &Operation) -> Option<(&TableRef, &'static str)
 
 /// The failed put, delete or erase, read from the transaction as the operation left it; a caller's error is rethrown by the reference
 /// without a crash log, so it names no operation.
-pub fn failed_operation(buffer: &TransactionBuffer, operation: &Operation, error: &Anomaly) -> Option<FailedOperation> {
+pub fn failed_operation(buffer: &TransactionBuffer<Snapshot>, operation: &Operation, error: &Anomaly) -> Option<FailedOperation> {
     if error.is_caller_error() { return None; }
     let (table, message) = document_write(operation)?;
     Some(FailedOperation { table: table.clone(), message, open_tx: buffer.transaction_segment(table) })

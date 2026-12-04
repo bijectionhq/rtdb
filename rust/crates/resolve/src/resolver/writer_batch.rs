@@ -1,6 +1,8 @@
+use rtdb_index_snapshot::Snapshot;
 use std::sync::Arc;
 
-use rtdb_index::{TransactionBuffer, read::Read};
+use rtdb_index_live::TransactionBuffer;
+use rtdb_index::read::Read;
 use rtdb_index_live::StagedWrite;
 use rtdb_query::ClaimReads;
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, TxId};
@@ -18,7 +20,7 @@ use rtdb_tx::{SubmitOptions, TxOp};
 pub struct WriterBatch {
     base: Read,
     /// Taken while an operation applies, and left empty by one that fails.
-    buffer: Option<TransactionBuffer>,
+    buffer: Option<TransactionBuffer<Snapshot>>,
     options: SubmitOptions,
     resolve: Arc<SqlResolve>,
     reads: Arc<ClaimReads>,

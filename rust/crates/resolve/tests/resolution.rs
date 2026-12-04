@@ -1,3 +1,4 @@
+
 use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;
 use std::sync::Arc;
@@ -1007,7 +1008,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
 
 #[tokio::test]
 async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects() -> Result<()> {
-    use rtdb_index::TransactionBuffer;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_types::{TransactionKey, TxId};
 
     for bounded in [false, true] {
@@ -1278,7 +1279,7 @@ async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
 #[tokio::test]
 async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
     use rtdb_format::envelope::ReplicaBody;
-    use rtdb_index::TransactionBuffer;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
     use rtdb_types::{TimeUnit, TransactionKey, TxId};
 
@@ -1362,7 +1363,7 @@ async fn erasing_a_record_retires_only_metadata_bound_to_that_record() {
 #[tokio::test]
 async fn retiring_a_legacy_receipt_uses_the_id_hash_even_with_a_noncanonical_stored_iid() -> Result<()> {
     use rtdb_format::data::StoredEvent;
-    use rtdb_index::TransactionBuffer;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_types::{EntityId, Iid, TransactionKey, TxId};
 
     let context = context();

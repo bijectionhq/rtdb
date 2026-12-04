@@ -1,3 +1,4 @@
+
 use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;
 use std::collections::BTreeMap;
@@ -5,7 +6,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, read_value};
-use rtdb_index::{PartitionState, TransactionBuffer};
+use rtdb_index::PartitionState;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_node::{PreparedSql, ResultSignaturePolicy};
 use rtdb_plan::{CatalogRuntime, CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

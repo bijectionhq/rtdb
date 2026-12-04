@@ -3054,7 +3054,8 @@ mod tests {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows};
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::PartitionState;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_index_live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_testkit::memory_store::MemoryStore;

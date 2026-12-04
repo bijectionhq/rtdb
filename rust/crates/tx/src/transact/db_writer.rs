@@ -6,6 +6,7 @@
 //! [`need_reads`], and [`super::TransactState::resolve`] reports the misses as
 //! [`super::Resolved::NeedReads`] for the writer to prefetch and re-run.
 
+use rtdb_index_snapshot::Snapshot;
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
@@ -13,7 +14,7 @@ pub(crate) use rtdb_index_meta::{FoldMeta, FoldMetaEffect};
 use rtdb_index_meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_index::head::HeadState;
 pub(crate) use rtdb_index_meta::Cut;
-use rtdb_index::TransactionBuffer;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_index_live::StagedWrite;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_index_mask::LineageErasures;
@@ -443,7 +444,7 @@ impl ReceiptRow {
     }
 
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
-    fn append(self, cut: Cut, buffer: &mut TransactionBuffer) -> Result<()> {
+    fn append(self, cut: Cut, buffer: &mut TransactionBuffer<Snapshot>) -> Result<()> {
         let table = receipts_table();
         let iid = buffer.iids(&table).of(&self.id());
         buffer.append(

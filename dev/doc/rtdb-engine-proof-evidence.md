@@ -432,7 +432,7 @@ The checked reader returns the value at the unique owning cell of every in-range
 Appending a chunk preserves that value for every retained ordinal, including when an overflowing append returns an error.
 Replacing the tail pair preserves the same value when the replacement's cells equal the earlier payload followed by the later payload.
 The study rejects reading the first cell instead of the located cell, ignoring the appended length, and reversing the two payloads while preserving their combined extent.
-The payload premise still needs to be established by Arrow concatenation and the live table's cached header reader. [Typed IID correspondence](../../verification/verus/live_iid_contents/contents.rs) · [Production row-address operations](../../rust/crates/index/src/row_address.rs) · [Live table and header reader](../../rust/crates/index/src/live.rs)
+The payload premise still needs to be established by Arrow concatenation and the live table's cached header reader. [Typed IID correspondence](../../verification/verus/live_iid_contents/contents.rs) · [Production row-address operations](../../rust/crates/index/src/row_address.rs) · [Live table and header reader](../../rust/crates/index-live/src/state.rs)
 
 ### JVM shared snapshot ownership
 

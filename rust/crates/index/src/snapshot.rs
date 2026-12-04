@@ -8,7 +8,7 @@ use crate::hold::{ReadHolds, SnapshotMemos};
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
-use rtdb_index_live::{LiveIndex, LiveTable, StagedWrite};
+use rtdb_index_live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_types::catalog::TableEntry;
 use rtdb_index_catalog::TableCatalog;
 use rtdb_types::absent_type;
@@ -423,6 +423,19 @@ impl Snapshot {
             Ok(())
         })?;
         Ok(next)
+    }
+}
+
+
+impl TransactionBase for Snapshot {
+    fn tx_basis(&self) -> Option<TransactionKey> { self.tx_basis() }
+    fn lineage_keys(&self) -> &LineageKeys { self.lineage_keys() }
+    fn contains_table(&self, table: &TableRef) -> bool { self.contains_table(table) }
+
+    fn with_transaction_segments(
+        &self, key: TransactionKey, segments: &BTreeMap<TableRef, Arc<LiveTable>>,
+    ) -> Result<Self> {
+        self.with_transaction_segments(key, segments)
     }
 }
 

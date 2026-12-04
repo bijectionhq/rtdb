@@ -1,10 +1,11 @@
+
 use rtdb_store::ObjectStore as _;
 use super::{bounds, descriptor_scan, live_table_with_values};
 
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_index::TransactionBuffer;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;

@@ -2207,7 +2207,8 @@ mod tests {
 
     #[test]
     fn compaction_heap_keeps_put_after_same_transaction_erase() {
-        use rtdb_index::{PartitionState, StoredOperation, TransactionBuffer};
+        use rtdb_index::{PartitionState, StoredOperation};
+        use rtdb_index_live::TransactionBuffer;
         use rtdb_temporal::HistoryResolver;
         use rtdb_types::{EntityId, TemporalBounds, TransactionKey, TxId, Value};
 

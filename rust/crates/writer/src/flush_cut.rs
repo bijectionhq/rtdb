@@ -1,3 +1,4 @@
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -540,7 +541,8 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_orders_batch_times_before_user_files() {
-        use rtdb_index::{HeadState, TransactionBuffer};
+        use rtdb_index::HeadState;
+        use rtdb_index_live::TransactionBuffer;
         use rtdb_index_pages::PageCache;
         use rtdb_index_meta::FoldMeta;
         use rtdb_testkit::memory_store::MemoryStore;

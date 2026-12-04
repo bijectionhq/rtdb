@@ -1,8 +1,10 @@
+
 use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
 use rtdb_columnar::{MemoryBudget, read_value};
-use rtdb_index::{PartitionState, TransactionBuffer};
+use rtdb_index::PartitionState;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_plan::{ExplainMode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, StatementKind, parse, prepare};

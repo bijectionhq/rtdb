@@ -5,7 +5,7 @@ use arrow_schema::DataType;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index_snapshot::Snapshot;
-use rtdb_index::TransactionBuffer;
+use rtdb_index_live::TransactionBuffer;
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, Result, StructFields, TableRef, Timestamp, TransactionKey};
 
 use super::{
@@ -15,12 +15,12 @@ use super::{
 };
 
 pub(super) struct TransactionWrites<'a> {
-    pub(super) buffer: TransactionBuffer,
+    pub(super) buffer: TransactionBuffer<Snapshot>,
     context: &'a ResolveContext,
 }
 
 impl<'a> TransactionWrites<'a> {
-    pub(super) fn new(buffer: TransactionBuffer, context: &'a ResolveContext) -> Self {
+    pub(super) fn new(buffer: TransactionBuffer<Snapshot>, context: &'a ResolveContext) -> Self {
         Self { buffer, context }
     }
 

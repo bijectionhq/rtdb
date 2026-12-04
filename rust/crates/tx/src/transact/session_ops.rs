@@ -1,6 +1,7 @@
 //! The operations a session transaction's resolved writes stand for, decided by the database's writer as one
 //! [`Transact`](super::Transact) like any other (`rtdb_resolve::WriterBatch`).
 
+use rtdb_index_snapshot::Snapshot;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -181,10 +182,11 @@ fn catalog_row(catalog: &TableRef) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::PartitionState;
+    use rtdb_index_live::TransactionBuffer;
     use rtdb_types::{TransactionKey, TxId};
 
-    fn buffer(system_time: Timestamp) -> TransactionBuffer {
+    fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {
         let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
         TransactionBuffer::new(partition.snapshot(), TransactionKey { tx_id: TxId(0), system_time }, memory).unwrap()

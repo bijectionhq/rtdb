@@ -1,3 +1,4 @@
+
 use rtdb_native_api::{error, tokens::cursor_expired, transact::require_main_source};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -1546,7 +1547,8 @@ mod tests {
     async fn a_label_scoped_view_reads_only_the_rows_its_scope_reads() {
         use std::collections::BTreeMap;
 
-        use rtdb_index::{PartitionState, TransactionBuffer};
+        use rtdb_index::PartitionState;
+        use rtdb_index_live::TransactionBuffer;
         use rtdb_index_meta::Visibility;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
         use rtdb_testkit::memory_store::MemoryStore;
