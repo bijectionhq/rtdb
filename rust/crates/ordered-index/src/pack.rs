@@ -9,7 +9,6 @@ use rtdb_store::ObjectRead;
 use std::{collections::BTreeMap, io::Write, sync::Arc};
 
 use bytes::Bytes;
-use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
@@ -18,7 +17,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Result, kernel::ObjectName};
 
-use super::{Definition, format_error};
+use super::{CacheSynchronization, Definition, Exclusive, Memo, format_error};
 
 const SPAN_VERSION: u8 = 2;
 const SPAN_BYTES: usize = 1 + 4 * 8 + 32;
@@ -90,7 +89,7 @@ pub(super) struct Pack {
     pub name: ObjectName,
     pub key: ObjectKey,
     length: u64,
-    directory: tokio::sync::OnceCell<Arc<Directory>>,
+    directory: Memo<Directory>,
 }
 
 struct Directory {
@@ -100,7 +99,7 @@ struct Directory {
 }
 
 /// Every pack of `definition`'s version the table's live tries record, by object name, whatever its rebuild.
-fn recorded(catalog: &TrieCatalog, definition: &Definition) -> Result<BTreeMap<ObjectName, Arc<Pack>>> {
+fn recorded(catalog: &TrieCatalog, definition: &Definition, caches: &dyn CacheSynchronization) -> Result<BTreeMap<ObjectName, Arc<Pack>>> {
     let id = definition.artefact_id()?;
     let mut packs = BTreeMap::new();
     for trie in catalog.iter_tries(&definition.table) {
@@ -110,7 +109,7 @@ fn recorded(catalog: &TrieCatalog, definition: &Definition) -> Result<BTreeMap<O
                 .ok_or_else(|| format_error("An ordered index pack records no length"))?;
             packs.insert(object.name, Arc::new(Pack {
                 span: PackSpan::decode(record.stats())?, name: object.name, key: object.key.clone(), length,
-                directory: tokio::sync::OnceCell::new(),
+                directory: Memo::new(caches),
             }));
         }
     }
@@ -135,8 +134,8 @@ impl Chain {
 
 /// `definition`'s newest chain through at most `through` whose every pack a live trie still records.
 /// A pack whose trie compaction replaced, or whose file an erase punctured, breaks every chain through it.
-pub(super) fn chain(catalog: &TrieCatalog, definition: &Definition, through: i64, erase_mask: [u8; 32]) -> Result<Option<Chain>> {
-    let mut packs = recorded(catalog, definition)?;
+pub(super) fn chain(catalog: &TrieCatalog, definition: &Definition, through: i64, erase_mask: [u8; 32], caches: &dyn CacheSynchronization) -> Result<Option<Chain>> {
+    let mut packs = recorded(catalog, definition, caches)?;
     packs.retain(|_, pack| pack.span.erase_mask == erase_mask);
     let by_end: BTreeMap<(u64, i64), &Arc<Pack>> = packs.values().map(|pack| ((pack.span.scope, pack.span.through), pack)).collect();
     let mut heads: Vec<&Arc<Pack>> = packs.values().filter(|pack| pack.span.through <= through).collect();
@@ -159,36 +158,43 @@ pub(super) fn chain(catalog: &TrieCatalog, definition: &Definition, through: i64
 pub(super) struct PackPages {
     store: Option<Arc<dyn ObjectStore>>,
     packs: Vec<Arc<Pack>>,
-    staged: Mutex<BTreeMap<(i64, String), (Bytes, Arc<MemoryReservation>)>>,
+    staged: Exclusive<BTreeMap<(i64, String), (Bytes, Arc<MemoryReservation>)>>,
 }
 
 impl PackPages {
     /// Pages with no stored pack behind them.
+    #[cfg(test)]
     pub fn empty() -> Arc<Self> {
-        Arc::new(Self { store: None, packs: Vec::new(), staged: Mutex::default() })
+        Arc::new(Self {
+            store: None,
+            packs: Vec::new(),
+            staged: Exclusive::new(crate::effects::test::RUNTIME.caches, BTreeMap::new()),
+        })
     }
 
     /// Pages over `chain`'s packs, read from `store`, or over none.
-    pub fn over(store: &Arc<dyn ObjectStore>, chain: Option<&Chain>) -> Arc<Self> {
+    pub fn over(store: &Arc<dyn ObjectStore>, chain: Option<&Chain>, caches: &dyn CacheSynchronization) -> Arc<Self> {
         Arc::new(Self {
             store: Some(Arc::clone(store)),
             packs: chain.map_or_else(Vec::new, |chain| chain.packs.clone()),
-            staged: Mutex::default(),
+            staged: Exclusive::new(caches, BTreeMap::new()),
         })
     }
 
     pub fn has_staged(&self) -> bool {
-        !self.staged.lock().is_empty()
+        self.staged.with(|staged| !staged.is_empty())
     }
 
     pub fn stage(&self, generation: i64, digest: String, bytes: Bytes, charge: Arc<MemoryReservation>) {
-        self.staged.lock().entry((generation, digest)).or_insert((bytes, charge));
+        self.staged.with(|staged| {
+            staged.entry((generation, digest)).or_insert((bytes, charge));
+        });
     }
 
     /// The page written at `generation` with SHA-256 `digest`, from this tree's writes or the pack covering its generation.
     pub async fn read(&self, generation: i64, digest: &str, size: usize, memory: &Arc<MemoryBudget>) -> Result<Bytes> {
-        if let Some((bytes, _)) = self.staged.lock().get(&(generation, digest.to_owned())) {
-            return Ok(bytes.clone());
+        if let Some(bytes) = self.staged.with(|staged| staged.get(&(generation, digest.to_owned())).map(|(bytes, _)| bytes.clone())) {
+            return Ok(bytes);
         }
         let missing = || format_error("An ordered index page is in no pack of its chain");
         let pack = self.packs.iter().find(|pack| pack.span.after < generation && generation <= pack.span.through).ok_or_else(missing)?;
@@ -220,7 +226,7 @@ impl PackPages {
     }
 
     async fn directory(&self, pack: &Pack, memory: &Arc<MemoryBudget>) -> Result<Arc<Directory>> {
-        pack.directory.get_or_try_init(|| async {
+        pack.directory.get_or_try_init(async {
             let footer = pack.length.checked_sub(FOOTER_BYTES).ok_or_else(|| format_error("An ordered index pack is shorter than its footer"))?;
             let tail = self.range(pack, footer, FOOTER_BYTES).await?;
             let word = |at: usize| u64::from_le_bytes(tail[at * 8..at * 8 + 8].try_into().expect("eight bytes"));
@@ -248,56 +254,60 @@ impl PackPages {
             if manifest_offset.checked_add(manifest_length) != Some(directory_offset) {
                 return Err(format_error("An ordered index pack manifest is malformed"));
             }
-            Ok(Arc::new(Directory { pages, manifest: (manifest_offset, manifest_length), _charge: charge }))
-        }).await.cloned()
+            Ok(Directory { pages, manifest: (manifest_offset, manifest_length), _charge: charge })
+        }).await
     }
 
     /// Writes the staged pages, manifest, directory and footer to the supplied output and returns their total length.
     pub fn write_pack(&self, mut output: impl Write, manifest: &[u8]) -> Result<u64> {
-        let staged = self.staged.lock();
-        let mut directory = Vec::with_capacity(staged.len().saturating_mul(ENTRY_BYTES));
-        let mut offset = 0u64;
-        for ((generation, digest), (bytes, _)) in staged.iter() {
-            if digest.len() != DIGEST_BYTES {
-                return Err(format_error("Invalid ordered index page address"));
+        self.staged.with(|staged| {
+            let mut directory = Vec::with_capacity(staged.len().saturating_mul(ENTRY_BYTES));
+            let mut offset = 0u64;
+            for ((generation, digest), (bytes, _)) in staged.iter() {
+                if digest.len() != DIGEST_BYTES {
+                    return Err(format_error("Invalid ordered index page address"));
+                }
+                output.write_all(bytes).map_err(format_error)?;
+                directory.extend_from_slice(&generation.to_le_bytes());
+                directory.extend_from_slice(digest.as_bytes());
+                directory.extend_from_slice(&offset.to_le_bytes());
+                directory.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+                offset += bytes.len() as u64;
             }
-            output.write_all(bytes).map_err(format_error)?;
-            directory.extend_from_slice(&generation.to_le_bytes());
-            directory.extend_from_slice(digest.as_bytes());
-            directory.extend_from_slice(&offset.to_le_bytes());
-            directory.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-            offset += bytes.len() as u64;
-        }
-        let manifest_offset = offset;
-        output.write_all(manifest).map_err(format_error)?;
-        let directory_offset = manifest_offset + manifest.len() as u64;
-        output.write_all(&directory).map_err(format_error)?;
-        for word in [manifest_offset, manifest.len() as u64, directory_offset, staged.len() as u64] {
-            output.write_all(&word.to_le_bytes()).map_err(format_error)?;
-        }
-        output.write_all(MAGIC).map_err(format_error)?;
-        output.flush().map_err(format_error)?;
-        Ok(directory_offset + directory.len() as u64 + FOOTER_BYTES)
+            let manifest_offset = offset;
+            output.write_all(manifest).map_err(format_error)?;
+            let directory_offset = manifest_offset + manifest.len() as u64;
+            output.write_all(&directory).map_err(format_error)?;
+            for word in [manifest_offset, manifest.len() as u64, directory_offset, staged.len() as u64] {
+                output.write_all(&word.to_le_bytes()).map_err(format_error)?;
+            }
+            output.write_all(MAGIC).map_err(format_error)?;
+            output.flush().map_err(format_error)?;
+            Ok(directory_offset + directory.len() as u64 + FOOTER_BYTES)
+        })
     }
 
     #[cfg(test)]
     pub fn replace_staged(&self, generation: i64, digest: &str, bytes: Bytes) {
-        if let Some((held, _)) = self.staged.lock().get_mut(&(generation, digest.to_owned())) {
-            *held = bytes;
-        }
+        self.staged.with(|staged| {
+            if let Some((held, _)) = staged.get_mut(&(generation, digest.to_owned())) {
+                *held = bytes;
+            }
+        });
     }
 
     #[cfg(test)]
     pub fn staged_bytes(&self, generation: i64, digest: &str) -> Option<Bytes> {
-        self.staged.lock().get(&(generation, digest.to_owned())).map(|(bytes, _)| bytes.clone())
+        self.staged.with(|staged| staged.get(&(generation, digest.to_owned())).map(|(bytes, _)| bytes.clone()))
     }
 
     #[cfg(test)]
     pub fn of_packs(store: &Arc<dyn ObjectStore>, packs: Vec<(PackSpan, ObjectKey, u64)>) -> Arc<Self> {
+        let caches = crate::effects::test::RUNTIME.caches;
         let packs = packs.into_iter().enumerate().map(|(sequence, (span, key, length))| Arc::new(Pack {
-            span, key, length, name: test_name(sequence as u64), directory: tokio::sync::OnceCell::new(),
+            span, key, length, name: test_name(sequence as u64), directory: Memo::new(caches),
         })).collect();
-        Arc::new(Self { store: Some(Arc::clone(store)), packs, staged: Mutex::default() })
+        Arc::new(Self { store: Some(Arc::clone(store)), packs, staged: Exclusive::new(caches, BTreeMap::new()) })
     }
 }
 

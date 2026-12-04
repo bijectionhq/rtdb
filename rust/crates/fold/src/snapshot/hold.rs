@@ -65,9 +65,9 @@ impl ReadHolds {
 }
 
 impl SnapshotMemos {
-    pub fn memo<T: Any + Default + Send + Sync>(&self) -> Arc<T> {
+    pub fn memo<T: Any + Send + Sync>(&self, create: impl FnOnce() -> T) -> Arc<T> {
         let mut memos = self.0.lock();
-        Arc::clone(memos.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default())))
+        Arc::clone(memos.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(create())))
             .downcast().expect("memo type matches its key")
     }
 }

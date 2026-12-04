@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Definition, DefinitionSet, OrderedIndexRuntime, checkpoint, definitions, format_error,
+    CacheSynchronization, Definition, DefinitionSet, Exclusive, Memo, OrderedIndexRuntime, checkpoint, definitions, format_error,
     pack::{self, Chain, PackPages, PackSpan},
     projection::{Changes, EventOrder, RevisionRoots},
     tree::{AddressRef, Root, Tree},
@@ -91,6 +91,7 @@ impl OrderedIndexMaintenance {
             &self.memory,
             now.into(),
             cancellation,
+            self.runtime.caches,
         )
         .await?;
         let active: Vec<&Definition> = definitions.as_deref().into_iter()
@@ -146,7 +147,7 @@ impl OrderedIndexMaintenance {
         if through < 0 {
             return Ok(());
         }
-        if let Some(chain) = pack::chain(catalog, definition, through, erase_mask(snapshot, &definition.table))? {
+        if let Some(chain) = pack::chain(catalog, definition, through, erase_mask(snapshot, &definition.table), self.runtime.caches)? {
             let tail: Vec<_> = live_tries(catalog, &definition.table).into_iter()
                 .filter(|trie| trie.key.through().0 as i64 > chain.head().through)
                 .collect();
@@ -174,7 +175,7 @@ impl OrderedIndexMaintenance {
         publisher: &dyn DerivedPublisher,
         cancellation: &CancellationToken,
     ) -> Result<bool> {
-        let pages = PackPages::over(self.storage.object_store(), Some(chain));
+        let pages = PackPages::over(self.storage.object_store(), Some(chain), self.runtime.caches);
         let head = chain.head();
         let checkpoint = checkpoint::latest(&pages, Some(head), &self.memory).await?
             .ok_or_else(incomplete_source)?;
@@ -231,7 +232,7 @@ impl OrderedIndexMaintenance {
         }
         let sources = trie_sources(snapshot, &definition.table, &live)?;
         let inputs = erase_cuts(&self.storage, &self.memory, &sources, definition.columns.as_slice(), cancellation).await?;
-        let pages = PackPages::over(self.storage.object_store(), None);
+        let pages = PackPages::over(self.storage.object_store(), None, self.runtime.caches);
         let scope = u64::try_from(through).map_err(format_error)? + 1;
         let tree = Tree::new(&self.storage, &pages, &self.memory, scope, self.runtime).await?;
         let mut roots = RevisionRoots::default();
@@ -738,10 +739,9 @@ async fn apply_block(tree: &Tree, block: i64, roots: &mut RevisionRoots, changes
 const MAX_TAIL_FILES: usize = 8;
 
 type TailKey = (Definition, usize, Option<i64>);
-type TailEntry = Arc<tokio::sync::OnceCell<(i64, Arc<Changes>)>>;
+type TailEntry = Arc<Memo<(i64, Arc<Changes>)>>;
 
-#[derive(Default)]
-struct TailCache(parking_lot::Mutex<BTreeMap<TailKey, TailEntry>>);
+struct TailCache(Exclusive<BTreeMap<TailKey, TailEntry>>);
 
 async fn tail_changes(
     tree: &Tree, definition: &Definition, snapshot: &Snapshot, source: Option<&SourceFile>,
@@ -764,19 +764,19 @@ async fn tail_changes(
     };
     if cancellation.is_cancelled() { return Err(cancelled()); }
     let Some(budget) = tree.memory.snapshot_budget() else { return load().await; };
-    let cache = snapshot.memo::<TailCache>();
+    let caches = tree.runtime.caches;
+    let cache = snapshot.memo(|| TailCache(Exclusive::new(caches, BTreeMap::new())));
     let key = (definition.clone(), Arc::as_ptr(budget) as usize, source.map(|source| source.block));
-    let entry = {
-        let mut entries = cache.0.lock();
+    let entry = cache.0.with(|entries| {
         if !entries.contains_key(&key) && entries.len() >= MAX_TAIL_FILES + 1 {
             entries.pop_first();
         }
-        Arc::clone(entries.entry(key).or_default())
-    };
-    let result = cancellation.run_until_cancelled(entry.get_or_try_init(load)).await.ok_or_else(cancelled)?;
-    let (rows, changes) = result?;
+        Arc::clone(entries.entry(key).or_insert_with(|| Arc::new(Memo::new(caches))))
+    });
+    let result = cancellation.run_until_cancelled(entry.get_or_try_init(load())).await.ok_or_else(cancelled)??;
+    let (rows, changes) = result.as_ref();
     if budget.available_bytes() < budget.limit_bytes() / 2 || changes.is_empty() {
-        cache.0.lock().retain(|_, cached| !Arc::ptr_eq(cached, &entry));
+        cache.0.with(|entries| entries.retain(|_, cached| !Arc::ptr_eq(cached, &entry)));
     }
     Ok((*rows, Arc::clone(changes)))
 }
@@ -787,10 +787,11 @@ pub(super) async fn open_index(
     snapshot: &Snapshot,
     definition: &Definition,
     memory: &Arc<MemoryBudget>,
+    caches: &dyn CacheSynchronization,
 ) -> Result<(Arc<PackPages>, Option<checkpoint::Checkpoint>)> {
     let through = source_frontier(snapshot, &definition.table);
-    let chain = pack::chain(snapshot.trie_catalog(), definition, through, erase_mask(snapshot, &definition.table))?;
-    let pages = PackPages::over(storage.object_store(), chain.as_ref());
+    let chain = pack::chain(snapshot.trie_catalog(), definition, through, erase_mask(snapshot, &definition.table), caches)?;
+    let pages = PackPages::over(storage.object_store(), chain.as_ref(), caches);
     let checkpoint = checkpoint::latest(&pages, chain.as_ref().map(Chain::head), memory).await?;
     Ok((pages, checkpoint))
 }

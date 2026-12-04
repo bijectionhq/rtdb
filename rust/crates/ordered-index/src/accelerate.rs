@@ -29,7 +29,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Definition, OrderedIndexRuntime, definitions,
+    Definition, Exclusive, OrderedIndexRuntime, definitions,
     key::{Atom, AtomRef, Bucket, Family, family},
     maintenance::{cancelled, open_index, read_root, source_frontier},
     postings::{Kind, Tuple},
@@ -132,11 +132,12 @@ async fn seek(
         request.memory,
         request.current_time,
         request.cancellation,
+        runtime.caches,
     )
     .await? else {
         return Ok(None);
     };
-    let constants = Constants { evaluator: request.constants, atoms: Default::default() };
+    let constants = Constants { evaluator: request.constants, atoms: Exclusive::new(runtime.caches, HashMap::new()) };
     for definition in definitions
         .iter()
         .filter(|definition| definition.table == request.scan.table.name.table)
@@ -179,15 +180,15 @@ async fn seek(
 
 struct Constants<'a> {
     evaluator: &'a dyn ConstantEvaluator,
-    atoms: parking_lot::Mutex<HashMap<usize, Option<Atom>>>,
+    atoms: Exclusive<HashMap<usize, Option<Atom>>>,
 }
 
 impl Constants<'_> {
     async fn atom(&self, expression: &Expr) -> Result<Option<Atom>> {
         let key = std::ptr::from_ref(expression) as usize;
-        if let Some(value) = self.atoms.lock().get(&key) { return Ok(value.clone()); }
+        if let Some(value) = self.atoms.with(|atoms| atoms.get(&key).cloned()) { return Ok(value); }
         let value = self.evaluator.constant(expression).await?.as_ref().and_then(Atom::of);
-        self.atoms.lock().insert(key, value.clone());
+        self.atoms.with(|atoms| atoms.insert(key, value.clone()));
         Ok(value)
     }
 }
@@ -704,7 +705,7 @@ async fn use_index(
     }
 
     let through = source_frontier(request.snapshot, &definition.table);
-    let (pages, checkpoint) = open_index(request.storage, request.snapshot, definition, request.memory).await?;
+    let (pages, checkpoint) = open_index(request.storage, request.snapshot, definition, request.memory, runtime.caches).await?;
     if checkpoint.is_none() && through >= 0 {
         return Ok(None);
     }
@@ -1535,7 +1536,7 @@ mod tests {
             }
         }
         let evaluator = Evaluator(AtomicUsize::new(0));
-        let constants = Constants { evaluator: &evaluator, atoms: Default::default() };
+        let constants = Constants { evaluator: &evaluator, atoms: Exclusive::new(crate::effects::test::RUNTIME.caches, HashMap::new()) };
         let negative = Expr::Literal(rtdb_types::Value::F64(-0.0));
         let positive = Expr::Literal(rtdb_types::Value::F64(1.0));
         let first = constants.atom(&negative).await.unwrap();

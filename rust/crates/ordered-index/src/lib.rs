@@ -29,7 +29,11 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 pub use accelerate::OrderedIndexAccelerator;
-pub use effects::{DecodeScheduler, DecodeWork, OrderedIndexRuntime};
+pub use effects::{
+    CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue,
+    MemoLoad, MemoSlot, MemoValue, OrderedIndexRuntime,
+};
+use effects::{Exclusive, Memo};
 pub use tree::DecodedPage;
 pub use lane::OrderedIndexArtefacts;
 pub use maintenance::OrderedIndexMaintenance;
@@ -161,29 +165,33 @@ fn definition_allocation_overflow() -> Anomaly {
     Anomaly::incorrect("rtdb/allocation-overflow", "Ordered index definitions exceed addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
 }
 
-type DefinitionEntry = Arc<tokio::sync::OnceCell<Arc<DefinitionSet>>>;
+type DefinitionEntry = Arc<Memo<DefinitionSet>>;
 
-#[derive(Default)]
 struct DefinitionCache {
-    tables: parking_lot::Mutex<BTreeMap<(String, Instant, usize), DefinitionEntry>>,
+    caches: &'static dyn CacheSynchronization,
+    tables: Exclusive<BTreeMap<(String, Instant, usize), DefinitionEntry>>,
 }
 
 impl DefinitionCache {
+    fn new(caches: &'static dyn CacheSynchronization) -> Self {
+        Self { caches, tables: Exclusive::new(caches, BTreeMap::new()) }
+    }
+
     async fn get_or_load(
         &self, database: &str, now: Instant, budget: &Arc<MemoryBudget>,
-        cancellation: &CancellationToken, load: impl Future<Output = Result<DefinitionSet>>,
+        cancellation: &CancellationToken,
+        load: impl Future<Output = Result<DefinitionSet>> + Send,
     ) -> Result<Option<Arc<DefinitionSet>>> {
-        let entry = {
-            let mut tables = self.tables.lock();
+        let entry = self.tables.with(|tables| {
             let key = (database.to_owned(), now, Arc::as_ptr(budget) as usize);
             if !tables.contains_key(&key) && tables.len() >= 4 {
                 tables.pop_first();
             }
-            Arc::clone(tables.entry(key).or_default())
-        };
-        let loaded = entry.get_or_try_init(|| async { load.await.map(Arc::new) });
+            Arc::clone(tables.entry(key).or_insert_with(|| Arc::new(Memo::new(self.caches))))
+        });
+        let loaded = entry.get_or_try_init(load);
         match cancellation.run_until_cancelled(loaded).await.ok_or_else(maintenance::cancelled)? {
-            Ok(definitions) => Ok(Some(Arc::clone(definitions))),
+            Ok(definitions) => Ok(Some(definitions)),
             Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
             Err(error) => Err(error),
         }
@@ -193,7 +201,7 @@ impl DefinitionCache {
 /// The definitions in force in `read`, a read of one partition, as of `now` in valid time.
 async fn definitions(
     database: &str, read: &DatabaseSnapshot, memory: &Arc<MemoryBudget>,
-    now: Instant, cancellation: &CancellationToken,
+    now: Instant, cancellation: &CancellationToken, caches: &'static dyn CacheSynchronization,
 ) -> Result<Option<Arc<DefinitionSet>>> {
     let [snapshot] = read.partitions() else {
         return Err(format_error("Ordered index definitions are read from one partition"));
@@ -203,7 +211,7 @@ async fn definitions(
     }
     if cancellation.is_cancelled() { return Err(maintenance::cancelled()); }
     if let Some(budget) = memory.snapshot_budget() {
-        let cache = snapshot.memo::<DefinitionCache>();
+        let cache = snapshot.memo(|| DefinitionCache::new(caches));
         let load = load_definitions(database, read, memory, budget, now, cancellation);
         if let Some(definitions) = cache.get_or_load(database, now, budget, cancellation, load).await? {
             return Ok(Some(definitions));
@@ -333,7 +341,8 @@ mod tests {
     async fn ordered_definition_caller_retains_reservation_after_memo_eviction() -> Result<()> {
         let batch = definition_batch()?;
         let memory = MemoryBudget::new(4096);
-        let cache = DefinitionCache::default();
+        let caches = crate::effects::test::RUNTIME.caches;
+        let cache = DefinitionCache::new(caches);
         let cancellation = CancellationToken::new();
         let load = || async {
             let mut definitions = DefinitionSet::new(&memory)?;
@@ -361,7 +370,8 @@ mod tests {
         let batch = definition_batch()?;
         let memory = MemoryBudget::new(4096);
         let occupied = memory.reserve(memory.limit_bytes() - 256)?;
-        let cache = DefinitionCache::default();
+        let caches = crate::effects::test::RUNTIME.caches;
+        let cache = DefinitionCache::new(caches);
         let cancellation = CancellationToken::new();
         let now = rtdb_types::Timestamp(0).into();
         let load = || async {
@@ -375,6 +385,27 @@ mod tests {
         let caller = cache.get_or_load("database", now, &memory, &cancellation, load()).await?.unwrap();
         assert_eq!(caller.rows[0].name, "by_key");
         assert_eq!(memory.used_bytes(), caller.reservation.bytes());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn concurrent_definition_loads_share_one_funded_result() -> Result<()> {
+        let memory = MemoryBudget::new(4096);
+        let caches = crate::effects::test::RUNTIME.caches;
+        let cache = DefinitionCache::new(caches);
+        let cancellation = CancellationToken::new();
+        let now = rtdb_types::Timestamp(0).into();
+        let first = cache.get_or_load("database", now, &memory, &cancellation, async {
+            tokio::task::yield_now().await;
+            DefinitionSet::new(&memory)
+        });
+        let second = cache.get_or_load("database", now, &memory, &cancellation, async {
+            Err(Anomaly::fault("test/duplicate-load", "Concurrent load initialized the same memo"))
+        });
+        let (first, second) = tokio::join!(biased; first, second);
+        let first = first?.unwrap();
+        assert!(Arc::ptr_eq(&first, &second?.unwrap()));
+        assert_eq!(memory.used_bytes(), first.reservation.bytes());
         Ok(())
     }
 

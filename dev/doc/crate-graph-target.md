@@ -217,6 +217,7 @@ These additional dev-dependencies exercise concrete implementations from a highe
 - Foundation, the index fold and Query engine's decision and execution code are pure.
   Supply time, scheduling, transport and byte access through explicit values or ports.
   Roots inject effect implementations, including side-index implementations, into the consumers of those ports.
+  The ordered index takes cache synchronization, branch decode scheduling and pack staging from the process root.
 - Dev-dependencies may exercise roles in the same and lower layers, subject to the incoming restrictions on provider and ingestion leaves, Roots and test support.
   Keep crate-local helpers in tests and put shared fixtures in `rtdb-testkit`.
   Reach shared fixtures and simulation only through dev-dependencies.
@@ -280,7 +281,3 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-store-api` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts Store validation and fencing behind the cell-issued handle. |
 | normal | `rtdb-store-api` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts Store appends and receipts behind the cell-issued handle. |
 | normal | `rtdb-writer` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
-
-`cut-query` also owns the ordered-index effects recorded in `tools/crate-graph/purity.allow`.
-The cache and replay code in `lib.rs`, `maintenance.rs` and `pack.rs` uses concrete runtime synchronization.
-Move those effects behind caller-supplied ports.

@@ -220,8 +220,8 @@ impl Snapshot {
     }
     pub fn tx_basis(&self) -> Option<TransactionKey> { self.visible.basis }
     /// Owns derived state for this immutable snapshot and its clones.
-    pub fn memo<T: Any + Default + Send + Sync>(&self) -> Arc<T> {
-        self.visible.memos.memo()
+    pub fn memo<T: Any + Send + Sync>(&self, create: impl FnOnce() -> T) -> Arc<T> {
+        self.visible.memos.memo(create)
     }
     pub fn serving_search<T: std::any::Any>(&self) -> Option<&T> { self.visible.durable.serving_search() }
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.
@@ -476,11 +476,11 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     let transaction = TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(10) };
     let live = LiveIndex::new(Some(transaction), rtdb_format::trie::TrieConfig::default());
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_testkit::keys::lineage_keys());
-    let memo = snapshot.memo::<Memo>();
-    assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo::<Memo>()));
-    assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_publication(None).memo::<Memo>()));
-    assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(10))).unwrap().memo::<Memo>()));
-    assert!(!Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(9))).unwrap().memo::<Memo>()));
-    assert!(!Arc::ptr_eq(&memo, &snapshot.with_transaction_segments(transaction, &BTreeMap::new()).unwrap().memo::<Memo>()));
-    assert!(!Arc::ptr_eq(&memo, &snapshot.with_system_time_cap(Some(Timestamp(9))).unwrap().memo::<Memo>()));
+    let memo = snapshot.memo(Memo::default);
+    assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo(Memo::default)));
+    assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_publication(None).memo(Memo::default)));
+    assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(10))).unwrap().memo(Memo::default)));
+    assert!(!Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(9))).unwrap().memo(Memo::default)));
+    assert!(!Arc::ptr_eq(&memo, &snapshot.with_transaction_segments(transaction, &BTreeMap::new()).unwrap().memo(Memo::default)));
+    assert!(!Arc::ptr_eq(&memo, &snapshot.with_system_time_cap(Some(Timestamp(9))).unwrap().memo(Memo::default)));
 }

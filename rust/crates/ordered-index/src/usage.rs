@@ -19,7 +19,7 @@ async fn checkpoint_file_bytes(
     definition: &super::Definition,
     runtime: OrderedIndexRuntime,
 ) -> Result<Option<(i64, i64)>> {
-    let (pages, Some(manifest)) = open_index(storage, snapshot, definition, &context.memory).await? else {
+    let (pages, Some(manifest)) = open_index(storage, snapshot, definition, &context.memory, runtime.caches).await? else {
         return Ok(None);
     };
     let tree = Tree::new(storage, &pages, &context.memory, manifest.scope, runtime).await?;
@@ -58,6 +58,7 @@ impl OrderedIndexInventory for Inventory {
                 &context.memory,
                 now,
                 &context.cancellation,
+                self.runtime.caches,
             )
             .await? else {
                 continue;

@@ -1429,3 +1429,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(session): bind frontend SQL control arguments` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib execute_forwards_the_fixed_float_parameter_buffer` and `cargo check --locked -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-ffi --tests`.
 
 - `refactor(cell): supply transport delivery grants to protocol adapters` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --lib egress` and `cargo check --locked -p rtdb-adapter-server -p rtdb-flight-sql --all-features --tests`.
+- `refactor(ordered-index): inject cache synchronization` (query-rest): built: no. Run `cargo test --locked -p rtdb-ordered-index definition`, `cargo test --locked -p rtdb-ordered-index a_written_pack_serves_its_pages_and_manifest_by_generation`, `cargo test --locked -p rtdb-fold snapshot_memo`, and `cargo check --locked -p rtdb-multi`.

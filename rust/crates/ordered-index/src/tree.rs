@@ -10,7 +10,6 @@ use std::{
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::{TryStreamExt, stream::FuturesOrdered};
-use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_keys::storage::IoRegion;
 use rtdb_keys::storage::cache::BufferPool;
@@ -19,7 +18,7 @@ use ring::digest::{SHA256, digest};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    OrderedIndexRuntime, correction, format_error, ipc,
+    Exclusive, OrderedIndexRuntime, correction, format_error, ipc,
     key::{Atom, AtomRef, Bucket},
     maintenance::cancelled,
     pack::PackPages,
@@ -797,7 +796,7 @@ pub(super) struct Tree {
     pub pages: Arc<PackPages>,
     pub scope: u64,
     pub memory: Arc<MemoryBudget>,
-    decoded: Mutex<DecodedPages>,
+    decoded: Exclusive<DecodedPages>,
     pub runtime: OrderedIndexRuntime,
 }
 
@@ -814,7 +813,7 @@ impl Tree {
             pages: Arc::clone(pages),
             scope,
             memory: memory.clone(),
-            decoded: Mutex::default(),
+            decoded: Exclusive::new(runtime.caches, DecodedPages::default()),
             runtime,
         })
     }
@@ -896,7 +895,7 @@ impl Tree {
             Link::Stored(pointer) => pointer,
         };
         let object = Self::page_id(pointer.generation, &pointer.digest)?;
-        let cached = self.decoded.lock().entries.get(&object).cloned();
+        let cached = self.decoded.with(|decoded| decoded.entries.get(&object).cloned());
         if let Some(node) = cached {
             if node.entries != pointer.entries
                 || node.measure != pointer.measure
@@ -934,13 +933,13 @@ impl Tree {
         }
         // The read or maintenance operation owns the decoded pages. An idle
         // replica has no independently retained copy after it releases the tree.
-        let mut decoded = self.decoded.lock();
-        let limit = PAGE_CACHE_LIMIT.min(self.memory.limit_bytes() / 16);
-        if retained <= limit.saturating_sub(decoded.bytes) && !decoded.entries.contains_key(&object)
-        {
-            decoded.entries.insert(object, Arc::clone(&node));
-            decoded.bytes += retained;
-        }
+        self.decoded.with(|decoded| {
+            let limit = PAGE_CACHE_LIMIT.min(self.memory.limit_bytes() / 16);
+            if retained <= limit.saturating_sub(decoded.bytes) && !decoded.entries.contains_key(&object) {
+                decoded.entries.insert(object, Arc::clone(&node));
+                decoded.bytes += retained;
+            }
+        });
         Ok(node)
     }
 
@@ -1860,7 +1859,7 @@ mod count_tests {
             }
         }
 
-        let runtime = OrderedIndexRuntime { decoder: &SpawnDecode };
+        let runtime = OrderedIndexRuntime { decoder: &SpawnDecode, ..crate::effects::test::RUNTIME };
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let pages = PackPages::empty();
         let memory = MemoryBudget::new(16 << 20);
@@ -1901,7 +1900,7 @@ mod count_tests {
         let mut reachable = ReachablePages::default();
         reopened.mark(Arc::clone(&pointer), &mut reachable, &cancel).await?;
         assert!(reachable.keys.len() > 1);
-        assert!(reopened.decoded.lock().entries.is_empty());
+        assert!(reopened.decoded.with(|decoded| decoded.entries.is_empty()));
         let root = Some(Link::Stored(pointer));
         for n in [0, 1, 63, 64, 127, 128, 149, 150, 200] {
             let before =
