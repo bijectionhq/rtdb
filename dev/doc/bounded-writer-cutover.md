@@ -71,7 +71,7 @@ impl FrozenLive {
 
 The block-numbered model (`BlockIndex`, `seal_block`, `next_block`, `sealed`) is replaced by positions: a live index is "everything above `flushed`", and a flush absorbs at `hi`.
 
-### 2.3 Flush cut (`rust/crates/db/src/flush_cut.rs`)
+### 2.3 Flush cut (`rust/crates/writer/src/flush_cut.rs`)
 
 ```rust
 pub struct FlushPolicy { pub bytes: u64, pub max_age: Duration }

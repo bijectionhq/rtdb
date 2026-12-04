@@ -6021,6 +6021,7 @@ dependencies = [
  "rtdb-tx",
  "rtdb-types",
  "rtdb-vector",
+ "rtdb-writer",
  "rtdb-xtql",
  "rustls 0.23.46",
  "serde",
@@ -6883,6 +6884,22 @@ dependencies = [
 [[package]]
 name = "rtdb-writer"
 version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "bytes",
+ "futures",
+ "rtdb-columnar",
+ "rtdb-format",
+ "rtdb-index",
+ "rtdb-storage",
+ "rtdb-temporal",
+ "rtdb-trie",
+ "rtdb-types",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
 
 [[package]]
 name = "rtdb-xtql"

@@ -5,6 +5,12 @@ The placed writer uses the existing Logkeeper-backed `rtdb-log` capability.
 Use the kernel names in [the target graph](crate-graph-target.md) and the ownership cut in [the mapping and simulation](crate-graph.md#7-target-mapping-for-the-13-regroup-phase-3).
 The inventory below starts at `36ce84a7aa` on `origin/main`.
 
+The concrete erasure passes landed in `rtdb-erasure` at `cf5e010ad6`.
+The external source ports landed in `rtdb_tx::external_source` at `a4ab36f897`; the remaining ingest implementation follows the writer.
+The differential tests now live with the concrete erasure passes.
+The fresh projection after those moves has zero new cycles or upward edges for each remaining cut.
+Its maximum depth is 14 and it has three existing band inversions.
+
 ## Kernel order
 
 | Band | Cut for this lane |
@@ -140,7 +146,7 @@ The erasure mounts are already in `rtdb-erasure` after `cf5e010ad6`.
 ## Moves and consumers
 
 1. Move `acknowledged` into `rtdb-writer`. Switch `db::multi::pipeline` to that owner. Carry the Verus cfg and test with the module. Re-point the `retained_watch_ack` mount and discover further mechanical proof path bindings by searching for the old file path.
-2. Move `flush_cut` into `rtdb-writer`. Switch `db::multi::flush`, `head`'s root-opening tests, and `node::serving::batches` tests. Carry the flush publication tests, and move callers of the crate-private serialization bound to the new definition.
+2. Move `flush_cut` into `rtdb-writer`. Switch `db::multi::flush`, `head`'s root-opening tests, and `node::serving::batches` tests. Carry the flush publication tests and its private serialization bound. The producer ID conversion stays on the existing storage naming API which has no dependency on the new erasure crate.
 3. Move `log_ended` when its erasure consumers can switch in the same cut. Switch `cell::{databases,seam,testing,timers}`, `multi::agent`, the e2e fixture, the remaining writer tests and log-cell fixture, and the extracted `collection`, `collector` and erase plan. Carry the compile-fail privacy examples and the disposal and declared-loss witness tests.
 4. Move `terminal`. Switch `cell::lifecycle::terminal` and the Multi lifecycle API's path reference. Its order and replay tests use the already moved witness. Use `rtdb-log` directly for `WriterSeal` after the old forwarding path goes away.
 5. Move `head` when the erasure successor implementation and root readers can switch in the same cut. Switch `db::{domain,replay,multi}`, the writer's domain jobs and root registry, the Multi backup, flush, fork, restore and store floor modules, `multi::{agent,worker}`, and the extracted erasure successor, collection and plan consumers. Carry the root-opening tests.
