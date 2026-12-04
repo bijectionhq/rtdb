@@ -506,8 +506,8 @@ impl Resolving<'_> {
 }
 
 struct OpenTransaction<'a> {
-    writes: TransactionWrites<'a>,
     reads: TransactionReads<'a>,
+    writes: TransactionWrites<'a>,
     attempt: footprint::Attempt,
     decision: Option<rtdb_tx::DecisionObservation>,
     terms_time: Timestamp,
@@ -555,7 +555,11 @@ impl<'a> OpenTransaction<'a> {
 
     fn with_buffer(base: Read, buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
-        Self { writes: TransactionWrites::new(buffer, context), reads: TransactionReads::new(base, options, context), attempt: Default::default(), decision: None, terms_time, plans: None }
+        Self {
+            reads: TransactionReads::new(base, options, context),
+            writes: TransactionWrites::new(buffer, context),
+            attempt: Default::default(), decision: None, terms_time, plans: None,
+        }
     }
 
     fn documents(&mut self) -> TransactionDocuments<'_, 'a> {

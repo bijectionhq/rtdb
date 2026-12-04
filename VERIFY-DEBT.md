@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(resolve): preserve open transaction teardown order` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-resolve --lib transaction_resolution_registers_no_catalog_with_storage`.
 - `refactor(resolve): give direct document writes their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-resolve --test resolution create_only_insert_checks_staged_intervals_and_replays_atomic_outcomes` and `cargo test --locked -p rtdb-resolve --test resolution arrow_replay_insert_batches_keep_replica_bytes_and_first_failure`.
 - `refactor(resolve): give SQL mutation resolution its own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-resolve --lib mutation_syntax_is_charged_until_the_plan_takes_ownership`, `cargo test --locked -p rtdb-resolve --lib sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id` and `cargo test --locked -p rtdb-resolve --test resolution arrow_replay_dynamic_insert_batches_independent_bindings_without_changing_replica_bytes`.
 - `refactor(resolve): give footprint grants their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-resolve --lib resolver::footprint_grant_state::tests`.
