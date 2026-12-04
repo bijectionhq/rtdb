@@ -140,7 +140,7 @@ impl crate::PlacedWriteHost for Database {
         rtdb_resolve::WriterBatch::open(read, now, options, Arc::clone(&self.resolve))
     }
 
-    async fn apply_batch(batch: &mut Self::Batch, operation: rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
+    async fn apply_batch(batch: &mut Self::Batch, operation: rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>) -> Result<()> {
         batch.apply(operation).await
     }
 

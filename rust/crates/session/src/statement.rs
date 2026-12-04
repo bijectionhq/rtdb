@@ -9,7 +9,7 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_sql::PreparedDml;
-use rtdb_tx::ScheduledOperation;
+use rtdb_resolve::ScheduledOperation;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, LogicalType, MemoryBudget, PgType, Result, Value};
 

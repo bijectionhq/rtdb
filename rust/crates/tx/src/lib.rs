@@ -1,8 +1,6 @@
 #![recursion_limit = "256"]
 
 mod decision_clock;
-mod scheduled_operation;
-pub use scheduled_operation::ScheduledOperation;
 pub mod transact;
 pub mod log_entry;
 pub mod replay;
@@ -26,7 +24,7 @@ mod control_order;
 mod resolve;
 pub mod resolved_tx;
 pub mod writer;
-pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, ScheduledWrite, tx_id};
+pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, tx_id};
 pub mod system_time;
 #[cfg(test)]
 mod inspection;

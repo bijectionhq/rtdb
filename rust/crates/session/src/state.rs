@@ -7,7 +7,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
 use rtdb_types::Instant;
-use rtdb_tx::{ScheduledWrite, SubmitOptions, SubmittedTx, TransactionResult, TxOp, UserMetadata};
+use rtdb_resolve::ScheduledWrite;
+use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionResult, TxOp, UserMetadata};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
 use crate::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus};
 use tokio_util::sync::CancellationToken;
@@ -613,7 +614,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,
     ) -> Result<Option<TransactionResult>>
     where
-        W: TransactionWrite<C, Operation = rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>>,
+        W: TransactionWrite<C, Operation = rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>>,
     {
         self.execute_sql_dml(statement, arguments.map(crate::BoundSqlArguments::into_arguments), reuse_plan).await
     }
@@ -622,7 +623,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::UploadedSqlArguments>, reuse_plan: bool,
     ) -> Result<Option<TransactionResult>>
     where
-        W: TransactionWrite<C, Operation = rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>>,
+        W: TransactionWrite<C, Operation = rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>>,
     {
         self.execute_sql_dml(statement, arguments.map(crate::UploadedSqlArguments::into_arguments), reuse_plan).await
     }
@@ -631,7 +632,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         &mut self, statement: &crate::PreparedSql, arguments: Option<rtdb_tx::SqlArguments>, reuse_plan: bool,
     ) -> Result<Option<TransactionResult>>
     where
-        W: TransactionWrite<C, Operation = rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>>,
+        W: TransactionWrite<C, Operation = rtdb_resolve::ScheduledOperation<rtdb_sql::PreparedDml>>,
     {
         let operation = if reuse_plan {
             statement.schedule_dml(arguments)?

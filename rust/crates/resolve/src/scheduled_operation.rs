@@ -1,6 +1,14 @@
 use rtdb_types::Result;
 
-use crate::{ScheduledWrite, SqlArguments, TxOp};
+use rtdb_tx::{SqlArguments, TxOp};
+
+/// A pending write that can retain a prepared submission plan until resolution.
+pub trait ScheduledWrite: From<TxOp> + Send + Sync + 'static {
+    fn operation(&self) -> &TxOp;
+    fn into_operation(self) -> TxOp;
+    /// Coalesces consecutive equal SQL texts while preserving positional argument order.
+    fn append_sql(&mut self, next: Self) -> Result<Option<Self>>;
+}
 
 /// A pending operation and its optional in-process submission plan owner.
 pub struct ScheduledOperation<P> {

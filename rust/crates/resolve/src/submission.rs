@@ -13,7 +13,8 @@ use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, 
 use rtdb_types::StructFields;
 use rtdb_sql::{PrepareOptions, PreparedDml, StaticMutation, StaticMutationKind, StaticSubmission};
 
-use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, ScheduledOperation, SqlArguments, SubmitOptions, TxOp};
+use crate::ScheduledOperation;
+use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, SubmitOptions, TxOp};
 use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
 use rtdb_tx::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
 use rtdb_tx::values::arguments::{canonical_float_field, compatible_float_cell};
@@ -37,7 +38,7 @@ fn hosted_capacity_sql_remains_an_ordered_operation() -> Result<()> {
 mod prepared_tests {
     use super::{ArrowDocumentWrite, MemoryBudget, Operation, PrepareOptions, PreparedDml, ScheduledOperation, SqlArguments, SubmitOptions, TxOp,
         prepare_scheduled_submission, prepare_submission, prepare_submission_with_sql_options};
-    use rtdb_tx::ScheduledWrite;
+    use crate::ScheduledWrite;
     use rtdb_types::{Anomaly, AnomalyKind, Result, Timestamp, Value};
     use std::sync::Arc;
 

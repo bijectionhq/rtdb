@@ -11,14 +11,6 @@ use crate::writer::{TransactionWriter, WriterPublication};
 use crate::resolved_tx::ResolvedTx;
 use crate::source::SourceTransaction;
 
-/// A pending write that can retain a prepared submission plan until resolution.
-pub trait ScheduledWrite: From<crate::TxOp> + Send + Sync + 'static {
-    fn operation(&self) -> &crate::TxOp;
-    fn into_operation(self) -> crate::TxOp;
-    /// Coalesces consecutive equal SQL texts while preserving positional argument order.
-    fn append_sql(&mut self, next: Self) -> Result<Option<Self>>;
-}
-
 /// Resolves one transaction in sequence, on the leader.
 ///
 /// A decision reads only the request, so the same request decides the same way wherever it runs.

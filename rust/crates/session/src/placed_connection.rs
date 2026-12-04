@@ -6,7 +6,8 @@ use rtdb_format::basis::decode_tx_basis;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::{CatalogSnapshot, QueryContext};
 use rtdb_sql::PreparedDml;
-use rtdb_tx::{ScheduledOperation, SubmitOptions, SubmittedTx, TransactionResult, TxOp};
+use rtdb_resolve::ScheduledOperation;
+use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TimeBasis, Timestamp, TxBasis, TxId, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
