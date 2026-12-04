@@ -6,7 +6,6 @@ use rtdb_format::keys::spatial_posting_id;
 use rtdb_index::Snapshot;
 use rtdb_maintenance::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
-use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, OwnedRelation, Result, SpatialGeometryEncoding, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -42,32 +41,28 @@ impl Definition {
     }
 }
 
+/// The definitions in force in `read`, as of `now` in valid time.
 pub(crate) async fn definitions(
     database: &str,
-    snapshot: Snapshot,
-    storage: Arc<BufferPool>,
+    read: DatabaseSnapshot,
     memory: Arc<MemoryBudget>,
     now: Timestamp,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Definition>> {
     let native = TableRef::new("xt", rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG);
-    let has_native = snapshot.contains_table(&native);
-    let tables: Vec<_> = snapshot
-        .tables()
-        .into_iter()
+    let has_native = read.partitions().iter().any(|snapshot| snapshot.contains_table(&native));
+    let mut tables: Vec<_> = read
+        .partitions()
+        .iter()
+        .flat_map(Snapshot::tables)
         .filter(TableRef::is_owned_spatial_catalog)
         .collect();
+    tables.sort();
+    tables.dedup();
     if tables.is_empty() && !has_native {
         return Ok(Vec::new());
     }
-    let catalog = CatalogSnapshot::new(
-        database,
-        BTreeMap::from([(
-            database.to_owned(),
-            DatabaseSnapshot::unfiltered(vec![snapshot], storage),
-        )]),
-        false,
-    )?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
     let context = QueryContext::new(
         catalog,
         memory,

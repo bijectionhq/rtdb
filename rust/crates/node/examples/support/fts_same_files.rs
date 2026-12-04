@@ -155,9 +155,10 @@ impl Fixture<'_> {
         let bounds = TemporalBounds { valid_time: Interval::at(valid).unwrap(), system_time: Interval::at(system).unwrap() };
         let scan = self.scan(snapshot);
         let memory = self.node.query_memory();
+        let read = rtdb_query::DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(snapshot.clone())], Arc::clone(self.database.storage()));
         let request = ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot, storage: self.database.storage(), bounds,
             memory: &memory, current_time: self.node.query_instant(), cancellation: self.node.cancellation(),
-            constants: &LiteralOnly, partitions: std::slice::from_ref(snapshot), verifier: &LiteralOnly };
+            constants: &LiteralOnly, read: &read, verifier: &LiteralOnly };
         let (hits, work) = ranker.rank(&self.inspection.search, &request, "body", &Query::parse(case.matching),
             case.scoring, case.limit, ranking).await.unwrap();
         let hits = match hits {

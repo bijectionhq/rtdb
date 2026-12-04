@@ -7,7 +7,7 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
 use crate::{
-    CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState,
+    CatalogCut, CatalogTrie, FrozenLive, LineageErasures, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState,
     catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState, snapshot::CatalogPublication,
 };
 
@@ -22,8 +22,22 @@ pub struct PartitionValue {
     live: Arc<LiveIndex>,
     live_snapshot: Option<Arc<LiveIndex>>,
     catalog_publication: Option<CatalogPublication>,
-    head: Option<(Arc<BoundedCatalog>, Arc<FoldMeta>)>,
+    head: Option<Root>,
     lineage_keys: LineageKeys,
+}
+
+/// The catalog root and fold metadata a partition's reads decide against, with the lineage erasures they apply.
+#[derive(Clone, Debug)]
+struct Root {
+    catalog: Arc<BoundedCatalog>,
+    meta: Arc<FoldMeta>,
+    erased: Arc<LineageErasures>,
+}
+
+impl Root {
+    fn over(&self, snapshot: Snapshot) -> HeadState {
+        HeadState { snapshot: snapshot.with_lineage_erasures(Arc::clone(&self.erased)), catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) }
+    }
 }
 
 impl PartitionValue {
@@ -32,6 +46,15 @@ impl PartitionValue {
         Self { trie_catalog: Arc::new(trie_catalog), table_catalog: Arc::new(table_catalog),
             live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: None,
             head: None, lineage_keys }
+    }
+
+    /// A partition over the files `head` reads, with no live rows above them but those through `flushed`, whose reads
+    /// decide against `head`'s root and fold metadata and apply its lineage erasures.
+    pub fn at_head(head: &HeadState, flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
+        Self { trie_catalog: Arc::clone(head.snapshot.trie_catalog_ref()), table_catalog: Arc::clone(head.catalog.table_catalog()),
+            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: None,
+            head: Some(Root { catalog: Arc::clone(&head.catalog), meta: Arc::clone(&head.meta), erased: Arc::clone(head.snapshot.lineage_erasures()) }),
+            lineage_keys: head.snapshot.lineage_keys().clone() }
     }
     pub fn trie_catalog(&self) -> &Arc<TrieCatalog> { &self.trie_catalog }
     pub fn table_catalog(&self) -> &Arc<TableCatalog> { &self.table_catalog }
@@ -42,19 +65,19 @@ impl PartitionValue {
 
     /// The head a writer decides against; refused until a catalog root is installed.
     pub fn head(&self) -> Result<HeadState> {
-        let (catalog, meta) = self.head.as_ref()
-            .ok_or_else(|| invalid("No catalog root is installed on this partition"))?;
-        Ok(HeadState { snapshot: self.snapshot(), catalog: Arc::clone(catalog), meta: Arc::clone(meta) })
+        Ok(self.root()?.over(self.snapshot()))
     }
 
     /// A read, through the read law, of `snapshot`, a capture of this partition, under the catalog root and fold
     /// metadata installed on it; refused until a root is installed, since a partition with none has no floor or
     /// definitions to read under.
     pub fn read(&self, snapshot: Snapshot) -> Result<crate::read::Read> {
-        let (catalog, meta) = self.head.as_ref()
-            .ok_or_else(|| invalid("No catalog root is installed on this partition"))?;
-        let root = HeadState { snapshot, catalog: Arc::clone(catalog), meta: Arc::clone(meta) };
+        let root = self.root()?.over(snapshot);
         crate::read::read(&root, None, root.cut())
+    }
+
+    fn root(&self) -> Result<&Root> {
+        self.head.as_ref().ok_or_else(|| invalid("No catalog root is installed on this partition"))
     }
 
     fn snapshot_with_live(&self, live: &Arc<LiveIndex>) -> Snapshot {
@@ -355,7 +378,7 @@ impl PartitionState {
         let mut next = value.as_ref().clone();
         next.table_catalog = Arc::clone(catalog.table_catalog());
         next.trie_catalog = trie_catalog;
-        next.head = Some((catalog, meta));
+        next.head = Some(Root { catalog, meta, erased: LineageErasures::none() });
         *value = Arc::new(next);
     }
 

@@ -10,6 +10,7 @@ use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::EventBatch, ipc::PageDecoder};
 use rtdb_index::Snapshot;
+use rtdb_query::DatabaseSnapshot;
 use rtdb_maintenance::{
     CycleWorker, SnapshotSource,
     input::read_page,
@@ -51,7 +52,8 @@ impl OrderedIndexMaintenance {
         }
     }
 
-    async fn refresh(&self, snapshot: &Snapshot, cancellation: &CancellationToken) -> Result<()> {
+    /// Refreshes every index in force in `read`, a read of `snapshot` through the read law.
+    async fn refresh(&self, snapshot: &Snapshot, read: &DatabaseSnapshot, cancellation: &CancellationToken) -> Result<()> {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
@@ -60,15 +62,14 @@ impl OrderedIndexMaintenance {
             .map_or_else(|| self.clock.now(), |basis| basis.system_time);
         let definitions = definitions(
             &self.database,
-            snapshot,
-            &self.storage,
+            read,
             &self.memory,
             now.into(),
             cancellation,
         )
         .await?;
         let owned = super::owned_definitions(
-            &self.database, snapshot, &self.storage, &self.memory, now.into(), cancellation,
+            &self.database, read, &self.memory, now.into(), cancellation,
         ).await?;
         let active = definitions.as_deref().into_iter()
             .chain(owned.as_ref())
@@ -174,8 +175,9 @@ impl CycleWorker for OrderedIndexMaintenance {
     async fn collect(&self, cancellation: &CancellationToken) -> Result<()> {
         let partition = self.snapshots.snapshot();
         let snapshot = partition.snapshot();
+        let read = DatabaseSnapshot::new(vec![partition.read(snapshot.clone())?], Arc::clone(&self.storage));
         let view = HeldView::catalog(self.storage.object_store().as_ref(), partition, snapshot.catalog_cut()).await?;
-        IoRegion::reading(view, self.refresh(&snapshot, cancellation)).await
+        IoRegion::reading(view, self.refresh(&snapshot, &read, cancellation)).await
     }
 }
 

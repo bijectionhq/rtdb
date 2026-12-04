@@ -8,7 +8,6 @@ use rtdb_format::keys::ArtefactId;
 use rtdb_index::Snapshot;
 use rtdb_maintenance::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, Instant, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
 use rtdb_plan::Catalog;
 use tokio_util::sync::CancellationToken;
@@ -132,26 +131,24 @@ impl Definitions {
     }
 }
 
-/// The definitions in force in the database's snapshots, as of `now` in valid time.
+/// The definitions in force in `read`, as of `now` in valid time.
 pub async fn definitions_in(
-    database: &str, partitions: Vec<Snapshot>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
+    database: &str, read: DatabaseSnapshot, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
     cancellation: &CancellationToken,
 ) -> Result<Definitions> {
     let mut definitions = Definitions::new(&memory)?;
-    visit_sql_definitions(database, partitions, storage, &memory, now, cancellation,
+    visit_sql_definitions(database, read, &memory, now, cancellation,
         |row, allocation| definitions.push(row.own(allocation)?)).await?;
     definitions.sort(&memory)?;
     Ok(definitions)
 }
 
 pub(crate) async fn native_definitions_in(
-    database: &str, snapshot: Snapshot, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
+    database: &str, read: DatabaseSnapshot, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
     cancellation: &CancellationToken,
 ) -> Result<Definitions> {
     let mut definitions = Definitions::new(&memory)?;
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], storage),
-    )]), false)?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
     if let Some(cursor) = open_native_definitions(Arc::clone(&context), None).await? {
         visit_sql_rows(&context, cursor, &memory, |row, allocation| definitions.push(row.own(allocation)?)).await?;
@@ -201,7 +198,7 @@ pub(crate) async fn sql_definition_for(
     context: &rtdb_query::ScanRequest<'_>, table: &TableRef, column: &str,
 ) -> Result<Option<CatalogDefinition>> {
     let mut found: Option<CatalogDefinition> = None;
-    visit_sql_definitions(context.database, context.partitions.to_vec(), Arc::clone(context.storage), context.memory,
+    visit_sql_definitions(context.database, context.read.clone(), context.memory,
         context.current_time, context.cancellation, |row, allocation| {
             if row.schema.as_ref() == table.schema.as_str() && row.table.as_ref() == table.table.as_str()
                 && row.column.as_ref() == column && found.as_ref().is_none_or(|previous| {
@@ -215,12 +212,12 @@ pub(crate) async fn sql_definition_for(
 }
 
 async fn visit_sql_definitions(
-    database: &str, partitions: Vec<Snapshot>, storage: Arc<BufferPool>, memory: &Arc<MemoryBudget>, now: impl Into<Instant>,
+    database: &str, read: DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: impl Into<Instant>,
     cancellation: &CancellationToken, visit: impl FnMut(SqlRow<'_>, Arc<MemoryReservation>) -> Result<()>,
 ) -> Result<()> {
     let table = TableRef::new(DEFINITIONS.0, DEFINITIONS.1);
-    if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(()); }
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot::unfiltered(partitions, storage))]), false)?;
+    if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(()); }
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let sql = "SELECT _id, schema_name, table_name, column_name, partition_columns, dimensions, method, recall, version, _id AS row_id FROM xt.vector_indexes";
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), memory)?;
@@ -414,14 +411,14 @@ fn catalog_partition(cell: ArrowCell<'_>) -> Result<Vec<Cow<'_, str>>> {
     }
 }
 
-/// Every owner's approximate vector paths in the snapshot, for the artefact lane.
+/// Every owner's approximate vector paths in `read`, for the artefact lane.
 pub(crate) async fn owned_definitions_in(
-    database: &str, snapshot: Snapshot, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
+    database: &str, read: DatabaseSnapshot, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
     cancellation: &CancellationToken,
 ) -> Result<Definitions> {
     let mut catalog_allocation = memory.reserve(0)?;
     let mut catalogs = Vec::<TableRef>::new();
-    for table in snapshot.table_names().filter(|table| table.is_owned_vector_catalog()) {
+    for table in read.partitions().iter().flat_map(Snapshot::table_names).filter(|table| table.is_owned_vector_catalog()) {
         let bytes = table.schema.len().saturating_add(table.table.len());
         admit_growth(&mut catalogs, bytes, Arc::get_mut(&mut catalog_allocation).expect("catalog inventory owns its allocation"))?;
         catalogs.push(table.clone());
@@ -430,7 +427,7 @@ pub(crate) async fn owned_definitions_in(
     if catalogs.is_empty() { return Ok(definitions); }
     catalogs.sort_unstable();
     catalogs.dedup();
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], storage))]), false)?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
     for catalog in &catalogs {
         visit_owned_catalog(Arc::clone(&context), catalog, |row| definitions.push(row.own(&memory)?)).await?;

@@ -73,10 +73,12 @@ impl OrderedIndexInventory for Inventory {
             let now = snapshot
                 .tx_basis()
                 .map_or(context.current_time, |key| key.system_time.into());
+            let Some(read) = database.narrowed_to(snapshot) else {
+                continue;
+            };
             let Some(definitions) = definitions(
                 name,
-                snapshot,
-                &database.storage,
+                &read,
                 &context.memory,
                 now,
                 &context.cancellation,

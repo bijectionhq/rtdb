@@ -33,11 +33,17 @@ impl DatabaseSnapshot {
         Self { partitions: reads.into_iter().map(Read::into_snapshot).collect(), storage }
     }
 
-    /// A database over snapshots no read made, which therefore skip the read law: the classic engine's resolver, and
-    /// the system-catalog definition reads (search, vector, spatial and ordered indexes) maintenance makes over the
-    /// snapshot it builds from. Each use is one IDEAL deletes with the classic engine, or a system relation no erase or
-    /// revocation names; a serving path never uses it.
+    /// A database over snapshots no read made, which therefore skip the read law.
+    /// Only the classic engine uses it, over the bare snapshots it hands its resolver and its search hooks; IDEAL
+    /// deletes each use with that engine.
     pub fn unfiltered(partitions: Vec<Snapshot>, storage: Arc<BufferPool>) -> Self { Self { partitions, storage } }
+
+    /// This database narrowed to `partition`, one of its own snapshots, so still under the reads that built it;
+    /// `None` where `partition` is not one of them.
+    pub fn narrowed_to(&self, partition: &Snapshot) -> Option<Self> {
+        let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
+        Some(Self { partitions: vec![partition.clone()], storage: Arc::clone(&self.storage) })
+    }
 
     /// A database with no partition, which holds no table.
     pub fn without_partitions(storage: Arc<BufferPool>) -> Self { Self { partitions: Vec::new(), storage } }

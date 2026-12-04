@@ -8,6 +8,7 @@ use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, keys::{ArtefactId, ArtefactOwner}, log::proto::ArtefactRecord};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
+use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -70,11 +71,21 @@ impl SearchBuilder {
 
     async fn search_definitions(&self, partition: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<SearchDefinition>> {
         let now = (self.clock)();
-        let snapshot = partition.snapshot();
-        let public = self.runtime.definitions(&self.database, std::slice::from_ref(&snapshot), &self.storage, &self.memory, now, cancellation).await?;
-        let native = crate::definitions::native_build_definitions(&self.database, snapshot.clone(), &self.storage, &self.memory, now, cancellation).await?;
-        let owned = crate::definitions::owned_definitions_in(&self.database, snapshot, &self.storage, &self.memory, now, cancellation).await?;
+        let read = self.read(partition)?;
+        let public = self.runtime.definitions(&self.database, &read, &self.memory, now, cancellation).await?;
+        let native = crate::definitions::native_build_definitions(&self.database, read.clone(), &self.memory, now, cancellation).await?;
+        let owned = crate::definitions::owned_definitions_in(&self.database, read, &self.memory, now, cancellation).await?;
         Ok(public.iter().cloned().chain(native).chain(owned).collect())
+    }
+
+    /// The partition's head, read through the read law, so that a definition naming an erased entity is not read.
+    fn read(&self, partition: &PartitionValue) -> Result<DatabaseSnapshot> {
+        Ok(DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&self.storage)))
+    }
+
+    /// A bare snapshot the classic engine's search hooks hand over, which no read made.
+    fn unread(&self, snapshot: &rtdb_index::Snapshot) -> DatabaseSnapshot {
+        DatabaseSnapshot::unfiltered(vec![snapshot.clone()], Arc::clone(&self.storage))
     }
 }
 
@@ -90,7 +101,7 @@ impl ArtefactBuilder for SearchBuilder {
         cancellation: &CancellationToken) -> Result<Option<rtdb_index::PreparedSearchDelta>> {
         if write.tables().values().all(|table| table.row_count() == 0) { return Ok(None); }
         let result = async {
-            let definitions = self.runtime.definitions(&self.database, &[snapshot], &self.storage,
+            let definitions = self.runtime.definitions(&self.database, &self.unread(&snapshot),
                 &self.memory, (self.clock)(), cancellation).await?;
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();
@@ -128,8 +139,9 @@ impl ArtefactBuilder for SearchBuilder {
         -> Result<Option<rtdb_index::ServingSearch>> {
         let result = async {
             let now = (self.clock)();
-            let public = self.runtime.definitions(&self.database, std::slice::from_ref(&snapshot), &self.storage, &self.memory, now, cancellation).await?;
-            let owned = crate::definitions::owned_definitions_in(&self.database, snapshot.clone(), &self.storage, &self.memory, now, cancellation).await?;
+            let read = self.unread(&snapshot);
+            let public = self.runtime.definitions(&self.database, &read, &self.memory, now, cancellation).await?;
+            let owned = crate::definitions::owned_definitions_in(&self.database, read, &self.memory, now, cancellation).await?;
             let definitions: Vec<_> = public.iter().cloned().chain(owned).collect();
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();
@@ -161,7 +173,7 @@ impl ArtefactBuilder for SearchBuilder {
 
     async fn build_live_pages(&self, partition: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<()> {
         let snapshot = partition.snapshot();
-        let definitions = self.runtime.definitions(&self.database, std::slice::from_ref(&snapshot), &self.storage, &self.memory,
+        let definitions = self.runtime.definitions(&self.database, &self.read(partition)?, &self.memory,
             (self.clock)(), cancellation).await?;
         let (runtime, database, cancellation) = (Arc::clone(&self.runtime), self.database.clone(), cancellation.clone());
         tokio::task::spawn_blocking(move || {

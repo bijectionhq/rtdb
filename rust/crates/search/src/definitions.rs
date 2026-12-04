@@ -7,7 +7,6 @@ use rtdb_format::keys::ArtefactId;
 use rtdb_index::Snapshot;
 use rtdb_plan::Catalog;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, Instant, LogicalType, Result, TableRef};
 use tokio_util::sync::CancellationToken;
 
@@ -43,25 +42,22 @@ pub(crate) fn has_owned_search_text(snapshot: &Snapshot, table: &TableRef, colum
     ))
 }
 
-/// The definitions in force in the database's snapshots, as of `now` in valid time.
-pub async fn definitions_in(database: &str, partitions: Vec<Snapshot>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken) -> Result<Vec<SearchDefinition>> {
+/// The definitions in force in `read`, as of `now` in valid time.
+pub async fn definitions_in(database: &str, read: DatabaseSnapshot, memory: Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken) -> Result<Vec<SearchDefinition>> {
     let table = TableRef::new(DEFINITIONS.0, DEFINITIONS.1);
-    if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot::unfiltered(partitions, storage))]), false)?;
+    if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let sql = "SELECT _id, schema_name, table_name, columns, version, history, analyzer, _id AS row_id FROM xt.search_indexes";
     read_public_definitions(context, sql, Vec::new()).await
 }
 
 pub(crate) async fn native_build_definitions(
-    database: &str, snapshot: Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    now: Instant, cancellation: &CancellationToken,
+    database: &str, read: DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken,
 ) -> Result<Vec<SearchDefinition>> {
     let table = TableRef::new("xt", rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG);
-    if !snapshot.contains_table(&table) { return Ok(Vec::new()); }
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], Arc::clone(storage)),
-    )]), false)?;
+    if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     read_public_definitions(context, NATIVE_BUILD_DEFINITIONS, Vec::new()).await
 }
@@ -92,16 +88,15 @@ async fn read_public_definitions(context: Arc<QueryContext>, sql: &str, argument
     read_definitions(&context, cursor, None).await
 }
 
-/// Definitions used by FTS maintenance for one database partition's protected catalogs.
+/// Definitions used by FTS maintenance for the protected catalogs `read` holds.
 pub(crate) async fn owned_definitions_in(
-    database: &str, snapshot: Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    now: Instant, cancellation: &CancellationToken,
+    database: &str, read: DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken,
 ) -> Result<Vec<SearchDefinition>> {
-    let tables: Vec<_> = snapshot.tables().into_iter().filter(TableRef::is_owned_search_catalog).collect();
+    let mut tables: Vec<_> = read.partitions().iter().flat_map(Snapshot::tables).filter(TableRef::is_owned_search_catalog).collect();
+    tables.sort();
+    tables.dedup();
     if tables.is_empty() { return Ok(Vec::new()); }
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], Arc::clone(storage)),
-    )]), false)?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let mut definitions = Vec::new();
     for table in tables {
@@ -190,4 +185,54 @@ fn optional_analyzer((field, array): (&arrow_schema::Field, &dyn arrow_array::Ar
 
 fn malformed(column: &str) -> Anomaly {
     Anomaly::fault("rtdb.search/malformed-definition", format!("Malformed search index definition in {column}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use rtdb_index::{
+        Cut, HeadState, LineageErasures, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, PageCache},
+        fold_meta::FoldMeta, footprint::ErasedSubjects,
+    };
+    use rtdb_storage::{MemoryStore, ObjectStore, cache::BufferPool};
+    use rtdb_types::{EntityId, Interval, LineageKeys, StructFields, Timestamp, TransactionKey, TxId, Value, kernel::DatabaseId, rtdb_v1::Basis};
+
+    use super::*;
+
+    async fn read_definitions(head: &HeadState, storage: &Arc<BufferPool>) -> Result<Vec<SearchDefinition>> {
+        let read = DatabaseSnapshot::new(vec![rtdb_index::read::read(head, None, head.cut())?], Arc::clone(storage));
+        definitions_in("xtdb", read, MemoryBudget::new(1 << 26), Timestamp(1_000).into(), &CancellationToken::new()).await
+    }
+
+    #[tokio::test]
+    async fn a_definition_naming_an_erased_entity_is_not_read() -> Result<()> {
+        let keys = LineageKeys::for_tests();
+        let table = TableRef::new(DEFINITIONS.0, DEFINITIONS.1);
+        let state = PartitionState::empty(Default::default(), keys.clone())?;
+        let mut tx = TransactionBuffer::new(state.snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(1_000) },
+            MemoryBudget::new(1 << 24))?;
+        tx.put(table.clone(), StructFields::from([
+            ("_id".into(), Value::Utf8("docs_body".into())), ("schema_name".into(), Value::Utf8("public".into())),
+            ("table_name".into(), Value::Utf8("docs".into())), ("columns".into(), Value::list(vec![Value::Utf8("body".into())])),
+            ("version".into(), Value::I64(1)), ("history".into(), Value::Bool(true)), ("analyzer".into(), Value::Utf8("english".into())),
+        ]), Interval::ALL)?;
+        state.apply(&tx.stage()?)?;
+
+        let snapshot = state.snapshot();
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let catalog = BoundedCatalog::empty(DatabaseId([7; 32]), snapshot.table_catalog().clone(), &store,
+            keys.object_names().clone(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let meta = FoldMeta::new([7; 16]).advance(Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1_000) })?;
+        let head = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) };
+        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        assert_eq!(read_definitions(&head, &storage).await?.len(), 1, "no erase names the definition");
+
+        let mut erased = LineageErasures::default();
+        erased.add(&ErasedSubjects { t_e: Timestamp(1_000), tables: BTreeMap::from([
+            (table.clone(), BTreeSet::from([keys.table(&table).of(&EntityId::String("docs_body".into()))])),
+        ]) });
+        assert!(read_definitions(&head.with_lineage_erasures(Arc::new(erased)), &storage).await?.is_empty());
+        Ok(())
+    }
 }

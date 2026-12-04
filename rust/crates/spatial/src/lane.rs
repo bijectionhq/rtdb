@@ -8,6 +8,7 @@ use rtdb_maintenance::{
     ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind,
     ArtefactSource, input,
 };
+use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
@@ -28,16 +29,17 @@ impl ArtefactKind for SpatialArtefacts {
 struct Builder(ArtefactDatabase);
 
 impl Builder {
+    /// The definitions in force in the partition's head, read through the read law, so that a definition naming an
+    /// erased entity is not read.
     async fn read_definitions(
         &self,
-        snapshot: &PartitionValue,
+        partition: &PartitionValue,
         cancellation: &CancellationToken,
     ) -> Result<Vec<definition::Definition>> {
         let database = &self.0;
         definition::definitions(
             &database.name,
-            snapshot.snapshot(),
-            Arc::clone(&database.storage),
+            DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage)),
             Arc::clone(&database.memory),
             (database.clock)(),
             cancellation,

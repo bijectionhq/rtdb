@@ -132,7 +132,7 @@ impl ScanAccelerator for SearchAccelerator {
             || (self.runtime.write_format() != crate::file::LOGICAL_FORMAT_VERSION
                 && request.snapshot.trie_catalog().search_runs(table).next().is_none()) { return Ok(None); }
         let result = async {
-            let definitions = self.runtime.definitions(request.database, request.partitions, request.storage, request.memory,
+            let definitions = self.runtime.definitions(request.database, request.read, request.memory,
                 request.current_time, request.cancellation).await?;
             let Some(definition) = definitions.iter().find(|definition| &definition.table == table
                 && !definition.columns.is_empty() && crate::lane::LogicalIndex::supports(definition)) else { return Ok(None); };
@@ -400,7 +400,7 @@ fn push_accounted<T>(values: &mut Vec<T>, value: T, other_bytes: usize, charge: 
 impl SearchAccelerator {
     /// The definition in force whose files hold `column` under the query's analyzer; a column indexed only under another analyzer is scanned.
     async fn definition(&self, request: &ScanRequest<'_>, column: &str, analyzer: rtdb_text::Analyzer) -> Result<Option<SearchDefinition>> {
-        let definitions = self.runtime.definitions(request.database, request.partitions, request.storage, request.memory, request.current_time, request.cancellation).await?;
+        let definitions = self.runtime.definitions(request.database, request.read, request.memory, request.current_time, request.cancellation).await?;
         let table = &request.scan.table.name.table;
         Ok(definitions.iter().find(|definition| definition.serves(table, column, analyzer)).cloned())
     }

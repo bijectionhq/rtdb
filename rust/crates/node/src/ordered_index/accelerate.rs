@@ -115,10 +115,12 @@ async fn seek(
     window: Option<RowRange<usize>>,
     projection: &[usize],
 ) -> Result<Option<OrderedScan>> {
+    let Some(read) = request.read.narrowed_to(request.snapshot) else {
+        return Ok(None);
+    };
     let Some(definitions) = definitions(
         request.database,
-        request.snapshot,
-        request.storage,
+        &read,
         request.memory,
         request.current_time,
         request.cancellation,

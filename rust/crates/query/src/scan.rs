@@ -36,7 +36,7 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, HOSTED_RECEIPT_TX_ID, OWNED_EVE
 
 use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
 use crate::compiled::{Admission, Predicates};
-use crate::{CandidateIids, ConstantEvaluator, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, scan_tasks::{PageRange,ScanTask,ScanTaskPlan,SCAN_LOOK_AHEAD_TASKS}, invalid};
+use crate::{CandidateIids, ConstantEvaluator, DatabaseSnapshot, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, scan_tasks::{PageRange,ScanTask,ScanTaskPlan,SCAN_LOOK_AHEAD_TASKS}, invalid};
 
 const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
 const SCAN_BATCH_PAGES: usize = 4;
@@ -1867,6 +1867,8 @@ impl ScanCursor {
             analysis.set_pushdowns(pushdowns, &scan.columns, canonical_entity_iids, &execution.context.memory)?;
         }
         let name = scan.table.name.database.clone();
+        let read_context = Arc::clone(&execution.context);
+        let database = read_context.catalog.database(&name)?;
         let source = format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table);
         let constants = ExecutionConstants { execution: &execution, search_queries };
         let mut queries = Vec::with_capacity(scan.matches.len());
@@ -1900,7 +1902,7 @@ impl ScanCursor {
             let context = &execution.context;
             let request = crate::ScanRequest { database: &name, scan: &scan, candidate_iids: None, snapshot, storage,
                 bounds: bounds(&scan, snapshot, &execution).await?, memory: &context.memory, current_time: context.current_time,
-                cancellation: &context.cancellation, constants: &constants, partitions: database_partitions, verifier: &verifiers[0] };
+                cancellation: &context.cancellation, constants: &constants, read: database, verifier: &verifiers[0] };
             let Some(limit) = request.ranked_prefix_len(top).await.and_then(std::num::NonZeroUsize::new) else { return Ok(None); };
             let ranking = crate::QueryRanking::new(limit, database_partitions.len(), &context.memory)?;
             let mut workers = FuturesOrdered::new();
@@ -1945,7 +1947,7 @@ impl ScanCursor {
                 if let Some(winners) = winners {
                     let request = crate::ScanRequest { database: name, scan, candidate_iids: None, snapshot, storage, bounds, memory: &execution.context.memory,
                         current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-                        constants, verifier, partitions: database_partitions };
+                        constants, verifier, read: database };
                     match request.ranked_selection(winners).await {
                         Ok(Some(selection)) => {
                             candidate_iids = Some(selection.iids);
@@ -1962,7 +1964,7 @@ impl ScanCursor {
                     && scan.top_k.is_none() && scan.ordered_top_k.is_none() && scan.matches.is_empty()
                     && bounds.valid_time.is_point() && bounds.system_time.is_point()
                     && let Some(iids) = scan.iids.as_ref().filter(|iids| (1..=128).contains(&iids.len())) {
-                    if let Some(batch) = verifier.point_batch(scan, bounds, database_partitions, iids).await? {
+                    if let Some(batch) = verifier.point_batch(scan, bounds, database, iids).await? {
                         if let Some(batch) = batch { parts.push_back(Part::Resolved(Some(batch))); }
                         return Ok((parts, *verifier.counts.lock()));
                     }
@@ -1972,7 +1974,7 @@ impl ScanCursor {
                     let request = crate::ScanRequest { database: name, scan: legacy.as_ref().unwrap_or(scan),
                         candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
                         current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
-                        verifier, partitions: database_partitions };
+                        verifier, read: database };
                     let selection = {
                         let mut selection = accelerator.select_candidates(&request);
                         std::future::poll_fn(|context| {
@@ -2025,7 +2027,7 @@ impl ScanCursor {
                 let mut matches = Vec::with_capacity(scan.matches.len());
                 let request = crate::ScanRequest { database: name, scan, candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds,
                     memory: &execution.context.memory, current_time: execution.context.current_time,
-                    cancellation: &execution.context.cancellation, constants, verifier, partitions: database_partitions };
+                    cancellation: &execution.context.cancellation, constants, verifier, read: database };
                 let live_terms = |column: &str, analyzer| accelerators.clone().filter(|_| accelerate)
                     .find_map(|accelerator| accelerator.live_search_terms(&request, column, analyzer));
                 let ranked_analyzer = ranking.as_ref().and_then(|ranking| ranking.scorer.as_ref()).map(|scorer| scorer.query().analyzer());
@@ -2042,7 +2044,7 @@ impl ScanCursor {
                             let request = crate::ScanRequest { database: name, scan: legacy.as_ref().unwrap_or(scan),
                                 candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
                                 current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
-                                verifier, partitions: database_partitions };
+                                verifier, read: database };
                             if let Some(found) = accelerator.match_answers_prepared(&request, &evaluated.column, query).await? {
                                 answers = Some(found);
                                 break;
@@ -2229,7 +2231,7 @@ async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usi
         database: &scan.table.name.database, scan, snapshot, storage, bounds, memory: &context.memory,
         current_time: context.current_time, cancellation: &context.cancellation,
         candidate_iids: None, constants,
-        verifier: &verifier, partitions: &database.partitions,
+        verifier: &verifier, read: database,
     };
     for accelerator in context.accelerators_for(request.database, request.snapshot)? {
         if let Some(output) = accelerator.ordered(&request, window.clone(), projection).await? {
@@ -2376,7 +2378,7 @@ impl crate::columnar::BatchCursor for OrderedPayload {
                     let verifier = ScanVerifier { scan, execution: &self.execution, constants, pushdowns: None,
                         partition: snapshot, storage: &database.storage, canonical_entity_iids: false,
                         counts: Default::default(), ranked_projection_memory: None };
-                    point = verifier.point_batch(scan, bounds, &database.partitions, keys).await?;
+                    point = verifier.point_batch(scan, bounds, database, keys).await?;
                 }
             }
             let mut batches = Vec::new();
@@ -2511,13 +2513,13 @@ fn ranked_key(column: &crate::columnar::Column, row: usize, score: f64) -> Resul
 
 
 impl ScanVerifier<'_> {
-    async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, partitions: &[Snapshot],
+    async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
         iids: &BTreeSet<Iid>) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
         use rtdb_types::point_trace::{self, QueryStage};
         let context = &self.execution.context;
         let sampled = iids.len() == 1 && point_trace::selects_application(context.application_name.as_ref().map(|(name, _)| name.as_ref()));
         let started = sampled.then(point_trace::now_ns);
-        let point = self.resolve_point_batch(scan, bounds, partitions, iids, sampled);
+        let point = self.resolve_point_batch(scan, bounds, read, iids, sampled);
         let result = if rtdb_types::residence_trace::enabled() {
             crate::trace::observe_point_scheduling(point).await
         } else {
@@ -2527,14 +2529,14 @@ impl ScanVerifier<'_> {
         result
     }
 
-    async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, partitions: &[Snapshot],
+    async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
         iids: &BTreeSet<Iid>, sampled: bool) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
         use rtdb_types::point_trace::{self, QueryStage};
         let execution = self.execution;
         let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage,
             bounds, memory: &execution.context.memory, current_time: execution.context.current_time,
             cancellation: &execution.context.cancellation, constants: self.constants,
-            verifier: self, partitions };
+            verifier: self, read };
         let pages = (iids.len() == 1 && !self.storage.object_store().permits_shared_read_cache())
             .then(|| PointPages::new(scan));
         let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
@@ -2999,7 +3001,7 @@ impl ScanVerifier<'_> {
         let database = &scan.table.name.database;
         let request = crate::ScanRequest { database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage, bounds: bounds(scan, self.partition, self.execution).await?, memory,
             current_time: self.execution.context.current_time, cancellation: &self.execution.context.cancellation,
-            constants: self.constants, verifier: self, partitions: &self.execution.context.catalog.database(database)?.partitions };
+            constants: self.constants, verifier: self, read: self.execution.context.catalog.database(database)? };
         for evaluated in &scan.matches {
             if reused_position(evaluated.id).is_some() { continue; }
             let query = self.constants.search_query(&evaluated.query, evaluated.analyzer).await?;
@@ -5822,7 +5824,7 @@ mod tests {
         let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot,
             storage: &storage, bounds: TemporalBounds { valid_time: at, system_time: at }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-            constants: &constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+            constants: &constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         assert_eq!(primary_point_events(&request, slug, record, Some(crate::IidScope::Set(&keys)), 0, false, None,
             |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
         let rows = crate::table_point_rows(&request, &keys).await.unwrap().unwrap();
@@ -5856,7 +5858,7 @@ mod tests {
         let keys = [events[1].iid].into();
         for reads in 1..=2 {
             let batch = verifier.point_batch(&scan, TemporalBounds { valid_time: at, system_time: at },
-                std::slice::from_ref(&snapshot), &keys).await.unwrap().unwrap().unwrap();
+                execution.context.catalog.database("xtdb").unwrap(), &keys).await.unwrap().unwrap().unwrap();
             assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
             assert_eq!(observed.reads.lock().unwrap().len(), reads);
         }
@@ -5979,7 +5981,7 @@ mod tests {
         let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-            constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+            constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let mut reader = DataFileReader::new(&storage, key.clone());
         let bad = reader.open(&memory).await.unwrap().layout.decoder.page_range(1).unwrap().start as usize;
         assert!(reader.open_cached_layout(&memory));
@@ -6076,7 +6078,7 @@ mod tests {
         let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-            constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+            constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
         let scope = Some(crate::IidScope::Set(&keys));
         for cached in [false, true] {
@@ -6134,7 +6136,7 @@ mod tests {
         let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-            constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+            constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
         let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(Timestamp(150)));
         let mut visited = Vec::new();
@@ -6184,7 +6186,7 @@ mod tests {
             let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
                 bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
                 current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-                constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+                constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
             let keys = [events[0].iid].into();
             let read = || async {
                 let mut visited = Vec::new();
@@ -6224,7 +6226,7 @@ mod tests {
         let mut request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: point, system_time: point }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-            constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+            constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
         assert!(crate::table_point_rows(&request, &keys).await.is_err(), "a missing data file must not read as an inapplicable fast path");
         request.bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
@@ -6247,7 +6249,7 @@ mod tests {
         let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-            constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+            constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let before = memory.used_bytes();
         let mut visited = Vec::new();
         assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), None, 2, false, None, |event, _| {
@@ -6299,7 +6301,7 @@ mod tests {
         let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot, storage: &storage,
             bounds: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-            constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+            constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
 
         let inspected = crate::entity_history::visit_trie_events(&request, &entry.slug, live_trie, None, 32, |_, _| {
             panic!("An over-limit page must never reach the visitor");

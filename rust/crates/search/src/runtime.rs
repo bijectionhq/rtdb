@@ -11,6 +11,7 @@ use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_index::Snapshot;
+use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, cache::BufferPool};
 use rtdb_types::{Instant, Result};
 use tokio_util::sync::CancellationToken;
@@ -780,13 +781,14 @@ impl SearchRuntime {
 
     /// The definitions in force in a database's partitions, read once per committed basis.
     /// They are read as of the latest basis's own system time in valid time, as well as in system time, so the bases alone decide them; partitions carrying a transaction's own writes are read afresh, at `now`.
-    pub async fn definitions(&self, database: &str, partitions: &[Snapshot], storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken) -> Result<Arc<Vec<SearchDefinition>>> {
+    pub async fn definitions(&self, database: &str, read: &DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken) -> Result<Arc<Vec<SearchDefinition>>> {
+        let partitions = read.partitions();
         let committed = partitions.iter().all(|snapshot| !snapshot.has_overlays());
         let key = committed.then(|| (database.to_string(), partitions.iter().map(|snapshot| (snapshot.tx_basis().map(|basis| (basis.tx_id.0, basis.system_time.0)), snapshot.system_time_cap().map(|cap| cap.0))).collect()));
         if let Some(definitions) = key.as_ref().and_then(|key| self.definitions.lock().get(key)) { return Ok(definitions); }
         let cap = partitions.iter().map(Snapshot::system_time_cap).collect::<Option<Vec<_>>>().and_then(|caps| caps.into_iter().max());
         let at = match (committed, cap) { (true, Some(cap)) => cap.into(), _ => now };
-        let definitions = Arc::new(definitions_in(database, partitions.to_vec(), Arc::clone(storage), Arc::clone(memory), at, cancellation).await?);
+        let definitions = Arc::new(definitions_in(database, read.clone(), Arc::clone(memory), at, cancellation).await?);
         if let Some(key) = key { self.definitions.lock().insert(key, Arc::clone(&definitions), 1); }
         Ok(definitions)
     }

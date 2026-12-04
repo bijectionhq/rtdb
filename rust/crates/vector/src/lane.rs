@@ -6,6 +6,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, keys::ArtefactOwner, log::proto::ArtefactRecord};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource, input};
+use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
@@ -24,13 +25,16 @@ impl ArtefactKind for VectorArtefacts {
 struct Builder(ArtefactDatabase);
 
 impl Builder {
-    async fn read_definitions(&self, snapshot: &PartitionValue, cancellation: &CancellationToken) -> Result<[Definitions; 3]> {
+    /// The definitions in force in the partition's head, read through the read law, so that a definition naming an
+    /// erased entity is not read.
+    async fn read_definitions(&self, partition: &PartitionValue, cancellation: &CancellationToken) -> Result<[Definitions; 3]> {
         let database = &self.0;
-        let sql = definition::definitions_in(&database.name, vec![snapshot.snapshot()], Arc::clone(&database.storage),
+        let read = DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage));
+        let sql = definition::definitions_in(&database.name, read.clone(),
             Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
-        let owned = definition::owned_definitions_in(&database.name, snapshot.snapshot(), Arc::clone(&database.storage),
+        let owned = definition::owned_definitions_in(&database.name, read.clone(),
             Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
-        let native = definition::native_definitions_in(&database.name, snapshot.snapshot(), Arc::clone(&database.storage),
+        let native = definition::native_definitions_in(&database.name, read,
             Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
         Ok([sql, owned, native])
     }

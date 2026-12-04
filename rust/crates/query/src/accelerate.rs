@@ -66,8 +66,8 @@ pub struct ScanRequest<'a> {
     pub current_time: rtdb_types::Instant,
     pub cancellation: &'a CancellationToken,
     pub constants: &'a dyn ConstantEvaluator,
-    /// Every partition the database's scan reads, this request's `snapshot` among them.
-    pub partitions: &'a [Snapshot],
+    /// The database the scan's query reads, as the read law filtered it: a definition read goes through it.
+    pub read: &'a crate::DatabaseSnapshot,
     /// Resolves candidates within this partition exactly as the scan will, for an accelerator that must know which are visible before it can narrow.
     pub verifier: &'a dyn CandidateVerifier,
 }
@@ -112,7 +112,7 @@ impl<'a> ScanRequest<'a> {
             data_type.legs().iter().all(|leg| matches!(leg, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)))
         };
         self.scan.columns.iter().any(|field| field.id == id && field.name == "_id" && integer(&field.data_type))
-            && self.partitions.iter().all(|snapshot| snapshot.column_types_for(&self.scan.table.name.table, ["_id".into()]).get("_id")
+            && self.read.partitions().iter().all(|snapshot| snapshot.column_types_for(&self.scan.table.name.table, ["_id".into()]).get("_id")
                 .is_none_or(|data_type| *data_type == LogicalType::Nothing || integer(data_type)))
     }
 

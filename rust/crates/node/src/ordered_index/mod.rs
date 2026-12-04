@@ -20,7 +20,7 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, read_owned_entit
 use rtdb_index::Snapshot;
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_storage::{ObjectKey, cache::BufferPool};
+use rtdb_storage::ObjectKey;
 use rtdb_types::{Anomaly, Instant, LogicalType, Result, ScalarType, TableRef, Value};
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
@@ -198,30 +198,33 @@ impl DefinitionCache {
     }
 }
 
+/// The definitions in force in `read`, a read of one partition, as of `now` in valid time.
 async fn definitions(
-    database: &str, snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    database: &str, read: &DatabaseSnapshot, memory: &Arc<MemoryBudget>,
     now: Instant, cancellation: &CancellationToken,
 ) -> Result<Option<Arc<DefinitionSet>>> {
+    let [snapshot] = read.partitions() else {
+        return Err(format_error("Ordered index definitions are read from one partition"));
+    };
     if !snapshot.contains_table(&TableRef::new(CATALOG.0, CATALOG.1)) {
         return Ok(None);
     }
     if cancellation.is_cancelled() { return Err(maintenance::cancelled()); }
     if let Some(budget) = memory.snapshot_budget() {
         let cache = snapshot.memo::<DefinitionCache>();
-        let load = load_definitions(database, snapshot, storage, memory, budget, now, cancellation);
+        let load = load_definitions(database, read, memory, budget, now, cancellation);
         if let Some(definitions) = cache.get_or_load(database, now, budget, cancellation, load).await? {
             return Ok(Some(definitions));
         }
     }
-    let load = load_definitions(database, snapshot, storage, memory, memory, now, cancellation);
+    let load = load_definitions(database, read, memory, memory, now, cancellation);
     let definitions = cancellation.run_until_cancelled(load).await.ok_or_else(maintenance::cancelled)??;
     Ok(Some(Arc::new(definitions)))
 }
 
 async fn load_definitions(
     database: &str,
-    snapshot: &Snapshot,
-    storage: &Arc<BufferPool>,
+    read: &DatabaseSnapshot,
     memory: &Arc<MemoryBudget>,
     definition_budget: &Arc<MemoryBudget>,
     now: Instant,
@@ -236,7 +239,7 @@ async fn load_definitions(
         database,
         BTreeMap::from([(
             database.to_string(),
-            DatabaseSnapshot::unfiltered(vec![snapshot.clone()], Arc::clone(storage)),
+            read.clone(),
         )]),
         false,
     )?;
@@ -271,16 +274,17 @@ async fn load_definitions(
 }
 
 async fn owned_definitions(
-    database: &str, snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    database: &str, read: &DatabaseSnapshot, memory: &Arc<MemoryBudget>,
     now: Instant, cancellation: &CancellationToken,
 ) -> Result<Option<DefinitionSet>> {
+    let [snapshot] = read.partitions() else {
+        return Err(format_error("Ordered index definitions are read from one partition"));
+    };
     if !snapshot.table_names().any(TableRef::is_owned_path_catalog) {
         return Ok(None);
     }
     let tables = snapshot.tables();
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot.clone()], Arc::clone(storage)),
-    )]), false)?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read.clone())]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let mut world_tables = BTreeMap::<_, Vec<_>>::new();
     for table in &tables {
