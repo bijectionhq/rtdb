@@ -10,8 +10,7 @@ pub mod admin {
     }
 }
 
-mod deployment;
-pub use deployment::DeploymentLifecycle;
+pub mod deployment;
 
 pub mod error;
 pub mod tokens;

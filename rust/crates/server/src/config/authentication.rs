@@ -146,13 +146,13 @@ struct DeploymentAdministrators {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_flight_sql::DeploymentAdminAuthority for DeploymentAdministrators {
+impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for DeploymentAdministrators {
     fn authorize(
-        &self, principal: &rtdb_auth::Principal, action: rtdb_flight_sql::DeploymentAdminAction<'_>,
+        &self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>,
     ) -> Result<()> {
         if principal.user_id().is_some_and(|user| {
             self.administrators.contains(user)
-                || matches!(action, rtdb_flight_sql::DeploymentAdminAction::Create { .. }) && self.creators.contains(user)
+                || matches!(action, rtdb_native_api::deployment::DeploymentAdminAction::Create { .. }) && self.creators.contains(user)
         }) {
             return Ok(());
         }
@@ -169,11 +169,11 @@ impl rtdb_flight_sql::DeploymentAdminAuthority for DeploymentAdministrators {
 pub(super) fn deployment_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
-) -> Result<Option<std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>>> {
+) -> Result<Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>> {
     let administrators = deployment_principal_names("deploymentAdminPrincipals", administrators)?;
     let creators = deployment_principal_names("deploymentCreatePrincipals", creators)?;
     Ok((!administrators.is_empty() || !creators.is_empty()).then(|| {
-        std::sync::Arc::new(DeploymentAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>
+        std::sync::Arc::new(DeploymentAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>
     }))
 }
 

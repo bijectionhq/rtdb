@@ -907,7 +907,7 @@ impl FlightService for Service {
         let call = self.call(&request, 0).await?;
         let actions = ["BeginSavepoint", "BeginTransaction", "CreatePreparedStatement", "ClosePreparedStatement", "CreatePreparedSubstraitPlan", "CancelQuery", "EndSavepoint", "EndTransaction"];
         #[cfg(feature = "multi")]
-        let actions = actions.into_iter().chain(crate::admin::ACTIONS.into_iter().filter(|_| self.has_admin_route(&call)))
+        let actions = actions.into_iter().chain(rtdb_native_api::deployment::ACTIONS.into_iter().filter(|_| self.has_admin_route(&call)))
             .collect::<Vec<_>>();
         let store_enabled = !call.session.fresh_replica
             && call.session.caller.principal.label_scope().is_none();

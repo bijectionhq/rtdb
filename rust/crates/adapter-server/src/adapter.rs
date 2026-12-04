@@ -28,7 +28,7 @@ use rtdb_flight_wire::{
     self as wire, ExchangeCall, ExchangeOutput as Output, FlightExchange,
     error::{cancelled, status, unsupported},
 };
-use rtdb_native_api::DeploymentLifecycle;
+use rtdb_native_api::deployment::DeploymentLifecycle;
 
 type Call = Box<dyn ExchangeCall<Database, Principal>>;
 

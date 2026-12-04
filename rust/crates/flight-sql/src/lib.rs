@@ -35,6 +35,4 @@ mod v1;
 mod trace_scope;
 #[cfg(feature = "multi")]
 mod admin;
-#[cfg(feature = "multi")]
-pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority};
 pub use v1::custody::CustodyProviderRoute;

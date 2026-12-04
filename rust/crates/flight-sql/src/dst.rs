@@ -49,7 +49,8 @@ use tonic::{
 };
 use uuid::Uuid;
 
-use crate::{DeploymentAdminAuthority, FlightConfig, ServerDriver, ServerHandle};
+use crate::{FlightConfig, ServerDriver, ServerHandle};
+use rtdb_native_api::deployment::DeploymentAdminAuthority;
 
 const DATABASE: &str = "xtdb";
 const UTC_ORIGIN_MICROS: i64 = 1_620_198_000_000_000;
@@ -74,7 +75,7 @@ pub struct Fixture {
     db_writer: Writer,
     mount: Option<Mount>,
     connections: Arc<AtomicU64>,
-    deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
+    deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -90,11 +91,11 @@ impl Fixture {
     }
 
     /// Like `start`, with each mount's Flight listener serving `rtdb.admin.v1` under `deployment_admin`.
-    pub async fn start_administered(seed: u64, io: Io, deployment_admin: Arc<dyn DeploymentAdminAuthority>) -> Result<Self> {
+    pub async fn start_administered(seed: u64, io: Io, deployment_admin: Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>) -> Result<Self> {
         Self::start_with(seed, io, Some(deployment_admin)).await
     }
 
-    async fn start_with(seed: u64, io: Io, deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>) -> Result<Self> {
+    async fn start_with(seed: u64, io: Io, deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>>) -> Result<Self> {
         let clock = Arc::new(VirtualClock(Instant::now()));
         let objects = Arc::new(ScheduledObjects {
             io: io.clone(),
@@ -264,7 +265,7 @@ impl Mount {
         db_writer: Writer,
         log: Arc<FaultLog<MemoryLog>>,
         multi: Arc<MultiServing>,
-        deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
+        deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>>,
         clock: Arc<VirtualClock>,
         io: Io,
     ) -> Result<Self> {

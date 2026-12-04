@@ -392,7 +392,7 @@ impl AdapterLifecycleRoute for RecordedLifecycle {
 const DROPPED_DEADLINE: i64 = 1_000_000 + 30 * 24 * 3600 * 1_000_000;
 
 #[async_trait::async_trait]
-impl rtdb_native_api::DeploymentLifecycle for RecordedLifecycle {
+impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> rtdb_types::Result<admin::Deployment> {
         self.deployments.lock().unwrap().push(format!("create {}", request.deployment));
         Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: request.database_id.unwrap_or_default() })
@@ -408,11 +408,11 @@ impl rtdb_native_api::DeploymentLifecycle for RecordedLifecycle {
 #[derive(Debug)]
 struct Administrators;
 
-impl rtdb_flight_sql::DeploymentAdminAuthority for Administrators {
-    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_flight_sql::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
+    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
         assert_eq!(principal.user_id(), Some("xtdb"));
         assert!(matches!(action,
-            rtdb_flight_sql::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_flight_sql::DeploymentAdminAction::Delete { deployment: "ledger" }));
+            rtdb_native_api::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_native_api::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));
         Ok(())
     }
 }

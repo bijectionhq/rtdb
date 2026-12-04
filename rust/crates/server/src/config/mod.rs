@@ -101,7 +101,7 @@ pub struct NodeConfiguration {
     pub server: Option<PgwireSettings>,
     pub flight_sql: Option<FlightSettings>,
     #[cfg(feature = "multi")]
-    pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>>,
+    pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<dyn rtdb_adapter_server::AdapterLifecycleRoute>>,
     #[cfg(feature = "multi")]
@@ -152,7 +152,7 @@ impl std::fmt::Debug for NodeConfiguration {
 impl NodeConfiguration {
     /// Mounts the host's deployment authority on the ordinary Flight listener.
     #[cfg(feature = "multi")]
-    pub fn with_deployment_admin(mut self, authority: std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>) -> Self {
+    pub fn with_deployment_admin(mut self, authority: std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>) -> Self {
         self.deployment_admin = Some(authority);
         self
     }

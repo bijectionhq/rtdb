@@ -180,16 +180,14 @@ fn shared_scheduler_writer_fenced_at_append_refuses_and_the_successor_commits_ab
 
 #[test]
 fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_writer() {
-    use crate::{
-        DeploymentAdminAction, DeploymentAdminAuthority,
-    };
+    use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority};
 
     use rtdb_native_api::admin::v1::{ReclaimKeysRequest, ReclaimedKeys};
 
     #[derive(Debug)]
     struct Administrators;
 
-    impl DeploymentAdminAuthority for Administrators {
+    impl DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
         fn authorize(&self, principal: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
             assert_eq!(principal.user_id(), Some("xtdb"));
             assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });

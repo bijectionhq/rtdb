@@ -1323,15 +1323,13 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
 
 #[tokio::test]
 async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database() {
-    use rtdb_flight_sql::{
-        DeploymentAdminAction, DeploymentAdminAuthority,
-    };
+    use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority};
     use rtdb_native_api::admin::v1::ReclaimKeysRequest;
 
     #[derive(Debug)]
     struct Authority { admits: bool }
 
-    impl DeploymentAdminAuthority for Authority {
+    impl DeploymentAdminAuthority<rtdb_auth::Principal> for Authority {
         fn authorize(&self, _: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
             assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
             if self.admits {

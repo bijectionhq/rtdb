@@ -1191,7 +1191,7 @@ impl BoundRelay {
 /// `DeploymentAdminAuthority` or the caller's workload grant admitted: relayed to the control process, which keys
 /// them under [`ADMIN_PRINCIPAL`].
 #[async_trait::async_trait]
-impl rtdb_native_api::DeploymentLifecycle for LifecycleRelay {
+impl rtdb_native_api::deployment::DeploymentLifecycle for LifecycleRelay {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
         match self.relay(ADMIN_PRINCIPAL, Verb::CreateDeployment, &request.encode_to_vec()).await {
             Ok(Done::Created(created)) => deployment(request, created),

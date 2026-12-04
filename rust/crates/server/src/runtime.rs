@@ -188,7 +188,7 @@ impl ServerDriver {
                 })),
                 #[cfg(feature = "multi")]
                 deployment_lifecycle: config.adapter_lifecycle.clone()
-                    .map(|route| -> Arc<dyn rtdb_native_api::DeploymentLifecycle> { route }),
+                    .map(|route| -> Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle> { route }),
                 ..Default::default() };
             let (handle, driver) = match &placed_tls {
                 #[cfg(feature = "multi")]

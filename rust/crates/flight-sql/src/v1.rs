@@ -232,7 +232,7 @@ impl Service {
                 Err(status) => Err(status),
             },
             #[cfg(feature = "multi")]
-            name if crate::admin::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.admin_action(&call, name, action.body)).await,
+            name if rtdb_native_api::deployment::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.admin_action(&call, name, action.body)).await,
             _ => Err(error::unsupported("admin")),
         };
         let result = outcome.map_err(|status| call.error(status))?;
@@ -472,7 +472,7 @@ mod store_only_tests {
 
     #[test]
     fn a_store_only_listener_admits_the_store_and_administration_alone() {
-        for action in [rtdb_store_api::action::READ, rtdb_store_api::action::APPEND, rtdb_store_api::action::WATCH, rtdb_store_api::action::STORAGE_SIZES, MANAGED_CREATE, crate::admin::DELETE, crate::admin::RECLAIM_KEYS] {
+        for action in [rtdb_store_api::action::READ, rtdb_store_api::action::APPEND, rtdb_store_api::action::WATCH, rtdb_store_api::action::STORAGE_SIZES, MANAGED_CREATE, rtdb_native_api::deployment::DELETE, rtdb_native_api::deployment::RECLAIM_KEYS] {
             assert!(store_only_admits(action), "{action}");
         }
         for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", CUSTODY_RELEASE] {

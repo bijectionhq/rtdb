@@ -241,6 +241,7 @@ The process registers the exchange with Flight through its call port.
 `rtdb-native-api` owns the `rtdb.v1` and `rtdb.admin.v1` messages in the protocol band.
 It identifies native actions and tickets, lowers transaction messages to writer inputs, and encodes replies, cuts and protocol error details.
 The administration schema imports the native database schema for shared basis and error messages.
+Administration dispatch calls the host’s deployment authority, lifecycle port and custody reclamation callback.
 `rtdb-store-api` owns the `rtdb.store.v1` messages and the release handshake in the protocol band.
 The Store API identifies and decodes each Store action, lowers append requests and writer fences, validates key ranges against the granted scope, and encodes append outcomes.
 The executable append predicate keeps the source path mounted by the Verus proofs.
