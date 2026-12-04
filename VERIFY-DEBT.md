@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `dev(lint): record the corrected suspension answer tag` (codex-testkit): built: no. Run `cargo test --locked -p rtdb-cell --lib suspension_answer`.
 
+- `dev(verification): classic resolver correspondence needs a placed binding` (codex-tx-dead): built: no. Cargo check and test filters are inapplicable because this commit records proof debt only.
 - `tidy(tx): placed attempts drop the classic publishing helpers` (codex-tx-dead): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-tx --lib` with `classic_sql_replay_uses_ordinal_tags_without_changing_retry_source_bytes` and `replica::tests` separately, and `cargo test --locked -p rtdb-resolve --test resolution` with `a_bounded_identity_survives_a_writer_epoch_change_but_is_local_to_its_placed_history` and `a_placed_outcome_retires_expired_receipts_and_requires_the_marked_format` separately.
 - `docs(testkit): inventory production-gated test helpers` (codex-testkit): built: no. Documentation only, so no Cargo check or test filter.
 

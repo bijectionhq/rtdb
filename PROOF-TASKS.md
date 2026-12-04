@@ -511,3 +511,19 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: Reconcile the abstract table retirement event and its receipt projection with the removed Rust wire tag and catalog event.
   Retain the catalog-image and file-lifetime invariants for installed retirement metadata.
   The Rust representation fixture supplies retirement directly to its catalog test setup while the proof fixture still contains those events.
+
+## Classic source resolution after the placed cutover
+
+- status: todo
+- files: `verification/verus/system_time/proof.rs` and `verification/verus/temporal_admission/proof.rs` include `rust/crates/resolve/src/resolver.rs` as a whole-file correspondence source.
+  The deferred Rust items are `SqlResolve::head_receipt_time`, `Resolving::source_abort`, and the classic private-replay, bounded-retry and placed-attempt branches in `Resolving::build_source`.
+  Their dependencies include `Resolve::head_receipt_time` and `ResolveInput::SourceAbort` in `rust/crates/tx/src/resolve.rs` and the retry and retention helpers in `rust/crates/resolve/src/resolver/`.
+  The `idempotency_window` Verus area separately mounts `rust/crates/tx/src/idempotency_window.rs` and `rust/crates/tx/src/guard_attribution.rs`.
+  The P31 shell `verification/rtdb/shells/funded-clock-range.json` binds the funded slot and terms time, exclusive deadline, and changed-frontier range check to `resolver.rs`.
+- obligation: Narrow the correspondence sources to the surviving funded writer clock and durable range checks before removing the classic resolver branches and their exclusive dependencies.
+  Preserve the Multi SQL retry and refusal paths, system-time smoothing, and the admission of retained records.
+  Review `TxResolver::resolve_placed_fence` with the format owner because the classic receiver wrote its `rtdb/attempt-fenced` outcome into replica records.
+- maps-to: `allium/rtdb-multi.allium` `SessionWritesUseTheWriter`
+- mutation-controls: Rebind the P31 shell checks to the surviving funded clock and exact range callers.
+  The P7 `verify_system_time_replay` driver in `verification/run.py` mutates `self.smooth(log_time)` in `Resolving::source_abort` and runs `source_abort_stages_only_its_aborted_row_and_smooths_time`.
+  Retarget the control to writer ordering before removing that abort path or its fixture.
