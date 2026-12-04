@@ -46,7 +46,6 @@ rtdb-index = { workspace = true, optional = true }
 tempfile.workspace = true
 ring = "0.17"
 rtdb-tx.workspace = true
-rtdb-query.workspace = true
 rtdb-auth.workspace = true
 rtdb-pgwire.workspace = true
 rtdb-replication.workspace = true
@@ -61,7 +60,6 @@ rtdb-trie.workspace = true
 rtdb-xtql.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
-rtdb-maintenance.workspace = true
 rtdb-storage.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 object_store = { workspace = true, features = ["aws"], optional = true }
@@ -91,6 +89,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }
+rtdb-maintenance.workspace = true
+rtdb-query.workspace = true
 store.workspace = true
 arrow-flight = "=58.4.1"
 prost.workspace = true

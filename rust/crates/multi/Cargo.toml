@@ -50,5 +50,4 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
-rtdb-plan.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }

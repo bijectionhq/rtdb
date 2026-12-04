@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 rtdb-types.workspace = true
-rtdb-reclaim = { path = "../reclaim" }
 sha2.workspace = true
 
 [dev-dependencies]

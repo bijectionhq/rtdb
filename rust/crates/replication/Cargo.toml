@@ -20,7 +20,6 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-storage.workspace = true
 rtdb-crypt = { path = "../crypt" }
-rtdb-store = { path = "../store" }
 rtdb-temporal.workspace = true
 rtdb-trie.workspace = true
 rtdb-tx.workspace = true

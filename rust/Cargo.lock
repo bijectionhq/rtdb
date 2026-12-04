@@ -5107,7 +5107,6 @@ dependencies = [
  "rtdb-directory",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-lineage",
  "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-multi",
@@ -5230,7 +5229,6 @@ dependencies = [
  "rtdb-auth",
  "rtdb-columnar",
  "rtdb-crypt",
- "rtdb-db",
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
@@ -5264,7 +5262,6 @@ dependencies = [
 name = "rtdb-fold"
 version = "0.1.0"
 dependencies = [
- "rtdb-reclaim",
  "rtdb-types",
  "serde_json",
  "sha2 0.10.9",
@@ -5561,7 +5558,6 @@ dependencies = [
  "rtdb-logkeeper",
  "rtdb-node",
  "rtdb-pgwire",
- "rtdb-plan",
  "rtdb-server",
  "rtdb-storage",
  "rtdb-types",
@@ -5706,7 +5702,6 @@ dependencies = [
  "memmap2",
  "rtdb-auth",
  "rtdb-columnar",
- "rtdb-expr",
  "rtdb-format",
  "rtdb-maintenance",
  "rtdb-metrics",
@@ -5812,7 +5807,6 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-storage",
- "rtdb-store",
  "rtdb-temporal",
  "rtdb-trie",
  "rtdb-tx",
