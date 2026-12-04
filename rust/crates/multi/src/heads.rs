@@ -249,7 +249,7 @@ impl std::fmt::Debug for NodeHeads {
 #[derive(Debug)]
 pub struct HeadsRoute(pub Arc<NodeHeads>);
 
-impl rtdb_flight_sql::AdapterHeadsRoute for HeadsRoute {
+impl rtdb_adapter_server::AdapterHeadsRoute for HeadsRoute {
     fn bind(&self, principal: Arc<Principal>) -> Box<dyn HeadsBackend> {
         Box::new(BoundHeads { heads: Arc::clone(&self.0), principal })
     }

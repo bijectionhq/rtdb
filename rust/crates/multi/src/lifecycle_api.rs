@@ -1155,7 +1155,7 @@ impl std::fmt::Debug for LifecycleRelay {
 }
 
 /// The node's Flight route for the lifecycle verbs: each call is relayed under the authenticated principal's user id.
-impl rtdb_flight_sql::AdapterLifecycleRoute for LifecycleRelay {
+impl rtdb_adapter_server::AdapterLifecycleRoute for LifecycleRelay {
     fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
         let user = principal.user_id().filter(|user| !user.is_empty())?;
         Some(Box::new(LifecycleRelay::bind(self, user)))
@@ -1189,7 +1189,7 @@ impl BoundRelay {
 /// `DeploymentAdminAuthority` or the caller's workload grant admitted: relayed to the control process, which keys
 /// them under [`ADMIN_PRINCIPAL`].
 #[async_trait::async_trait]
-impl rtdb_flight_sql::DeploymentLifecycle for LifecycleRelay {
+impl rtdb_native_api::DeploymentLifecycle for LifecycleRelay {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
         match self.relay(ADMIN_PRINCIPAL, Verb::CreateDeployment, &request.encode_to_vec()).await {
             Ok(Done::Created(created)) => deployment(request, created),

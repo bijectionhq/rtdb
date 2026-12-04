@@ -9,3 +9,6 @@ pub mod admin {
         include!(concat!(env!("OUT_DIR"), "/rtdb.admin.v1.rs"));
     }
 }
+
+mod deployment;
+pub use deployment::DeploymentLifecycle;

@@ -1,4 +1,4 @@
-use rtdb_native_api::admin::v1 as proto;
+use rtdb_native_api::{DeploymentLifecycle, admin::v1 as proto};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_auth::{Principal, WorkloadOperation};
@@ -34,15 +34,6 @@ pub trait DeploymentAdminAuthority: std::fmt::Debug + Send + Sync {
         principal: &Principal,
         action: DeploymentAdminAction<'_>,
     ) -> rtdb_types::Result<()>;
-}
-
-/// CreateDeployment and DeleteDeployment once admitted: the cell's lifecycle create and drop, which the control plane
-/// decides under retry keys derived from the request.
-#[async_trait::async_trait]
-pub trait DeploymentLifecycle: Send + Sync {
-    async fn create_deployment(&self, request: proto::CreateDeploymentRequest) -> rtdb_types::Result<proto::Deployment>;
-
-    async fn delete_deployment(&self, request: proto::DeleteDeploymentRequest) -> rtdb_types::Result<proto::ErasureProof>;
 }
 
 impl Service {
@@ -132,13 +123,7 @@ impl Service {
 
     /// Only a node that relays the lifecycle verbs to its cell's control plane creates or deletes deployments.
     fn deployments(&self) -> Result<&dyn DeploymentLifecycle, Status> {
-        match &self.0.config.adapter_lifecycle {
-            Some(route) => {
-                let deployments: &dyn DeploymentLifecycle = &**route;
-                Ok(deployments)
-            }
-            None => Err(error::unsupported("admin.deployments")),
-        }
+        self.0.config.deployment_lifecycle.as_deref().ok_or_else(|| error::unsupported("admin.deployments"))
     }
 }
 

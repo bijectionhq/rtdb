@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-multi = ["dep:rtdb-adapter", "tonic/tls-ring", "tonic/tls-native-roots"]
+multi = ["tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-index-writer.workspace = true
@@ -21,7 +21,6 @@ anyhow = "1"
 store.workspace = true
 async-trait.workspace = true
 rtdb-types.workspace = true
-rtdb-adapter = { workspace = true, optional = true }
 rtdb-index.workspace = true
 rtdb-crypt.workspace = true
 rtdb-columnar.workspace = true
@@ -61,6 +60,8 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-adapter.workspace = true
+rtdb-adapter-server.workspace = true
 rtdb-simulation.workspace = true
 logkeeper-contract = { workspace = true }
 logkeeper-testkit = { workspace = true }

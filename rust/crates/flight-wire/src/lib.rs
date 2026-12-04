@@ -8,3 +8,6 @@ pub use wire::{
     first_query_row, mul, parameter_batch, parameter_ipc, plan_schema, reserve_first_query_row,
     retain, schema_bound, schema_data, schema_message, validate_argument_columns,
 };
+
+mod exchange;
+pub use exchange::{ExchangeCall, ExchangeOutput, FlightExchange};

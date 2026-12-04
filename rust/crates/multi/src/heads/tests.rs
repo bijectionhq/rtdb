@@ -11,7 +11,7 @@ use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpRespo
 use rtdb_columnar::MemoryBudget;
 use rtdb_directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
 use rtdb_directory::{FileStore, Pool};
-use rtdb_flight_sql::AdapterHeadsRoute;
+use rtdb_adapter_server::AdapterHeadsRoute;
 use rtdb_log::PoolLog;
 use uuid::Uuid;
 

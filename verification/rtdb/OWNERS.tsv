@@ -44,6 +44,7 @@ rust/.cargo/config.toml	r-w0-infra
 rust/Cargo.lock	r-w0-infra
 rust/Cargo.toml	r-w0-infra
 rust/crates/access/**	eg-w8-access
+rust/crates/adapter-server/**	r-w11-adapter
 rust/crates/adapter/**	r-w11-adapter
 rust/crates/affinity/**	r-w2-replication
 rust/crates/auth/**	r-w2-replication

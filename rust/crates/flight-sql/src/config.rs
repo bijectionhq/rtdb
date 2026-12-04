@@ -152,30 +152,10 @@ pub struct FlightConfig {
     /// Installed by the trusted deployment host for checkpoint administration.
     #[cfg(feature = "multi")]
     pub deployment_admin: Option<Arc<dyn crate::DeploymentAdminAuthority>>,
-    /// `rtdb.adapter.v1.read`; `crate::NodeRead` serves it through the attachment's own database.
     #[cfg(feature = "multi")]
-    pub adapter_route: Option<Arc<dyn crate::AdapterRoute>>,
-    /// `rtdb.adapter.v1.submit`; `crate::NodeSubmit` serves it through the attachment's own database.
+    pub adapter: Option<Arc<dyn rtdb_flight_wire::FlightExchange<Database, rtdb_auth::Principal>>>,
     #[cfg(feature = "multi")]
-    pub adapter_submit: Option<Arc<dyn crate::AdapterSubmitRoute>>,
-    /// `rtdb.adapter.v1.handoff`; `crate::NodeHandoff` serves it through the attachment's own writer epoch.
-    #[cfg(feature = "multi")]
-    pub adapter_handoff: Option<Arc<dyn crate::AdapterHandoffRoute>>,
-    /// `rtdb.adapter.v1.changes`; `crate::NodeChanges` serves it through the attachment's own database.
-    #[cfg(feature = "multi")]
-    pub adapter_changes: Option<Arc<dyn crate::AdapterChangesRoute>>,
-    /// `rtdb.adapter.v1.erase`; `crate::NodeErase` serves it through the attachment's own database.
-    #[cfg(feature = "multi")]
-    pub adapter_erase: Option<Arc<dyn crate::AdapterEraseRoute>>,
-    /// `rtdb.adapter.v1.hold`; `crate::NodeHold` serves it as a history pin of the attachment's own database.
-    #[cfg(feature = "multi")]
-    pub adapter_hold: Option<Arc<dyn crate::AdapterHoldRoute>>,
-    /// `rtdb.adapter.v1.create`, `drop`, `fork` and `restore`, relayed to the control plane under the caller's principal.
-    #[cfg(feature = "multi")]
-    pub adapter_lifecycle: Option<Arc<dyn crate::AdapterLifecycleRoute>>,
-    /// `rtdb.adapter.v1.heads`, served with no database route; the node's own route reads every database's head register.
-    #[cfg(feature = "multi")]
-    pub adapter_heads: Option<Arc<dyn crate::AdapterHeadsRoute>>,
+    pub deployment_lifecycle: Option<Arc<dyn rtdb_native_api::DeploymentLifecycle>>,
     #[cfg(all(test, feature = "multi"))]
     pub store_reply_poll_gate: Option<Arc<StoreReplyPollGate>>,
 }
@@ -187,21 +167,9 @@ impl Default for FlightConfig {
             #[cfg(feature = "multi")]
             deployment_admin: None,
             #[cfg(feature = "multi")]
-            adapter_route: None,
+            adapter: None,
             #[cfg(feature = "multi")]
-            adapter_submit: None,
-            #[cfg(feature = "multi")]
-            adapter_handoff: None,
-            #[cfg(feature = "multi")]
-            adapter_changes: None,
-            #[cfg(feature = "multi")]
-            adapter_erase: None,
-            #[cfg(feature = "multi")]
-            adapter_hold: None,
-            #[cfg(feature = "multi")]
-            adapter_lifecycle: None,
-            #[cfg(feature = "multi")]
-            adapter_heads: None,
+            deployment_lifecycle: None,
             #[cfg(all(test, feature = "multi"))]
             store_reply_poll_gate: None,
         }

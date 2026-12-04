@@ -4998,6 +4998,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-adapter-server"
+version = "0.1.0"
+dependencies = [
+ "arrow-flight",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "futures",
+ "prost",
+ "rtdb-adapter",
+ "rtdb-auth",
+ "rtdb-columnar",
+ "rtdb-flight-wire",
+ "rtdb-index",
+ "rtdb-native-api",
+ "rtdb-node",
+ "rtdb-storage",
+ "rtdb-tx",
+ "rtdb-types",
+ "sha2 0.10.9",
+ "tokio-util",
+ "tonic",
+]
+
+[[package]]
 name = "rtdb-affinity"
 version = "0.1.0"
 dependencies = [
@@ -5429,6 +5454,7 @@ dependencies = [
  "logkeeper-testkit",
  "prost",
  "rtdb-adapter",
+ "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-columnar",
  "rtdb-crypt",
@@ -5482,15 +5508,19 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "arrow-select",
+ "async-trait",
  "bytes",
+ "futures",
  "lz4_flex",
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-plan",
+ "rtdb-storage",
  "rtdb-tx",
  "rtdb-types",
  "serde_json",
  "tokio",
+ "tokio-util",
  "tonic",
 ]
 
@@ -5892,6 +5922,7 @@ dependencies = [
  "parking_lot",
  "prost",
  "rtdb-adapter",
+ "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-cell",
  "rtdb-columnar",
@@ -5925,9 +5956,11 @@ dependencies = [
 name = "rtdb-native-api"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
+ "rtdb-types",
 ]
 
 [[package]]
@@ -6450,6 +6483,7 @@ dependencies = [
  "regex",
  "reqwest 0.13.4",
  "ring",
+ "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-azure",
  "rtdb-columnar",
@@ -6465,6 +6499,7 @@ dependencies = [
  "rtdb-kafka",
  "rtdb-kafka-connect",
  "rtdb-metrics",
+ "rtdb-native-api",
  "rtdb-node",
  "rtdb-observe",
  "rtdb-pg-source",

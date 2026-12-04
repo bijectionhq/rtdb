@@ -28,7 +28,7 @@ The funded recovery controls exercise the cap and the marker independently and p
 The holder's new Submit frame encodes the principal, retry key, fingerprint and original decision together.
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
 The Flight data route binds a journal and tenure epoch, then resolves the submission as one adapter operation in the ordered transaction pipeline.
-The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5) · [Ordered resolution](https://github.com/bijectionhq/rtdb/commit/f544663ba4ff7ac109eed965a291aad549334959) · [Flight Submit](../rust/crates/flight-sql/src/adapter.rs)
+The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5) · [Ordered resolution](https://github.com/bijectionhq/rtdb/commit/f544663ba4ff7ac109eed965a291aad549334959) · [Flight Submit](../rust/crates/adapter-server/src/adapter.rs)
 Submit receipt expiry uses the folded keeper-witnessed lower bound and the configured database retention subject to the current history window.
 The configured retention defaults to one day.
 The retry gate needs to preserve an expired verdict across a history-window widening, with both a retained receipt and a receipt already outside readable history. [Receipt expiry](https://github.com/bijectionhq/rtdb/commit/c8da9200fc) · [Database retention option](https://github.com/bijectionhq/rtdb/commit/29d85957976b31ef6ad1b69bb6a0aaa2730c32d2)
@@ -602,7 +602,7 @@ A release test needs to fetch an inherited frame after a parent advance with an 
 The version 13 inclusion verifier takes the caller's minimum position and checks the sealed ciphertext and its masking class.
 RTDB's held Read must use the same captured cut to authenticate the opened RTDB frame and its row origins. [Version 13 proof source](https://github.com/bijectionhq/logkeeper/blob/06678a901957e2f762e3f56547fe21ac05350863/history/src/proof.rs)
 The release case needs a valid frame proof below the captured floor that refuses `HistoryWindow`, and a retained frame exactly at that floor that verifies. [Caller read floor](../dev/doc/rtdb-kernel-guarantees.adoc)
-The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Flight read evidence](../rust/crates/flight-sql/src/adapter.rs)
+The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Flight read evidence](../rust/crates/adapter-server/src/adapter.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 

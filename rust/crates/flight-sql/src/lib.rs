@@ -1,11 +1,4 @@
 #![recursion_limit = "256"]
-#[cfg(feature = "multi")]
-mod adapter;
-#[cfg(feature = "multi")]
-pub use adapter::{
-    AdapterCall, AdapterEraseRoute, AdapterHandoffHook, AdapterHandoffRoute, AdapterHeadsRoute, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterReadDelivery,
-    AdapterChangesRoute, AdapterRoute, AdapterSubmitRoute, HandedOff, NodeChanges, NodeErase, NodeHandoff, NodeHold, NodeRead, NodeSubmit,
-};
 mod auth;
 mod config;
 mod execute;
@@ -46,5 +39,5 @@ mod trace_scope;
 #[cfg(feature = "multi")]
 mod admin;
 #[cfg(feature = "multi")]
-pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle};
+pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority};
 pub use v1::custody::CustodyProviderRoute;

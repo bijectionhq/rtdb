@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rtdb_directory::{Db, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
-use rtdb_flight_sql::{AdapterHandoffHook, HandedOff};
+use rtdb_adapter_server::{AdapterHandoffHook, HandedOff};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 

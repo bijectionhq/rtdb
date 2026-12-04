@@ -104,11 +104,11 @@ pub struct NodeConfiguration {
     #[cfg(feature = "multi")]
     pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_lifecycle: Option<std::sync::Arc<dyn rtdb_flight_sql::AdapterLifecycleRoute>>,
+    pub(crate) adapter_lifecycle: Option<std::sync::Arc<dyn rtdb_adapter_server::AdapterLifecycleRoute>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_handoff: Option<std::sync::Arc<dyn rtdb_flight_sql::AdapterHandoffHook>>,
+    pub(crate) adapter_handoff: Option<std::sync::Arc<dyn rtdb_adapter_server::AdapterHandoffHook>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_heads: Option<std::sync::Arc<dyn rtdb_flight_sql::AdapterHeadsRoute>>,
+    pub(crate) adapter_heads: Option<std::sync::Arc<dyn rtdb_adapter_server::AdapterHeadsRoute>>,
     pub health: Option<HealthSettings>,
     pub remotes: BTreeMap<String, RemoteConfig>,
     pub primary: DatabaseConfig,
@@ -161,22 +161,22 @@ impl NodeConfiguration {
     /// Serves the adapter's lifecycle verbs on the ordinary Flight listener through `route`, which relays them to the
     /// control plane.
     #[cfg(feature = "multi")]
-    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<dyn rtdb_flight_sql::AdapterLifecycleRoute>) -> Self {
+    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<dyn rtdb_adapter_server::AdapterLifecycleRoute>) -> Self {
         self.adapter_lifecycle = Some(route);
         self
     }
 
     /// Serves the adapter's batched head read on the ordinary Flight listener through `route`.
     #[cfg(feature = "multi")]
-    pub fn with_adapter_heads(mut self, route: std::sync::Arc<dyn rtdb_flight_sql::AdapterHeadsRoute>) -> Self {
+    pub fn with_adapter_heads(mut self, route: std::sync::Arc<dyn rtdb_adapter_server::AdapterHeadsRoute>) -> Self {
         self.adapter_heads = Some(route);
         self
     }
 
     /// Places the successor's claim after an adapter handoff on this node, through `hook`
-    /// ([`rtdb_flight_sql::NodeHandoff::with_adapter_handoff`]).
+    /// ([`rtdb_adapter_server::NodeHandoff::with_adapter_handoff`]).
     #[cfg(feature = "multi")]
-    pub fn with_adapter_handoff(mut self, hook: std::sync::Arc<dyn rtdb_flight_sql::AdapterHandoffHook>) -> Self {
+    pub fn with_adapter_handoff(mut self, hook: std::sync::Arc<dyn rtdb_adapter_server::AdapterHandoffHook>) -> Self {
         self.adapter_handoff = Some(hook);
         self
     }

@@ -261,6 +261,58 @@ impl Call {
         error
     }
 }
+#[cfg(feature = "multi")]
+struct AdapterExchangeCall {
+    service: Service,
+    call: Call,
+}
+
+#[cfg(feature = "multi")]
+impl rtdb_flight_wire::ExchangeCall<rtdb_node::Database, rtdb_auth::Principal> for AdapterExchangeCall {
+    fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
+    fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
+    fn database_name(&self) -> &str { &self.call.database }
+    fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
+    fn memory(&self) -> &Arc<MemoryBudget> { self.call.memory() }
+
+    fn attachment(&mut self) -> Result<Arc<rtdb_node::Database>, Status> {
+        let catalog = self.service.0.node.catalog();
+        let database = match self.call.adapter_attachment.take() {
+            Some(database) => database,
+            // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
+            None => catalog.database(&self.call.database).map_err(|_| {
+                self.call.error(status(rtdb_types::Anomaly::gone(format!(
+                    "No open database is named {} here",
+                    self.call.database
+                ))))
+            })?,
+        };
+        self.call.hold_adapter_attachment(&database);
+        self.check_attachment(&database)?;
+        Ok(database)
+    }
+
+    fn check_attachment(&self, database: &Arc<rtdb_node::Database>) -> Result<(), Status> {
+        self.service.check_attachment(&self.call, database)
+    }
+
+    fn response_metadata(&self) -> Result<tonic::metadata::MetadataMap, Status> {
+        Ok(self.call.response(())?.metadata().clone())
+    }
+
+    fn error(&self, error: Status) -> Status { self.call.error(error) }
+
+    fn delivery_headers(
+        &self, grant: &PlaintextDelivery, streaming: bool,
+    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryDeadline>), Status> {
+        self.call.delivery_headers(grant, streaming)
+    }
+
+    fn handoff(&self, grant: PlaintextDelivery, cutoff: Option<DeliveryDeadline>) -> Result<(), Status> {
+        self.call.handoff(grant, cutoff)
+    }
+}
+
 impl Service {
     pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn Clock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_types::Result<Self> {
         let memory = Arc::clone(node.memory());
@@ -831,16 +883,14 @@ impl FlightService for Service {
             return Err(unsupported());
         }
         #[cfg(feature = "multi")]
-        if (self.0.config.adapter_route.is_some() || self.0.config.adapter_submit.is_some()
-            || self.0.config.adapter_erase.is_some() || self.0.config.adapter_hold.is_some())
+        if let Some(adapter) = &self.0.config.adapter
+            && adapter.enabled()
             && matches!(&self.0.binding, Binding::Ordinary)
             && !self.0.config.store_only
         {
             let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, CallKind::Adapter)).await?;
-            let writer_epoch = crate::adapter::writer_epoch_header(request.metadata()).map_err(|error| call.error(error))?;
-            return rtdb_types::boxed(|| {
-                self.adapter_exchange(call, writer_epoch, request.into_inner())
-            }).await;
+            let context = AdapterExchangeCall { service: self.clone(), call };
+            return rtdb_types::boxed(|| adapter.exchange(Box::new(context), request)).await;
         }
         let call = self.call(&request, 0).await?;
         Err(call.error(unsupported()))

@@ -101,7 +101,7 @@
     },
     {
       "paths": [
-        "rust/crates/flight-sql/src/adapter.rs"
+        "rust/crates/adapter-server/src/adapter.rs"
       ],
       "require": {
         "Heads goes directly to its evidence route": "if\\s+verb\\s*==\\s*Some\\(Verb::Heads\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",

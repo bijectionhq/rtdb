@@ -33,7 +33,7 @@ flowchart TB
     FL["rtdb-flight-sql"]
     NA["rtdb-native-api"]
     SA["rtdb-store-api"]
-    AD["rtdb-adapter"]
+    AD["rtdb-adapter-server"]
     FFI["rtdb-ffi"]
   end
   SES["rtdb-session<br/>connections · tx model · auth"]
@@ -232,6 +232,9 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 A protocol service decodes, calls the session and encodes.
 `rtdb-flight-wire` supplies Arrow IPC framing, retained buffers and status encoding to the Flight protocols.
 The session and writer own the work behind that boundary.
+`rtdb-adapter-server` serves adapter v1 and owns the database routes for its exchanges.
+`rtdb-adapter` owns the shared frames and exchange codecs.
+The process registers the exchange with Flight through its call port.
 `rtdb-native-api` owns the `rtdb.v1` and `rtdb.admin.v1` messages in the protocol band.
 The administration schema imports the native database schema for shared basis and error messages.
 `rtdb-store-api` owns the `rtdb.store.v1` messages and the release handshake in the protocol band.

@@ -172,24 +172,22 @@ impl ServerDriver {
                 #[cfg(feature = "multi")]
                 deployment_admin: config.deployment_admin.clone(),
                 #[cfg(feature = "multi")]
-                adapter_route: Some(Arc::new(rtdb_flight_sql::NodeRead)),
-                #[cfg(feature = "multi")]
-                adapter_submit: Some(Arc::new(rtdb_flight_sql::NodeSubmit)),
-                #[cfg(feature = "multi")]
-                adapter_handoff: Some(Arc::new(match config.adapter_handoff.clone() {
-                    Some(hook) => rtdb_flight_sql::NodeHandoff::default().with_adapter_handoff(hook),
-                    None => rtdb_flight_sql::NodeHandoff::default(),
+                adapter: Some(Arc::new(rtdb_adapter_server::AdapterServer {
+                    read: Some(Arc::new(rtdb_adapter_server::NodeRead)),
+                    submit: Some(Arc::new(rtdb_adapter_server::NodeSubmit)),
+                    handoff: Some(Arc::new(match config.adapter_handoff.clone() {
+                        Some(hook) => rtdb_adapter_server::NodeHandoff::default().with_adapter_handoff(hook),
+                        None => rtdb_adapter_server::NodeHandoff::default(),
+                    })),
+                    changes: Some(Arc::new(rtdb_adapter_server::NodeChanges)),
+                    erase: Some(Arc::new(rtdb_adapter_server::NodeErase)),
+                    hold: Some(Arc::new(rtdb_adapter_server::NodeHold)),
+                    lifecycle: config.adapter_lifecycle.clone(),
+                    heads: config.adapter_heads.clone(),
                 })),
                 #[cfg(feature = "multi")]
-                adapter_changes: Some(Arc::new(rtdb_flight_sql::NodeChanges)),
-                #[cfg(feature = "multi")]
-                adapter_erase: Some(Arc::new(rtdb_flight_sql::NodeErase)),
-                #[cfg(feature = "multi")]
-                adapter_hold: Some(Arc::new(rtdb_flight_sql::NodeHold)),
-                #[cfg(feature = "multi")]
-                adapter_lifecycle: config.adapter_lifecycle.clone(),
-                #[cfg(feature = "multi")]
-                adapter_heads: config.adapter_heads.clone(),
+                deployment_lifecycle: config.adapter_lifecycle.clone()
+                    .map(|route| -> Arc<dyn rtdb_native_api::DeploymentLifecycle> { route }),
                 ..Default::default() };
             let (handle, driver) = match &placed_tls {
                 #[cfg(feature = "multi")]

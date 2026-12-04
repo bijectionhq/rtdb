@@ -22,16 +22,44 @@ use rtdb_node::serving::{Adapter, AdapterRow, AdapterWork, Lifecycle};
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
-use tonic::{Response, Status, Streaming};
+use tonic::{Request, Response, Status, Streaming};
 
-use rtdb_flight_wire::error::{cancelled, status, unsupported};
-use rtdb_flight_wire as wire;
-use crate::{
-    service::{Call, Output, Service},
+use rtdb_flight_wire::{
+    self as wire, ExchangeCall, ExchangeOutput as Output, FlightExchange,
+    error::{cancelled, status, unsupported},
 };
+use rtdb_native_api::DeploymentLifecycle;
+
+type Call = Box<dyn ExchangeCall<Database, Principal>>;
+
+#[derive(Debug, Default)]
+pub struct AdapterServer {
+    pub read: Option<Arc<dyn AdapterRoute>>,
+    pub submit: Option<Arc<dyn AdapterSubmitRoute>>,
+    pub handoff: Option<Arc<dyn AdapterHandoffRoute>>,
+    pub changes: Option<Arc<dyn AdapterChangesRoute>>,
+    pub erase: Option<Arc<dyn AdapterEraseRoute>>,
+    pub hold: Option<Arc<dyn AdapterHoldRoute>>,
+    pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
+    pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
+}
+
+#[async_trait::async_trait]
+impl FlightExchange<Database, Principal> for AdapterServer {
+    fn enabled(&self) -> bool {
+        self.read.is_some() || self.submit.is_some() || self.erase.is_some() || self.hold.is_some()
+    }
+
+    async fn exchange(
+        &self, call: Call, request: Request<Streaming<FlightData>>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let writer_epoch = writer_epoch_header(request.metadata()).map_err(|error| call.error(error))?;
+        self.adapter_exchange(call, writer_epoch, request.into_inner()).await
+    }
+}
 
 /// The writer epoch a call names in [`WRITER_EPOCH_HEADER`], once and in decimal; `None` when it names none.
-pub(crate) fn writer_epoch_header(metadata: &tonic::metadata::MetadataMap) -> Result<Option<u64>, Status> {
+fn writer_epoch_header(metadata: &tonic::metadata::MetadataMap) -> Result<Option<u64>, Status> {
     let mut named = metadata.get_all(WRITER_EPOCH_HEADER).iter();
     let Some(epoch) = named.next() else { return Ok(None) };
     let invalid = || Status::invalid_argument("x-rtdb-writer-epoch names one writer epoch in decimal");
@@ -350,7 +378,7 @@ fn unmatched_key(key: rtdb_tx::adapter::EraseKey) -> proto::UnmatchedKey {
 /// The adapter's lifecycle actions, which name no admitted database: the route hands each authenticated principal a
 /// backend that forwards to the control plane, which authorizes and acts. It also serves `rtdb.admin.v1`'s
 /// CreateDeployment and DeleteDeployment, which reach the same control plane.
-pub trait AdapterLifecycleRoute: crate::DeploymentLifecycle + Debug {
+pub trait AdapterLifecycleRoute: DeploymentLifecycle + Debug {
     /// The backend for `principal`, or `None` when the principal names no one the control plane can vouch for.
     fn bind(&self, principal: &Principal) -> Option<Box<dyn LifecycleBackend>>;
 }
@@ -788,37 +816,19 @@ impl AdapterReadDelivery for PlaintextView {
     }
 }
 
-impl Service {
-    fn adapter_attachment(&self, call: &mut Call) -> Result<Arc<Database>, Status> {
-        let catalog = self.0.node.catalog();
-        let database = match call.adapter_attachment.take() {
-            Some(database) => database,
-            // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
-            None => catalog.database(&call.database).map_err(|_| {
-                call.error(status(Anomaly::gone(format!(
-                    "No open database is named {} here",
-                    call.database
-                ))))
-            })?,
-        };
-        call.hold_adapter_attachment(&database);
-        self.check_attachment(call, &database)?;
-        Ok(database)
-    }
-
-    pub(crate) async fn adapter_exchange(
+impl AdapterServer {
+    async fn adapter_exchange(
         &self,
         mut call: Call,
         writer_epoch: Option<u64>,
         mut requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        if !call.session.caller.verified_credential {
+        if !call.verified_credential() {
             return Err(call.error(Status::unauthenticated(
                 "The adapter requires verified credentials",
             )));
         }
-        let first = call
-            .cancellation
+        let first = call.cancellation()
             .run_until_cancelled(requests.message())
             .await
             .ok_or_else(cancelled)?
@@ -835,56 +845,38 @@ impl Service {
             return self.adapter_heads_exchange(call, first, requests).await;
         }
         let route = match verb {
-            Some(Verb::Read) => self
-                .0
-                .config
-                .adapter_route
+            Some(Verb::Read) => self.read
                 .clone()
                 .map(RegisteredRoute::Read),
-            Some(Verb::Submit) => self
-                .0
-                .config
-                .adapter_submit
+            Some(Verb::Submit) => self.submit
                 .clone()
                 .map(RegisteredRoute::Submit),
-            Some(Verb::Erase) => self
-                .0
-                .config
-                .adapter_erase
+            Some(Verb::Erase) => self.erase
                 .clone()
                 .map(RegisteredRoute::Erase),
-            Some(Verb::Hold) => self
-                .0
-                .config
-                .adapter_hold
+            Some(Verb::Hold) => self.hold
                 .clone()
                 .map(RegisteredRoute::Hold),
-            Some(Verb::Handoff) => self
-                .0
-                .config
-                .adapter_handoff
+            Some(Verb::Handoff) => self.handoff
                 .clone()
                 .map(RegisteredRoute::Handoff),
-            Some(Verb::Changes) => self
-                .0
-                .config
-                .adapter_changes
+            Some(Verb::Changes) => self.changes
                 .clone()
                 .map(RegisteredRoute::Changes),
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported()))?;
-        let principal = call.session.caller.principal.clone();
+        let principal = call.principal().clone();
         principal
-            .authorize_database(&call.database, route.access())
+            .authorize_database(call.database_name(), route.access())
             .map_err(|error| call.error(status(error)))?;
-        let database = self.adapter_attachment(&mut call)?;
+        let database = call.attachment()?;
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
 
         let admitted = AdapterCall {
             database,
             principal,
-            cancellation: call.cancellation.clone(),
+            cancellation: call.cancellation().clone(),
             writer_epoch,
         };
         let memory = call.memory().clone();
@@ -945,35 +937,34 @@ impl Service {
         )
         .map_err(|error| call.error(error))?;
 
-        let schema = next_frame(&call, &mut frames)
+        let schema = next_frame(call.as_ref(), &mut frames)
             .await?
             .ok_or_else(|| call.error(Status::internal("Missing adapter reply schema")))?;
-        let first = next_frame(&call, &mut frames)
+        let first = next_frame(call.as_ref(), &mut frames)
             .await?
             .ok_or_else(|| call.error(Status::internal("Missing adapter read reply")))?;
         let delivery = delivery.get().cloned();
         let (headers, cutoff, first_grant) = match &delivery {
             Some(view) => {
-                let grant = read_grant(&call, view.as_ref()).await?;
+                let grant = read_grant(call.as_ref(), view.as_ref()).await?;
                 let (headers, cutoff) = call
                     .delivery_headers(&grant, true)
                     .map_err(|error| call.error(error))?;
                 (headers, cutoff, Some(grant))
             }
-            None => (call.response(())?.metadata().clone(), None, None),
+            None => (call.response_metadata()?, None, None),
         };
-        let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             yield retain_frame(schema, call.memory(), 1)?;
-            service.check_attachment(&call, &database)?;
+            call.check_attachment(&database)?;
             if let Some(grant) = first_grant {
                 call.handoff(grant, cutoff)?;
             }
             yield retain_frame(first, call.memory(), 1)?;
-            while let Some(frame) = next_frame(&call, &mut frames).await? {
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
                 let view = delivery.as_ref().ok_or_else(|| Status::internal("Adapter read continued after a refusal"))?;
-                let grant = read_grant(&call, view.as_ref()).await?;
-                service.check_attachment(&call, &database)?;
+                let grant = read_grant(call.as_ref(), view.as_ref()).await?;
+                call.check_attachment(&database)?;
                 call.handoff(grant, cutoff)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
@@ -993,8 +984,7 @@ impl Service {
     ) -> Result<Response<Output<FlightData>>, Status> {
         Verb::from_frame(&first).map_err(|error| call.error(error))?;
         let database = admitted.database.clone();
-        let binding = call
-            .cancellation
+        let binding = call.cancellation()
             .run_until_cancelled(async {
                 admitted.bound_scope().await?;
                 let binding = route.bind_writer(&admitted).await?;
@@ -1014,11 +1004,10 @@ impl Service {
         };
         let mut frames =
             submit_exchange(backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response(())?.metadata().clone();
-        let service = self.clone();
+        let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(&call, &mut frames).await? {
-                service.check_attachment(&call, &database)?;
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
+                call.check_attachment(&database)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1028,7 +1017,7 @@ impl Service {
     }
 }
 
-impl Service {
+impl AdapterServer {
     async fn adapter_erase_exchange(
         &self,
         call: Call,
@@ -1044,11 +1033,10 @@ impl Service {
         let backend = AdmittedErase { call: admitted, route };
         let mut frames =
             erase_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response(())?.metadata().clone();
-        let service = self.clone();
+        let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(&call, &mut frames).await? {
-                service.check_attachment(&call, &database)?;
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
+                call.check_attachment(&database)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1058,15 +1046,15 @@ impl Service {
     }
 }
 
-impl Service {
+impl AdapterServer {
     async fn adapter_lifecycle_exchange(
         &self,
         call: Call,
         first: FlightData,
         requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let route = self.0.config.adapter_lifecycle.clone().ok_or_else(|| call.error(unsupported()))?;
-        let backend = route.bind(&call.session.caller.principal).ok_or_else(|| {
+        let route = self.lifecycle.clone().ok_or_else(|| call.error(unsupported()))?;
+        let backend = route.bind(call.principal()).ok_or_else(|| {
             call.error(Status::unauthenticated("The adapter lifecycle requires a named principal"))
         })?;
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
@@ -1075,9 +1063,9 @@ impl Service {
             Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
         let mut frames =
             lifecycle_exchange(backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response(())?.metadata().clone();
+        let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(&call, &mut frames).await? {
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1092,16 +1080,16 @@ impl Service {
         first: FlightData,
         requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let route = self.0.config.adapter_heads.clone().ok_or_else(|| call.error(unsupported()))?;
-        let backend = route.bind(call.session.caller.principal.clone());
+        let route = self.heads.clone().ok_or_else(|| call.error(unsupported()))?;
+        let backend = route.bind(call.principal().clone());
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
         let memory = call.memory().clone();
         let requests: Output<FlightData> =
             Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
         let mut frames = heads_exchange(backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response(())?.metadata().clone();
+        let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(&call, &mut frames).await? {
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1125,11 +1113,10 @@ impl Service {
         let backend = AdmittedHold { call: admitted, route };
         let mut frames =
             hold_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response(())?.metadata().clone();
-        let service = self.clone();
+        let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(&call, &mut frames).await? {
-                service.check_attachment(&call, &database)?;
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
+                call.check_attachment(&database)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1139,7 +1126,7 @@ impl Service {
     }
 }
 
-impl Service {
+impl AdapterServer {
     async fn adapter_handoff_exchange(
         &self,
         call: Call,
@@ -1182,11 +1169,10 @@ impl Service {
         database: Arc<Database>,
         mut frames: futures::stream::BoxStream<'static, Result<FlightData, Status>>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let headers = call.response(())?.metadata().clone();
-        let service = self.clone();
+        let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(&call, &mut frames).await? {
-                service.check_attachment(&call, &database)?;
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
+                call.check_attachment(&database)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1197,10 +1183,10 @@ impl Service {
 }
 
 async fn next_frame(
-    call: &Call,
+    call: &dyn ExchangeCall<Database, Principal>,
     frames: &mut Output<FlightData>,
 ) -> Result<Option<FlightData>, Status> {
-    call.cancellation
+    call.cancellation()
         .run_until_cancelled(frames.next())
         .await
         .ok_or_else(cancelled)
@@ -1209,12 +1195,11 @@ async fn next_frame(
 }
 
 async fn read_grant(
-    call: &Call,
+    call: &dyn ExchangeCall<Database, Principal>,
     view: &dyn AdapterReadDelivery,
 ) -> Result<PlaintextDelivery, Status> {
-    let grant = call
-        .cancellation
-        .run_until_cancelled(view.grant(&call.cancellation))
+    let grant = call.cancellation()
+        .run_until_cancelled(view.grant(call.cancellation()))
         .await
         .ok_or_else(cancelled)?
         .map_err(|error| call.error(status(error)))?;

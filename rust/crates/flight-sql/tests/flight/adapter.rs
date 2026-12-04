@@ -10,7 +10,8 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
-use rtdb_flight_sql::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
+use rtdb_adapter_server::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterServer, AdapterSubmitRoute};
+use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_node::SessionIdentity;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
@@ -86,7 +87,7 @@ async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement()
     let running = Running::start_with_placements(
         Some("secret"),
         FlightConfig {
-            adapter_route: Some(Arc::new(SurvivingRead)),
+            adapter: Some(Arc::new(AdapterServer { read: Some(Arc::new(SurvivingRead)), ..Default::default() })),
             ..Default::default()
         },
         &["tenant", "other"],
@@ -185,7 +186,7 @@ async fn adapter_read_egress_keeps_the_view_after_the_terminal_reply() {
     let running = Running::start_with_placements(
         Some("secret"),
         FlightConfig {
-            adapter_route: Some(Arc::new(HeldRead(std::sync::Mutex::new(Some(owner))))),
+            adapter: Some(Arc::new(AdapterServer { read: Some(Arc::new(HeldRead(std::sync::Mutex::new(Some(owner))))), ..Default::default() })),
             ..Default::default()
         },
         &["tenant"],
@@ -274,7 +275,7 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
     let running = Running::start_with_placements(
         Some("secret"),
         FlightConfig {
-            adapter_submit: Some(submit.clone()),
+            adapter: Some(Arc::new(AdapterServer { submit: Some(submit.clone()), ..Default::default() })),
             ..Default::default()
         },
         &["tenant"],
@@ -358,7 +359,7 @@ async fn hold(client: &mut Client, database: DatabaseId) -> proto::hold_reply::O
 async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_database_is_gone() {
     let running = Running::start_with_placements(
         Some("secret"),
-        FlightConfig { adapter_hold: Some(Arc::new(RecordedHold)), ..Default::default() },
+        FlightConfig { adapter: Some(Arc::new(AdapterServer { hold: Some(Arc::new(RecordedHold)), ..Default::default() })), ..Default::default() },
         &["tenant"],
     )
     .await;
@@ -391,7 +392,7 @@ impl AdapterLifecycleRoute for RecordedLifecycle {
 const DROPPED_DEADLINE: i64 = 1_000_000 + 30 * 24 * 3600 * 1_000_000;
 
 #[async_trait::async_trait]
-impl rtdb_flight_sql::DeploymentLifecycle for RecordedLifecycle {
+impl rtdb_native_api::DeploymentLifecycle for RecordedLifecycle {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> rtdb_types::Result<admin::Deployment> {
         self.deployments.lock().unwrap().push(format!("create {}", request.deployment));
         Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: request.database_id.unwrap_or_default() })
@@ -419,7 +420,7 @@ impl rtdb_flight_sql::DeploymentAdminAuthority for Administrators {
 #[tokio::test]
 async fn an_administrators_create_and_delete_reach_the_control_plane_through_the_lifecycle_route() {
     let route = Arc::new(RecordedLifecycle::default());
-    let config = FlightConfig { adapter_lifecycle: Some(route.clone()), deployment_admin: Some(Arc::new(Administrators)), ..Default::default() };
+    let config = FlightConfig { deployment_lifecycle: Some(route.clone()), deployment_admin: Some(Arc::new(Administrators)), ..Default::default() };
     let running = Running::start_with_placements(Some("secret"), config, &["tenant"]).await;
     let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
 
@@ -473,7 +474,14 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     let route = Arc::new(RecordedLifecycle::default());
     let running = Running::start_with_placements(
         Some("secret"),
-        FlightConfig { adapter_lifecycle: Some(route.clone()), ..Default::default() },
+        FlightConfig {
+            adapter: Some(Arc::new(AdapterServer {
+                read: Some(Arc::new(rtdb_adapter_server::NodeRead)),
+                lifecycle: Some(route.clone()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
         &["tenant"],
     )
     .await;
@@ -496,7 +504,8 @@ mod erase {
     use futures::{TryStreamExt, stream};
     use prost::Message;
     use rtdb_adapter::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
-    use rtdb_flight_sql::{FlightConfig, NodeErase};
+    use rtdb_adapter_server::{AdapterServer, NodeErase};
+    use rtdb_flight_sql::FlightConfig;
     use rtdb_node::{ApplicationPlacement, MultiServing, NodeOptions, serving::{QuerySource, cut::Reads}};
     use rtdb_testkit::placed::TestCell;
     use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
@@ -577,7 +586,7 @@ mod erase {
     async fn an_adapter_erase_over_flight_leaves_typed_and_string_ids_absent_at_every_cut_and_the_audit_finds_none() {
         let running = Running::start_with_options(
             Some("secret"),
-            FlightConfig { adapter_erase: Some(Arc::new(NodeErase)), ..Default::default() },
+            FlightConfig { adapter: Some(Arc::new(AdapterServer { erase: Some(Arc::new(NodeErase)), ..Default::default() })), ..Default::default() },
             &[],
             None,
             NodeOptions::default(),
@@ -671,7 +680,7 @@ mod erase {
 
         let running = Running::start_with_options(
             Some("secret"),
-            FlightConfig { adapter_erase: Some(Arc::new(NodeErase)), ..Default::default() },
+            FlightConfig { adapter: Some(Arc::new(AdapterServer { erase: Some(Arc::new(NodeErase)), ..Default::default() })), ..Default::default() },
             &[],
             None,
             NodeOptions::default(),
