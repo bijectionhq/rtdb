@@ -18,7 +18,6 @@ struct CountingStore { inner: MemoryStore, reads: AtomicUsize }
 impl ObjectStore for CountingStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.inner.head(key).await }
     async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting(key, sha256).await }
     async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting_sealed(key, expected).await }
@@ -42,6 +41,7 @@ impl ObjectStore for CountingStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for CountingStore {
+    fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, publish: ScanSink) -> Result<()> {
         self.reads.fetch_add(1, Ordering::SeqCst);

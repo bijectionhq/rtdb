@@ -706,15 +706,6 @@ impl ObjectStore for EncryptingStore {
             version: observed.version,
         })
     }
-    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool {
-        object::framed(key) && self.inner.supports_scan_ranges(key)
-    }
-    fn authenticated_scan_alignment(&self, key: &ObjectKey) -> Option<u64> {
-        self.supports_scan_ranges(key).then_some(object::FRAME_BYTES as u64)
-    }
-    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool {
-        self.coalesces_scan_ranges(key) && self.inner.keeps_scan_ranges(key)
-    }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
         if object::framed(key) {
@@ -834,6 +825,15 @@ impl crate::catalog_authority::CatalogAuthority for EncryptingStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for EncryptingStore {
+    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool {
+        object::framed(key) && self.inner.reserved_reads().supports_scan_ranges(key)
+    }
+    fn authenticated_scan_alignment(&self, key: &ObjectKey) -> Option<u64> {
+        self.supports_scan_ranges(key).then_some(object::FRAME_BYTES as u64)
+    }
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool {
+        self.coalesces_scan_ranges(key) && self.inner.reserved_reads().keeps_scan_ranges(key)
+    }
     fn whole_object_allocation(
         &self,
         key: &ObjectKey,

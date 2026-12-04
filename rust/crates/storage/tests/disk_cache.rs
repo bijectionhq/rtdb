@@ -42,7 +42,6 @@ impl ObservedStore {
 impl ObjectStore for ObservedStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { self.ranged }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         self.heads.fetch_add(1, Ordering::SeqCst);
         self.inner.head(key).await
@@ -88,6 +87,7 @@ impl ObjectStore for ObservedStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for ObservedStore {
+    fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { self.ranged }
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, mut publish: ScanSink) -> Result<()> {
         fetch.validate()?;

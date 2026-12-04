@@ -789,7 +789,7 @@ impl SearchRuntime {
         }
         let cache = share.then(|| (Arc::clone(storage), key.clone(), Arc::clone(&self.search_pages)));
         let store = storage.object_store();
-        let remote = !fresh && store.supports_scan_ranges(key);
+        let remote = !fresh && store.reserved_reads().supports_scan_ranges(key);
         let memory = storage.prepaid_metadata_budget().unwrap_or(&self.tree_admission);
         let result: rtdb_types::Result<_> = async {
             let local = if remote { store.cached_local_file(key).await? } else { store.local_file(key).await? };
@@ -891,7 +891,7 @@ impl SearchRuntime {
             }
         }
         let unavailable = |error: rtdb_storage::Error| match error { rtdb_storage::Error::MissingObject(_) => FileError::Missing, error => FileError::Unavailable(error.into()) };
-        let ranged = locator.filter(|_| !repairing && storage.object_store().supports_scan_ranges(key));
+        let ranged = locator.filter(|_| !repairing && storage.object_store().reserved_reads().supports_scan_ranges(key));
         let local = if ranged.is_some() { storage.object_store().cached_local_file(key).await }
             else { storage.object_store().local_file(key).await };
         if let Some(local) = local.map_err(unavailable)? {

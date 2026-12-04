@@ -232,7 +232,7 @@ async fn open_metadata(
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let store = shared.as_ref();
-    let ranges = store.supports_scan_ranges(key);
+    let ranges = store.reserved_reads().supports_scan_ranges(key);
     let (mut file, inspected) = if let Ok(count) = usize::try_from(size)
         && count > 0 && count <= retained_memory.limit_bytes()
         && let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained_memory, memory)?
@@ -258,7 +258,7 @@ async fn open_metadata(
         let mut file = create_file(path)?;
         file.write_all(bytes.as_slice()).map_err(crate::invalid)?;
         (file, inspected)
-    } else if store.keeps_scan_ranges(key) {
+    } else if store.reserved_reads().keeps_scan_ranges(key) {
         let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation)?;
         if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
             return open_run_metadata(ranged, memory, publication);
@@ -435,7 +435,7 @@ impl Seek for RangedInput {
 
 /// Whether reading `key` of `size` bytes may write a temporary file: always, unless `store` keeps its scan ranges and the input is too large to retain.
 fn spills_input(store: &dyn ObjectStore, key: &ObjectKey, size: u64, retained: &Arc<MemoryBudget>) -> bool {
-    !store.keeps_scan_ranges(key) || size <= retained.limit_bytes() as u64
+    !store.reserved_reads().keeps_scan_ranges(key) || size <= retained.limit_bytes() as u64
 }
 
 pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudget> {
@@ -458,7 +458,7 @@ impl PrimaryData {
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
-        if store.keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation)?)); }
+        if store.reserved_reads().keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation)?)); }
         Ok(Self::File(download_sized(store.as_ref(), memory, key, &spill, size, cancellation).await?))
     }
 
@@ -470,7 +470,7 @@ impl PrimaryData {
         if let Ok(count) = usize::try_from(size)
             && count > 0 && count <= retained.limit_bytes()
         {
-            let ranges = store.supports_scan_ranges(key);
+            let ranges = store.reserved_reads().supports_scan_ranges(key);
             if let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained, memory)? {
                 let bytes = read_input_bytes(store, key, 0, ranges, reservation, sealed, cancellation).await?;
                 return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.to_owned() }));
@@ -1237,7 +1237,6 @@ mod tests {
     impl ObjectStore for WholeInput {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
 
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> {
             Ok(rtdb_storage::StoredObject { key: key.clone(), size: self.0.len() as u64 })
@@ -1256,6 +1255,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ReservedReads for WholeInput {
+        fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
         fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_storage::Result<rtdb_storage::ObjectReadAllocation> {
             Ok(rtdb_storage::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
         }
@@ -1479,7 +1479,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20)).unwrap();
         let store = cache.scope(ObjectKey::new("db")?, remote).unwrap();
-        assert!(store.keeps_scan_ranges(&key));
+        assert!(store.reserved_reads().keeps_scan_ranges(&key));
         let memory = MemoryBudget::new(64 << 20);
         let retained = primary_data_budget(&memory);
         let cancellation = CancellationToken::new();

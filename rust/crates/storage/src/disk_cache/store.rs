@@ -45,7 +45,7 @@ impl CachedStore {
     fn scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
         -> Result<futures::stream::BoxStream<'static, Result<RetainedBytes>>> {
         use futures::StreamExt;
-        if self.cache.keeping.is_none() || !self.remote.supports_scan_ranges(&read.key) {
+        if self.cache.keeping.is_none() || !self.remote.reserved_reads().supports_scan_ranges(&read.key) {
             return Ok(futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
                 let store = Arc::clone(&self);
                 let key = read.key.clone();
@@ -140,8 +140,6 @@ impl ObjectStore for CachedStore {
         let size = self.head(key).await?.size;
         Ok((size, self.get_range(key, size.saturating_sub(length)..size).await?))
     }
-    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.supports_scan_ranges(key) }
-    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.supports_scan_ranges(key) }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
@@ -218,6 +216,8 @@ impl crate::catalog_authority::CatalogAuthority for CachedStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for CachedStore {
+    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.reserved_reads().supports_scan_ranges(key) }
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.reserved_reads().supports_scan_ranges(key) }
     fn permits_shared_read_cache(&self) -> bool { self.remote.reserved_reads().permits_shared_read_cache() }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.read(key, None, range, reservation, None, None).await

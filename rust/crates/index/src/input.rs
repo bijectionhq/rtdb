@@ -73,7 +73,7 @@ pub async fn download_sized(
 ) -> Result<File> {
     if cancellation.is_cancelled() { return Err(closed()); }
     let mut file = create_file(path)?;
-    let ranges = store.supports_scan_ranges(key);
+    let ranges = store.reserved_reads().supports_scan_ranges(key);
     let mut position = 0;
     while position < size {
         if cancellation.is_cancelled() { return Err(closed()); }

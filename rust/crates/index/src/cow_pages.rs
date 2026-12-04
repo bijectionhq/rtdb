@@ -13,7 +13,7 @@ pub struct ObjectPageStore {
 
 impl ObjectPageStore {
     async fn read_page(&self, key: ObjectKey, length: u64) -> Result<Bytes> {
-        let lease = if self.store.supports_scan_ranges(&key) {
+        let lease = if self.store.reserved_reads().supports_scan_ranges(&key) {
             if self.storage.scan_length(&key).await? != length {
                 return Err(Anomaly::fault(
                     "rtdb.storage/cow-page-length",

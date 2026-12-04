@@ -6,13 +6,20 @@ use async_trait::async_trait;
 use crate::object_store::{ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, ScanFetch, ScanRange, ScanRead, ScanSink};
 use crate::{Error, ObjectKey, ObjectStore, Result};
 
-/// A store's reads into memory the buffer pool has already charged: what a read must admit before it starts, and the
-/// reads that keep that charge with the bytes they return. A store hands it out from [`ObjectStore::reserved_reads`];
-/// one that overrides nothing reads through its own `get_range`.
+/// A store's reads into memory the buffer pool has already charged: whether their bytes may be shared and read in
+/// ranges, what a read must admit before it starts, and the reads that keep that charge with the bytes they return.
+/// A store hands it out from [`ObjectStore::reserved_reads`]; one that overrides nothing reads through its own
+/// `get_range`.
 #[async_trait]
 pub trait ReservedReads: ObjectStore {
     /// Whether returned bytes may be reused across reads without returning to this owner.
     fn permits_shared_read_cache(&self) -> bool { false }
+    /// Whether a scan can read a slice without repeatedly loading the whole object.
+    fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
+    fn authenticated_scan_alignment(&self, _key: &ObjectKey) -> Option<u64> { None }
+    /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.
+    /// A reader of such an object can read it in windows rather than spilling it to a file of its own.
+    fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { false }
     /// Retains the allocation charge during the read and with the returned bytes.
     /// Implementations that offload work beyond this future must move the reservation into that work.
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {

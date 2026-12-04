@@ -856,7 +856,7 @@ pub(super) async fn visit_matches(
             let storage = &database.storage;
             let result = async {
                 let size = root.range().end;
-                let whole = if storage.object_store().supports_scan_ranges(&key) {
+                let whole = if storage.object_store().reserved_reads().supports_scan_ranges(&key) {
                     if storage.scan_length(&key).await.map_err(posting_read_error)? != size {
                         return Err(postings::corrupt("Spatial posting object length differs from its catalog receipt"));
                     }

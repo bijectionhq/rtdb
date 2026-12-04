@@ -433,7 +433,7 @@ impl DiskCache {
             return Ok(self.transfer(remote, 0, remote.head(remote_key)).await?.size);
         };
         if let Some(size) = keeping.shared.index.lock().known_size(key) { return Ok(size); }
-        if !remote.supports_scan_ranges(remote_key) {
+        if !remote.reserved_reads().supports_scan_ranges(remote_key) {
             let size = self.transfer(remote, 0, remote.head(remote_key)).await?.size;
             keeping.shared.index.lock().note_size(key, size);
             return Ok(size);
@@ -490,7 +490,7 @@ impl DiskCache {
         if range.is_empty() { return reservation.finish(Bytes::new()); }
         let Some(keeping) = &self.keeping else { return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await };
         let geometry = keeping.shared.geometry;
-        let ranged = remote.supports_scan_ranges(remote_key);
+        let ranged = remote.reserved_reads().supports_scan_ranges(remote_key);
         if known_length && ranged {
             let object = Arc::new(ranges::ScanObject {
                 priority, key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: Arc::clone(remote),
@@ -673,7 +673,7 @@ impl DiskCache {
     async fn read_through(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length() as u64;
-        let bytes = if version.is_some() || remote.supports_scan_ranges(remote_key) {
+        let bytes = if version.is_some() || remote.reserved_reads().supports_scan_ranges(remote_key) {
             self.fetch_range(remote, remote_key, size, range, reservation, version).await?
         } else {
             self.transfer(remote, reservation.length(), remote.reserved_reads().get_reserved_range(remote_key, range, reservation)).await?

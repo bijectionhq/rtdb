@@ -441,7 +441,7 @@ async fn flushed_changes(
         )
     };
     let store = tree.storage.object_store().as_ref();
-    if cuts.is_some() && store.supports_scan_ranges(&source.object) {
+    if cuts.is_some() && store.reserved_reads().supports_scan_ranges(&source.object) {
         let mut changes = Changes::default();
         match read_replay_ranges(store, &tree.memory, source, &columns, cancellation, |batch| add(&mut changes, batch)).await {
             Ok(Some(rows)) => return Ok((rows, changes)),
@@ -856,9 +856,6 @@ mod tests {
     impl ObjectStore for ReplayStore {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        fn supports_scan_ranges(&self, _: &ObjectKey) -> bool {
-            self.ranges.load(std::sync::atomic::Ordering::Relaxed)
-        }
 
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> {
             self.inner.head(key).await
@@ -908,7 +905,11 @@ mod tests {
         }
     }
 
-    impl ReservedReads for ReplayStore {}
+    impl ReservedReads for ReplayStore {
+        fn supports_scan_ranges(&self, _: &ObjectKey) -> bool {
+            self.ranges.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
 
     fn replay_version(key: &ObjectKey, version: &str) -> PhysicalObjectVersion {
         PhysicalObjectVersion {

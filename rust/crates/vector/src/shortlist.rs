@@ -367,7 +367,7 @@ impl FrontierRanker<'_> {
             if cut.cancellation.is_cancelled() { return Err(crate::kmeans::cancelled()); }
             Ok(())
         };
-        if cut.storage.object_store().supports_scan_ranges(data) {
+        if cut.storage.object_store().reserved_reads().supports_scan_ranges(data) {
             let visit = visit_projected_data_events(cut.storage, data, cut.memory, columns, check_cancelled,
                 |events| self.rank_batch(events, cut.memory));
             return cut.cancellation.run_until_cancelled(visit).await.ok_or_else(crate::kmeans::cancelled)?;
