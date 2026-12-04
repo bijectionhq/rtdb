@@ -7,6 +7,7 @@ use bytes::Bytes;
 
 use super::{DiskCache, cache_closed};
 use crate::{Error, ExpectedObject, FrameRange, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject, object_store::ScanRange};
+use crate::ReservedReads;
 
 /// Removing an object invalidates its blocks before the provider call, so that a crash between the two cannot leave them recoverable,
 /// and again after it, for blocks a read kept meanwhile.
@@ -78,8 +79,9 @@ impl CachedStore {
 }
 
 #[async_trait]
-#[async_trait]
 impl ObjectStore for CachedStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The read tiers' cached provider: [`crate::sealing::unit_store::UnitStore`] checks what it returns against the
     /// catalog digest and drops a copy that does not match.
@@ -156,43 +158,12 @@ impl ObjectStore for CachedStore {
         let reservation = ReadReservation::new(length, self.cache.reserve(length)?);
         self.get_reserved_range(key, range, reservation).await.map(|bytes| Bytes::from_owner(OwnedRead(bytes)))
     }
-    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, None, range, reservation, None, None).await
-    }
-    async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, None, 0..reservation.length() as u64, reservation, None, None).await
-    }
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         let size = self.head(key).await?.size;
         Ok((size, self.get_range(key, size.saturating_sub(length)..size).await?))
     }
     fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.supports_scan_ranges(key) }
     fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.supports_scan_ranges(key) }
-    async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, None, range, reservation, None, None).await
-    }
-    async fn get_reserved_scan_range_with_length(
-        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
-    ) -> Result<RetainedBytes> {
-        self.read(key, Some(length), range, reservation, None, None).await
-    }
-    async fn get_reserved_versioned_scan_range(
-        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
-        range: Range<u64>, reservation: ReadReservation,
-    ) -> Result<RetainedBytes> {
-        self.read(key, Some(length), range, reservation, Some(version), None).await
-    }
-    async fn get_reserved_exact_scan_range(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
-        range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
-    ) -> Result<RetainedBytes> {
-        self.read(key, Some(length), range, reservation, version, Some(priority)).await
-    }
-    fn get_reserved_scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
-        -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
-        use futures::{StreamExt, TryStreamExt};
-        futures::stream::once(async move { self.scan_ranges(read) }).try_flatten().boxed()
-    }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: crate::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
@@ -223,6 +194,41 @@ impl ObjectStore for CachedStore {
     }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
+}
+
+#[async_trait::async_trait]
+impl ReservedReads for CachedStore {
+    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.read(key, None, range, reservation, None, None).await
+    }
+    async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.read(key, None, 0..reservation.length() as u64, reservation, None, None).await
+    }
+    async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        self.read(key, None, range, reservation, None, None).await
+    }
+    async fn get_reserved_scan_range_with_length(
+        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        self.read(key, Some(length), range, reservation, None, None).await
+    }
+    async fn get_reserved_versioned_scan_range(
+        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
+        range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        self.read(key, Some(length), range, reservation, Some(version), None).await
+    }
+    async fn get_reserved_exact_scan_range(
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
+    ) -> Result<RetainedBytes> {
+        self.read(key, Some(length), range, reservation, version, Some(priority)).await
+    }
+    fn get_reserved_scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
+        -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
+        use futures::{StreamExt, TryStreamExt};
+        futures::stream::once(async move { self.scan_ranges(read) }).try_flatten().boxed()
+    }
 }
 
 #[async_trait]

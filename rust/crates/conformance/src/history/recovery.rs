@@ -7,6 +7,7 @@ use rtdb_format::{
 };
 use rtdb_node::{DatabaseStorage, LogAccess, NativeResources, OpenedLogs, ResourceFactory};
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, RetainedBytes, StoredObject};
+use rtdb_storage::ReservedReads;
 use std::{ops::Range, path::PathBuf, sync::atomic::AtomicBool};
 use tokio_util::sync::CancellationToken;
 
@@ -192,6 +193,8 @@ impl PartialStore {
 }
 #[async_trait]
 impl ObjectStore for PartialStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
     async fn head_fresh(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head_fresh(key).await }
     async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> { self.inner.get_expecting(key, sha256).await }
@@ -199,7 +202,6 @@ impl ObjectStore for PartialStore {
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.inner.prefetch_sealed(key, expected).await }
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> { self.inner.get(key).await }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
-    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> rtdb_storage::Result<RetainedBytes> { self.inner.get_reserved_range(key, range, reservation).await }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let written = self.inner.write(key, bytes, precondition).await?;
@@ -212,6 +214,11 @@ impl ObjectStore for PartialStore {
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
     async fn copy(&self, source: &ObjectKey, target: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.copy(source, target).await }
+}
+
+#[async_trait::async_trait]
+impl ReservedReads for PartialStore {
+    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> rtdb_storage::Result<RetainedBytes> { self.inner.reserved_reads().get_reserved_range(key, range, reservation).await }
 }
 
 async fn run(request: &Request, fixture: &Fixture, manifest: &Json, output: &Path, identity: &Json) -> Result<Json, Error> {

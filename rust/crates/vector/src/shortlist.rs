@@ -203,7 +203,7 @@ fn read_width(cut: Cut<'_>, read: &GenerationRead, clusters: &[Cluster]) -> usiz
     for cluster in clusters.iter().take(MAX_CLUSTER_READS) {
         let needed = match read {
             GenerationRead::Ranges(key) => {
-                let Ok(read) = cut.storage.object_store().scan_range_allocation(key, cluster.read_len()) else { break };
+                let Ok(read) = cut.storage.object_store().reserved_reads().scan_range_allocation(key, cluster.read_len()) else { break };
                 read.retained_bytes.saturating_add(read.scratch_bytes.max(cluster.decode_bound()))
             }
             GenerationRead::Verified(_) => cluster.decode_bound(),

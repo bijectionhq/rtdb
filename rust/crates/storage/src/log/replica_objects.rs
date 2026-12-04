@@ -128,7 +128,7 @@ impl ReplicaPayloadReference {
         &self, store: &dyn ObjectStore, memory: &Arc<MemoryBudget>,
     ) -> Result<ReplicaPayload> {
         let length = usize::try_from(store.head_fresh(&self.key).await?.size).map_err(|_| payload_size())?;
-        let allocation = store.exact_object_allocation(&self.key, length)?;
+        let allocation = store.reserved_reads().exact_object_allocation(&self.key, length)?;
         let charge = allocation.retained_bytes.checked_add(allocation.scratch_bytes).ok_or_else(payload_size)?;
         let charge = memory.reserve(charge).map_err(|error| Error::Task(error.to_string()))?;
         let observed = IoRegion::retaining(charge.clone(), store.observe_fresh_exact(&self.key, length)).await?;

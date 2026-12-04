@@ -246,7 +246,7 @@ impl ReplayRangeReader<'_> {
             .and_then(|length| usize::try_from(length).ok())
             .ok_or_else(|| format_error("An ordered source range exceeds its adopted file"))?;
         let key = &self.source.object;
-        let allocation = self.store.scan_range_allocation(key, length).map_err(source_read_error)?;
+        let allocation = self.store.reserved_reads().scan_range_allocation(key, length).map_err(source_read_error)?;
         let retained = self.memory.reserve(allocation.retained_bytes.max(length))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| self.memory.reserve(allocation.scratch_bytes)).transpose()?;
         let reservation = ReadReservation::funded(length, Arc::clone(&retained), scratch);
@@ -731,6 +731,7 @@ pub(super) fn cancelled() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_storage::ReservedReads;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_types::Interval;
 
@@ -853,6 +854,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for ReplayStore {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         fn supports_scan_ranges(&self, _: &ObjectKey) -> bool {
             self.ranges.load(std::sync::atomic::Ordering::Relaxed)
         }
@@ -902,6 +905,8 @@ mod tests {
             self.inner.delete(key).await
         }
     }
+
+    impl ReservedReads for ReplayStore {}
 
     fn replay_version(key: &ObjectKey, version: &str) -> PhysicalObjectVersion {
         PhysicalObjectVersion {

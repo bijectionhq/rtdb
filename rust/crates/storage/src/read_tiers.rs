@@ -111,6 +111,7 @@ mod tests {
     use rtdb_types::MemoryBudget;
 
     use super::*;
+    use crate::ReservedReads;
     use crate::{
         Error, MemoryStore, StoredObject,
         disk_cache::Geometry,
@@ -133,6 +134,8 @@ mod tests {
 
     #[async_trait]
     impl ObjectStore for Provider {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         fn permits_shared_read_cache(&self) -> bool { true }
         async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
             self.reads.fetch_add(1, Ordering::SeqCst);
@@ -155,6 +158,8 @@ mod tests {
         async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
     }
+
+    impl ReservedReads for Provider {}
 
     struct Zone(Vec<(NodeId, SocketAddr)>);
     impl ZonePeers for Zone {

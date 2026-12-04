@@ -8,6 +8,7 @@ use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation, build_even
 use rtdb_index::{PartitionState, PartitionValue, TableCatalog, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
+use rtdb_storage::ReservedReads;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, Value,
     kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
@@ -295,6 +296,8 @@ async fn publication_failure_is_observed_as_its_own_actual_anomaly() {
 struct DenyUpload { inner: MemoryStore, local: bool, uploads: Mutex<Vec<ObjectKey>> }
 #[async_trait]
 impl ObjectStore for DenyUpload {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
     async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> { self.inner.get_expecting(key, sha256).await }
     async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<Bytes> { self.inner.get_expecting_sealed(key, expected).await }
@@ -314,6 +317,8 @@ impl ObjectStore for DenyUpload {
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
 }
+
+impl ReservedReads for DenyUpload {}
 
 #[tokio::test]
 async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_requested_relative_key() {

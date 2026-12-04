@@ -884,6 +884,7 @@ impl Windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_storage::ReservedReads;
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
     use rtdb_types::Interval;
     use crate::rank_windows::window_of;
@@ -1375,6 +1376,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for Remote {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<StoredObject> { self.store.head(key).await }
         async fn get_expecting(&self, key: &rtdb_storage::ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.store.get_expecting(key, sha256).await }
         async fn get_expecting_sealed(&self, key: &rtdb_storage::ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.store.get_expecting_sealed(key, expected).await }
@@ -1391,6 +1394,8 @@ mod tests {
         async fn delete(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<()> { self.store.delete(key).await }
         fn permits_shared_read_cache(&self) -> bool { true }
     }
+
+    impl ReservedReads for Remote {}
 
     #[tokio::test]
     async fn a_cold_ranked_read_fetches_neither_phrase_positions_nor_unrelated_postings() {

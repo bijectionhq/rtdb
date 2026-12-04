@@ -84,7 +84,7 @@ async fn copy_object(store: &dyn ObjectStore, key: &ObjectKey, size: u64, output
     let mut offset = 0;
     while offset < size {
         let length = (size - offset).min(1024 * 1024) as usize;
-        let bytes = store.get_reserved_range(key, offset..offset + length as u64, ReadReservation::new(length, memory.reserve(length)?)).await?;
+        let bytes = store.reserved_reads().get_reserved_range(key, offset..offset + length as u64, ReadReservation::new(length, memory.reserve(length)?)).await?;
         digest.update(bytes.as_slice());
         file.write_all(bytes.as_slice())?;
         offset += length as u64;

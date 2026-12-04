@@ -33,6 +33,7 @@ use rtdb_node::{
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectStore, StoredObject};
+use rtdb_storage::ReservedReads;
 use rtdb_types::{Anomaly, MemoryBudget, TableRef, Timestamp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -453,6 +454,8 @@ impl ScheduledObjects {
 
 #[async_trait]
 impl ObjectStore for ScheduledObjects {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn permits_shared_read_cache(&self) -> bool {
         self.store.permits_shared_read_cache()
     }
@@ -518,6 +521,8 @@ impl ObjectStore for ScheduledObjects {
 
     fn reclamation(&self) -> Option<&dyn rtdb_storage::reclaim::Reclamation> { Some(self) }
 }
+
+impl ReservedReads for ScheduledObjects {}
 
 #[async_trait]
 impl rtdb_storage::reclaim::Reclamation for ScheduledObjects {

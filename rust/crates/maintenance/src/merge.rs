@@ -362,7 +362,7 @@ impl RangedInput {
         retention: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let window = usize::try_from(size.min(INPUT_WINDOW_BYTES)).map_err(crate::invalid)?;
-        let allocation = store.scan_range_allocation(key, window)?;
+        let allocation = store.reserved_reads().scan_range_allocation(key, window)?;
         let reusable = memory.reserve(allocation.retained_bytes.max(window))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
         Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, reusable,
@@ -384,7 +384,7 @@ impl RangedInput {
             let retained_bytes = if count as u64 == self.size.min(INPUT_WINDOW_BYTES) {
                 self.reusable.bytes()
             } else {
-                self.store.scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
+                self.store.reserved_reads().scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
             };
             let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
             let bytes = futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, None, &self.cancellation))?;
@@ -926,6 +926,7 @@ impl MergeOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_storage::ReservedReads;
     use rtdb_storage::input::download;
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
@@ -1234,19 +1235,12 @@ mod tests {
 
     #[async_trait]
     impl ObjectStore for WholeInput {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
 
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> {
             Ok(rtdb_storage::StoredObject { key: key.clone(), size: self.0.len() as u64 })
-        }
-
-        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_storage::Result<rtdb_storage::ObjectReadAllocation> {
-            Ok(rtdb_storage::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
-        }
-
-        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_storage::Result<rtdb_storage::RetainedBytes> {
-            assert!(reservation.covers(&self.whole_object_allocation(key, self.0.len())?));
-            reservation.finish(self.0.clone())
         }
 
         async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.get(key).await }
@@ -1256,6 +1250,17 @@ mod tests {
         async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> { unreachable!() }
         async fn list(&self, _: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { unreachable!() }
         async fn delete(&self, _: &ObjectKey) -> rtdb_storage::Result<()> { unreachable!() }
+    }
+
+    #[async_trait::async_trait]
+    impl ReservedReads for WholeInput {
+        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_storage::Result<rtdb_storage::ObjectReadAllocation> {
+            Ok(rtdb_storage::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
+        }
+        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_storage::Result<rtdb_storage::RetainedBytes> {
+            assert!(reservation.covers(&self.whole_object_allocation(key, self.0.len())?));
+            reservation.finish(self.0.clone())
+        }
     }
 
     #[tokio::test]

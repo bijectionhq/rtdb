@@ -317,7 +317,7 @@ impl OpenTransaction<'_> {
         };
         self.context.check_cancelled()?;
         require_publication().await?;
-        let allocation = store.exact_object_allocation(&key, length)?;
+        let allocation = store.reserved_reads().exact_object_allocation(&key, length)?;
         let charge = memory.reserve(allocation.retained_bytes.checked_add(allocation.scratch_bytes).ok_or_else(overflow)?)?;
         let bytes = IoRegion::retaining(charge.clone(), store.get_fresh_exact(&key, length)).await?;
         require_publication().await?;

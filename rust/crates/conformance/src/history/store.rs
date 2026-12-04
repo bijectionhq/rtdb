@@ -3,6 +3,7 @@ use bytes::Bytes;
 use rtdb_format::database::proto::DatabaseConfig;
 use rtdb_node::{DatabaseStorage, LogAccess, OpenedLogs, ResourceFactory};
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, RetainedBytes, StoredObject};
+use rtdb_storage::ReservedReads;
 use std::{ops::Range, path::Path, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 use tokio_util::sync::CancellationToken;
 
@@ -28,6 +29,8 @@ impl ResourceFactory for CountingResources {
 struct CountingStore { inner: Arc<dyn ObjectStore>, reads: Arc<Reads> }
 #[async_trait]
 impl ObjectStore for CountingStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
     async fn head_fresh(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head_fresh(key).await }
     async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> {
@@ -45,12 +48,16 @@ impl ObjectStore for CountingStore {
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
         let bytes = self.inner.get_range(key, range).await?; self.reads.record(bytes.len()); Ok(bytes)
     }
-    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> rtdb_storage::Result<RetainedBytes> {
-        let bytes = self.inner.get_reserved_range(key, range, reservation).await?; self.reads.record(bytes.len()); Ok(bytes)
-    }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> rtdb_storage::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> { self.inner.put_file(key, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
+}
+
+#[async_trait::async_trait]
+impl ReservedReads for CountingStore {
+    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> rtdb_storage::Result<RetainedBytes> {
+        let bytes = self.inner.reserved_reads().get_reserved_range(key, range, reservation).await?; self.reads.record(bytes.len()); Ok(bytes)
+    }
 }

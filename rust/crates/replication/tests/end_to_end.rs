@@ -16,6 +16,7 @@ use rtdb_index::{PartitionState, catalog::{BoundedCatalog, Decision, Limits, Pag
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, REPLAY_BOUNDED, ReplicationConfig, ReplicationHandle};
 use rtdb_storage::{ObjectKey, ObjectStore, log::Log};
+use rtdb_storage::ReservedReads;
 use rtdb_temporal::time_map::batches_table;
 use rtdb_tx::{SourceTransaction, SubmitOptions, TxOp};
 use rtdb_types::{OverloadCause, Result, StorageEpoch, kernel::Pos};
@@ -331,6 +332,8 @@ impl Puncturing {
 
 #[async_trait]
 impl ObjectStore for Puncturing {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn rtdb_storage::reclaim::Reclamation> { self.inner.reclamation() }
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
@@ -358,6 +361,8 @@ impl ObjectStore for Puncturing {
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
 }
+
+impl ReservedReads for Puncturing {}
 
 #[tokio::test]
 async fn a_writer_whose_sketch_page_an_erase_punctured_drops_its_sketches_and_keeps_publishing() {

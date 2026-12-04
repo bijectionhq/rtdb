@@ -405,7 +405,7 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
 #[tokio::test]
 async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain() {
     use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
-    use rtdb_storage::{IoRegion, StoredObject};
+    use rtdb_storage::{IoRegion, ReservedReads, StoredObject};
     use std::{ops::Range, path::Path, sync::{Mutex, mpsc}, time::Duration};
     use tokio::sync::oneshot;
 
@@ -414,6 +414,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
 
     #[async_trait::async_trait]
     impl ObjectStore for PausedStore {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
         async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.inner.get_expecting(key, sha256).await }
         async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.inner.get_expecting_sealed(key, expected).await }
@@ -437,6 +439,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
     }
+
+    impl ReservedReads for PausedStore {}
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);

@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, ops::Range, path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_storage::{Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectStore, StoredObject, remote::valid_object_version};
+use rtdb_storage::ReservedReads;
 use rtdb_types::{PhysicalObjectVersion, Result};
 
 use super::{VersionedInventory, unavailable, version_error};
@@ -71,6 +72,8 @@ impl PinnedReads {
 
 #[async_trait::async_trait]
 impl ObjectStore for PinnedReads {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     /// The selected versions are read as stored, and their catalog digest is checked by the sealing layer above.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> rtdb_storage::Result<Bytes> { self.get(key).await }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
@@ -129,6 +132,8 @@ impl ObjectStore for PinnedReads {
         Err(Error::Closed("The pinned S3 view only reads explicitly selected objects".into()))
     }
 }
+
+impl ReservedReads for PinnedReads {}
 
 fn read_only() -> Error {
     Error::Closed("The pinned S3 view is read-only".into())

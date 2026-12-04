@@ -1815,6 +1815,7 @@ mod tests {
     use rtdb_types::kernel::Publication;
 
     use super::*;
+    use rtdb_storage::ReservedReads;
 
     fn database_id() -> DatabaseId { DatabaseId([3; 32]) }
     fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -2826,6 +2827,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for Sealing {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.inner.head(key).await }
         async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
             if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
@@ -2853,6 +2856,8 @@ mod tests {
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.inner.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
     }
+
+    impl ReservedReads for Sealing {}
 
     #[tokio::test]
     async fn once_a_sketch_page_is_punctured_nothing_a_retained_root_holds_confirms_a_guessed_register() {

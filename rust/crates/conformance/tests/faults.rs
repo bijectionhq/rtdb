@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use rtdb_storage::ReservedReads;
 use bytes::Bytes;
 use rtdb_conformance::faults::{Action, EventKind, FaultLog, FaultSchedule, FaultStore, GateDecision, KeyMatch, Operation, Phase, Rule};
 use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, Result, object_store::{ReadReservation, StoredObject},
@@ -58,6 +59,8 @@ struct ReadGuard<'a>(&'a AtomicBool);
 impl Drop for ReadGuard<'_> { fn drop(&mut self) { self.0.store(true, Ordering::SeqCst); } }
 #[async_trait]
 impl ObjectStore for PendingRead {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &rtdb_storage::ExpectedObject) -> Result<Bytes> { self.get(key).await }
     async fn get(&self, _: &ObjectKey) -> Result<Bytes> {
         let _guard = ReadGuard(&self.dropped);
@@ -72,6 +75,8 @@ impl ObjectStore for PendingRead {
     async fn list(&self, key: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(key).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
 }
+
+impl ReservedReads for PendingRead {}
 
 #[tokio::test]
 async fn cancelling_a_pending_provider_records_abandonment_and_drops_the_provider_future() {

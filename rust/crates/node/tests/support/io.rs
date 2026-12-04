@@ -21,7 +21,7 @@ pub async fn hold_cancelled_local_read(store: &Arc<dyn ObjectStore>) -> mpsc::Se
     let memory = MemoryBudget::new(1024);
     let reservation = ReadReservation::new(1, HeldRead { entered: Some(entered), release: Mutex::new(waiting), _reservation: memory.reserve(1).unwrap() });
     let key = ObjectKey::new("missing-held-read").unwrap();
-    let mut request = Box::pin(store.get_reserved_range(&key, 0..1, reservation));
+    let mut request = Box::pin(store.reserved_reads().get_reserved_range(&key, 0..1, reservation));
     poll_fn(|context| { assert!(request.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
     started.await.unwrap();
     drop(request);

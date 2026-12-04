@@ -4447,6 +4447,7 @@ mod tests {
 
     use rtdb_types::StructFields;
     use super::*;
+    use rtdb_storage::ReservedReads;
     use std::ops::Range;
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::LineageKeys::for_tests().table(table).of(id) }
@@ -5848,6 +5849,8 @@ mod tests {
 
     #[async_trait]
     impl ObjectStore for ScanStore {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { key != &self.data || self.ranged }
         fn permits_shared_read_cache(&self) -> bool { self.shares_plaintext && self.inner.permits_shared_read_cache() }
         async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> {
@@ -5866,6 +5869,8 @@ mod tests {
         async fn list(&self, directory: Option<&ObjectKey>) -> StorageResult<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.inner.delete(key).await }
     }
+
+    impl ReservedReads for ScanStore {}
 
     #[tokio::test]
     async fn a_cold_point_scan_returns_arrow_after_reading_the_selected_page() {

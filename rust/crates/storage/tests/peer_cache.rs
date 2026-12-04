@@ -6,6 +6,7 @@ use futures::StreamExt;
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
 use rtdb_storage::{Error, ExpectedObject, FrameRange, MemoryStore, ObjectKey, ObjectStore, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::ReservedReads;
 use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use rtdb_storage::peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection};
 
@@ -15,6 +16,8 @@ struct CountingStore { inner: MemoryStore, reads: AtomicUsize }
 
 #[async_trait]
 impl ObjectStore for CountingStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn permits_shared_read_cache(&self) -> bool { true }
     fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.inner.head(key).await }
@@ -29,15 +32,19 @@ impl ObjectStore for CountingStore {
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.inner.get_range(key, range).await
     }
-    async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, publish: ScanSink) -> Result<()> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.get_reserved_scan_chunks(fetch, publish).await
-    }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_storage::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
+}
+
+#[async_trait::async_trait]
+impl ReservedReads for CountingStore {
+    async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, publish: ScanSink) -> Result<()> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.reserved_reads().get_reserved_scan_chunks(fetch, publish).await
+    }
 }
 
 struct Zone(Vec<(NodeId, SocketAddr)>);

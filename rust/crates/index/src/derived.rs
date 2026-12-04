@@ -97,6 +97,7 @@ mod tests {
     use rtdb_types::{kernel::Pos, Timestamp, kernel::ObjectName};
 
     use super::*;
+    use rtdb_storage::ReservedReads;
     use crate::CatalogTrie;
 
     #[derive(Default)]
@@ -169,6 +170,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for PublicationRequired {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         fn requires_search_publication(&self) -> bool { true }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.0.head(key).await }
         async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_expecting(key, sha256).await }
@@ -182,6 +185,8 @@ mod tests {
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.0.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.0.delete(key).await }
     }
+
+    impl ReservedReads for PublicationRequired {}
 
     #[tokio::test]
     async fn a_search_run_without_a_required_provider_publication_is_not_published() {

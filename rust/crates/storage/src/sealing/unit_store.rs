@@ -12,6 +12,7 @@
 //! keyring that opened them (DEC-E6).
 
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
+use crate::ReservedReads;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -525,6 +526,8 @@ impl LineageStore {
 
 #[async_trait]
 impl ObjectStore for UnitStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         if !sealed_family(key)? { return self.inner.head(key).await; }
         let length = self.tiered(key, move |store| async move { Ok(Self::header(store, key).await?.length) }).await?;
@@ -657,6 +660,8 @@ impl ObjectStore for UnitStore {
         Ok(())
     }
 }
+
+impl ReservedReads for UnitStore {}
 
 #[cfg(test)]
 mod tests {

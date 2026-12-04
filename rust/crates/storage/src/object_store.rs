@@ -5,7 +5,7 @@ use crate::reclaim::{
     ledger::{Ledger, ReclamationLedger, StoreLedgerRevision},
 };
 use crate::sealing::cipher::Cipher;
-use crate::{AppleSync, Error, IoRegion, Result};
+use crate::{AppleSync, Error, IoRegion, ReservedReads, Result};
 use async_trait::async_trait;
 use rtdb_format::page_layout::ObjectForm;
 use bytes::Bytes;
@@ -498,100 +498,16 @@ pub trait ObjectStore: Send + Sync {
     /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.
     /// A reader of such an object can read it in windows rather than spilling it to a file of its own.
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { false }
-    /// Retains the allocation charge during the read and with the returned bytes.
-    /// Implementations that offload work beyond this future must move the reservation into that work.
-    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        reservation.check_range(&range)?;
-        reservation.finish(self.get_range(key, range).await?)
-    }
-    /// How much storage the pool must admit before reading the object body.
-    fn whole_object_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
-        Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
-    }
-    /// How much storage an exact whole-object read must admit before reading the body.
-    fn exact_object_allocation(&self, key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
-        self.whole_object_allocation(key, length)
-    }
-    /// Reads a whole immutable object of the reserved length.
-    async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.get_reserved_range(key, 0..reservation.length() as u64, reservation).await
-    }
+    /// This store's reads into memory the caller has already charged.
+    fn reserved_reads(&self) -> &dyn ReservedReads;
+    fn into_reserved_reads(self: Arc<Self>) -> Arc<dyn ReservedReads>;
     /// The object's size and its last `length` bytes, or all of it where it is shorter.
     /// A provider that can answer both in one request overrides this; the default asks for the size first.
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         let size = self.head(key).await?.size;
         Ok((size, self.get_range(key, size.saturating_sub(length)..size).await?))
     }
-    /// Charges any expanded storage window needed for a scan's requested plaintext bytes.
-    fn scan_range_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
-        Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
-    }
-    /// Reads part of an object without filling a whole-object disk cache on a miss.
-    async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.get_reserved_range(key, range, reservation).await
-    }
-    async fn get_reserved_scan_range_with_length(
-        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
-    ) -> Result<RetainedBytes> {
-        if range.start > range.end || range.end > length {
-            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
-        }
-        self.get_reserved_scan_range(key, range, reservation).await
-    }
-    async fn get_reserved_versioned_scan_range(
-        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
-        range: Range<u64>, reservation: ReadReservation,
-    ) -> Result<RetainedBytes> {
-        reservation.check_range(&range)?;
-        if range.end > length {
-            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
-        }
-        let observed = reservation.retaining_io(self.observe_range(key, range)).await?;
-        if observed.version.as_ref() != Some(version) {
-            return Err(Error::Remote { key: key.to_string(), message: "read did not supply the published object version".into() });
-        }
-        reservation.finish(observed.value)
-    }
-    /// Reads exactly the requested provider extent while allowing reuse of cached coverage.
-    async fn get_reserved_exact_scan_range(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
-        range: Range<u64>, reservation: ReadReservation, _priority: ReadPriority,
-    ) -> Result<RetainedBytes> {
-        match version {
-            Some(version) => self.get_reserved_versioned_scan_range(key, version, length, range, reservation).await,
-            None => self.get_reserved_scan_range_with_length(key, length, range, reservation).await,
-        }
-    }
-    async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, mut publish: ScanSink) -> Result<()> {
-        fetch.validate()?;
-        let ScanFetch { key, length, version, range, ends, reservation } = fetch;
-        let bytes = match version {
-            Some(version) => self.get_reserved_versioned_scan_range(&key, &version, length, range.clone(), reservation).await?,
-            None => self.get_reserved_scan_range_with_length(&key, length, range.clone(), reservation).await?,
-        };
-        if bytes.len() as u64 != range.end - range.start {
-            return Err(Error::Task("Scan fetch returned a different byte count".into()));
-        }
-        let mut start = range.start;
-        for end in ends {
-            publish(start..end, bytes.slice((start - range.start) as usize..(end - range.start) as usize))?;
-            start = end;
-        }
-        Ok(())
-    }
 
-    fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>>
-    where Self: 'static {
-        use futures::StreamExt;
-        futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
-            let key = read.key.clone();
-            let version = read.version.clone();
-            let store = Arc::clone(&self);
-            async move {
-                store.get_reserved_exact_scan_range(&key, read.length, version.as_ref(), range, reservation, read.priority).await
-            }
-        }).boxed()
-    }
     /// Writes `bytes` at `key` if the key's current object meets `precondition`; a key that fails it reports
     /// [`Error::ConflictingObject`]. Returns the provider version of the object the key now holds, where it has one.
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
@@ -669,6 +585,8 @@ fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Rang
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
@@ -734,6 +652,8 @@ impl ObjectStore for MemoryStore {
         Ok(())
     }
 }
+
+impl ReservedReads for MemoryStore {}
 
 #[async_trait]
 impl crate::reclaim::Reclamation for MemoryStore {
@@ -1382,6 +1302,8 @@ fn read_local_range(path: &Path, key: &ObjectKey, range: Range<u64>) -> Result<B
 
 #[async_trait]
 impl ObjectStore for LocalStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
@@ -1470,43 +1392,6 @@ impl ObjectStore for LocalStore {
         }).await
     }
 
-    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        reservation.check_range(&range)?;
-        let segments = Arc::clone(&self.segments);
-        let bytes = range.end - range.start;
-        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
-            check_key(key)?;
-            if let Some(member) = segments.open(key)? { return reservation.finish(member.read_range(key, range.clone())?); }
-            reservation.finish(read_local_range(&root.join(key.as_str()), key, range.clone())?)
-        }).await
-    }
-
-    async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        reservation.check_range(&range)?;
-        let mapped = Arc::clone(&self.mapped);
-        let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
-            check_key(key)?;
-            let member = segments.with_member(key, |member| {
-                let within = checked_range(key, range.clone(), member.len())?;
-                let (map, _) = mapped_object(&mapped, &member.segment.path, key)?;
-                let start = member.entry.offset as usize;
-                Ok((map, start + within.start..start + within.end))
-            })?;
-            let (map, range) = match member {
-                Some(mapped) => mapped,
-                None => {
-                    let (map, length) = mapped_object(&mapped, &root.join(key.as_str()), key)?;
-                    (map, checked_range(key, range.clone(), length)?)
-                }
-            };
-            match map {
-                Some(map) if !range.is_empty() => reservation.finish(Bytes::from_owner(MappedSlice { map, range })),
-                _ => reservation.finish(Bytes::new()),
-            }
-        }).await
-    }
-
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.publish_bytes(key, bytes, precondition).await?;
@@ -1582,6 +1467,45 @@ impl ObjectStore for LocalStore {
         let evicted = self.mapped.lock().evict(&self.path(key));
         drop(evicted);
         Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl ReservedReads for LocalStore {
+    async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        reservation.check_range(&range)?;
+        let segments = Arc::clone(&self.segments);
+        let bytes = range.end - range.start;
+        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? { return reservation.finish(member.read_range(key, range.clone())?); }
+            reservation.finish(read_local_range(&root.join(key.as_str()), key, range.clone())?)
+        }).await
+    }
+    async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        reservation.check_range(&range)?;
+        let mapped = Arc::clone(&self.mapped);
+        let segments = Arc::clone(&self.segments);
+        self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+            check_key(key)?;
+            let member = segments.with_member(key, |member| {
+                let within = checked_range(key, range.clone(), member.len())?;
+                let (map, _) = mapped_object(&mapped, &member.segment.path, key)?;
+                let start = member.entry.offset as usize;
+                Ok((map, start + within.start..start + within.end))
+            })?;
+            let (map, range) = match member {
+                Some(mapped) => mapped,
+                None => {
+                    let (map, length) = mapped_object(&mapped, &root.join(key.as_str()), key)?;
+                    (map, checked_range(key, range.clone(), length)?)
+                }
+            };
+            match map {
+                Some(map) if !range.is_empty() => reservation.finish(Bytes::from_owner(MappedSlice { map, range })),
+                _ => reservation.finish(Bytes::new()),
+            }
+        }).await
     }
 }
 
@@ -1735,7 +1659,7 @@ mod mapping_tests {
         assert!(store.get_fresh_exact(&data, 9).await.is_err());
         assert_eq!(store.get_range(&data, 2..5).await.unwrap().as_ref(), b"234");
         assert!(matches!(store.get_range(&data, 8..11).await, Err(Error::InvalidRange { .. })));
-        let scanned = store.get_reserved_scan_range(&data, 7..10, ReadReservation::new(3, ())).await.unwrap();
+        let scanned = store.reserved_reads().get_reserved_scan_range(&data, 7..10, ReadReservation::new(3, ())).await.unwrap();
         assert_eq!(scanned.as_slice(), b"789");
         let mut tail = Vec::new();
         let mut reader = store.local_file(&data).await.unwrap().unwrap().into_reader();
@@ -1795,7 +1719,7 @@ mod mapping_tests {
         {
             let store = LocalStore::open(location.path()).unwrap();
             store.install_segment(members(&[(data.as_str(), b"data-bytes"), (root.as_str(), b"erased-root-bytes")])).await.unwrap();
-            drop(store.get_reserved_scan_range(&data, 0..4, ReadReservation::new(4, ())).await.unwrap());
+            drop(store.reserved_reads().get_reserved_scan_range(&data, 0..4, ReadReservation::new(4, ())).await.unwrap());
             store.delete(&root).await.unwrap();
             assert!(matches!(store.get(&root).await, Err(Error::MissingObject(_))));
             assert_eq!(store.get(&data).await.unwrap().as_ref(), b"data-bytes");

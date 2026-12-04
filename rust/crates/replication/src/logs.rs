@@ -694,7 +694,7 @@ impl PartitionLogs {
         IoRegion::retaining(Arc::new(delivery), async {
             let store = &self.store;
             let length = usize::try_from(store.head_fresh(&key).await?.size).map_err(|_| size_overflow())?;
-            let allocation = store.exact_object_allocation(&key, length)?;
+            let allocation = store.reserved_reads().exact_object_allocation(&key, length)?;
             let reservation = self.memory.reserve(allocation.retained_bytes)?;
             let scratch = (allocation.scratch_bytes > 0).then(|| self.memory.reserve(allocation.scratch_bytes)).transpose()?;
             let read = ReadReservation::funded(length, Arc::clone(&reservation), scratch);

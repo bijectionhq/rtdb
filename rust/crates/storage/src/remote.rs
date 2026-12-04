@@ -1,4 +1,5 @@
 use crate::object_store::{ScanFetch, ScanSink};
+use crate::ReservedReads;
 use crate::reclaim::{
     Settled,
     deletion::{ConfirmedDeletion, GrantedDeletion},
@@ -354,6 +355,8 @@ impl RemoteStore {
 
 #[async_trait]
 impl ObjectStore for RemoteStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
@@ -465,6 +468,56 @@ impl ObjectStore for RemoteStore {
             response
         }).await
     }
+
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        self.io
+            .read_async(
+                self.objects.clone(),
+                base.clone(),
+                |objects, base| async move { objects.latest_ledger_revision(&base).await },
+            )
+            .await
+    }
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition) -> Result<Option<PhysicalObjectPublication>> {
+        match precondition {
+            Precondition::AbsentOrIdentical => self.publish(key, bytes).await,
+            Precondition::Absent => self.claim(key, bytes).await,
+        }
+    }
+    async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> Result<()> {
+        self.put_file_with_publication(key, source).await.map(drop)
+    }
+    async fn put_file_with_publication(&self, key: &ObjectKey, source: &std::path::Path) -> Result<Option<PhysicalObjectPublication>> {
+        if self.cell {
+            return Err(Error::Remote { key: key.to_string(), message: "Cell writes must supply the final sealed bytes".into() });
+        }
+        let admission = self.io.admit_scheduled(0).await?;
+        let input = std::fs::File::open(source).map_err(|error| Error::io(source, error))?;
+        let (objects, key, source, namespace) = (Arc::clone(&self.objects), key.clone(), source.to_owned(), self.version_namespace.clone());
+        let inventory = self.classic_versions.clone();
+        IoRegion::run_async_admitted(admission, async move {
+            let publication = objects.put_opened_file(
+                &key, tokio::fs::File::from_std(input), &source, inventory.as_deref(), namespace.is_some(),
+            ).await?;
+            Ok(physical_version(namespace.as_deref(), &objects.path(&key)?, publication.and_then(|object| object.version))
+                .map(PhysicalObjectPublication::Version))
+        }).await
+    }
+    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { self.copy_to(source, self, destination).await }
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+        self.io.read_async(self.objects.clone(), directory.cloned(), |objects, directory| async move { objects.list(directory.as_ref()).await }).await
+    }
+    async fn delete(&self, key: &ObjectKey) -> Result<()> {
+        if self.cell {
+            return Err(Error::Remote { key: key.to_string(), message: "Cell storage requires provider retirement authority".into() });
+        }
+        let (objects, key) = (Arc::clone(&self.objects), key.clone());
+        self.io.run_async(async move { objects.delete(&key).await }).await
+    }
+}
+
+#[async_trait::async_trait]
+impl ReservedReads for RemoteStore {
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         let bytes = range.end - range.start;
@@ -526,52 +579,6 @@ impl ObjectStore for RemoteStore {
             if end != range.end || frame.len() as u64 != end - start { return Err(mismatch()); }
             publish(start..end, reservation.retain_part(Bytes::from(frame))?)
         }).await
-    }
-
-    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
-        self.io
-            .read_async(
-                self.objects.clone(),
-                base.clone(),
-                |objects, base| async move { objects.latest_ledger_revision(&base).await },
-            )
-            .await
-    }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition) -> Result<Option<PhysicalObjectPublication>> {
-        match precondition {
-            Precondition::AbsentOrIdentical => self.publish(key, bytes).await,
-            Precondition::Absent => self.claim(key, bytes).await,
-        }
-    }
-    async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> Result<()> {
-        self.put_file_with_publication(key, source).await.map(drop)
-    }
-    async fn put_file_with_publication(&self, key: &ObjectKey, source: &std::path::Path) -> Result<Option<PhysicalObjectPublication>> {
-        if self.cell {
-            return Err(Error::Remote { key: key.to_string(), message: "Cell writes must supply the final sealed bytes".into() });
-        }
-        let admission = self.io.admit_scheduled(0).await?;
-        let input = std::fs::File::open(source).map_err(|error| Error::io(source, error))?;
-        let (objects, key, source, namespace) = (Arc::clone(&self.objects), key.clone(), source.to_owned(), self.version_namespace.clone());
-        let inventory = self.classic_versions.clone();
-        IoRegion::run_async_admitted(admission, async move {
-            let publication = objects.put_opened_file(
-                &key, tokio::fs::File::from_std(input), &source, inventory.as_deref(), namespace.is_some(),
-            ).await?;
-            Ok(physical_version(namespace.as_deref(), &objects.path(&key)?, publication.and_then(|object| object.version))
-                .map(PhysicalObjectPublication::Version))
-        }).await
-    }
-    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { self.copy_to(source, self, destination).await }
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
-        self.io.read_async(self.objects.clone(), directory.cloned(), |objects, directory| async move { objects.list(directory.as_ref()).await }).await
-    }
-    async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        if self.cell {
-            return Err(Error::Remote { key: key.to_string(), message: "Cell storage requires provider retirement authority".into() });
-        }
-        let (objects, key) = (Arc::clone(&self.objects), key.clone());
-        self.io.run_async(async move { objects.delete(&key).await }).await
     }
 }
 

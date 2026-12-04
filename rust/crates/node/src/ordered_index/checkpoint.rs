@@ -243,7 +243,7 @@ pub(super) async fn latest(
     let object = observed.value;
     let size = usize::try_from(object.size).map_err(format_error)?;
     let decode_bound = size.saturating_mul(7).saturating_add(4096);
-    let input = store.exact_object_allocation(&object.key, size)?;
+    let input = store.reserved_reads().exact_object_allocation(&object.key, size)?;
     let retained_bytes = input.retained_bytes.max(size);
     let read_bound = retained_bytes.saturating_add(input.scratch_bytes);
     let mut opening = Arc::into_inner(memory.reserve(decode_bound.saturating_add(read_bound))?)
@@ -489,6 +489,7 @@ mod tests {
     };
 
     use super::*;
+    use rtdb_storage::ReservedReads;
 
     struct InstalledStore(Arc<MemoryStore>, Arc<ManifestEvidence>);
 
@@ -508,6 +509,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for InstalledStore {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
             self.0.head(key).await
         }
@@ -547,6 +550,8 @@ mod tests {
             self.0.delete(key).await
         }
     }
+
+    impl ReservedReads for InstalledStore {}
 
     #[tokio::test]
     async fn checkpoint_refuses_retired_json_manifests() -> Result<()> {
