@@ -657,6 +657,10 @@ message RestoreReply {
 // gone. Erasures that reach the database's history reach the successor through
 // the fork, as they reach any descendant.
 //
+// Only a seal is a decision. A refusal changes nothing and the retry key holds
+// nothing after it: REPLAY_ONLY answers NoDecision, and an ordered retry
+// decides afresh against the head as it then is.
+//
 // Defined ahead of service: until RTDB serves this command, the exchange
 // fails with RPC status UNIMPLEMENTED and changes nothing.
 message SealTerminalRequest {
