@@ -45,7 +45,7 @@ pub(crate) fn recency_step(previous: i64, valid_from: i64, valid_to: i64, system
         }
     }),
 ))]
-#[allow(clippy::manual_map)]
+#[allow(clippy::manual_map)] // Verus postcondition needs the explicit match.
 pub(crate) fn position_visible(original: Option<i64>, through: i64, erase: bool) -> Option<bool> {
     if erase { return Some(true); }
     match original {
