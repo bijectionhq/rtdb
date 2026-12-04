@@ -1,5 +1,5 @@
 {
- "format_version": 132,
+ "format_version": 133,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -939,6 +939,7 @@
    "rtdb/fork-position",
    "rtdb/fork-range",
    "rtdb/fork-root-behind",
+   "rtdb/fork-root-reference-format",
    "rtdb/fork-unchecked",
    "rtdb/fork-unrooted",
    "rtdb/forwarded-transaction",

@@ -11,7 +11,7 @@
 //!   objects that have lost their upload tag. A root object written for an `RootPublish` that never landed keeps its tag,
 //!   is never retired here, and leaves through that tag once its writer epoch has ended.
 //! - It reads only the database's own root objects, registry, tags and lineage manifest, and its fork children's root
-//!   objects.
+//!   reverse birth-root references.
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
 
@@ -72,24 +72,21 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 }
 
 /// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the
-/// roots its fork edges pin, and the roots its fork children not yet rooted on their own are born on.
+/// roots its open edges and reverse birth-root references pin.
 async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, Digest)>> {
     let mut protected = BTreeSet::new();
     let lineage = rtdb_keys::storage::crypt::lineage::lineage(store, db).await?;
-    let mut children = lineage::children(store, db).await?;
     if let Some(registry) = read_registry(store, db).await? {
         protected.extend(registry.walked().copied());
-        children.extend(registry.pins.iter().map(|pin| pin.child));
     }
-    for (child, edge) in &lineage.edges {
-        protected.extend(edge.pinned().copied());
-        children.extend(Uuid::try_parse(child).ok());
-    }
-    for child in children {
-        if let Some(ColdRoot::Fork(fork)) = placed_roots::newest_cold(store, child).await?
-            && fork.filtered.is_none() && fork.parent == db
-        {
-            protected.insert((fork.at, fork.root));
+    protected.extend(lineage.edges.values().flat_map(|edge| edge.pinned().copied()));
+    for (child, reference) in lineage::birth_root_references(store, db).await? {
+        let replaced = read_registry(store, child).await?
+            .is_some_and(|registry| registry.root_published().next().is_some());
+        if replaced || (!lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await?) {
+            lineage::release_birth_root(store, db, child).await?;
+        } else {
+            protected.insert(reference);
         }
     }
     Ok(protected)

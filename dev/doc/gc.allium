@@ -103,6 +103,8 @@ entity RootObject {
     -- A root a writer cut, written as `db/<database>/roots/<through>` before the `RootPublish` that names it, or a fork child's birth `ForkRoot` at position zero.
     -- A root a writer cut is tagged for its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
     -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
+    -- Before publishing a sharing fork's birth root, record its parent root in the parent's reverse index under the child's ID.
+    -- The parent collector keeps that root while the reference exists and retires the reference once the child publishes a root of its own.
     -- A lost database's release retires the rest in its final `RetirementRecord`, which settles by reachability.
     -- See: fold/src/placed_roots.rs, erasure/src/passes/collection/root_objects.rs
     database: Bytes
@@ -416,14 +418,16 @@ rule ReleaseLostRoots {
 }
 
 rule CollectionAudit {
-    -- `Reclamation::audit` over one database's lineage tree, run every collection interval by each node for the trees of the databases it writes, once per tree.
-    -- It reads the tree through the lineage manifests, bounded as a `CollectionPass` is, and lists only its members' own prefixes: no audit lists the domain.
-    -- It counts each member's records and tags and the disposed members, and names as strays the stored pages and published objects under those prefixes that no tag, record or `UnrootedPublication` names and no current root reaches.
-    -- Every upload is tagged before it is written, so a stray is an incident; the audit deletes nothing, starts no pass, and names no stray while some member's state cannot be read.
+    -- Each node periodically audits each database it writes.
+    -- An audit reads the database's own prefixes and the allocations named by its upload tags.
+    -- It counts this database's retirement records and upload tags and records its disposal state.
+    -- It names files under the audited prefixes that no tag, retirement record, unrooted publication or current root of this database accounts for.
+    -- An unreadable database contributes no stray report.
+    -- The audit reports its observations without deleting files.
     when: AuditDue(database)
 
     ensures:
-        AuditReported(strays: stored_objects(lineage_members(database)).filter(o => not tagged(o) and not recorded(o) and not reached_by_any_current_root(o)))
+        AuditReported(strays: stored_objects({database}).filter(o => not tagged(o) and not recorded(o) and not reached_by_any_current_root(o)))
 }
 
 deferred kept_root_object

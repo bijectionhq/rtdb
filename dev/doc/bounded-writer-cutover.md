@@ -601,6 +601,7 @@ The register of formats:
 | 130 | Terminal register format 3 retains the original pool and name beside the decision. Readers refuse format 129 stores and terminal registers written with format 2. |
 | 131 | The format-1 pool grant root register records the root set version, each root activation version, and a unique CAS write id. The pool head feed adds a versioned RootsRotated entry on its pool control shard. Readers refuse unknown register and rotation event formats, and writer formats below 131. |
 | 132 | Fold metadata requires the ordered custody placement high-water mark. Older metadata missing the counter is refused. |
+| 133 | A sharing fork records a format-1 reverse birth-root reference before writing its birth root. Readers refuse references of other formats. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
@@ -696,7 +697,7 @@ A deletion of a missing object succeeds, and each collector re-checks the lineag
 The keyring step, puncturing the keys of the deleted objects and deleting a keyring once its objects are gone, is the hook `DomainStorage::puncture_retired`, a no-op until `eg-w4/keyring` lands.
 
 Root objects are retired by `rtdb_fold::placed_roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
-It keeps the newest published root's object and the one before it, every object above the newest published, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any published after the restore floor, and the newest published at or below it.
+It keeps the newest published root's object and the one before it, every object above the newest published, any named by a registered root, pin, open edge or reverse birth-root reference, any published after the restore floor, and the newest published at or below it.
 A root object is tagged for its writer epoch before it is written, so one whose `RootPublish` never landed leaves once that writer epoch has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its published reader lease floor and its oldest live scoped hold and pin.
 A fork or restore anywhere in the restorable range finds a root at or below its cut.
@@ -721,7 +722,7 @@ A pass over a database with no relatives reads its records, its tags, its regist
 
 What remains domain-wide:
 
-* `Reclamation::audit`, run every `collectionInterval` by one node per pool: it lists `collection/retired/`, `tags/` and `disposed/` and logs per-database counts. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
+* `Reclamation::audit` runs for each database the node writes and reads that database's retirement records, upload tags, and disposal state. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
   It also names the strays: every object under `~objects/` and `catalog/` that no upload tag, no retirement record and no `unrooted` entry names and no current root of any database reaches, read again before it is named. Every upload is tagged before it is written, so each stray is logged as an incident. This is the one walk of every database's current roots left, and while it cannot read some database's collection state it names none and logs that database instead.
 * `named_generations` and `generation_namers`, which rotation and key reclamation read over every registry.
 * `notice_laggards`, `custody_readers`, `lost_successors` and the condemned-copy ledger's writers, which erasure reads over every registry; the keyring lane replaces them.

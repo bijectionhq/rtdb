@@ -4209,9 +4209,25 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
 
     Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(DATABASE)).await.expect("the pass reads only its own database's lineage");
     let audit = Reclamation::over(cell.passes.storage()).audit(DATABASE).await.unwrap();
-    assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]), "the audit reads only the database's lineage tree");
+    assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]));
     assert!(audit.unreadable.is_empty() && audit.retirements.keys().all(|db| *db == DATABASE));
     assert!(Reclamation::over(cell.passes.storage()).collect_db(&cell.logs.observer(Uuid::from_u128(0x9000))).await.is_err(), "while a pass over an idle database reads its own");
+}
+
+#[tokio::test]
+async fn the_audit_leaves_a_fork_child_and_its_retirement_records_unread() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    publish_root(&mut parent, 1).await;
+    let (_, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
+    cell.child(DATABASE, at, root).await;
+    let bad_record = rtdb_types::store::ObjectKey::new(format!("collection/retired/{}/{:020}-00", CHILD.simple(), 1)).unwrap();
+    cell.store.put(&bad_record, bytes::Bytes::from_static(b"not a record")).await.unwrap();
+
+    let audit = Reclamation::over(cell.passes.storage()).audit(DATABASE).await.unwrap();
+    assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]));
+    assert!(audit.unreadable.is_empty());
 }
 
 #[tokio::test]

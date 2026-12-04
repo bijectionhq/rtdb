@@ -185,6 +185,39 @@ pub async fn children(store: &dyn ObjectStore, parent: Uuid) -> Result<BTreeSet<
     Ok(children)
 }
 
+const BIRTH_ROOTS: &str = "birth-roots";
+const BIRTH_ROOT_FORMAT: u8 = 1;
+
+pub async fn reference_birth_root(
+    store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32],
+) -> Result<()> {
+    let mut body = Vec::with_capacity(40);
+    body.extend_from_slice(&at.to_be_bytes());
+    body.extend_from_slice(&root);
+    child_entry(parent, BIRTH_ROOTS, child)?.write(store, framed(BIRTH_ROOT_FORMAT, &body)).await?;
+    Ok(())
+}
+
+pub async fn release_birth_root(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+    crate::storage::versioned::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
+}
+
+pub async fn birth_root_references(store: &dyn ObjectStore, parent: Uuid) -> Result<BTreeMap<Uuid, (u64, [u8; 32])>> {
+    let mut roots = BTreeMap::new();
+    for child in indexed(store, parent, BIRTH_ROOTS).await? {
+        let entry = child_entry(parent, BIRTH_ROOTS, child)?;
+        let bytes = match store.read_object(entry.key(), ObjectRead::Fresh).await {
+            Ok(bytes) => bytes,
+            Err(StorageError::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let body = unframed(&bytes, BIRTH_ROOT_FORMAT, "rtdb/fork-root-reference-format", "A fork root reference")?;
+        let (at, root) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
+        roots.insert(child, (u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?));
+    }
+    Ok(roots)
+}
+
 /// Publishes the child's birth before making it visible in the parent's child index.
 pub async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
     if child == parent {
@@ -317,7 +350,7 @@ pub async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
 /// Removes `database`'s manifest.
 pub async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await?;
-    for index in ["children", "forgotten", "losses"] {
+    for index in ["children", "forgotten", "losses", BIRTH_ROOTS] {
         for child in indexed(store, database, index).await? {
             crate::storage::versioned::delete_missing_ok(store, child_entry(database, index, child)?.key()).await?;
         }
@@ -386,6 +419,27 @@ mod tests {
         assert!(has_child(&store, parent, Uuid::from_u128(302)).await.unwrap());
         assert!(!has_child(&store, parent, retired).await.unwrap());
         assert!(contains(&store, &child_entry(parent, "children", retired).unwrap()).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_birth_root_reference_belongs_to_its_one_parent_edge() {
+        let store = MemoryStore::default();
+        let [parent, child, sibling, other] = [1, 2, 3, 4].map(Uuid::from_u128);
+        reference_birth_root(&store, parent, child, 7, [1; 32]).await.unwrap();
+        reference_birth_root(&store, parent, sibling, 8, [2; 32]).await.unwrap();
+        reference_birth_root(&store, other, child, 9, [3; 32]).await.unwrap();
+
+        release_birth_root(&store, parent, child).await.unwrap();
+        assert_eq!(birth_root_references(&store, parent).await.unwrap(), BTreeMap::from([(sibling, (8, [2; 32]))]));
+        assert_eq!(birth_root_references(&store, other).await.unwrap(), BTreeMap::from([(child, (9, [3; 32]))]));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_birth_root_reference_format_is_refused() {
+        let store = MemoryStore::default();
+        let [parent, child] = [1, 2].map(Uuid::from_u128);
+        child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(BIRTH_ROOT_FORMAT + 1, &[0; 40])).await.unwrap();
+        assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, "rtdb/fork-root-reference-format");
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@
 //!   each root retires under `collection/retired/<db_id>` ([`retirements`]) before its `RootPublish`.
 //! - A pass over database `D` reads `D`'s retirement records and upload tags, and deletes a retired or orphaned
 //!   object only once no current root of `D`'s lineage reaches it: `D`'s ancestors and every descendant, ended ones
-//!   included, found through the lineage manifests and bounded by fork depth and fan-out.
+//!   included, found through the lineage manifests and child indexes.
 //! - A root of `D` at or past the position a record names reaches nothing the record retires, since a retired file
 //!   never reappears; a record waits while `D` still has a current root before that position.
 //! - Just before each deletion the collector re-reads the lineage's registries and manifests, and walks any root that
@@ -1155,35 +1155,29 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// The audit of `db`'s lineage tree: counts each member's pending retirement records and upload tags and the
-    /// disposed members, and names the strays. It reads the tree through its manifests, never the domain (L9), deletes
-    /// nothing and starts no pass; a count that keeps growing names a database whose collection events are not firing.
+    /// Counts retirement records and upload tags for one database and audits its own storage prefixes.
     pub async fn audit(&self, db: Uuid) -> Result<Audit> {
         let store = self.storage.store().as_ref();
-        let tree = rtdb_keys::storage::crypt::lineage::tree(store, db).await?;
-        let mut audit = Audit { members: tree.iter().map(|(member, _)| *member).collect(), ..Audit::default() };
-        for (member, _) in &tree {
-            let retirements = retirements::pending(store, *member).await?.len();
-            if retirements > 0 { audit.retirements.insert(*member, retirements); }
-            let tagged = rtdb_keys::storage::upload_tags::of(store, *member).await?.len();
-            if tagged > 0 { audit.tagged.insert(*member, tagged); }
-            if rtdb_keys::storage::disposal::disposed(store, *member).await? { audit.disposed += 1; }
-        }
-        (audit.strays, audit.unreadable) = self.strays(&audit.members).await?;
+        let mut audit = Audit { members: BTreeSet::from([db]), ..Audit::default() };
+        let retirements = retirements::pending(store, db).await?.len();
+        if retirements > 0 { audit.retirements.insert(db, retirements); }
+        let tags = rtdb_keys::storage::upload_tags::of(store, db).await?;
+        if !tags.is_empty() { audit.tagged.insert(db, tags.len()); }
+        audit.disposed = usize::from(disposed(store, db).await?);
+        let allocations = tags.keys().filter_map(allocation_prefix).collect();
+        (audit.strays, audit.unreadable) = self.strays(db, allocations).await?;
         Ok(audit)
     }
 
-    /// The stored pages and published objects under `members`' prefixes that nothing accounts for: each member's page
-    /// prefix, and each object allocation a member's records, tags or roots name. The candidates are listed after a
-    /// first read finds those allocations, every record is read again after the listing and each candidate is read
-    /// again last, so an upload that lands, or a deletion that settles, while the audit reads is never named.
-    async fn strays(&self, members: &BTreeSet<Uuid>) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
+    /// Looks for strays under the database's page prefix and allocations identified by its own upload tags.
+    async fn strays(&self, db: Uuid, mut prefixes: BTreeSet<String>) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
         let store = self.storage.store().as_ref();
-        let (first, unreadable) = self.accounted(members).await;
+        let members = BTreeSet::from([db]);
+        let (first, unreadable) = self.accounted(&members).await;
         if !unreadable.is_empty() {
             return Ok((Vec::new(), unreadable));
         }
-        let (accounted, roots) = first;
+        let (_, roots) = first;
         let mut reach = BTreeSet::new();
         let mut walked = BTreeSet::new();
         let mut unreadable = BTreeSet::new();
@@ -1194,16 +1188,13 @@ impl Reclamation<'_> {
         if !unreadable.is_empty() {
             return Ok((Vec::new(), unreadable));
         }
-        let mut prefixes: BTreeSet<String> = members.iter().map(|member| {
-            let database_id: String = rtdb_fold::pages::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
-            format!("{PAGES}/{database_id}")
-        }).collect();
-        prefixes.extend(accounted.iter().chain(&reach).filter_map(allocation_prefix));
+        let database_id: String = rtdb_fold::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        prefixes.insert(format!("{PAGES}/{database_id}"));
         let mut candidates = BTreeSet::new();
         for prefix in prefixes {
             candidates.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
         }
-        let (again, unreadable) = self.accounted(members).await;
+        let (again, unreadable) = self.accounted(&members).await;
         if !unreadable.is_empty() {
             return Ok((Vec::new(), unreadable));
         }

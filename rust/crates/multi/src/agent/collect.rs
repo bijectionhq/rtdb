@@ -3,13 +3,8 @@
 //! released, a writer's term ending and a disposal. Nodes collect, never workers: a worker's role may create and read, never
 //! delete (OD-SP14).
 //!
-//! Every `collection_every`, jittered, a node runs `Reclamation::audit` over the lineage tree of each database it
-//! writes, once per tree: per-member counts of pending retirement records and upload tags, and of disposed members,
-//! and the strays, the stored objects under the members' prefixes nothing accounts for, each logged as an incident.
-//! It reads each tree through its lineage manifests and never lists the domain (L9). The audit deletes nothing and
-//! starts no pass.
+//! Every `collection_every`, a node audits each database it writes.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,17 +26,12 @@ impl Agent {
                 _ = tokio::time::sleep(jittered(self.options.collection_every)) => {}
             }
             if self.is_draining() { continue; }
-            let mut audited = BTreeSet::new();
             for db_id in self.held().into_keys() {
-                if audited.contains(&db_id.0) { continue; }
                 tokio::select! {
                     _ = cancellation.cancelled() => return,
                     _ = self.exit.cancelled() => return,
                     audit = reclamation.audit(db_id.0) => match audit {
-                        Ok(audit) => {
-                            report(&domain, db_id.0, &audit);
-                            audited.extend(audit.members);
-                        }
+                        Ok(audit) => report(&domain, db_id.0, &audit),
                         Err(error) => tracing::warn!(domain = domain.as_str(), database = %db_id.0, code = %error.code,
                             "A collection audit failed"),
                     },
@@ -55,7 +45,7 @@ fn report(domain: &Domain, db: uuid::Uuid, audit: &Audit) {
     tracing::info!(domain = domain.as_str(), database = %db, members = audit.members.len(),
         retirements = audit.retirements.values().sum::<usize>(), retiring_databases = audit.retirements.len(),
         tagged = audit.tagged.values().sum::<usize>(), tagging_databases = audit.tagged.len(),
-        disposed = audit.disposed, strays = audit.strays.len(), "Audited a lineage tree's collection");
+        disposed = audit.disposed, strays = audit.strays.len(), "Audited database collection");
     for member in &audit.unreadable {
         tracing::warn!(domain = domain.as_str(), database = %member,
             "The audit could not read a database's collection state, and names no stray until it can");
