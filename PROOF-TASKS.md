@@ -216,7 +216,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `dev/doc/tx.allium` read basis and `dev/doc/fts.allium` `CapturedReadAdmission`
 
 ## P21 Per-page erase successors, punctures and the audit's coverage
-- status: claimed: codex-rtdb 2026-12-04T16:29:12+01:00
+- status: todo (page and derived coverage proof 0322bfd981; incident inventory open)
 - question: Clause (13) requires paging for each still-owed erase near its deadline. At `rust/crates/db/src/domain/erasure.rs:545–548`, `erase_positions` resets `owed` to empty before loading the next ledger entry, and then replaces it with that entry alone.
   If erase A fails its audit and remains in `failed`, then reading erase B's subjects returns a storage error, `run_erasures` sees `Some([])` and pages for neither A nor any later readable ledger entry.
   Should it retain every unresolved erase through that early return, or should the incident obligation name only the entries the failed operation had enough information to judge, including earlier audits that failed?
