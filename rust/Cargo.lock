@@ -5295,6 +5295,7 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
+ "rtdb-page-patch",
  "rtdb-search",
  "rtdb-storage",
  "rtdb-store",
@@ -6240,6 +6241,20 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "rtdb-page-patch"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "arrow-select",
+ "rtdb-columnar",
+ "rtdb-format",
+ "rtdb-testkit",
+ "rtdb-types",
 ]
 
 [[package]]

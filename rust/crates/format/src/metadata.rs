@@ -894,7 +894,7 @@ impl MetadataFile {
 
     pub fn nodes(&self) -> &[MetadataNode] { &self.nodes }
     /// Whether the file's node union has a recency-branch leg, which a file rebuilt from its nodes keeps.
-    pub(crate) fn recency_branches(&self) -> bool {
+    pub fn recency_branches(&self) -> bool {
         self.schema.field_with_name("nodes").is_ok_and(|field| matches!(field.data_type(),
             DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "branch-recency")))
     }

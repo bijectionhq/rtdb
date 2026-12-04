@@ -61,10 +61,10 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/page_patch.rs"
+        "rust/crates/page-patch/src/lib.rs"
       ],
       "require": {
-        "the redaction uses the original metadata and body lengths": "let\\s+bytes\\s+=\\s+crate::ipc::encode_padded_page\\(schema\\.as_ref\\(\\),\\s+\\&redaction\\.batch,\\s+metadata_length,\\s+body_length\\)\\?;\\s+let\\s+digest\\s+=\\s+frame_digest\\(\\[bytes\\.as_slice\\(\\)\\]\\);",
+        "the redaction uses the original metadata and body lengths": "let\\s+bytes\\s+=\\s+rtdb_format::ipc::encode_padded_page\\(schema\\.as_ref\\(\\),\\s+\\&redaction\\.batch,\\s+metadata_length,\\s+body_length\\)\\?;\\s+let\\s+digest\\s+=\\s+frame_digest\\(\\[bytes\\.as_slice\\(\\)\\]\\);",
         "metadata adopts the patched block digests without reusing sketches": "let\\s+digests\\s+=\\s+blocks\\.iter\\(\\)\\.map\\(\\|\\(block,\\s+\\(_,\\s+digest\\)\\)\\|\\s+\\(\\*block,\\s+\\*digest\\)\\);\\s+let\\s+directory\\s+=\\s+match\\s+\\&opened\\.point\\s+\\{\\s+Some\\(point\\)\\s+=>\\s+point\\.directory\\.pages\\.patched\\(digests\\)\\?,[\\s\\S]*?let\\s+\\(bytes,\\s+index\\)\\s+=\\s+file\\.write_run_index\\(\\&directory,\\s+Vec::new\\(\\)\\)\\?;"
       }
     },

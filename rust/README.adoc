@@ -65,6 +65,7 @@ Temporal calculators and batch builders are single-writer transients that publis
 An owning batch or cache lease retains the allocation and its memory charge until the last view is released.
 
 `rtdb-store` owns the passive object names, byte read requests, provider observations and storage errors.
+`rtdb-page-patch` rebuilds redacted Arrow pages and their summaries on the erasure caller’s task.
 Storage adapters are passive I/O objects.
 The local log writer owns its ordered input queue and durable file handle; its driver is an active object that selects between queued writes and shutdown.
 Log progress and cache fetch completion are separate monitor objects.

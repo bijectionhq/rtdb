@@ -188,6 +188,11 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
 `rtdb-store` owns object names, preconditions, read requests, provider observations, digests and storage errors in the store band.
 The values are passive and shared by object-store callers and implementations.
 
+### Erasure page codec
+
+`rtdb-page-patch` is a passive keys-band codec for payload-free slots, padded replacement blocks and metadata rebuilt from surviving rows.
+The format and trie codecs sit in the foundation band and supply the Arrow and trie encodings the patch uses.
+
 ## God objects and the primitives that replace them
 
 Measured at `813756eeed` by counting inherent methods, trait methods, struct fields and parameters outside test modules.

@@ -12,7 +12,7 @@ use arrow_schema::{DataType, SchemaRef, UnionMode};
 use rtdb_columnar::MemoryBudget;
 use rtdb_types::{Anomaly, EventOp, Iid, Interval, Result, StatsSeed, Timestamp, Value, frame_digest};
 
-use crate::{
+use rtdb_format::{
     data::{ENTITY_KEY_FIELD, EventBatch},
     ipc::PageDecoder,
     metadata::{LeafColumns, MetadataFile, MetadataNode},
@@ -64,7 +64,7 @@ pub fn redact_event_page(
     }
     let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;
     EventBatch::new(batch.clone())?;
-    let leaf = crate::statistics::columns_for_event_page(&batch, calculate_blooms, seed)?;
+    let leaf = rtdb_format::columns_for_event_page(&batch, calculate_blooms, seed)?;
     Ok(Some(PageRedaction { batch, slots, leaf }))
 }
 
@@ -126,7 +126,7 @@ pub fn patch_block(
     let batch = decoder.decode_page(block, Buffer::from_vec(bytes))?;
     let Some(redaction) = redact_event_page(&batch, hides, calculate_blooms, seed)? else { return Ok(None) };
     let schema = redaction.batch.schema();
-    let bytes = crate::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?;
+    let bytes = rtdb_format::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?;
     let digest = frame_digest([bytes.as_slice()]);
     Ok(Some(PatchedBlock { block, bytes, metadata_length, body_length, schema, leaf: redaction.leaf, digest }))
 }
@@ -206,7 +206,7 @@ mod tests {
     use rtdb_types::{LogicalType, ScalarType, StructFields};
 
     use super::*;
-    use crate::data::{StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
 
     const ERASED: Iid = Iid([7; 16]);
 
@@ -243,7 +243,7 @@ mod tests {
     }
 
     fn encoded(batch: &RecordBatch) -> Vec<u8> {
-        crate::ipc::write_file_pages_to(batch.schema().as_ref(), [batch], Vec::new()).unwrap()
+        rtdb_format::ipc::write_file_pages_to(batch.schema().as_ref(), [batch], Vec::new()).unwrap()
     }
 
     #[test]
@@ -280,9 +280,9 @@ mod tests {
     #[test]
     fn a_patched_pages_bloom_and_bounds_are_rebuilt_from_the_surviving_rows() {
         let seed = rtdb_testkit::keys::stats_seed();
-        let original = crate::statistics::columns_for_event_page(&page("zzz-erased-maximum"), true, seed).unwrap();
+        let original = rtdb_format::columns_for_event_page(&page("zzz-erased-maximum"), true, seed).unwrap();
         let rebuilt = redact(&page("zzz-erased-maximum")).leaf;
-        assert_eq!(rebuilt, crate::statistics::columns_for_event_page(&slotted_page(), true, seed).unwrap(),
+        assert_eq!(rebuilt, rtdb_format::columns_for_event_page(&slotted_page(), true, seed).unwrap(),
             "a bloom cannot drop an element, so the rebuilt statistics are those of a page that never held the value");
         assert_ne!(rebuilt, original, "the erased value set the page's maximum and was in its bloom");
     }
@@ -296,7 +296,7 @@ mod tests {
             page("secret"),
             build_event_batch(&[put(Iid([9; 16]), 30, "omega"), put(Iid([9; 16]), 40, "omega again")], Some(fields()), None).unwrap(),
         ];
-        let file = crate::ipc::write_file_pages(pages[0].schema().as_ref(), &pages).unwrap();
+        let file = rtdb_format::ipc::write_file_pages(pages[0].schema().as_ref(), &pages).unwrap();
         (pages, file)
     }
 
@@ -328,7 +328,7 @@ mod tests {
         let read = decoder.decode_page(1, Buffer::from_vec(block(&decoder, &overlaid, 1))).unwrap();
         assert_eq!(read, slotted_page(), "the original footer reads the patched block as the slotted page");
         assert_eq!(patched.digest, frame_digest([block(&decoder, &overlaid, 1).as_slice()]));
-        assert_eq!(patched.leaf, crate::statistics::columns_for_event_page(&slotted_page(), true, seed).unwrap());
+        assert_eq!(patched.leaf, rtdb_format::columns_for_event_page(&slotted_page(), true, seed).unwrap());
     }
 
     fn leaf_of(file: &MetadataFile, block: usize) -> Vec<Value> {
@@ -339,7 +339,7 @@ mod tests {
     }
 
     fn metadata_of(pages: &[RecordBatch]) -> MetadataFile {
-        let mut builder = crate::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
+        let mut builder = rtdb_format::metadata::MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed()).sketching();
         let leaves: Vec<usize> = pages.iter().map(|page| builder.write_leaf(page).unwrap()).collect();
         builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), None]).unwrap();
         builder.finish().unwrap().0
@@ -349,7 +349,7 @@ mod tests {
     fn a_patched_metadata_rebuilds_the_patched_leaf_replaces_its_digest_and_drops_the_column_sketches() {
         let (pages, file) = three_blocks();
         let memory = MemoryBudget::new(1 << 24);
-        let directory = crate::page_directory::PageDirectory::capture_bytes(&file, &memory).unwrap();
+        let directory = rtdb_format::page_directory::PageDirectory::capture_bytes(&file, &memory).unwrap();
         let original = metadata_of(&pages).with_page_directory(&directory).unwrap();
         assert!(original.column_sketches().unwrap().is_some());
         let decoder = decoder_of(&file);
@@ -384,7 +384,7 @@ mod tests {
         let decoder = decoder_of(&file);
         let batch = slotted_page();
         let metadata = decoder.page_metadata_range(1).unwrap();
-        let refused = crate::ipc::encode_padded_page(batch.schema().as_ref(), &batch, i32::try_from(metadata.end - metadata.start).unwrap(), 8)
+        let refused = rtdb_format::ipc::encode_padded_page(batch.schema().as_ref(), &batch, i32::try_from(metadata.end - metadata.start).unwrap(), 8)
             .unwrap_err();
         assert_eq!(refused.code, "rtdb.format/patched-page-outgrown");
     }

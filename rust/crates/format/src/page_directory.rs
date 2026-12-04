@@ -146,7 +146,7 @@ impl PageDirectory {
 
     /// This directory with each named page's digest replaced: a patched page's, which keeps its frame's place and
     /// length.
-    pub(crate) fn patched(&self, digests: impl IntoIterator<Item = (usize, [u8; DIGEST_LEN])>) -> Result<Self> {
+    pub fn patched(&self, digests: impl IntoIterator<Item = (usize, [u8; DIGEST_LEN])>) -> Result<Self> {
         let mut patched = Self {
             footer_start: self.footer_start, footer: self.footer.clone(), digests: self.digests.clone(), charge: Arc::clone(&self.charge),
         };
