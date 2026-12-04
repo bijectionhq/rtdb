@@ -7287,6 +7287,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "keyhome",
+ "libc",
  "parking_lot",
  "ring",
  "rtdb-cache",
@@ -7298,6 +7299,7 @@ dependencies = [
  "rtdb-types",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

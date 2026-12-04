@@ -20,6 +20,10 @@ rtdb-types.workspace = true
 ring = "0.17"
 tempfile.workspace = true
 tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 rtdb-testkit.workspace = true

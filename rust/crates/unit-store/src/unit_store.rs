@@ -21,9 +21,9 @@ use keyhome::Keyring;
 use rtdb_columnar::page_layout::{self, ObjectForm};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
-use super::{
+use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
+use rtdb_keys::{
     keyrings::{ObjectErasure, PublicationKeys, UnitKeyrings},
-    plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache},
     unit::{self, FIXED_BYTES, UnitHeader},
 };
 use rtdb_store::{Error, ExpectedObject, ObjectKey, ObjectRead, Precondition, Result, StoredObject, digest_mismatch, sha256};
