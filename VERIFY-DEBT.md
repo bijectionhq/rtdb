@@ -46,6 +46,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(fold): own predicate erase resolution values` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index-mask --lib erase_predicate and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
 
 - `refactor(fold): own the erase ledger read contract` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-index-mask -p rtdb-maintenance -p rtdb-writer --tests.
+- `tidy(kafka-connect): gate base behind connect-ingest` (codex-edges-last): built: no. Run cargo check --locked -p rtdb-kafka-connect --no-default-features --lib; cargo test --locked -p rtdb-kafka-connect --features connect-ingest --lib docs::tests::logical_date.
+
 - `tidy(tx): scope base to calendar admission tests` (codex-edges-last): built: no. Run cargo test --locked -p rtdb-tx --test calendar_admission.
 
 - `tidy(query-functions): scope java-date to evaluator tests` (codex-edges-last): built: no. Run cargo test --locked -p rtdb-query-functions --lib shifts_.
