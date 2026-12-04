@@ -1,4 +1,4 @@
-use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
+use rtdb_types::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::db_log::{OrderedStoreHold, StoreHoldChange};
 use rtdb_index_meta::{FoldMeta, FoldMetaEffect, StoreHeld};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};

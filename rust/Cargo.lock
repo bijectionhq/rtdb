@@ -5753,7 +5753,6 @@ dependencies = [
  "prost",
  "rtdb-cache",
  "rtdb-columnar",
- "rtdb-crypt",
  "rtdb-directory",
  "rtdb-fold",
  "rtdb-format",

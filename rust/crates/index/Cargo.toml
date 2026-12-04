@@ -14,7 +14,6 @@ rtdb-store.workspace = true
 rtdb-directory.workspace = true
 tracing.workspace = true
 rtdb-index-inventory.workspace = true
-rtdb-crypt.workspace = true
 rtdb-index-meta.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true

@@ -119,3 +119,4 @@ pub trait HostClock: Send + Sync {
 }
 
 pub mod source;
+pub mod store_watch_drain;

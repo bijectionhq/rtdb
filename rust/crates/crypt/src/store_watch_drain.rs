@@ -1,37 +1,8 @@
 //! Terminal evidence from one Flight receiver. A new receiver has a
 //! different signing key even if it reopens the same Store hold.
 
-use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
-use rtdb_types::{Anomaly, Result};
-
-const DOMAIN: &[u8] = b"rtdb.store.watch-drained.v1\0";
-
-#[derive(Clone, Copy, Debug)]
-pub struct Proof {
-    pub receiver: [u8; 16],
-    pub signature: [u8; 64],
-}
-
-impl Proof {
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let (receiver, signature) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
-        let signature = signature.try_into().map_err(|_| invalid())?;
-        if *receiver == [0; 16] {
-            return Err(invalid());
-        }
-        Ok(Self { receiver: *receiver, signature })
-    }
-
-    pub fn verify(&self, key: &[u8; 32]) -> Result<()> {
-        let message = [DOMAIN, &self.receiver].concat();
-        UnparsedPublicKey::new(&ED25519, key).verify(&message, &self.signature)
-            .map_err(|_| invalid())
-    }
-}
-
-fn invalid() -> Anomaly {
-    Anomaly::incorrect("rtdb.store/watch-drain", "The Store watch drain must come from its original receiver")
-}
+use ring::signature::{Ed25519KeyPair, KeyPair};
+use rtdb_types::{Anomaly, Result, store_watch_drain::signing_bytes};
 
 pub struct Signer {
     key: Ed25519KeyPair,
@@ -52,8 +23,24 @@ impl Signer {
     /// Both the registered and the verifiably forgotten close path sign
     /// after closing admission and observing every provider buffer gone.
     pub fn drained(&self) -> Vec<u8> {
-        let message = [DOMAIN, &self.receiver].concat();
+        let message = signing_bytes(&self.receiver);
         let signed = self.key.sign(&message);
         [self.receiver.as_slice(), signed.as_ref()].concat()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_types::store_watch_drain::Proof;
+
+    #[test]
+    fn only_the_original_receiver_can_certify_its_watch_drain() {
+        let signer = Signer::from_seed(&[3; 32], [1; 16]).unwrap();
+        let mut proof = Proof::decode(&signer.drained()).unwrap();
+        proof.verify(&signer.public_key()).unwrap();
+
+        proof.receiver = [2; 16];
+        assert_eq!(proof.verify(&signer.public_key()).unwrap_err().code, "rtdb.store/watch-drain");
     }
 }
