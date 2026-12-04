@@ -3,7 +3,7 @@ use arrow_flight::{Action, Result as ActionResult, sql::{Any, ActionBeginTransac
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use prost::Message;
-use rtdb_node::LastSubmittedTx;
+use rtdb_session::LastSubmittedTx;
 use tonic::{Response, Status};
 use uuid::Uuid;
 use crate::{error::{arrow, cancelled, invalid, status, unsupported}, lease::{Leased, Lookup}, protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket, wire};

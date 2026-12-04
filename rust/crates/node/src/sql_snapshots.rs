@@ -91,9 +91,7 @@ fn overlaid() -> Anomaly {
 }
 
 /// The token cannot be read on this node: another storage generation, or a fixed world clock (`bijection.at`).
-pub(crate) fn unretained() -> Anomaly {
-    Anomaly::incorrect("rtdb/snapshot-unretained", "The SQL snapshot token cannot be redeemed here")
-}
+
 
 pub(crate) struct SqlSnapshotAdmission {
     pub(crate) node: crate::Node,

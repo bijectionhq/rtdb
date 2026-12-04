@@ -19,7 +19,8 @@ mod kafka_connect;
 #[cfg(feature = "kafka-connect")]
 pub use kafka_connect::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactory};
 
-pub use session::*;
+pub use session::{LogQueryCapture, QueryCapture, TransactionCapture};
+pub use sql_write::OpenWrite;
 mod placed_receipts;
 pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec, ProtectedReadIndex, ReplicaReadIndex};
 pub use catalog::{DatabaseCatalog, PlacementAt, PlacementToken};
@@ -38,7 +39,7 @@ pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
 #[cfg(feature = "search")]
 pub use rtdb_search::nearest;
-pub use node::{IDEMPOTENCY_KEY_PARAMETER, REPLICA_BEHIND, NativeSession, Node, NodeDriver, NodeServices};
+pub use node::{REPLICA_BEHIND, NativeSession, Node, NodeDriver, NodeServices};
 
 mod statement;
 pub use statement::{PreparedSql, ResultSignaturePolicy};

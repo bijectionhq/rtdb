@@ -5133,6 +5133,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-resolve",
+ "rtdb-session",
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-temporal",
@@ -5339,6 +5340,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-server",
+ "rtdb-session",
  "rtdb-sql",
  "rtdb-tx",
  "rtdb-types",
@@ -5410,6 +5412,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-session",
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-tx",
@@ -5840,6 +5843,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-resolve",
  "rtdb-search",
+ "rtdb-session",
  "rtdb-spatial",
  "rtdb-sql",
  "rtdb-storage",
@@ -5982,6 +5986,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-resolve",
+ "rtdb-session",
  "rtdb-sql",
  "rtdb-tx",
  "rtdb-types",
@@ -6230,6 +6235,25 @@ dependencies = [
  "url",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-session"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-columnar",
+ "rtdb-expr",
+ "rtdb-format",
+ "rtdb-java-date",
+ "rtdb-observe",
+ "rtdb-plan",
+ "rtdb-resolve",
+ "rtdb-tx",
+ "rtdb-types",
+ "serde",
+ "serde_json",
+ "tokio-util",
 ]
 
 [[package]]

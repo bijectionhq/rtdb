@@ -2,7 +2,8 @@ use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_node::{CommitResult, ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, PreparedSql, ReplaySubmissionPermit, TransactionStatus, control_schema};
+use rtdb_node::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, PreparedSql, control_schema};
+use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
 use rtdb_node::serving::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
@@ -235,7 +236,7 @@ pub(crate) struct ProtocolSession {
     copy: CopyMode,
     replay_permit: Option<GatewayReplayPermit>,
     /// The encoding environment last built, with the session's parameters revision it copied.
-    environment_cache: Option<(rtdb_node::SessionParametersHandle, Arc<SessionEnvironment>)>,
+    environment_cache: Option<(rtdb_session::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
 impl ProtocolSession {
     pub fn new(session: NativeSession, node: Node, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
@@ -291,7 +292,7 @@ impl ProtocolSession {
         writer.ready(status).await
     }
     fn options(&self) -> rtdb_sql::PrepareOptions { rtdb_sql::PrepareOptions { search_path: search_path(self.session.state().parameter("search_path").unwrap_or("public")), ..Default::default() } }
-    fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_node::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_node::AccessSettings::ReadOnly(Default::default()) } else { rtdb_node::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
+    fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     async fn commit(&mut self, permit: Option<ReplaySubmissionPermit>) -> Result<()> {
         let _sample = rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);

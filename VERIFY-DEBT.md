@@ -433,6 +433,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(tx,db): the writer passes one timed Store pair` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it` for clock admission coverage adjacent to the preview path.
 - `refactor(tx): timed effects carry their staging inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it` for adjacent clock admission coverage.
 - `refactor(tx): folded delta admission takes one input` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx --tests` and `cargo test --locked -p rtdb-tx --lib folded_delta_requires_its_original_base`. The Verus caller migration is in PROOF-TASKS.md.
+- `refactor(session): move the SQL session behind typed service ports` (codex-cg): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-pgwire -p rtdb-flight-sql -p rtdb-ffi -p rtdb-conformance --tests`, `cargo test --locked -p rtdb-node --features testing --test session commit_override_selects_submission_or_applied_completion`, and `cargo test --locked -p rtdb-node --features testing --test native sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_time`.
+
 
 ## Regressions
 

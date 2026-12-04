@@ -15,7 +15,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timest
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::Database;
+use rtdb_session::{QueryBasis, TransactionWrite};
+
+use crate::{Database, QueryCapture, TransactionCapture};
 use crate::serving::{QuerySource, ServingDriver, Writer, cut::Reads};
 
 /// How many attempts a write its client did not read inside is decided in: each one after a decided conflict is
@@ -83,6 +85,27 @@ impl OpenWrite {
     }
 }
 
+#[async_trait]
+impl TransactionWrite<QueryCapture> for OpenWrite {
+    async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> {
+        OpenWrite::apply(self, operation).await
+    }
+
+    fn read_basis(&mut self, timezone: String) -> Result<QueryBasis<QueryCapture>> {
+        Ok(transaction_basis(self.read()?, timezone))
+    }
+
+    fn prepare_basis(&self, timezone: String) -> Result<QueryBasis<QueryCapture>> {
+        Ok(transaction_basis(self.capture()?, timezone))
+    }
+}
+
+fn transaction_basis(capture: TransactionCapture, timezone: String) -> QueryBasis<QueryCapture> {
+    QueryBasis {
+        snapshot: rtdb_types::TimeBasis::default(), current_time: capture.current_time.into(), capture: Some(QueryCapture::Transaction(Arc::new(capture))),
+        resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
+    }
+}
 /// An attempt's resolution, keyed when it is sent.
 struct Resolved {
     ops: Vec<Op>,

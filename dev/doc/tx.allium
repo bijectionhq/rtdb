@@ -11,7 +11,8 @@
 -- Entity/field names match the Kotlin in core/src/main/kotlin/xtdb/api/Xtdb.kt
 -- (Connection, Transaction, Phase Pending/Reading/Writing, Characteristics, DmlBuffer) and the SQL
 -- classifier in core/src/main/kotlin/xtdb/query/SqlParser.kt → ParsedStatement.
--- Rust session state and its service boundary are in rust/crates/node/src/session.rs.
+-- Rust session state and its service ports live in rust/crates/session/src/state.rs.
+-- The native node supplies query captures and transaction writes through those ports.
 -- Rust SQL control values, parsing, and shared execution are in rust/crates/{plan,sql,node}/src/control.rs.
 -- The native pgwire protocol state is in rust/crates/pgwire/src/protocol.rs.
 -- Native Flight SQL handles and captured-basis execution are in rust/crates/flight-sql/src/{state,lease,execute,actions}.rs.

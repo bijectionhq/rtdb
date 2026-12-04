@@ -7,7 +7,8 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, EncodedData, IpcD
 use arrow_ipc::MetadataVersion;
 use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_node::{AccessSettings, CommitResult, NativeSession, Node, TransactionSettings, TransactionStatus};
+use rtdb_node::{NativeSession, Node};
+use rtdb_session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
 use rtdb_pg_codec::Format;
 use rtdb_plan::{CopyFormat, CopyOutFormat, Identifier};
 use rtdb_tx::{ArrowDocuments, TxOp};

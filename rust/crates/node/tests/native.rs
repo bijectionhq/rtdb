@@ -7,6 +7,8 @@ use async_trait::async_trait;
 use futures::FutureExt;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::QueryBasis;
+use rtdb_session::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
@@ -1410,7 +1412,7 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
         let node = node.clone();
         async move {
             let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-            session.state_mut().set_parameter(rtdb_node::IDEMPOTENCY_KEY_PARAMETER, Some(key.into())).unwrap();
+            session.state_mut().set_parameter(rtdb_session::IDEMPOTENCY_KEY_PARAMETER, Some(key.into())).unwrap();
             for id in ids { assert!(session.state_mut().execute_tx(vec![put(node, id, id)], AutonomousTxOptions::default()).await.unwrap().committed()); }
         }
     };
@@ -1418,7 +1420,7 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
     command("first", [1, 2]).await;
     command("second", [5, 6]).await;
     let mut altered = node.session("xtdb", Arc::new(Authority)).unwrap();
-    altered.state_mut().set_parameter(rtdb_node::IDEMPOTENCY_KEY_PARAMETER, Some("first".into())).unwrap();
+    altered.state_mut().set_parameter(rtdb_session::IDEMPOTENCY_KEY_PARAMETER, Some("first".into())).unwrap();
     let refused = altered.state_mut().execute_tx(vec![put(node, 3, 3)], AutonomousTxOptions::default()).await.unwrap();
     assert_eq!(refused.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-conflict"), "a resend that changes a transaction is refused");
     drop(altered);

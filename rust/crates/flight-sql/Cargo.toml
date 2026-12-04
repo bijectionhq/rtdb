@@ -11,6 +11,7 @@ dst = ["multi", "rtdb-node/testing", "rtdb-node/dst", "dep:hyper-util", "dep:log
 testing = []
 
 [dependencies]
+rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
 rtdb-observe.workspace = true

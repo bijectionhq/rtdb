@@ -5,6 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_resolve::TransactionAuthorization;

@@ -63,6 +63,7 @@ MAP = {
     'rtdb-auth': ('serve', 0, 'authentication and grants'),
     'rtdb-pg-source': ('serve', 0, 'Postgres CDC ingestion'),
     'rtdb-kafka-connect': ('serve', 0, 'Kafka Connect ingestion'),
+    'rtdb-session': ('serve', 0, 'SQL session state and service ports'),
     'rtdb-node': ('serve', 1, 'database serving, sessions, read selection'),
     'rtdb-pgwire': ('serve', 2, 'pgwire server'),
     'rtdb-flight-sql': ('serve', 2, 'Flight SQL server'),

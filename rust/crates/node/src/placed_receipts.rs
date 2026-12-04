@@ -1,3 +1,4 @@
+use rtdb_session::PLACED_TOKEN_PREFIX;
 use rtdb_types::{Anomaly, ReplicaPosition, Result, Timestamp};
 use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
@@ -28,7 +29,6 @@ pub struct ProtectedReadIndex {
     pub certified_read: Option<std::sync::Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
 }
 
-const TOKEN_PREFIX: &str = "rtdb1.";
 
 pub enum AwaitAuthority {
     SourcePosition,
@@ -83,8 +83,6 @@ pub(crate) enum PlacedToken {
     Applied { attempt: PlacedAttempt, through: ReplicaPosition },
 }
 
-pub(crate) fn is_placed_token(token: &str) -> bool { token.starts_with(TOKEN_PREFIX) }
-
 pub(crate) fn invalid_token() -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-await-token", "Await token does not belong to this database history and principal")
 }
@@ -99,11 +97,11 @@ impl PlacedToken {
         bytes.push(tag);
         bytes.extend_from_slice(&attempt.encode());
         bytes.extend_from_slice(&coordinate.to_be_bytes());
-        Ok(format!("{TOKEN_PREFIX}{}", authority.seal(&bytes)?))
+        Ok(format!("{PLACED_TOKEN_PREFIX}{}", authority.seal(&bytes)?))
     }
 
     pub(crate) fn open(token: &str, authority: &dyn PlacedReceiptCodec, principal: Option<&str>) -> Result<Self> {
-        let sealed = token.strip_prefix(TOKEN_PREFIX).ok_or_else(invalid_token)?;
+        let sealed = token.strip_prefix(PLACED_TOKEN_PREFIX).ok_or_else(invalid_token)?;
         let bytes = authority.open(sealed)?;
         let (fields, coordinate) = bytes.split_last_chunk::<8>().ok_or_else(invalid_token)?;
         let (&tag, attempt) = fields.split_first().ok_or_else(invalid_token)?;

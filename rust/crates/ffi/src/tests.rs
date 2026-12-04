@@ -381,7 +381,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
         })
     }.unwrap_err();
     assert_eq!(error.code, "xtdb/tx-failed");
-    assert_eq!(session.state.blocking_lock().state().status(), rtdb_node::TransactionStatus::Failed);
+    assert_eq!(session.state.blocking_lock().state().status(), rtdb_session::TransactionStatus::Failed);
 }
 
 #[test]

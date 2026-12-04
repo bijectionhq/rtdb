@@ -4,7 +4,8 @@ use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::QueryBasis;
+use rtdb_node::QueryCapture;
+use rtdb_session::QueryBasis;
 use rtdb_types::{Anomaly, TimeBasis, Timestamp};
 use rtdb_java_date::Instant;
 use serde::{Deserialize, Deserializer, Serialize, Serializer,
@@ -61,7 +62,7 @@ pub(crate) enum Cut {
 
 impl TicketBasis {
     /// `databases` are those the node now holds, so that one attached after the cut was captured stays empty.
-    pub fn query_basis(&self, databases: BTreeSet<String>) -> QueryBasis {
+    pub fn query_basis(&self, databases: BTreeSet<String>) -> QueryBasis<QueryCapture> {
         let (snapshot, resume_token) = match &self.cut {
             Cut::Snapshot(token) => (TimeBasis::default(), Some(token.clone())),
             Cut::Visible(visible) => (TimeBasis { databases: databases.into_iter().chain(visible.keys().cloned()).map(|name| {
