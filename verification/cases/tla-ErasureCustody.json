@@ -69,7 +69,7 @@
       "config": "verification/tla/RTDBErase.cfg",
       "violation": "ReceiptSettled",
       "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANTS TypeOK NoLateDisclosure KeySafe ReceiptSettled NoLostCleanup NoForeignLedgerWrites\nPROPERTY EventuallyComplete",
+        "find": "Mutation = \"none\"\nINVARIANTS TypeOK NoLateDisclosure ColdHoldReadable KeySafe ReceiptSettled NoLostCleanup NoForeignLedgerWrites\nPROPERTY EventuallyComplete",
         "replace": "Mutation = \"settlement_overwritten\"\nINVARIANT ReceiptSettled"
       }
     }

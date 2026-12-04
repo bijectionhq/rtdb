@@ -320,9 +320,9 @@ lean-trie-wire-paths-drop-nonempty-root
 lean-type-join-baseline
 lean-type-join-forget-missing-field
 lean-type-join-intersect-scalar-legs
-lean-typed-replay-closure-baseline
-lean-typed-replay-closure-retain-expired-receipt-tries
-lean-typed-replay-closure-skip-first-checkpointless-block
+# Retired in af94a30c9f, source at f24e2f64f8: lean-typed-replay-closure-baseline
+# Retired in af94a30c9f, source at f24e2f64f8: lean-typed-replay-closure-retain-expired-receipt-tries
+# Retired in af94a30c9f, source at f24e2f64f8: lean-typed-replay-closure-skip-first-checkpointless-block
 tlc-ack-after-append
 tlc-active-loglet-read-index
 tlc-age-only-collection
