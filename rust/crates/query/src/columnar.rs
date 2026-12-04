@@ -17,7 +17,7 @@ mod text;
 use std::{collections::{HashMap, HashSet}, ops::Range, sync::Arc};
 
 use arrow_array::{
-    Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray, UnionArray,
+    Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray,
     builder::{
         BooleanBuilder, Date32Builder, DurationMicrosecondBuilder, Float32Builder, Float64Builder, Int8Builder, Int16Builder,
         Int32Builder, Int64Builder, StringBuilder, TimestampMicrosecondBuilder,
@@ -25,23 +25,25 @@ use arrow_array::{
 };
 use arrow_buffer::BooleanBufferBuilder;
 #[cfg(test)]
-use arrow_array::MapArray;
+use arrow_array::{MapArray, UnionArray};
 #[cfg(test)]
 use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, copy_selected_cells};
-use rtdb_index_live::IndexBatch;
 use rtdb_query_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, FilteredUnnestCounts, FundedArrowCell, PredicateSelection,
-    SelectedColumn, SelectedRows, StoredVector, UnnestRows, arrow_cell_is_null, can_interleave_layout, conform,
-    copyable, distinct_charges, finish_expression_page, gather_cells, gather_column_cells, gather_column_rows,
+    SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, can_interleave_layout, conform,
+    copyable, distinct_charges, finish_expression_page, gather_column_cells, gather_column_rows,
     gather_nullable_column, interleave, owned_projection_bytes, pack_evaluated_column, plain_scalar,
     projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_layout, scalar_result,
-    stable_read_layout, take_arrow_rows, times,
+    stable_read_layout, take_arrow_rows,
 };
 
-use rtdb_plan::{Expr, Field};
-use rtdb_temporal::ResolvedRow;
+use rtdb_plan::Expr;
+#[cfg(test)]
+use rtdb_plan::Field;
+#[cfg(test)]
+use rtdb_query_columnar::gather_cells;
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 
 use crate::invalid;
@@ -6735,104 +6737,6 @@ mod integer_comparison_tests {
     }
 }
 
-/// The put leg each event batch stores a resolved row's cells in.
-struct Source { batch: Arc<IndexBatch>, put: StructArray }
-
-/// Gathers the scan's columns for rows that name their batch by its place in `sources`, in the order given.
-pub(crate) fn gather(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], columns: &[Field], memory: &Arc<MemoryBudget>,
-    mut derived: impl FnMut(usize) -> Result<Option<Column>>) -> Result<ColumnBatch> {
-    gather_with_funded_columns(rows, sources_in, columns, memory, |position| Ok(derived(position)?.map(|column| (column, None))))
-}
-
-pub(crate) fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: &[Arc<IndexBatch>], columns: &[Field],
-    memory: &Arc<MemoryBudget>,
-    mut derived: impl FnMut(usize) -> Result<Option<(Column, Option<Arc<MemoryReservation>>)>>) -> Result<ColumnBatch> {
-    let mut sources: Vec<Source> = Vec::new();
-    // Each batch's operation union, and the sources its put legs became, found once per batch rather than per row.
-    let mut batches: Vec<(UnionArray, Vec<(i8, usize)>)> = Vec::new();
-    let mut index = vec![usize::MAX; sources_in.len()];
-    let mut cells = Vec::with_capacity(rows.len());
-    for row in rows {
-        let (handle, position) = (row.source.0 as usize, row.source.1 as usize);
-        let row_batch = sources_in.get(handle).ok_or_else(|| invalid("column-gather", "A resolved row names no batch"))?;
-        let batch = match index[handle] {
-            usize::MAX => {
-                batches.push((row_batch.view().operations()?.clone(), Vec::new()));
-                index[handle] = batches.len() - 1;
-                batches.len() - 1
-            }
-            batch => batch,
-        };
-        let (op, legs) = &mut batches[batch];
-        let leg = op.type_id(position);
-        let source = match legs.iter().find(|(known, _)| *known == leg) {
-            Some((_, source)) => *source,
-            None => {
-                let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("event-schema", "Visible event is not a put struct"))?.clone();
-                sources.push(Source { batch: Arc::clone(row_batch), put });
-                legs.push((leg, sources.len() - 1));
-                sources.len() - 1
-            }
-        };
-        cells.push((source, op.value_offset(position)));
-    }
-    let cells = Arc::new(cells);
-    let base = columns.len().checked_mul(size_of::<Column>())
-        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-    let mut reservation = memory.reserve(base)?;
-    let mut output = Vec::with_capacity(columns.len());
-    let mut appended = Vec::new();
-    for (position, field) in columns.iter().enumerate() {
-        let (column, charge) = if let Some(derived) = derived(position)? {
-            derived
-        } else {
-            let column = match field.name.as_str() {
-                "_valid_from" => times("_valid_from", rows.iter().map(|row| row.valid_time.lower()), false),
-                "_valid_to" => times("_valid_to", rows.iter().map(|row| row.valid_time.upper()), true),
-                "_system_from" => times("_system_from", rows.iter().map(|row| row.system_time.lower()), false),
-                "_system_to" => times("_system_to", rows.iter().map(|row| row.system_time.upper()), true),
-                "_iid" => {
-                    let iids = rows.iter().map(|row| sources_in[row.source.0 as usize].header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
-                    let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid("column-gather", error))?;
-                    Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
-                        logical: Some(LogicalType::Scalar(rtdb_types::ScalarType::FixedSizeBinary(16))) }
-                }
-                name => stored(&sources, &cells, name)?,
-            };
-            (column, None)
-        };
-        let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
-        match charge {
-            Some(charge) => {
-                if appended.is_empty() {
-                    let trailing = columns.len() - position;
-                    let bytes = trailing.checked_mul(size_of::<Arc<MemoryReservation>>())
-                        .and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(size_error)?;
-                    lease.grow_to(bytes)?;
-                    appended.reserve_exact(trailing);
-                }
-                appended.push(charge);
-            }
-            None if appended.is_empty() => {
-                lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
-            }
-            None => appended.push(memory.reserve(column.retained_bytes()?)?),
-        }
-        output.push(column);
-    }
-    Ok(ColumnBatch::from_funded_parts(output, rows.len(), reservation, appended))
-}
-
-fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str) -> Result<Column> {
-    let children: Vec<Option<StoredVector>> = sources.iter().map(|source| {
-        let DataType::Struct(fields) = source.put.data_type() else { return None };
-        let index = fields.iter().position(|field| field.name() == name)?;
-        Some((Arc::clone(source.put.column(index)), Arc::clone(&fields[index]), source.batch.put_field_type(index).cloned(),
-            Some(Arc::clone(source.batch.arrow_reservation()))))
-    }).collect();
-    gather_cells(children, cells, name)
-}
-
 const FILTERED_UNNEST_CANDIDATE_ROWS: usize = 1024;
 
 pub(crate) async fn expand_filtered_list(batch: &ColumnBatch, position: usize, schema: &rtdb_plan::Schema, predicate: &rtdb_plan::Expr,
@@ -7176,34 +7080,6 @@ fn a_gather_retains_the_batch_reservation_for_a_repeated_vector() {
 }
 
 #[test]
-fn a_funded_gather_keeps_the_original_charge_through_replay() {
-    let memory = MemoryBudget::new(1 << 20);
-    let fields = ["_valid_from", "funded", "_system_to"].into_iter().enumerate().map(|(i, name)| Field {
-        id: rtdb_plan::ColumnId(i as u32), name: name.into(), qualifier: None,
-        qualified_only: false, unnamed: false, data_type: LogicalType::Null,
-    }).collect::<Vec<_>>();
-    let owner = memory.reserve(8192).unwrap();
-    let original = Arc::downgrade(&owner);
-    let mut funded = Some((Column::Arrow {
-        array: Arc::new(NullArray::new(0)), field: Arc::new(ArrowField::new("funded", DataType::Null, true)),
-        logical: Some(LogicalType::Null),
-    }, Some(owner)));
-    let output = gather_with_funded_columns(&[], &[], &fields, &memory, |i| {
-        Ok(if i == 1 { funded.take() } else { None })
-    }).unwrap();
-
-    assert_eq!(Arc::as_ptr(output.column_reservation(1)), original.as_ptr());
-    assert_eq!(memory.used_bytes(), 8192 + 256 + 3 * size_of::<Column>() + 2 * size_of::<Arc<MemoryReservation>>()
-        + output.columns[0].retained_bytes().unwrap() + output.columns[2].retained_bytes().unwrap());
-    let replay = output.duplicate_for_replay(&memory).unwrap();
-    drop(output);
-    assert_eq!(Arc::as_ptr(replay.column_reservation(1)), original.as_ptr());
-    drop(replay);
-    assert!(original.upgrade().is_none());
-    assert_eq!(memory.used_bytes(), 0);
-}
-
-#[test]
 fn interleaving_a_contiguous_range_keeps_its_input_buffer() {
     let values = arrow_array::Int64Array::from(vec![10, 20, 30, 40]);
     let selected = interleave(&[&values], &[(0, 1), (0, 2)]).unwrap();
@@ -7498,62 +7374,6 @@ fn selecting_one_map_compacts_the_source_buffers() {
 }
 
 #[test]
-fn stored_list_projection_uses_arrow_for_contiguous_and_sparse_rows() {
-    use arrow_array::Int64Array;
-    use rtdb_index::{StoredEvent, StoredOperation};
-    use rtdb_types::{Iid, Interval, ScalarType, StructFields};
-
-    let memory = MemoryBudget::new(1 << 22);
-    let logical = LogicalType::list(LogicalType::Scalar(ScalarType::I64));
-    let field = Field {
-        id: rtdb_plan::ColumnId(0),
-        name: "items".into(),
-        qualifier: None,
-        qualified_only: false,
-        unnamed: false,
-        data_type: logical.clone(),
-    };
-    let events: Vec<_> = (0..3).map(|number| StoredEvent { position: None,
-        origin: None,
-        commit_position: 0,
-        entity_key: None,
-        iid: Iid([number as u8; 16]),
-        system_from: Timestamp(10),
-        valid_time: Interval::ALL,
-        operation: StoredOperation::Put(StructFields::from([(
-            field.name.clone(), Value::list(vec![Value::I64(number)]),
-        )])),
-        recency: None,
-    }).collect();
-    let declared = StructFields::from([(field.name.clone(), logical.clone())]);
-    let source = IndexBatch::copy_events_with_put_schema(&events, &declared, &memory).unwrap();
-    let ops = source.view().operations().unwrap();
-    let put = ops.child(ops.type_id(0)).as_any().downcast_ref::<StructArray>().unwrap();
-    let values = put.column(0).as_any().downcast_ref::<ListArray>().unwrap().values();
-    let input = values.as_any().downcast_ref::<Int64Array>().unwrap().values();
-    let arrow_field = rtdb_columnar::to_field(&field.name, &logical).unwrap();
-
-    for selection in [[0, 1], [0, 2]] {
-        let rows = selection.map(|row| ResolvedRow {
-            source: (0, row),
-            valid_time: Interval::ALL,
-            system_time: Interval::ALL,
-        });
-        let batch = gather(&rows, std::slice::from_ref(&source), std::slice::from_ref(&field), &memory, |_| Ok(None)).unwrap();
-        let array = conform(&batch.columns[0], &logical, &arrow_field).unwrap();
-        let output = array.as_any().downcast_ref::<ListArray>().unwrap();
-        for (index, value) in selection.into_iter().enumerate() {
-            let values = output.value(index);
-            assert_eq!(values.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[i64::from(value)]);
-        }
-        if selection == [0, 1] {
-            let output_values = output.values().as_any().downcast_ref::<Int64Array>().unwrap();
-            assert_eq!(output_values.values().as_ptr(), input.as_ptr());
-        }
-    }
-}
-
-#[test]
 fn result_projection_keeps_a_scalar_union_already_in_its_output_layout() {
     use rtdb_types::ScalarType;
 
@@ -7573,40 +7393,6 @@ fn result_projection_keeps_a_scalar_union_already_in_its_output_layout() {
     let result = conform(&column, &logical, &field).unwrap();
 
     assert!(Arc::ptr_eq(&input, &result));
-}
-
-#[test]
-fn stored_nested_union_projection_keeps_arrow_for_sparse_rows() {
-    use rtdb_index::{StoredEvent, StoredOperation};
-    use rtdb_types::{Iid, Interval, StructFields};
-
-    let memory = MemoryBudget::new(1 << 22);
-    let record = Value::Struct(StructFields::from([("a".into(), Value::I64(1))]));
-    let list = Value::list(vec![Value::I64(2)]);
-    let logical = LogicalType::from_legs([record.logical_type(), list.logical_type(), LogicalType::Null]);
-    let field = Field {
-        id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
-        qualified_only: false, unnamed: false, data_type: logical.clone(),
-    };
-    let events = [record.clone(), Value::Null, list.clone()].into_iter().enumerate().map(|(row, value)| StoredEvent { position: None,
-        origin: None,
-        commit_position: 0,
-        entity_key: None,
-        iid: Iid([row as u8; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
-        operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
-    }).collect::<Vec<_>>();
-    let put_types = StructFields::from([("v".into(), logical.clone())]);
-    let page = IndexBatch::copy_events_with_put_schema(&events, &put_types, &memory).unwrap();
-    let rows = [2, 0].map(|row| ResolvedRow { source: (0, row), valid_time: Interval::ALL, system_time: Interval::ALL });
-
-    let batch = gather(&rows, &[page], &[field], &memory, |_| Ok(None)).unwrap();
-
-    let Column::Arrow { array, .. } = &batch.columns[0] else { panic!("Expected a projected Arrow union"); };
-    let arrow_field = rtdb_columnar::to_field("v", &logical).unwrap();
-    let retained = conform(&batch.columns[0], &logical, &arrow_field).unwrap();
-    assert!(Arc::ptr_eq(array, &retained));
-    assert_eq!(rtdb_columnar::read_value(&arrow_field, retained.as_ref(), 0).unwrap(), list);
-    assert_eq!(rtdb_columnar::read_value(&arrow_field, retained.as_ref(), 1).unwrap(), record);
 }
 
 #[test]
@@ -7634,54 +7420,6 @@ fn projections_keep_typed_arrays_when_a_page_lacks_the_column() {
     assert_eq!(union.value(0).unwrap(), Value::Utf8("three".into()));
     assert_eq!(union.value(1).unwrap(), Value::Null);
     assert_eq!(union.value(2).unwrap(), Value::I64(1));
-}
-
-#[test]
-fn a_projection_absent_from_every_page_is_an_arrow_null_array() {
-    let column = stored(&[], &Arc::new(vec![(0, 0), (0, 1)]), "missing").unwrap();
-    assert!(matches!(&column, Column::Arrow { array, .. } if array.data_type() == &DataType::Null && array.len() == 2));
-    assert_eq!(column.value(0).unwrap(), Value::Null);
-}
-
-#[test]
-fn a_mixed_struct_selection_preserves_source_values_and_aligns_arrow_output() {
-    use rtdb_index::{StoredEvent, StoredOperation};
-    use rtdb_types::{Iid, Interval, StructFields};
-
-    let memory = MemoryBudget::new(1 << 22);
-    let a = Value::Struct(StructFields::from([("a".into(), Value::I64(7))]));
-    let b = Value::Struct(StructFields::from([("b".into(), Value::Bool(true))]));
-    let source = |id, value: Option<Value>| {
-        let fields: StructFields<Value> = value.into_iter().map(|value| ("v".into(), value)).collect();
-        let schema = fields.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
-            operation: StoredOperation::Put(fields), recency: None };
-        IndexBatch::copy_events_with_put_schema(&[event], &schema, &memory).unwrap()
-    };
-    let sources = [source(0, Some(a.clone())), source(1, Some(b.clone())), source(2, None)];
-    let logical = a.logical_type().join(&b.logical_type()).maybe();
-    let field = Field { id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false,
-        data_type: logical.clone() };
-    let rows = [1, 2, 0, 1].map(|source| ResolvedRow { source: (source, 0), valid_time: Interval::ALL, system_time: Interval::ALL });
-    let page = gather(&rows, &sources, &[field], &memory, |_| Ok(None)).unwrap();
-    let Column::Selected(selected) = &page.columns[0] else { panic!("Expected source vectors with selected positions"); };
-    assert_eq!(selected.null_test(true).unwrap(), [Some(false), Some(true), Some(false), Some(false)]);
-    assert_eq!(page.columns[0].value(0).unwrap(), b);
-    assert_eq!(page.columns[0].value(1).unwrap(), Value::Null);
-    assert_eq!(page.columns[0].bound(1).unwrap(), std::mem::size_of::<Value>());
-    assert_eq!(page.columns[0].value(2).unwrap(), a);
-    let page = page.select(&[true, true, true, false], &memory).unwrap();
-    drop(sources);
-
-    let arrow = rtdb_columnar::to_field("v", &logical).unwrap();
-    let (result, _scratch) = relayout_output(&page.columns[0], &logical, &arrow, &memory).unwrap().unwrap();
-
-    let structs = result.as_any().downcast_ref::<StructArray>().unwrap();
-    assert_eq!(structs.column_names(), ["a", "b"]);
-    assert_eq!(structs.len(), 3);
-    assert!(structs.is_null(1));
-    assert_eq!(structs.column(0).as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().iter().collect::<Vec<_>>(), [None, None, Some(7)]);
-    assert_eq!(structs.column(1).as_any().downcast_ref::<arrow_array::BooleanArray>().unwrap().iter().collect::<Vec<_>>(), [Some(true), None, None]);
 }
 
 #[test]

@@ -14,15 +14,15 @@ use std::io::Cursor;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use arrow_array::{Array, TimestampMicrosecondArray,
-    builder::{BinaryBuilder, BooleanBuilder, FixedSizeBinaryBuilder, Float64Builder, Int64Builder, TimestampMicrosecondBuilder},
+use arrow_array::{Array,
+    builder::{FixedSizeBinaryBuilder, Float64Builder},
     cast::AsArray};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::{StreamExt, future::BoxFuture, stream::{BoxStream, FuturesOrdered}};
-use rtdb_columnar::{BufferIdentity, IidView, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
+use rtdb_columnar::{BufferIdentity, IidView, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_columnar::arrow_flow;
 use rtdb_format::{data::{EventBatch, PutText}, ipc::PageProjection, metadata::MetadataNode};
 use rtdb_types::object_keys::{TableSlug, TrieKey};
@@ -37,10 +37,10 @@ use rtdb_index::page_reader::arrow_footer_length;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
-use rtdb_query_scan::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
+use rtdb_query_scan::{PageTest, gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text, may_satisfy_not_null, page_temporal, summarize_headers};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN,
-    Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
+use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
+    Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::columnar::{BatchFilter, admitted_predicate_selection}};
 use crate::compiled::{Admission, Predicates};
@@ -562,7 +562,7 @@ impl FilteredScan {
                 if rows.is_empty() { continue; }
                 let filter = &self.filter;
                 let memory = &scan.read.execution.context.memory;
-                let input = crate::columnar::gather(&rows, &task.batches, filter.schema.fields(), memory, |_| Ok(None))?;
+                let input = gather(&rows, &task.batches, filter.schema.fields(), memory, |_| Ok(None))?;
                 let selection = admitted_predicate_selection(&input, &filter.predicate, &filter.schema, &scan.read.execution,
                     Some(&filter.compiled), Some(&filter.admission)).await?;
                 selection.validate_len(rows.len())?;
@@ -2029,7 +2029,7 @@ impl ScanVerifier<'_> {
             };
             matches.insert(evaluated.id, (&evaluated.column, query, live));
         }
-        let result = crate::columnar::gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
+        let result = gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
             let id = scan.columns[position].id;
             if let Some(reuse) = reuse && let Some(position) = reuse.position(id) {
                 let (column, charge) = rtdb_query_columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
@@ -2845,7 +2845,7 @@ impl PartitionScan {
         let mut metadata = Box::pin(self.retained_transaction_metadata(rows, batches)).await?;
         let page = &self.pages.entries[page].source;
         let memory = &self.read.execution.context.memory;
-        let output = crate::columnar::gather_with_funded_columns(rows, batches, &self.read.scan.columns, memory, |position| {
+        let output = gather_with_funded_columns(rows, batches, &self.read.scan.columns, memory, |position| {
             let field = &self.read.scan.columns[position];
             if self.read.scan.nullness.contains(&field.id) {
                 let charge = memory.reserve(rows.len().saturating_add(512))?;
@@ -2966,118 +2966,9 @@ impl PartitionScan {
     }
 }
 
-fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], archive: bool,
-    evidence: bool, memory: &Arc<MemoryBudget>) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let headers = || rows.iter().map(move |row| batches[row.source.0 as usize].header(row.source.1 as usize));
-    let len = rows.len();
-    let temporal_bytes = size_of::<i64>() + 1;
-    let column = match name {
-        ARCHIVE_TX_FROM if archive => history_integers(name, len, false, memory,
-            rows.iter().map(|row| Ok(Some(row.system_time.lower().0))))?,
-        ARCHIVE_TX_TO if archive => history_integers(name, len, true, memory, rows.iter().map(|row| {
-            let end = row.system_time.upper();
-            Ok((end != Timestamp::MAX).then_some(end.0))
-        }))?,
-        "_system_from" if archive => history_vector(name, len, temporal_bytes, false, memory, || {
-            let mut times = TimestampMicrosecondBuilder::with_capacity(len);
-            for header in headers() { times.append_value(header?.system_from.0); }
-            Ok(times.finish().with_timezone("UTC"))
-        })?,
-        "_system_to" if archive => history_vector(name, len, temporal_bytes, true, memory, || {
-            Ok(TimestampMicrosecondArray::from_iter((0..len).map(|_| None::<i64>)).with_timezone("UTC"))
-        })?,
-        RANGE_EVENT_POSITION_COLUMN if !archive && evidence => {
-            let width = EventPosition::WIDTH as usize;
-            let max_positions = i32::MAX as usize / width;
-            history_vector(name, len, width + size_of::<i32>() + 1, true, memory, || {
-                let mut positions = BinaryBuilder::with_capacity(len, len.min(max_positions) * width);
-                let mut present = 0;
-                for header in headers() {
-                    if let Some(position) = header?.position {
-                        if present == max_positions {
-                            return Err(invalid("column-gather", "Event position bytes exceed binary offsets"));
-                        }
-                        positions.append_value(position.to_bytes());
-                        present += 1;
-                    } else {
-                        positions.append_null();
-                    }
-                }
-                Ok(positions.finish())
-            })?
-        }
-        _ => return Ok(None),
-    };
-    Ok(Some(column))
-}
-
-fn history_integers(name: &str, len: usize, nullable: bool, memory: &Arc<MemoryBudget>,
-    cells: impl Iterator<Item = Result<Option<i64>>>) -> Result<(Column, Arc<MemoryReservation>)> {
-    history_vector(name, len, size_of::<i64>() + 1, nullable, memory, || {
-        let mut integers = Int64Builder::with_capacity(len);
-        for cell in cells { integers.append_option(cell?); }
-        Ok(integers.finish())
-    })
-}
-
-fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize, nullable: bool,
-    memory: &Arc<MemoryBudget>, build: impl FnOnce() -> Result<A>) -> Result<(Column, Arc<MemoryReservation>)> {
-    let size_error = || invalid("column-size", "History column exceeds addressable memory");
-    let bound = len.checked_mul(cell_bytes).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?;
-    let mut charge = memory.reserve(bound)?;
-    let array = Arc::new(build()?);
-    let field = Arc::new(arrow_schema::Field::new(name, array.data_type().clone(), nullable));
-    let logical = from_field(&field)?;
-    let logical_bytes = logical.retained_bytes()?;
-    let bytes = array.get_array_memory_size().checked_add(field.size())
-        .and_then(|bytes| bytes.checked_add(logical_bytes)).ok_or_else(size_error)?;
-    let lease = Arc::get_mut(&mut charge).expect("The history column owns its reservation");
-    if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
-    Ok((Column::Arrow { array, field, logical: Some(logical) }, charge))
-}
-
 fn live_match(live: Option<&dyn crate::LiveSearchTerms>, row: &ResolvedRow<(u32, u32)>, batches: &[Arc<IndexBatch>],
     query: &rtdb_text::Query) -> Option<Option<bool>> {
     live?.matches(&batches[row.source.0 as usize], row.source.1 as usize, query).map(Some)
-}
-
-fn resolved_match_column(name: &str, query: Option<&rtdb_text::Query>,
-    rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], memory: &Arc<MemoryBudget>,
-    answer: impl Fn(usize, &ResolvedRow<(u32, u32)>, &rtdb_text::Query) -> Option<Option<bool>>) -> Result<rtdb_query_columnar::Column> {
-    let mut values = BooleanBuilder::with_capacity(rows.len());
-    for (index, row) in rows.iter().enumerate() {
-        let Some(query) = query else {
-            values.append_null();
-            continue;
-        };
-        if let Some(value) = answer(index, row, query) {
-            values.append_option(value);
-            continue;
-        }
-        let text = resolved_text(name, row, batches)?;
-        values.append_option(match text {
-            PutText::Missing => None,
-            PutText::Other => Some(false),
-            PutText::Utf8(text) => {
-                let _tokens = memory.reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
-                Some(query.matches_text(text))
-            }
-        });
-    }
-    Ok(rtdb_query_columnar::Column::Arrow {
-        array: Arc::new(values.finish()),
-        field: Arc::new(arrow_schema::Field::new(name, DataType::Boolean, true)),
-        logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool).maybe()),
-    })
-}
-
-fn resolved_text<'a>(name: &str, row: &ResolvedRow<(u32, u32)>, batches: &'a [Arc<IndexBatch>]) -> Result<PutText<'a>> {
-    Ok(match name {
-        "_valid_to" if row.valid_time.upper() == Timestamp::MAX => PutText::Missing,
-        "_system_to" if row.system_time.upper() == Timestamp::MAX => PutText::Missing,
-        "_iid" | "_valid_from" | "_valid_to" | "_system_from" | "_system_to" => PutText::Other,
-        _ => batches[row.source.0 as usize].view().borrow_event(row.source.1 as usize)?.put_text(name)?,
-    })
 }
 
 /// A decoded data page, whose batch retains the pool's reservation, and the bound a query admits for it.

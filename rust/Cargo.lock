@@ -6368,8 +6368,12 @@ dependencies = [
  "arrow-schema",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-index-live",
  "rtdb-plan",
+ "rtdb-query-columnar",
+ "rtdb-temporal",
  "rtdb-testkit",
+ "rtdb-text",
  "rtdb-trie",
  "rtdb-types",
 ]
