@@ -2,6 +2,7 @@ mod order;
 
 use order::{TerminalMode, TerminalReply};
 use rtdb_store::directory::Db;
+use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalRefusal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -12,19 +13,27 @@ use super::CellLifecycle;
 
 impl CellLifecycle {
     pub async fn replay_terminal(&self, name: &str, db: Db, decision: TerminalDecision) -> Result<TerminalAnswer> {
-        let reply = order::seal_terminal(&self.registers, self.cell(), &self.db_log(db), decision, TerminalMode::ReplayOnly, None).await?;
+        let reply = order::seal_terminal(&self.registers, self.cell(), &self.db_log(db), name, decision, TerminalMode::ReplayOnly, None).await?;
         self.answer(name, db, reply).await
     }
 
     /// Parks the parent at a confirmed cut and checks its children before ordering the end.
     pub async fn seal_terminal(&self, name: &str, decision: TerminalDecision, replay: bool) -> Result<(Outcome, Option<TerminalAnswer>)> {
+        if replay {
+            let (db, dropped) = match self.registers.names().name(self.pool(), name).await?.map(|observed| observed.value) {
+                Some(NameRecord::Bound { db, .. }) => (db, false),
+                Some(NameRecord::Dropped { db }) => (db, true),
+                Some(NameRecord::Moved { pool }) => return Ok((Outcome::Elsewhere { pool }, None)),
+                None => return Ok((Outcome::Gone, None)),
+            };
+            let answer = self.replay_terminal(name, db, decision).await?;
+            let answer = if !dropped && matches!(answer, TerminalAnswer::Gone) { TerminalAnswer::NoDecision } else { answer };
+            return Ok((Outcome::Done, Some(answer)));
+        }
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
-        if replay {
-            return Ok((Outcome::Done, Some(self.replay_terminal(name, db, decision).await?)));
-        }
         if let TerminalCause::Split { children } = &decision.cause {
             let mut ids = std::collections::BTreeSet::new();
             if decision.expected.position == 0 || decision.expected.time_micros.is_none()
@@ -64,7 +73,7 @@ impl CellLifecycle {
             }
         }
         let parked_seal = self.parked_seal_at(db, &current.value, current.value.recorded()).await?;
-        let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order,
+        let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), name, decision, TerminalMode::Order,
             parked_seal.as_ref()).await?;
         Ok((Outcome::Done, Some(self.answer(name, db, reply).await?)))
     }
@@ -154,6 +163,7 @@ impl CellLifecycle {
             TerminalReply::Refused(TerminalRefusal::Gone) => TerminalAnswer::Gone,
             TerminalReply::Refused(TerminalRefusal::Ended) => TerminalAnswer::Ended,
             TerminalReply::NoDecision => TerminalAnswer::NoDecision,
+            TerminalReply::NoRecord => TerminalAnswer::Gone,
         })
     }
 }

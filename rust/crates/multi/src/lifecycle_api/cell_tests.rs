@@ -1278,10 +1278,10 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     assert!(registers.retries().retry(&api.retry_pool, &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
         "the terminal register keeps the decision, not a retry record");
 
-    let (api, acts) = api_answering(Some(wire::TerminalAnswer::NoDecision));
+    let (api, acts) = api_answering(None);
     let replay = seal_terminal_request(db, successor, proto::LifecycleMode::ReplayOnly);
     assert_eq!(api.bind("a").seal_terminal(replay).await, Err(Reason::NoDecision(Empty {})));
-    assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { replay: true, .. }]));
+    assert!(acts.acts.lock().unwrap().is_empty());
 
     let (api, _) = api_answering(Some(wire::TerminalAnswer::HeadMoved { position: 9, time_micros: Some(900) }));
     let moved = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 9, time_micros: Some(900) };
@@ -1392,10 +1392,29 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     assert!(matches!(log.maintenance.fence(writer.segment()).await, Err(WriteError::Definite(Refusal::Ended { .. }))));
     assert_eq!(backend.seal_terminal(seal_terminal_request(parent, db_of(&first.child_database_id), proto::LifecycleMode::Order)).await,
         Err(gone(GoneCause::Ended)));
-    let replay = proto::SealTerminalRequest { mode: proto::LifecycleMode::ReplayOnly.into(), ..order };
+    let replay = proto::SealTerminalRequest { mode: proto::LifecycleMode::ReplayOnly.into(), ..order.clone() };
     assert_eq!(backend.seal_terminal(replay.clone()).await, Ok(sealed.clone()));
     assert_eq!(local.node.lifecycle.drop_name("orders").await.unwrap(), Outcome::Done);
-    assert_eq!(backend.seal_terminal(replay).await, Ok(sealed));
+    let old_pool = api.bind_for(Caller::Pool(pool("p")), "alice");
+    let replayed = old_pool.seal_terminal(replay.clone()).await.unwrap();
+    assert_eq!(replayed.encode_to_vec(), sealed.encode_to_vec());
+    let fresh = proto::SealTerminalRequest { capture_digest: Bytes::from_static(&[8; 32]), ..order };
+    assert_eq!(old_pool.seal_terminal(fresh).await, Err(gone(GoneCause::Dropped)));
+    let decision = lifecycle_api::terminal_decision(&replay).unwrap();
+    assert!(matches!(local.node.lifecycle.seal_terminal("orders", decision, true).await.unwrap(),
+        (Outcome::Done, Some(wire::TerminalAnswer::Sealed { evidence: Some(_), .. }))));
+
+    let cell = Cell::new("c");
+    let routes = registers.routes();
+    let old_route = routes.route(&cell, "orders").await.unwrap().unwrap();
+    let new_pool = pool("new");
+    let rebound = Db(uuid::Uuid::from_u128(22));
+    assert!(registers.names().put_name(&new_pool, "orders", None, &NameRecord::bound(rebound)).await.unwrap().applied().is_some());
+    assert!(routes.put_route(&cell, "orders", Some(&old_route.tag),
+        &rtdb_store::directory::registers::route::RouteRecord::new(new_pool.clone(), Tier::Standard))
+        .await.unwrap().applied().is_some());
+    assert_eq!(old_pool.seal_terminal(replay.clone()).await.unwrap().encode_to_vec(), sealed.encode_to_vec());
+    assert_eq!(api.bind_for(Caller::Pool(new_pool), "alice").seal_terminal(replay).await, Err(Reason::Forbidden(Empty {})));
 }
 
 fn create_deployment(name: &str, id: Option<[u8; 16]>) -> admin::CreateDeploymentRequest {

@@ -16,12 +16,12 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Db, SEAL_REGISTER_FORMAT, Tagged, cas_at, component, read_at};
-use crate::directory::Cell;
+use crate::directory::{Cell, Pool};
 use crate::directory::store::{ConditionalStore, Put, Tag};
 use logkeeper_contract::{EndCause, Head};
 use rtdb_types::{Result, fence_backed::FenceBacked, lineage::ForkFilter, terminal_memo::TerminalMemo};
 
-const TERMINAL_REGISTER_FORMAT: u32 = 2;
+const TERMINAL_REGISTER_FORMAT: u32 = 3;
 
 /// A position of the database's history and the time of its last batch at or below it: `None` where no batch at or below
 /// it assigned one, as an empty log or a root with no batch of its own reads.
@@ -81,7 +81,15 @@ pub enum TerminalRefusal {
     Ended,
 }
 
-/// The value of `terminal/<cell>/<db>`.
+/// The scope and state of `terminal/<cell>/<db>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScopedTerminalRecord {
+    pub pool: Pool,
+    pub name: String,
+    pub record: TerminalRecord,
+}
+
+/// The state of a terminal decision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TerminalRecord {
     Deciding(TerminalDecision),
@@ -185,22 +193,23 @@ impl TerminalRegisters<'_> {
     }
 
     /// `db`'s terminal register, as the serving node last wrote it.
-    pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<TerminalRecord>>> {
+    pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<ScopedTerminalRecord>>> {
         read_at(self.store, &Self::terminal_key(cell, db)?, TERMINAL_REGISTER_FORMAT).await
     }
 
     /// The drop `db`'s terminal register records, read now; `None` unless it records one.
     pub async fn terminal_dropped(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
-        Ok(self.terminal(cell, db).await?.and_then(|record| record.value.dropped()))
+        Ok(self.terminal(cell, db).await?.and_then(|record| record.value.record.dropped()))
     }
 
     /// Records the drop of a terminally sealed database (`Sealed → Dropped`) and answers its witness; `None` when the
     /// register holds no sealed decision. A conflicting write refuses: the next attempt re-reads.
     pub async fn drop_terminal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
         let Some(current) = self.terminal(cell, db).await? else { return Ok(None) };
-        let Some(dropping) = current.value.dropping() else { return Ok(None) };
-        if current.value != dropping {
-            match self.put_terminal(cell, db, Some(&current.tag), &dropping).await? {
+        let Some(dropping) = current.value.record.dropping() else { return Ok(None) };
+        if current.value.record != dropping {
+            let record = ScopedTerminalRecord { record: dropping.clone(), ..current.value };
+            match self.put_terminal(cell, db, Some(&current.tag), &record).await? {
                 Put::Applied(_) => {}
                 Put::Conflict => return Err(crate::directory::outcome_unknown("The terminal register moved under a drop; retry")),
             }
@@ -209,7 +218,7 @@ impl TerminalRegisters<'_> {
     }
 
     /// The serving node's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
-    pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &TerminalRecord) -> Result<Put> {
+    pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &ScopedTerminalRecord) -> Result<Put> {
         cas_at(self.store, &Self::terminal_key(cell, db)?, observed, record, TERMINAL_REGISTER_FORMAT).await
     }
 
@@ -245,7 +254,14 @@ mod tests {
         let old = serde_json::json!({"format": 1, "value": {"Sealed": {
             "successor": uuid::Uuid::from_u128(1), "expected": {"position": 0, "time_micros": null}, "capture_digest": vec![7; 32],
         }}}).to_string();
-        assert_eq!(super::super::decode_at::<TerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+        assert_eq!(super::super::decode_at::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+            "rtdb.directory/format-unsupported");
+    }
+
+    #[test]
+    fn the_terminal_register_refuses_a_decision_without_its_original_scope() {
+        let old = super::super::encode_at(2, &TerminalRecord::Sealed(decision(1))).unwrap();
+        assert_eq!(super::super::decode_at::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &old).unwrap_err().code,
             "rtdb.directory/format-unsupported");
     }
 
@@ -289,7 +305,9 @@ mod tests {
                 ..decision(1)
             }),
         ] {
-            assert_eq!(super::super::decode_at::<TerminalRecord>(TERMINAL_REGISTER_FORMAT, &super::super::encode_at(TERMINAL_REGISTER_FORMAT, &record).unwrap()).unwrap(), record);
+            let scoped = ScopedTerminalRecord { pool: Pool::new("p"), name: "orders".into(), record };
+            let bytes = super::super::encode_at(TERMINAL_REGISTER_FORMAT, &scoped).unwrap();
+            assert_eq!(super::super::decode_at::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &bytes).unwrap(), scoped);
         }
     }
 }

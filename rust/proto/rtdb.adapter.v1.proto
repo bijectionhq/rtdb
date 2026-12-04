@@ -1248,8 +1248,9 @@ message RestoreReply {
 // A mismatched child receives a definite SplitChildRejected before the end is ordered.
 // After a split, appends and further closing fences receive Gone{ENDED}.
 // History remains readable within its window, and erasure obligations reach the descendants.
-// A matching ordered retry or REPLAY_ONLY returns the identical receipt, including after a later drop.
-// REPLAY_ONLY reads the settled decision or returns NoDecision.
+// A matching ordered retry returns the identical receipt while the database remains bound.
+// REPLAY_ONLY reads the decision by database_id under its original authorization scope and returns the identical receipt after a later drop.
+// REPLAY_ONLY returns NoDecision for an unsettled decision, or Gone for a dropped database once its terminal register is absent.
 // Before checking an awake writer's head, RTDB parks it at a confirmed cut.
 // A refused order leaves the log open, possibly parked.
 message SealTerminalRequest {

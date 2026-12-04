@@ -15,7 +15,7 @@
 //! | restore | resolve the id; with `keep_undone`, route it | `Restore{keep_as, kept}` | `RestoreDone{marker?, kept}`, after `named/<kept>` |
 //! | bind_source | resolve the id | `BindSource{retry_key, source, cursor?}` on the writer | `SourceBound{bound_at}` |
 //! | unbind_source | resolve the id | `UnbindSource{retry_key}` on the writer | `SourceUnbound` |
-//! | seal_terminal | resolve the id; the decision from the request | `SealTerminal{decision, replay}` on a node of the pool | `TerminalSealed`, or `HeadMoved`, `NotForkedAt`, `Terminal`, `NoDecision` |
+//! | seal_terminal | resolve a new order by name and a replay by its database id and recorded scope | `SealTerminal` or `ReplayTerminal` on a node of the decision's pool | `TerminalSealed`, or `HeadMoved`, `NotForkedAt`, `Terminal`, `NoDecision` |
 //! | suspend | resolve the scope's id | `Suspend{writer_epoch, retry_key}` on a node of the pool | `SuspensionReceipt`, or `Suspended`, `Fenced`, `Gone` |
 //! | read_suspension | resolve the scope's id | none: the suspension register, read here | the receipt, the scope as asked when nothing suspends it, or `Suspended`, `Gone` |
 //! | resume | resolve the scope's id | `Resume{writer_epoch, retry_key}` on a node of the pool | `ResumptionReceipt`, or `Suspended`, `NoDecision`, `Gone` |
@@ -1181,30 +1181,31 @@ impl LifecycleApi {
             Err(_) => return Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
         };
         let decision = terminal_decision(request).map_err(|error| refusal(&error))?;
-        let (resolved, act) = match self.resolve(caller, &request.database_id).await {
-            Ok(Ok(resolved)) => {
-                let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay };
-                (resolved, act)
-            }
-            Ok(Err(reason @ Reason::Gone(_))) => {
-                let db = chosen_id(&request.database_id).map_err(|error| refusal(&error))?;
-                let named = self.registers().named_records().named(self.cell(), db).await.map_err(|error| refusal(&error))?
-                    .ok_or_else(|| reason.clone())?.value;
-                let name = named.name.clone();
-                let route = self.registers().routes().route(self.cell(), &name).await.map_err(|error| refusal(&error))?
-                    .filter(|route| caller.admits(&route.value.pool)).ok_or_else(|| reason.clone())?;
-                if !self.registers().terminals().terminal(self.cell(), db).await.map_err(|error| refusal(&error))?
-                    .is_some_and(|record| record.value.replay().is_some())
-                {
-                    return Err(reason);
+        let (acted, resolved) = if replay {
+            let db = chosen_id(&request.database_id).map_err(|error| refusal(&error))?;
+            let terminals = self.registers().terminals();
+            let read_record = || async { terminals.terminal(self.cell(), db).await.map_err(|error| refusal(&error)) };
+            let kept = match read_record().await? {
+                Some(kept) => kept,
+                None => {
+                    let unresolved = self.resolve(caller, &request.database_id).await.map_err(|error| refusal(&error))?;
+                    match read_record().await? {
+                        Some(kept) => kept,
+                        None => return Err(unresolved.err().unwrap_or(Reason::NoDecision(Empty {}))),
+                    }
                 }
-                let act = Act::ReplayTerminal { name: name.clone(), db, decision };
-                (Resolved { db, name, pool: route.value.pool, tier: route.value.tier, named }, act)
+            };
+            if !caller.admits(&kept.value.pool) {
+                return Err(Reason::Forbidden(Empty {}));
             }
-            Ok(Err(reason)) => return Err(reason),
-            Err(error) => return Err(refusal(&error)),
+            let act = Act::ReplayTerminal { name: kept.value.name, db, decision };
+            (self.acts.act(&kept.value.pool, Some(db), &act).await.map_err(|error| refusal(&error))?, None)
+        } else {
+            let resolved = self.resolve(caller, &request.database_id).await.map_err(|error| refusal(&error))??;
+            let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay: false };
+            let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await.map_err(|error| refusal(&error))?;
+            (acted, Some(resolved))
         };
-        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await.map_err(|error| refusal(&error))?;
         let cut = |position: u64, time_micros: Option<i64>| proto::Cut { database_id: request.database_id.clone(), position, time_micros };
         match acted.terminal {
             Some(TerminalAnswer::Sealed { decision: sealed, evidence }) => {
@@ -1254,11 +1255,14 @@ impl LifecycleApi {
             Some(TerminalAnswer::Gone) => Err(gone(GoneCause::Unspecified)),
             Some(TerminalAnswer::NoDecision) => Err(Reason::NoDecision(Empty {})),
             // The act did not reach the decision: a redirect, a move, a drop, as any act answers them.
-            None => match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await {
-                Ok(Err(reason)) => Err(reason),
-                Ok(Ok(_)) => Err(unavailable()),
-                Err(error) => Err(refusal(&error)),
-            },
+            None => {
+                let Some(resolved) = resolved else { return Err(unavailable()) };
+                match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await {
+                    Ok(Err(reason)) => Err(reason),
+                    Ok(Ok(_)) => Err(unavailable()),
+                    Err(error) => Err(refusal(&error)),
+                }
+            }
         }
     }
 

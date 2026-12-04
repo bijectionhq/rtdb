@@ -324,13 +324,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SEALREC-v1 Terminal receipt replay and fence verification
 
-- status: blocked (public replay after a completed drop)
-- question: Should the adapter resolve a completed drop from the retained terminal decision and evidence by database id, with its original authorization scope?
-  `LifecycleApi::seal_terminal` calls `resolve` even in ReplayOnly and bypasses lifecycle retry records.
-  `resolve` returns Gone when `NameRecord::serving` no longer names that database.
-  `CellLifecycle::drop_binding` ends the database and then calls `unbind`, which installs `NameRecord::Dropped`.
-  Even if the request reached the cell, `CellLifecycle::seal_terminal` calls `bound` before its replay branch and also returns Gone for the dropped name.
-  The source regression `a_fence_only_terminal_decision_keeps_the_parked_checkpoint_for_every_replay` exercises the terminal register directly after `drop_terminal`, so it does not cover this public path.
+- status: open (proof)
+- answered: Replay resolves the database id recorded by the dropped name and authorizes against the original decision's recorded pool.
+  A matching replay returns the retained decision and its original Exact or FenceBacked evidence until the terminal register is collected.
+  A new order on the dropped name returns Gone.
 - find: The SEALREC-v1 custody rule in P29 clause (5) admits only an inlined exact writer seal for every custody receipt.
 - replace: Preserve that requirement for every writer-signed anchor.
   Among custody receipts, only the terminal receipt can carry FenceBacked evidence, and only for the certified end of an empty continuation.

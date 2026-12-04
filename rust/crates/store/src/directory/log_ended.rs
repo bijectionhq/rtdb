@@ -144,7 +144,9 @@ mod tests {
         let db = Uuid::from_u128(1);
         let head = decided_head();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "no register");
-        registers.terminals().put_terminal(&cell, Db(db), None, &TerminalRecord::Sealed(decision())).await.unwrap();
+        registers.terminals().put_terminal(&cell, Db(db), None, &crate::directory::registers::terminal::ScopedTerminalRecord {
+            pool: crate::directory::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()),
+        }).await.unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "sealed, never dropped");
         let dropped = registers.terminals().drop_terminal(&cell, Db(db)).await.unwrap().expect("a sealed decision drops");
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap().end(), Lsn(3));

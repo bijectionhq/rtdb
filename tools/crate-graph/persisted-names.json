@@ -1,5 +1,5 @@
 {
- "format_version": 129,
+ "format_version": 130,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -395,6 +395,7 @@
    "rtdb.multi/system-time",
    "rtdb.multi/takeover",
    "rtdb.multi/takeover-pool",
+   "rtdb.multi/terminal-pool",
    "rtdb.multi/terminal-successor-unrecorded",
    "rtdb.multi/timer",
    "rtdb.multi/transaction-attachment",
