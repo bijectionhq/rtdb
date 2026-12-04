@@ -8,12 +8,12 @@ use rtdb_types::{Anomaly, ObjectNameKey, Result, TableRef, Timestamp, kernel::{D
 use serde::Serialize;
 
 use super::{
-    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PageCache,
-    PageRef, PageStore, Scalars, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable,
-    TOP_PAGE_SEQ, TablePage, TableSlot, TopMeta, TopPage, TopTable, WireRef,
-    corrupt, custody_of_wire, decode, encode, revocations_of_wire, root_name, sha256,
+    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, MetaPage, PAGE_FORMAT, PageCache,
+    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable,
+    TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
+    corrupt, decode, encode, root_name, sha256, tables::TopTables,
 };
-use crate::{TableCatalog, TableMeta, catalog::publish::TableRetirement, fold_meta::FoldMeta};
+use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 /// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
 #[derive(Clone, Debug, Default)]
@@ -210,17 +210,7 @@ impl BoundedCatalog {
             return Err(corrupt("The schema page names one table oid twice"));
         }
         let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?;
-        let tables = top.tables.into_iter().map(|wire| {
-            let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;
-            let scalars = Scalars {
-                flushed: Pos(wire.flushed), last_write: Pos(wire.last_write), last_erase: wire.last_erase.map(Pos),
-                floor: Pos(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Pos(at), as_of }),
-                l0: wire.l0, retiring: wire.retiring,
-            };
-            let custody = custody_of_wire(wire.custody, wire.custody_excluding)?;
-            let revocations = revocations_of_wire(wire.revocations)?;
-            Ok((table, TableSlot { scalars, custody, revocations, page: wire.page.into_ref(), body: None }))
-        }).collect::<Result<_>>()?;
+        let tables = TopTables::from_wire(top.tables, &by_oid)?;
         let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names) };
         let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
         let fold_meta = match top.fold_meta {
@@ -317,15 +307,7 @@ impl BoundedCatalog {
         }
         let fresh = |page: &PageRef| page.name.database_id == self.root.database_id && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
         let mut pages = Vec::new();
-        for slot in self.tables.values() {
-            if !fresh(&slot.page) { continue; }
-            let body = slot.body.as_ref().ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A changed table's leaves are not resident"))?;
-            for (prefix, page) in body.leaves.iter().filter(|(_, page)| fresh(page)) {
-                let leaf = body.cat.leaves.get(prefix).ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A leaf page has no leaf"))?;
-                pages.push((page.name, encode(&LeafPage::of(leaf))?));
-            }
-            pages.push((slot.page.name, encode(&TablePage::of(&body.leaves))?));
-        }
+        self.tables.write_pages(&fresh, &mut pages)?;
         for (chunk, page) in self.root.fold_meta.bytes.chunks(META_PAGE_BYTES).zip(&self.root.fold_meta.pages).filter(|(_, page)| fresh(page)) {
             pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));
         }
@@ -354,18 +336,7 @@ impl BoundedCatalog {
             schema: self.root.schema_page.page.map(WireRef::of),
             stats: self.root.stats_page.page.map(WireRef::of),
             sketches: self.sketches.top()?,
-            tables: self.tables.iter().map(|(table, slot)| Ok(TopTable {
-                oid: self.schema.entry(table).map(|entry| entry.oid)
-                    .ok_or_else(|| Anomaly::fault("rtdb.catalog/unregistered-table", format!("The catalog table {table} has no oid")))?,
-                flushed: slot.scalars.flushed.0, last_write: slot.scalars.last_write.0,
-                last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
-                retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
-                l0: slot.scalars.l0, retiring: slot.scalars.retiring,
-                custody: slot.custody.listed().map(|groups| groups.iter().copied().collect()),
-                custody_excluding: slot.custody.excluded().map(|groups| groups.iter().copied().collect()).unwrap_or_default(),
-                revocations: slot.revocations.iter().map(|revocation| (revocation.at().0, *revocation.group())).collect(),
-                page: WireRef::of(slot.page),
-            })).collect::<Result<_>>()?,
+            tables: self.tables.top(&self.schema)?,
         };
         let bytes = encode(&top)?;
         let digest = sha256(&bytes);

@@ -6,8 +6,8 @@ use parking_lot::Mutex;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, Result, kernel::ObjectRef};
 
-use super::{LeafPage, PAGE_FORMAT, PageRef, TableBody, TableCat, TablePage, TableSlot, TopMeta, TopPage, WireRef,
-    corrupt, decode, stored_key};
+use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,
+    corrupt, decode, stored_key, tables::{TableBody, TableSlot}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
