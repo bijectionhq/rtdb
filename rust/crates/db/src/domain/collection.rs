@@ -197,12 +197,6 @@ pub(crate) async fn registered_root(store: &dyn ObjectStore, db_id: Uuid, throug
     Ok(decode_registry(&bytes)?.live.contains(&(through, digest)))
 }
 
-/// Deregisters every root of the disposed `db_id`; a read still on one restarts on a live root when a file goes.
-#[cfg(test)]
-pub(crate) async fn unregister_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
-    deregister_roots(store, db_id, &[]).await
-}
-
 /// Deregisters every root of the disposed `db_id` but the pins in `kept`.
 async fn deregister_roots(store: &dyn ObjectStore, db_id: Uuid, kept: &[RegisteredPin]) -> Result<()> {
     let registry = registry(db_id);

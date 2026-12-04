@@ -2272,7 +2272,7 @@ async fn a_root_reads_as_registered_until_its_registration_is_gone() {
     let root = writer.job_root().expect("a flushed writer has a published root");
     assert!(cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
     assert!(!cell.storage.root_registered(DATABASE, root.through + 1, root.digest).await.unwrap(), "another position is another root");
-    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
 }
 

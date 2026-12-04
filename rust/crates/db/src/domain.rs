@@ -40,7 +40,7 @@ pub(crate) use lineage::{edge_key, edges as fork_edges};
 pub(crate) use unrooted::record as record_unrooted;
 pub(crate) use collection::{RegisteredPin, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement};
 #[cfg(test)]
-pub(crate) use collection::{RegisteredRoot, forget_roots, unregister_roots};
+pub(crate) use collection::{RegisteredRoot, forget_roots};
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
 
