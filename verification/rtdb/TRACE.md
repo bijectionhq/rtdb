@@ -10,6 +10,7 @@
 | P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
 | P6 adapter erase receipts | `db/src/multi/adapter_erase.rs` `erase_rows`, `never_committed`, `db/src/multi/erase_port.rs` `ErasureView::committed_since`, and `db/src/domain/erase_progress.rs` `record_attempt` | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
 | P10 same-head read admission | `node/src/multi_serving.rs` `MultiServing::admit_read` | `shells/view-cache.json` `read admission selects the cut and checks erasure on the same head` |
+| P9 external-source ingest and erase-aware replay | `index/src/fold_meta/source.rs`, `tx/src/transact/{source,state}.rs`, `db/src/multi/{ingest,pipeline}.rs`, `node/src/multi_serving/source_ingest.rs`, and the PostgreSQL and Connect drivers | `RTDB.Writer.SourceIngest` and `shells/source-ingest.json` |
 | P12 serving role dispatch | `node/src/{multi_serving.rs,serving.rs,serving/default.rs,database.rs}` and Flight's `v1` request paths | `shells/view-cache.json`, `shells/change-feed.json`, and the existing no-trim rule in `shells/default-writer.json` |
 | P14 bounded replay and confined residence | `db/src/{replay.rs,domain.rs,multi.rs}` and `node/src/multi_serving.rs` `mirrored_head` | `shells/multi-replay.json`, `shells/view-cache.json`, and the P10 same-head rule |
 | P16 exclusion and carried taint | `index/src/catalog/publish.rs` `TableCat::revocation_carry` and `Life::revocation_admitted_in` | `catalog_publish` contracts on `output_excludes_revoked_group`, `exclusion_backed_by_plan`, and `revocation_carried` |
@@ -57,6 +58,16 @@ The scan converts that position with the writer's coordinates, takes the floor a
 The bytes of the scan are identical apart from its visibility; its 65,536-record budget is unchanged.
 The Lean scan's `start`, `floor`, and `head` are these log coordinates, with `.unknown` for a trimmed, over-budget, or unavailable suffix.
 The shell controls target an over-budget scan that returns clear and admission that skips the recorded-frame check.
+
+P9 models a cursor as the next unread position per partition, with a single ordered coordinate for PostgreSQL.
+A consumed batch provides positions below its end; projected row ordinals distinguish writes sharing one upstream position.
+The uniqueness theorem is per binding and includes any sequence of committed records and recoveries that reopen the same durable prefix.
+It distinguishes committed, eligible rows from positions consumed with no write after conversion or erase filtering.
+The receipt proof covers the binding and cursor input to the hash.
+The source checks bind the one-record row and cursor transaction, writer serialization, both binding guards, replay filtering, and the PostgreSQL path that adopts an LSN after the port returns.
+Connect seeks from the writer cursor and awaits the same port before proceeding.
+Rebind and restore are covered by the stopped binding and retained replay boundary laws.
+The replay equivalence is for value-bearing puts; a delete can reassert absence without restoring a value.
 
 P10 binds the read cut, masking check, and custody scan to the same `head` parameter.
 It also requires the masking check to propagate failure before constructing `AdmittedRead`.

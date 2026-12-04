@@ -366,6 +366,50 @@ class ShellTests(unittest.TestCase):
             prepare, (f"{cas};\n{prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
         )
 
+    def test_source_can_ingest_the_exact_next_position(self):
+        bound = "(Self::Pg(next), SourcePosition::Pg(at)) => Ok(at >= *next),"
+        self.check_rejected_replacements(
+            "source-ingest", "cursor admission includes the next unread position",
+            bound, (bound.replace(">=", ">"),),
+        )
+
+    def test_source_cursor_cannot_fall_back_to_an_older_batch_end(self):
+        advance = "*slot = (*slot).max(*offset);"
+        self.check_rejected_replacements(
+            "source-ingest", "advancing takes the greatest coordinate per partition or source",
+            advance, ("*slot = *offset;",),
+        )
+
+    def test_ingest_receipt_input_is_scoped_to_the_binding(self):
+        binding = "hash.update(bound_at.to_be_bytes());"
+        self.check_rejected_replacements(
+            "source-ingest", "the ingest receipt input includes the binding position before the encoded cursor",
+            binding, ("",),
+        )
+
+    def test_source_advance_cannot_accept_a_replaced_binding(self):
+        bound = "if binding.bound_at != bound_at {\n            return Err(rebound());\n        }"
+        self.check_rejected_replacements(
+            "source-ingest", "advance requires the current binding position",
+            bound, ("",),
+        )
+
+    def test_source_cannot_confirm_postgres_before_the_writer_answers(self):
+        ingest = "self.ingest(port, IngestBatch { bound_at, rows, end }, transaction.row_count(), transaction.commit_time).await?;"
+        adopted = "confirmation.adopted(Some(lsn));"
+        ordered = f"{ingest}\n                                confirmation.submitted(lsn);\n                                {adopted}"
+        self.check_rejected_replacements(
+            "source-ingest", "Postgres adopts the LSN only after the writer answers",
+            ordered, (f"{adopted}\n                                {ingest}",),
+        )
+
+    def test_rebinding_at_an_explicit_cursor_cannot_reset_replay(self):
+        bind = "self.retire_cursor()?;\n        self.binding = Some(SourceBinding { rewound: false"
+        self.check_rejected_replacements(
+            "source-ingest", "an explicit start does not reset the retired cursor",
+            bind, (bind.replace("self.retire_cursor()?;", "if cursor.is_none() { self.retire_cursor()?; }"),),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
