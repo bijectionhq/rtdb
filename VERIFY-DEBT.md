@@ -7,6 +7,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- Bisect: eef2d6edbc (sql_write calls the deleted `FoldMeta::tables`) does not compile until 462389a831 (`meta.definitions().tables(..)`); a final-pass bisect skips the commits between them.
 - Clippy `-D warnings` fails outside multi and e2e: crypt `aad.rs:7`, `aad.rs:10`, `key_table.rs:135`, `receiver_clock.rs:132`, `tokens.rs:526`; fold `history.rs:143`; plan `expr.rs:515` (`never_loop`, deny by default); plain warnings in format, index, storage, maintenance, tls and trie (reported by logkeeper-04).
 - Joint M4 e2e ×5 and the full `verification/run.py` sweep, at the final SHA pair.
 - Fix 11 slice 5: when `tx/src/resolver.rs` moves into `rtdb-resolve`, `verification/run.py`'s mutation target path (the `smooth(log_time)` line, now in `Resolving::db_op`) must follow it in the same commit, or the mutation run silently targets a missing file.
