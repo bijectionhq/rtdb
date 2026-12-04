@@ -1,0 +1,75 @@
+//! A [`Transact`] as one node forwards it to the node holding its database's writer: its canonical request, and the
+//! fingerprint the writer decides it under where that is not the canonical request's own digest.
+//! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
+//! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
+
+use rtdb_types::{Anomaly, Result};
+
+use super::Transact;
+
+const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/1\0";
+
+/// `request` for a peer to decode with [`decode`].
+pub fn encode(request: &Transact) -> Result<Vec<u8>> {
+    let canonical = request.canonical_request()?;
+    let mut bytes = Vec::with_capacity(DOMAIN.len() + 33 + canonical.as_bytes().len());
+    bytes.extend_from_slice(DOMAIN);
+    match request.custody_request_digest {
+        Some(digest) => { bytes.push(1); bytes.extend_from_slice(&digest); }
+        None => bytes.push(0),
+    }
+    bytes.extend_from_slice(canonical.as_bytes());
+    Ok(bytes)
+}
+
+/// The request [`encode`] encoded, fingerprint included.
+pub fn decode(bytes: &[u8]) -> Result<Transact> {
+    let rest = bytes.strip_prefix(DOMAIN).ok_or_else(invalid)?;
+    let (digest, canonical) = match rest.split_first() {
+        Some((0, canonical)) => (None, canonical),
+        Some((1, rest)) if rest.len() >= 32 => {
+            let (digest, canonical) = rest.split_at(32);
+            (Some(<[u8; 32]>::try_from(digest).map_err(|_| invalid())?), canonical)
+        }
+        _ => return Err(invalid()),
+    };
+    let mut request = Transact::decode_canonical_request(canonical)?;
+    request.custody_request_digest = digest;
+    Ok(request)
+}
+
+fn invalid() -> Anomaly {
+    Anomaly::incorrect("rtdb/forwarded-transaction", "The forwarded transaction is not a peer encoding")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transact::Window;
+
+    fn request(digest: Option<[u8; 32]>) -> Transact {
+        Transact {
+            key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(),
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: digest, request_memory: None,
+        }
+    }
+
+    #[test]
+    fn a_forwarded_request_keeps_its_fingerprint_and_its_canonical_request() {
+        for digest in [Some([3; 32]), None] {
+            let sent = request(digest);
+            let received = decode(&encode(&sent).unwrap()).unwrap();
+            assert_eq!(received.custody_request_digest, digest);
+            assert_eq!(received.canonical_request().unwrap(), sent.canonical_request().unwrap());
+        }
+    }
+
+    #[test]
+    fn bytes_that_are_not_a_peer_encoding_are_refused() {
+        let canonical = request(None).canonical_request().unwrap();
+        assert_eq!(decode(canonical.as_bytes()).unwrap_err().code, "rtdb/forwarded-transaction");
+        let mut truncated = DOMAIN.to_vec();
+        truncated.extend_from_slice(&[1, 2, 3]);
+        assert_eq!(decode(&truncated).unwrap_err().code, "rtdb/forwarded-transaction");
+    }
+}

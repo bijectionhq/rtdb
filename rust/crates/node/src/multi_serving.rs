@@ -362,6 +362,8 @@ pub struct ManagedCheckpointRead<'a> {
 }
 
 /// The host can route an already authorized write to the node appointed for this database id.
+/// A route that crosses a process boundary carries the request in [`rtdb_tx::transact::peer`]'s encoding, which keeps
+/// the fingerprint the writer decides it under.
 #[async_trait]
 pub trait MultiWriteRoute: Send + Sync {
     async fn forward(
@@ -3158,6 +3160,35 @@ mod tests {
         let successor = serving(cell.writer(id, 2).await);
         let second = successor.transact(note(2, 2, "two"), &cancellation).await.unwrap().basis;
         (db_writer, successor, second)
+    }
+
+    /// Forwards to another node's writer through the peer encoding.
+    struct PeerRoute(Arc<MultiServing>);
+
+    #[async_trait]
+    impl MultiWriteRoute for PeerRoute {
+        async fn forward(&self, _database_id: [u8; 16], request: &Transact, _admission: MultiWriteAdmission<'_>) -> Result<Option<Receipt>> {
+            let received = rtdb_tx::transact::peer::decode(&rtdb_tx::transact::peer::encode(request)?)?;
+            self.0.transact(received, &CancellationToken::new()).await.map(Some)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_resend_through_a_remote_writer_is_answered_the_decided_outcome() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(9);
+        cell.create(id).await;
+        let writer = Arc::new(MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory)));
+        let reader = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory)).with_write_route(Arc::new(PeerRoute(Arc::clone(&writer))));
+        let cancellation = CancellationToken::new();
+        let fingerprinted = |title: &str, fingerprint: [u8; 32]| Transact { custody_request_digest: Some(fingerprint), ..note(3, 1, title) };
+        let decided = reader.transact(fingerprinted("first", [5; 32]), &cancellation).await.unwrap();
+        assert_eq!(decided.outcome, Outcome::Then);
+        let answered = reader.transact(fingerprinted("resolved again", [5; 32]), &cancellation).await.unwrap();
+        assert_eq!((answered.basis, &answered.outcome, answered.replayed), (decided.basis, &Outcome::Then, true),
+            "a resend resolved afresh under the same key and fingerprint is answered the decided outcome");
+        let refused = reader.transact(fingerprinted("another", [6; 32]), &cancellation).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb/idempotency-key", "another fingerprint under the key is refused");
     }
 
     #[tokio::test]

@@ -1162,6 +1162,7 @@
    "rtdb/fork-root-behind",
    "rtdb/fork-unchecked",
    "rtdb/fork-unrooted",
+   "rtdb/forwarded-transaction",
    "rtdb/fresh-settled-hot",
    "rtdb/fresh-uncommitted",
    "rtdb/fresh-uncommitted-round",

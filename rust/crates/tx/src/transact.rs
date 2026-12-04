@@ -41,6 +41,7 @@ mod erase_apply;
 mod funding;
 pub mod db_writer;
 pub use db_writer::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, receipts_table};
+pub mod peer;
 mod pipeline;
 mod publication;
 mod readmission_epochs;
@@ -280,7 +281,7 @@ fn strip_owned_store_domain(bytes: &[u8]) -> &[u8] {
 }
 
 /// A [`Transact`]'s canonical encoding, as its logs record it, digests cover it
-/// and peers forward it. [`Transact::decode_canonical_request`] decodes it.
+/// and peers forward it inside [`peer`]'s encoding. [`Transact::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalRequest(Vec<u8>);
 
