@@ -149,7 +149,7 @@ impl MultiDatabase {
         self.owe_custody_destroys(&meta, &owed).await?;
         self.record_revocations(&meta).await?;
         let own = self.options.database;
-        let discharged = self.options.domain_storage.discharge_custody_destroys(own).await?;
+        let discharged = self.options.domain_storage.collector().discharge_custody_destroys(own).await?;
         self.settle_custody(meta.latest_custody_revocation());
         Ok(ReclaimedKeys { custody_groups: discharged.into_iter().filter(|owed| owed.origin == own).map(|owed| owed.group).collect() })
     }

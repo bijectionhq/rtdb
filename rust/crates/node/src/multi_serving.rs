@@ -2614,7 +2614,7 @@ mod tests {
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(false).await;
         let cancellation = CancellationToken::new();
         parent.transact(erase_note(5, 1), &cancellation).await.unwrap();
-        let outcome = cell.storage().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
+        let outcome = cell.storage().collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
         assert!(outcome.punctured > 0, "the erase punctured the file the child inherits: {outcome:?}");
         cell.advance_lease(L_KEY / 2);
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();

@@ -10,7 +10,7 @@
 -- A root reaches its own catalog pages (top, table, leaf and fold-metadata pages) and every object a live descriptor in its leaves names: the trie's data and metadata files and each derived file recorded on it.
 -- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
 -- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
--- See: db/src/domain/collection.rs (DomainStorage::collect_db), index/src/catalog/pages.rs (BoundedCatalog::reachable_pages, changes_to)
+-- See: db/src/domain/collection.rs (Collector::collect_db), index/src/catalog/pages.rs (BoundedCatalog::reachable_pages, changes_to)
 --
 -- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
 -- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.
@@ -218,7 +218,7 @@ rule WriterRecordsRetirement {
 }
 
 rule CollectionPass {
-    -- One pass of `DomainStorage::collect_db` over one database, run by an event that may let one of its objects go: a root cut's `collect` timer, an epoch trim, a fork edge closing or a pin released (for the parent), a new writer epoch registering while an earlier writer epoch's tag remains, and a disposal (for the disposed database, then each live ancestor).
+    -- One pass of `Collector::collect_db` over one database, run by an event that may let one of its objects go: a root cut's `collect` timer, an epoch trim, a fork edge closing or a pin released (for the parent), a new writer epoch registering while an earlier writer epoch's tag remains, and a disposal (for the disposed database, then each live ancestor).
     -- No pass reads the domain: an idle database with no event costs nothing.
     -- The pass reads the lineage from the database to its top ancestor and down through every descendant, ended ones included, and refuses, deleting nothing, past the fork depth bound or the fan-out bound.
     -- So one pass reads at most `MAX_FORK_DEPTH` (8) manifests climbing, and at most the members of a tree `MAX_FORK_DEPTH` deep with `MAX_FORK_FANOUT` (256) children a node, each member's manifest, registry, tombstone and newest root object once per re-read.
@@ -338,7 +338,7 @@ rule DisposalPass {
 }
 
 rule CollectionAudit {
-    -- `DomainStorage::audit` over one database's lineage tree, run every collection interval by each node for the trees of the databases it writes, once per tree.
+    -- `Collector::audit` over one database's lineage tree, run every collection interval by each node for the trees of the databases it writes, once per tree.
     -- It reads the tree through the lineage manifests, bounded as a `CollectionPass` is, and lists only its members' own prefixes: no audit lists the domain.
     -- It counts each member's records and tags and the disposed members, and names as strays the stored pages and published objects under those prefixes that no tag, record or `UnrootedPublication` names and no current root reaches.
     -- Every upload is tagged before it is written, so a stray is an incident; the audit deletes nothing, starts no pass, and names no stray while some member's state cannot be read.

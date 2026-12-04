@@ -53,7 +53,7 @@ Done on `eg-w4/keyring` (part 4a), unverified.
 - A data file's pages are not frame-aligned and its descriptor commits to every object's digest, so a successor replaces a whole file.
   It is recorded on page 0 of the file's data object, names a patch object under `data/<domain>/patches/<issuer>/` holding the replacement descriptor, and is scoped to the issuer.
 - `BoundedCatalog::tries` follows the successors scoped to the reading database or any ancestor of it; the catalog keeps naming the file it published.
-- The erase job (`db/src/domain/erasure.rs`, `DomainStorage::run_erasures`) runs from D's Erasure timer on D's pool nodes, reads the newest root of D and of every descendant by listing `db/*/roots`, rewrites what the locators reach with `successor_job`, and records successors by compare-and-swap.
+- The erase job (`db/src/domain/erasure.rs`, `Collector::run_erasures`) runs from D's Erasure timer on D's pool nodes, reads the newest root of D and of every descendant by listing `db/*/roots`, rewrites what the locators reach with `successor_job`, and records successors by compare-and-swap.
   It touches no head, name, seal or wake, and wakes no database.
 
 Part 4a2, unverified:

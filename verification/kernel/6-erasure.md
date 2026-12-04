@@ -139,7 +139,7 @@ While any erase has an open deadline the database owes an `Erase` obligation due
 
 ### 4.2 Footprint
 
-`DomainStorage::run_erasures(issuer)` (`db/src/domain/erasure.rs`) walks every member of the issuer's lineage tree with a root, each through its newest root, the roots its registry names and the root a fork child born on its parent still reads.
+`Collector::run_erasures(issuer)` (`db/src/domain/erasure.rs`) walks every member of the issuer's lineage tree with a root, each through its newest root, the roots its registry names and the root a fork child born on its parent still reads.
 A data file's locator routes each erased iid through the file's page index to the event pages that carry its versions; statistics, write history and other derived objects are reached whole, and so is a table's sketch page (M `EraseCoversTheIssuerAndItsDescendants`; `index` `footprint`, `PageKind`).
 A file that carries a search run over other files' rows is reached whole, and its runs are read before it is rewritten (FTS, lines 282–286).
 A file the locators reach is left as it is only where the pass read it whole and found no erased version at or below `t_e`.

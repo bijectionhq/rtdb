@@ -70,7 +70,7 @@ pub async fn adopt_child(log: &dyn Log, child: DbId, root: Bytes, basis: RootBas
 /// that held the roots it names, so a collection of `parent` follows; one that fails is retried by the next.
 pub async fn close_fork_edge(storage: &crate::DomainStorage, parent: Uuid, child: Uuid) -> Result<()> {
     crate::domain::close_edge(storage.buffers().object_store().as_ref(), parent, child).await?;
-    if let Err(error) = storage.collect_db(parent).await {
+    if let Err(error) = storage.collector().collect_db(parent).await {
         tracing::warn!(database = %parent, code = %error.code, "Could not collect after a fork edge closed");
     }
     Ok(())

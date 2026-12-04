@@ -104,7 +104,7 @@ impl WriterDatabases for DomainDatabases {
     }
 
     async fn dispose(&self, db_id: LineageDbId) -> Result<()> {
-        self.storage.dispose(db_id.0).await
+        self.storage.collector().dispose(db_id.0).await
     }
 
     fn storage(&self) -> &DomainStorage {

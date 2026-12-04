@@ -232,9 +232,9 @@ pub trait Storage: Send + Sync {
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
-    /// `collect`: storage's collection pass for `db`, `DomainStorage::collect_db`. Needs no writer.
+    /// `collect`: storage's collection pass for `db`, `Collector::collect_db`. Needs no writer.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
-    /// `DomainStorage::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
+    /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// Whether storage has tombstoned `db` (`disposed/<db>`, read fresh): its disposal began, and its `dispose` timer
     /// owns the rest. The timers' disposal backstop arms nothing for such a database. Refuses [`DISPOSED_UNKNOWN`] while

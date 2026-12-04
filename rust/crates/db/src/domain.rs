@@ -279,20 +279,6 @@ impl DomainStorage {
         self.open(db_id).await
     }
 
-    /// Marks `db_id` disposed, records everything its roots reached as retired, and runs its first disposal pass;
-    /// repeatable. The caller ends the log.
-    /// `db_id`'s own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
-    /// roots, keeps every page of `db_id` the child can name: a pin whose child is neither disposed nor registered stays
-    /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
-    /// `dispose` item's later passes do (`collect_disposed`).
-    pub async fn dispose(&self, db_id: Uuid) -> Result<()> {
-        let store = self.store.as_ref();
-        store.put(&tombstone(db_id)?, bytes::Bytes::new()).await?;
-        self.seal_disposal(db_id).await?;
-        self.collect_disposed(db_id).await?;
-        Ok(())
-    }
-
     /// Records the destroy of the key of `group`, which `origin` created and revoked at position `revocation`, as owed by
     /// `db_id`'s fork family by `deadline`; repeatable. Collection executes it whatever becomes of `db_id` or `origin`.
     pub(crate) async fn owe_custody_destroy(
@@ -301,38 +287,6 @@ impl DomainStorage {
         let lineage = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let destroy = custody_due::OwedDestroy { lineage, origin, group };
         custody_due::owe(self.store.as_ref(), custody_due::Owed { destroy, revocation, deadline }).await
-    }
-
-    /// Executes every custody key destroy `db_id`'s fork family owes whose revocation its origin's masking mark names:
-    /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
-    /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
-    /// A database with no birth record left, or never one, belongs to no family that could owe one.
-    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
-        match lineage_secrets::lineage_of(self.store.as_ref(), db_id).await {
-            Ok(lineage) => self.discharge_family_destroys(lineage).await,
-            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
-            Err(error) => Err(error),
-        }
-    }
-
-    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
-        let store = self.store.as_ref();
-        let mut masked = std::collections::BTreeMap::<Uuid, erase_ledger::MaskedThrough>::new();
-        let mut discharged = Vec::new();
-        for owed in custody_due::owed(store, lineage).await? {
-            let origin = owed.destroy.origin;
-            let through = match masked.get(&origin) {
-                Some(through) => *through,
-                None => *masked.entry(origin).or_insert(
-                    erase_ledger::MaskedThrough::of(self.masking_marks.as_ref(), store, self.domain.as_str(), origin).await?),
-            };
-            if !through.covers(origin, owed.revocation) { continue; }
-            self.families.destroy_custody(&owed, &through).await?;
-            self.units.forget_custody(origin.into_bytes(), owed.destroy.group);
-            custody_due::discharged(store, owed.destroy).await?;
-            discharged.push(owed.destroy);
-        }
-        Ok(discharged)
     }
 
     /// Whether `db_id` is disposed: its tombstone `disposed/<db_id>`, read fresh.
@@ -387,6 +341,68 @@ impl DomainStorage {
                 },
             }
         }
+    }
+}
+
+/// Passive: the domain's collection, disposal and erase passes (the erasure band), over its storage.
+/// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
+#[derive(Clone)]
+pub struct Collector {
+    storage: DomainStorage,
+}
+
+impl DomainStorage {
+    /// The collection, disposal and erase passes over this domain.
+    pub fn collector(&self) -> Collector {
+        Collector { storage: self.clone() }
+    }
+}
+
+impl Collector {
+    /// Marks `db_id` disposed, records everything its roots reached as retired, and runs its first disposal pass;
+    /// repeatable. The caller ends the log.
+    /// `db_id`'s own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
+    /// roots, keeps every page of `db_id` the child can name: a pin whose child is neither disposed nor registered stays
+    /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
+    /// `dispose` item's later passes do (`collect_disposed`).
+    pub async fn dispose(&self, db_id: Uuid) -> Result<()> {
+        let store = self.storage.store.as_ref();
+        store.put(&tombstone(db_id)?, bytes::Bytes::new()).await?;
+        self.seal_disposal(db_id).await?;
+        self.collect_disposed(db_id).await?;
+        Ok(())
+    }
+
+    /// Executes every custody key destroy `db_id`'s fork family owes whose revocation its origin's masking mark names:
+    /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
+    /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
+    /// A database with no birth record left, or never one, belongs to no family that could owe one.
+    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
+        match lineage_secrets::lineage_of(self.storage.store.as_ref(), db_id).await {
+            Ok(lineage) => self.discharge_family_destroys(lineage).await,
+            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
+        let store = self.storage.store.as_ref();
+        let mut masked = std::collections::BTreeMap::<Uuid, erase_ledger::MaskedThrough>::new();
+        let mut discharged = Vec::new();
+        for owed in custody_due::owed(store, lineage).await? {
+            let origin = owed.destroy.origin;
+            let through = match masked.get(&origin) {
+                Some(through) => *through,
+                None => *masked.entry(origin).or_insert(
+                    erase_ledger::MaskedThrough::of(self.storage.masking_marks.as_ref(), store, self.storage.domain.as_str(), origin).await?),
+            };
+            if !through.covers(origin, owed.revocation) { continue; }
+            self.storage.families.destroy_custody(&owed, &through).await?;
+            self.storage.units.forget_custody(origin.into_bytes(), owed.destroy.group);
+            custody_due::discharged(store, owed.destroy).await?;
+            discharged.push(owed.destroy);
+        }
+        Ok(discharged)
     }
 }
 

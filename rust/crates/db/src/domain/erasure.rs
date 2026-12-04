@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DomainStorage, erase_ledger};
+use super::{Collector, erase_ledger};
 use crate::multi::roots::{ColdRoot, newest_cold};
 
 /// The most successors a read follows from one file: each erase of a lineage adds at most one link per database.
@@ -689,17 +689,17 @@ fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
     family.contains(&member.database) || member.chain.iter().any(|db| family.contains(db))
 }
 
-impl DomainStorage {
+impl Collector {
     /// Every database of `of`'s lineage tree with a root, read through the lineage manifests (L9), each with its newest
     /// root installed. Only a member of the tree shares a file with `of`'s subtree. A fork child that cut no root of
     /// its own reads the parent's root it was born on, so that root stands for it. A declared loss's successor is the
     /// lost database id's child, so it and its forks count as the lost database id's descendants.
     async fn members(&self, of: Uuid) -> Result<Vec<Member>> {
-        let databases: Vec<Uuid> = super::lineage::tree(self.store.as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
-        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
+        let databases: Vec<Uuid> = super::lineage::tree(self.storage.store.as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
+        let cache = crate::multi::page_cache(self.storage.options.cache_bytes, &self.storage.options.memory);
         let mut members = Vec::new();
         for database in databases {
-            let (root, through, born_of) = match newest_cold(self.store.as_ref(), database).await? {
+            let (root, through, born_of) = match newest_cold(self.storage.store.as_ref(), database).await? {
                 Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
                     name: rtdb_index::catalog::root_name(rtdb_log::head::database_id(database), root.root_publish.through),
                     digest: root.root_publish.root,
@@ -710,7 +710,7 @@ impl DomainStorage {
                 }, fork.at, Some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,
             };
-            let catalog = BoundedCatalog::install(root, &self.store, self.object_names(database).await?, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(root, &self.storage.store, self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
             let recorded: Vec<Uuid> = catalog.fold_meta()?.map(|meta| meta.ancestors().iter()
                 .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
             // A child born on its parent's root reads the parent's fold, whose ancestors are the parent's.
@@ -718,9 +718,9 @@ impl DomainStorage {
                 Some(parent) => std::iter::once(parent).chain(recorded).collect(),
                 None => recorded,
             };
-            let lost = super::loss_links(self.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
+            let lost = super::loss_links(self.storage.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = through_losses(database, ancestors, &lost);
-            let successors = LineageSuccessors::resolved(Arc::clone(&self.store), Arc::clone(self.units.keys()), database, &chain);
+            let successors = LineageSuccessors::resolved(Arc::clone(&self.storage.store), Arc::clone(self.storage.units.keys()), database, &chain);
             let catalog = catalog.with_successors(Arc::new(successors));
             members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });
         }
@@ -735,14 +735,14 @@ impl DomainStorage {
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swap leaves its uploads to the issuer's disposal.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
-        let domain = self.domain.as_str().to_owned();
+        let domain = self.storage.domain.as_str().to_owned();
         let mut outcomes = BTreeMap::new();
-        let positions = erase_ledger::listed(self.store.as_ref(), &domain, issuer).await?;
+        let positions = erase_ledger::listed(self.storage.store.as_ref(), &domain, issuer).await?;
         if positions.is_empty() {
             return Ok(outcomes);
         }
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
-        let writer_epoch = super::registered_epoch(self.store.as_ref(), issuer).await?;
+        let writer_epoch = super::registered_epoch(self.storage.store.as_ref(), issuer).await?;
         let members = self.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
             Some(own) => own.catalog.fold_meta()?.map(|meta| (own, meta)),
@@ -752,17 +752,17 @@ impl DomainStorage {
             return self.unresolved_issuer(issuer, positions).await.map(|()| outcomes);
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), own_meta.lineage()));
-        let marking = self.units.sealing(Arc::clone(&marks),
-            super::tags::EraseUploads::new(Arc::clone(&self.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage()));
+        let marking = self.storage.units.sealing(Arc::clone(&marks),
+            super::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
-        let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = super::loss_links(self.storage.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let (mut failed, mut unfinished, mut incidents) = (Vec::new(), Vec::new(), Vec::new());
         for position in positions {
-            let covered = erase_ledger::covered(self.store.as_ref(), &domain, issuer, position).await?;
-            let (entry, subjects) = erase_ledger::subjects(self.store.as_ref(), &domain, issuer, position).await?;
-            let clean = erase_ledger::audited(self.store.as_ref(), &domain, issuer, position).await?;
+            let covered = erase_ledger::covered(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let (entry, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let clean = erase_ledger::audited(self.storage.store.as_ref(), &domain, issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = self.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
@@ -782,7 +782,7 @@ impl DomainStorage {
                 incidents.push(incident);
             }
             if !outcome.reached.is_empty() {
-                content.after_swap(self.unshared_buffers(self.options.buffer_bytes));
+                content.after_swap(self.storage.unshared_buffers(self.storage.options.buffer_bytes));
                 let audit = self.audit_erased_content(&erased, &family, &mut content).await?;
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
@@ -821,7 +821,7 @@ impl DomainStorage {
     /// retried; a disposed one a fork child or an open fork edge still reads raises
     /// [`ErasureIncident::IssuerUnresolved`]. Either error leaves the Erasure timer armed.
     async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>) -> Result<()> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         if !super::disposed(store, issuer).await? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
                 format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet")));
@@ -838,8 +838,8 @@ impl DomainStorage {
     /// A content-level audit of the erase of `subjects` for one pass, past the objects `clean` names.
     fn content_audit<'a>(&self, subjects: &'a ErasedSubjects, clean: BTreeSet<String>, record: Option<AuditRecord<'a>>) -> ContentAudit<'a> {
         ContentAudit {
-            subjects, buffers: self.unshared_buffers(self.options.buffer_bytes), memory: Arc::clone(&self.options.memory),
-            clean, held: BTreeSet::new(), record, remaining: self.options.erase_audit_pages, unfinished: false,
+            subjects, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes), memory: Arc::clone(&self.storage.options.memory),
+            clean, held: BTreeSet::new(), record, remaining: self.storage.options.erase_audit_pages, unfinished: false,
         }
     }
 
@@ -859,7 +859,7 @@ impl DomainStorage {
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
         let index = RootPages {
-            catalog, units: &self.units, buffers: self.unshared_buffers(self.options.buffer_bytes), memory: Arc::clone(&self.options.memory),
+            catalog, units: &self.storage.units, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes), memory: Arc::clone(&self.storage.options.memory),
         };
         index.data_pages(table, file, subjects).await
     }
@@ -879,15 +879,15 @@ impl DomainStorage {
     /// passes read clean; it records nothing.
     #[cfg(test)]
     pub(crate) async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
-        let domain = self.domain.as_str();
+        let domain = self.storage.domain.as_str();
         let members = self.members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
-        let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = super::loss_links(self.storage.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
-        for position in erase_ledger::listed(self.store.as_ref(), domain, issuer).await? {
-            let (_, subjects) = erase_ledger::subjects(self.store.as_ref(), domain, issuer, position).await?;
-            let clean = erase_ledger::audited(self.store.as_ref(), domain, issuer, position).await?;
+        for position in erase_ledger::listed(self.storage.store.as_ref(), domain, issuer).await? {
+            let (_, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), domain, issuer, position).await?;
+            let clean = erase_ledger::audited(self.storage.store.as_ref(), domain, issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);
             audits.insert(position, self.audit_erased_content(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
         }
@@ -909,7 +909,7 @@ impl DomainStorage {
             for catalog in self.retained_catalogs(member).await? {
                 for page in erased.sketch_pages(&catalog).await? {
                     if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
-                    match self.store.get(&page).await {
+                    match self.storage.store.get(&page).await {
                         Ok(_) => audit.sketch_pages += 1,
                         Err(rtdb_storage::Error::KeyPunctured { .. }) => {}
                         Err(error) => return Err(error.into()),
@@ -956,7 +956,7 @@ impl DomainStorage {
     /// Whether `object` opens to a reader, read from its first byte: a punctured object opens for none, and one that is
     /// absent refuses the audit rather than pass for punctured.
     async fn opens(&self, object: &ObjectKey) -> Result<bool> {
-        match self.store.get_range(object, 0..1).await {
+        match self.storage.store.get_range(object, 0..1).await {
             Ok(_) => Ok(true),
             Err(rtdb_storage::Error::KeyPunctured { .. }) => Ok(false),
             Err(error) => Err(error.into()),
@@ -966,12 +966,12 @@ impl DomainStorage {
     /// `member`'s newest root and every root its registry names, the roots its fork children pin included, each read
     /// through its own successors.
     async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
-        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
+        let cache = crate::multi::page_cache(self.storage.options.cache_bytes, &self.storage.options.memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
-        for root in super::named_roots(self.store.as_ref(), member.database).await? {
+        for root in super::named_roots(self.storage.store.as_ref(), member.database).await? {
             if root == member.root { continue; }
-            let installed = BoundedCatalog::install(root, &self.store, self.object_names(member.database).await?, Arc::clone(&cache)).await?;
-            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.store), Arc::clone(self.units.keys()), member.database, &member.chain));
+            let installed = BoundedCatalog::install(root, &self.storage.store, self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
+            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.storage.store), Arc::clone(self.storage.units.keys()), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
         Ok(catalogs)
@@ -987,7 +987,7 @@ impl DomainStorage {
         let mut inside = subtree.clone();
         if let Some(own) = members.iter().find(|member| member.database == issuer) {
             for ancestor in &own.chain {
-                if super::disposed(self.store.as_ref(), *ancestor).await? {
+                if super::disposed(self.storage.store.as_ref(), *ancestor).await? {
                     inside.insert(*ancestor);
                 }
             }
@@ -1034,7 +1034,7 @@ impl DomainStorage {
         // the issuer's chain, never a descendant's own.
         let own = members.iter().find(|member| member.database == issuer)
             .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "The erase job's members hold no root of its issuer"))?;
-        let scope_erasures = self.chain_erasures_now(issuer, &own.catalog).await?;
+        let scope_erasures = self.storage.chain_erasures_now(issuer, &own.catalog).await?;
         let scoped = ScopedErase {
             t_e: subjects.t_e,
             iids: Arc::new(subjects.tables.values().flatten().copied().collect()),
@@ -1042,14 +1042,14 @@ impl DomainStorage {
         // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
         let mut edits: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
-        let uploads = super::tags::EraseUploads::new(Arc::clone(&self.store), issuer);
+        let uploads = super::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut edits, &mut outcome).await?;
         for member in due {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
-            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-            let sealing = self.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), lineage));
+            let sealing = self.storage.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
             let mut files: Vec<Option<Vec<u8>>> = Vec::new();
             let mut replaced: Vec<(publication::File, u32)> = Vec::new();
             let catalogs = self.retained_catalogs(member).await?;
@@ -1062,8 +1062,8 @@ impl DomainStorage {
                     }
                     let slug = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone());
                     let index = RootPages {
-                        catalog, units: &self.units, buffers: self.unshared_buffers(self.options.buffer_bytes),
-                        memory: Arc::clone(&self.options.memory),
+                        catalog, units: &self.storage.units, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes),
+                        memory: Arc::clone(&self.storage.options.memory),
                     };
                     for (position, descriptor) in tries.descriptors().iter().enumerate() {
                         let Some((key, _, _)) = data_object(descriptor)? else { continue };
@@ -1090,18 +1090,18 @@ impl DomainStorage {
                             if skip { continue; }
                         }
                         let (_, seal, pages) = data_object(descriptor)?.ok_or_else(|| corrupt("a reached file without a sealed data object"))?;
-                        let lost = self.units.keys().lost_pages(&key, seal, pages).await?;
+                        let lost = self.storage.units.keys().lost_pages(&key, seal, pages).await?;
                         if !lost.is_empty() {
                             outcome.lost.insert(key, lost);
                             continue;
                         }
                         let job = successor_job(&tries, position, catalog.at(), scoped.clone())?;
                         let value = super::jobs::partition_of(
-                            catalog, catalog.at().0, Some(std::slice::from_ref(table)), self.lineage_keys(member.database).await?,
+                            catalog, catalog.at().0, Some(std::slice::from_ref(table)), self.storage.lineage_keys(member.database).await?,
                             Arc::clone(&scope_erasures),
                         ).await?;
                         let compactor = SegmentCompactor::new(Arc::clone(&sealing), Arc::new(super::jobs::AtRoot(value)),
-                            Arc::clone(&self.options.memory), rtdb_format::keys::CURRENT_STORAGE_VERSION,
+                            Arc::clone(&self.storage.options.memory), rtdb_format::keys::CURRENT_STORAGE_VERSION,
                             rtdb_types::StorageEpoch(0), MergeConfig::default())?;
                         let record = compactor.execute(job.job(), &CancellationToken::new()).await?;
                         files.push(match Replacement::of(&record)? {
@@ -1121,7 +1121,7 @@ impl DomainStorage {
                 keys.publish().await?;
                 continue;
             }
-            let key = patch_key(self.domain.as_str(), issuer, erased.position)?;
+            let key = patch_key(self.storage.domain.as_str(), issuer, erased.position)?;
             // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered writer epoch stands in for it.
             let patch = PublishedPatch::publish(sealing.as_ref(), &keys, key, &Patch { files }, issuer, writer_epoch).await?;
             for (old, entry) in replaced {
@@ -1133,7 +1133,7 @@ impl DomainStorage {
             }
         }
         for (ring, edits) in edits {
-            self.units.erase(ring, &edits).await?;
+            self.storage.units.erase(ring, &edits).await?;
         }
         uploads.name_all().await?;
         Ok(outcome)
@@ -1146,9 +1146,9 @@ impl DomainStorage {
     async fn judge_punctures(
         &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
-        let unjudged = erase_ledger::unjudged(self.store.as_ref(), domain, issuer, position).await?;
+        let unjudged = erase_ledger::unjudged(self.storage.store.as_ref(), domain, issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
-        let witnessed = match self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref()) {
+        let witnessed = match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
             Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await,
             None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
         };
@@ -1189,12 +1189,12 @@ impl DomainStorage {
         }
         for object in pages {
             if outside.contains(&object) || !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
-            match self.store.get(&object).await {
+            match self.storage.store.get(&object).await {
                 Ok(_) => {}
                 Err(rtdb_storage::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
-            let seal = self.units.seal_of(&object).await?;
+            let seal = self.storage.units.seal_of(&object).await?;
             edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Whole });
             outcome.punctured += 1;
             outcome.sketch_pages += 1;

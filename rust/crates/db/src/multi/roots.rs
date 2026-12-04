@@ -640,10 +640,10 @@ pub(crate) fn retired(
 }
 
 impl super::MultiDatabase {
-    /// Collects this database (`DomainStorage::collect_db`): the files and root objects its roots retired that nothing
+    /// Collects this database (`Collector::collect_db`): the files and root objects its roots retired that nothing
     /// current in its lineage still reaches.
     pub(super) async fn collect(&self) -> Result<()> {
-        self.options.domain_storage.collect_db(self.options.database).await?;
+        self.options.domain_storage.collector().collect_db(self.options.database).await?;
         Ok(())
     }
 

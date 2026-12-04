@@ -121,7 +121,7 @@ clock_files=(
 )
 clock_reads=(
   # When the next disposal pass runs.
-  'rust/crates/db/src/domain/collection.rs:Timestamp((self.options.clock)().0.saturating_add(micros(self.options.disposal_pace)))'
+  'rust/crates/db/src/domain/collection.rs:Timestamp((self.storage.options.clock)().0.saturating_add(micros(self.storage.options.disposal_pace)))'
   # When the weekly sampled sweep is due.
   'rust/crates/db/src/multi/due.rs:let now = (self.clock)();'
   # A failed custody key destroy's due item, due at once.

@@ -32,7 +32,7 @@ use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Ti
 use uuid::Uuid;
 
 use super::{
-    DomainStorage,
+    Collector,
     versioned::{Versioned, delete_missing_ok, framed, unframed},
 };
 
@@ -323,7 +323,7 @@ type Root = (Uuid, u64, [u8; 32]);
 /// The lineage a pass over one database protects: the database's ancestors and every descendant, ended ones included,
 /// with the current roots of each, and what the roots walked so far reach.
 struct Family<'a> {
-    storage: &'a DomainStorage,
+    collector: &'a Collector,
     disposed: BTreeSet<Uuid>,
     /// The roots each member's `ForkRoot` is born on, read once per member: a child records itself in the lineage
     /// before it writes one.
@@ -334,9 +334,9 @@ struct Family<'a> {
 }
 
 impl<'a> Family<'a> {
-    async fn of(storage: &'a DomainStorage, db: Uuid) -> Result<Self> {
+    async fn of(collector: &'a Collector, db: Uuid) -> Result<Self> {
         let mut family = Self {
-            storage, disposed: BTreeSet::new(), births: BTreeMap::new(),
+            collector, disposed: BTreeSet::new(), births: BTreeMap::new(),
             roots: BTreeSet::new(), walked: BTreeSet::new(), reach: BTreeSet::new(),
         };
         family.refresh(db).await?;
@@ -345,7 +345,7 @@ impl<'a> Family<'a> {
 
     /// Re-reads the lineage from `db` and every member's registry, manifest and birth root.
     async fn refresh(&mut self, db: Uuid) -> Result<()> {
-        let store = self.storage.store.as_ref();
+        let store = self.collector.storage.store.as_ref();
         let (mut roots, mut disposed) = (BTreeSet::new(), BTreeSet::new());
         for (member, lineage) in super::lineage::tree(store, db).await? {
             if current_roots(store, member, &lineage, &mut self.births, &mut roots).await? {
@@ -372,7 +372,7 @@ impl<'a> Family<'a> {
                 .map(|(db, through, digest)| db_root(*db, *through, *digest)).collect();
             roots.extend(birth.map(|(db, through, digest)| db_root(db, through, digest)));
             let mut reach = BTreeSet::new();
-            self.storage.reach(&roots, &mut reach).await?;
+            self.collector.reach(&roots, &mut reach).await?;
             if reach.contains(key) { return Ok(Some(*member)); }
         }
         Ok(None)
@@ -383,7 +383,7 @@ impl<'a> Family<'a> {
             .filter(|root| Some(root.0) != except && !self.walked.contains(*root)).copied().collect();
         for root @ (db, through, digest) in fresh {
             if self.reach.contains(key) { break; }
-            self.storage.reach(&[db_root(db, through, digest)], &mut self.reach).await?;
+            self.collector.reach(&[db_root(db, through, digest)], &mut self.reach).await?;
             self.walked.insert(root);
         }
         Ok(self.reach.contains(key))
@@ -419,11 +419,11 @@ async fn current_roots(
     Ok(false)
 }
 
-impl DomainStorage {
+impl Collector {
     /// Whether `db_id`'s root through `through` with top digest `digest` is still registered, so that collection walks from it.
     /// A reader leases a root first and checks this second: once both hold, collection can no longer take the root's files.
     pub async fn root_registered(&self, db_id: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
-        registered_root(self.store.as_ref(), db_id, through, digest).await
+        registered_root(self.storage.store.as_ref(), db_id, through, digest).await
     }
 
     /// One collection pass of `db` (IDEAL §5), run by each event that may let one of its files go: a root cut's
@@ -436,15 +436,15 @@ impl DomainStorage {
     /// - `db`'s superseded root objects are retired.
     /// - A disposed `db` is collected as [`Self::collect_disposed`] does.
     pub async fn collect_db(&self, db: Uuid) -> Result<Collected> {
-        if super::disposed(self.store.as_ref(), db).await? {
+        if super::disposed(self.storage.store.as_ref(), db).await? {
             return Ok(self.dispose_pass(db).await?.0);
         }
         self.discharge_custody_destroys(db).await?;
         let mut family = Family::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db).await?;
         collected.deleted += self.collect_orphans(&mut family, db).await?;
-        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
-        collected.deleted += root_objects::retire_root_objects(&self.store, self.object_names(db).await?, cache, db, self.witnessed_lower(db).await).await?;
+        let cache = crate::multi::page_cache(self.storage.options.cache_bytes, &self.storage.options.memory);
+        collected.deleted += root_objects::retire_root_objects(&self.storage.store, self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await).await?;
         Ok(collected)
     }
 
@@ -452,7 +452,7 @@ impl DomainStorage {
     /// judges whether `db`'s history pins have expired without waking it. `None` where no witness source is wired or
     /// the round fails: only the database's folded witness judges its pins then, which retires late, never early.
     async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
-        let witnesses = self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref())?;
+        let witnesses = self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref())?;
         match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
             Ok(witnessed) => Some(witnessed.lower),
             Err(error) => {
@@ -466,7 +466,7 @@ impl DomainStorage {
     /// root of the lineage reaches, then the record once none is left. Untags first what a root of `db` that was
     /// published adds, since reachability governs it from then on.
     async fn settle_records(&self, family: &mut Family<'_>, db: Uuid) -> Result<Collected> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let records = retirements::pending(store, db).await?;
         if records.is_empty() {
             return Ok(Collected::default());
@@ -486,7 +486,7 @@ impl DomainStorage {
             }
             let recorded = record.retired()?;
             let seals = retirements::seals(store, &record_key, async {
-                self.seals_of(&super::erasure::with_successors(store, &self.units, recorded.clone()).await?).await
+                self.seals_of(&super::erasure::with_successors(store, &self.storage.units, recorded.clone()).await?).await
             }).await?;
             // The successors an erase named for a retired file go with it: listed first, since the stored seals are where
             // a later pass finds them once the file is gone.
@@ -531,11 +531,11 @@ impl DomainStorage {
     /// folded, so the naming is evidence that root landed even where the naming cut's own did not.
     async fn landed_roots(&self, db: Uuid, records: &[(ObjectKey, Retirement)]) -> Result<BTreeSet<(u64, [u8; 32])>> {
         let mut landed: BTreeSet<(u64, [u8; 32])> =
-            read_registry(self.store.as_ref(), db).await?.iter().flat_map(Registry::root_published).collect();
+            read_registry(self.storage.store.as_ref(), db).await?.iter().flat_map(Registry::root_published).collect();
         let superseded: BTreeSet<&str> = records.iter()
             .filter(|(_, record)| record.at != retirements::DISPOSED_AT)
             .flat_map(|(_, record)| record.retired.iter().map(String::as_str)).collect();
-        let names = self.object_names(db).await?;
+        let names = self.storage.object_names(db).await?;
         for (_, record) in records.iter().filter(|(_, record)| record.at != retirements::DISPOSED_AT) {
             let top = rtdb_index::catalog::pages::root_key(&root_ref(db, record.at, record.root), &names)?;
             if superseded.contains(top.as_str()) {
@@ -562,7 +562,7 @@ impl DomainStorage {
         if !rtdb_storage::sealing::unit_store::is_unit(key) {
             return Ok(None);
         }
-        match self.units.seal_of(key).await {
+        match self.storage.units.seal_of(key).await {
             Ok(seal) => Ok(Some(seal)),
             Err(StorageError::MissingObject(_)) => Ok(None),
             Err(error) => Err(error.into()),
@@ -588,7 +588,7 @@ impl DomainStorage {
             if let Some(seal) = seal {
                 let ring = seal.ring();
                 if let std::collections::btree_map::Entry::Vacant(entry) = names.entry(ring) {
-                    entry.insert(self.units.keys().named_objects(ring).await?);
+                    entry.insert(self.storage.units.keys().named_objects(ring).await?);
                 }
                 let named = names[&ring].as_ref().and_then(|named| named.get(&u32::from(seal.object)))
                     .filter(|named| named.as_str() != key.as_str()).cloned();
@@ -610,7 +610,7 @@ impl DomainStorage {
     async fn puncture_retired(
         &self, db: Uuid, deleted: &[(ObjectKey, Option<UnitSeal>)], tagged: BTreeSet<KeyringId>,
     ) -> Result<()> {
-        let keys = self.units.keys();
+        let keys = self.storage.units.keys();
         let mut rings: BTreeMap<KeyringId, Vec<(&ObjectKey, UnitSeal)>> = tagged.into_iter().map(|ring| (ring, Vec::new())).collect();
         for (key, seal) in deleted {
             if let Some(seal) = seal {
@@ -624,20 +624,20 @@ impl DomainStorage {
         for (ring, objects) in rings {
             let Some(named) = keys.recorded_objects(ring).await? else { continue };
             for (key, seal) in objects {
-                match self.units.puncture_object(key, seal).await {
+                match self.storage.units.puncture_object(key, seal).await {
                     Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}
                     Err(error) => return Err(error.into()),
                 }
             }
             let emptied = if named.is_empty() {
                 if remaining_tags.is_none() {
-                    remaining_tags = Some(super::tags::of(self.store.as_ref(), db).await?);
+                    remaining_tags = Some(super::tags::of(self.storage.store.as_ref(), db).await?);
                 }
                 !remaining_tags.iter().flat_map(|tags| tags.values()).flatten().any(|tag| tag.ring == Some(ring))
             } else {
                 let mut emptied = true;
                 for name in named {
-                    match self.store.head_fresh(&ObjectKey::new(name)?).await {
+                    match self.storage.store.head_fresh(&ObjectKey::new(name)?).await {
                         Err(StorageError::MissingObject(_)) => {}
                         Ok(_) => { emptied = false; break; }
                         Err(error) => return Err(error.into()),
@@ -658,7 +658,7 @@ impl DomainStorage {
     /// swap may still name it.
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let tags = super::tags::of(store, db).await?;
         let disposed = family.disposed.contains(&db);
         let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
@@ -705,12 +705,12 @@ impl DomainStorage {
             None => None,
         };
         if let Some(seal) = punctured {
-            match self.units.puncture_object(key, seal).await {
+            match self.storage.units.puncture_object(key, seal).await {
                 Ok(()) | Err(StorageError::KeyPunctured { .. } | StorageError::UnitKeyMissing { .. }) => {}
                 Err(error) => return Err(error.into()),
             }
         }
-        delete_missing_ok(self.store.as_ref(), key).await?;
+        delete_missing_ok(self.storage.store.as_ref(), key).await?;
         Ok(punctured)
     }
 
@@ -719,7 +719,7 @@ impl DomainStorage {
         if !key.as_str().starts_with(&format!("db/{db}/roots/")) {
             return Ok(false);
         }
-        let bytes = match self.store.get_fresh(key).await {
+        let bytes = match self.storage.store.get_fresh(key).await {
             Ok(bytes) => bytes,
             Err(rtdb_storage::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
@@ -732,7 +732,7 @@ impl DomainStorage {
 
     /// The objects `db`'s log names beyond its newest root, settling the entries a root reaches.
     async fn unrooted(&self, db: Uuid) -> Result<BTreeSet<ObjectKey>> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let registered = read_registry(store, db).await?
             .and_then(|registry| registry.live.iter().map(|(through, _)| *through).max());
         let cut = crate::multi::roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
@@ -755,14 +755,14 @@ impl DomainStorage {
     /// fork child needs one of its pins sweeps its own prefixes, keeping what a member of its lineage still reaches.
     /// Its lineage manifest stays while it has fork children, which the last of them removes.
     pub async fn collect_disposed(&self, db_id: Uuid) -> Result<DisposalProgress> {
-        if !super::disposed(self.store.as_ref(), db_id).await? {
+        if !super::disposed(self.storage.store.as_ref(), db_id).await? {
             return Err(Anomaly::incorrect("rtdb/not-disposed", "The database id is not disposed"));
         }
         Ok(self.dispose_pass(db_id).await?.1)
     }
 
     async fn dispose_pass(&self, db_id: Uuid) -> Result<(Collected, DisposalProgress)> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         self.discharge_custody_destroys(db_id).await?;
         self.seal_disposal(db_id).await?;
         self.finish_disposal(db_id).await?;
@@ -813,7 +813,7 @@ impl DomainStorage {
     /// deletes it and the pages its roots reach, but the root objects stay until the sweep, so a repeat that recomputed
     /// the record from them would fail on the deleted pages.
     pub(crate) async fn seal_disposal(&self, db_id: Uuid) -> Result<()> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let sealed = disposal_sealed(db_id)?;
         match store.get_fresh(&sealed).await {
             Ok(_) => return Ok(()),
@@ -827,7 +827,7 @@ impl DomainStorage {
     }
 
     async fn write_disposal_record(&self, db_id: Uuid) -> Result<()> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let mut roots: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
         if let Some(registry) = read_registry(store, db_id).await? {
             roots.extend(registry.live.iter().copied());
@@ -848,13 +848,13 @@ impl DomainStorage {
     }
 
     fn next_disposal_pass(&self) -> Timestamp {
-        Timestamp((self.options.clock)().0.saturating_add(micros(self.options.disposal_pace)))
+        Timestamp((self.storage.options.clock)().0.saturating_add(micros(self.storage.options.disposal_pace)))
     }
 
     /// When to look at the disposed `db_id`'s registry again, or `None` once it has gone: it stays while a disposal is
     /// still deregistering its live roots or a fork child still needs a pin.
     async fn disposal_pending(&self, db_id: Uuid) -> Result<Option<Timestamp>> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let Some(current) = read_registry(store, db_id).await? else { return Ok(None) };
         if current.live.is_empty() && current.pins.is_empty() {
             registry(db_id).remove(store).await?;
@@ -870,7 +870,7 @@ impl DomainStorage {
     /// erase's `erase_by` so that the next pass runs by then (IDEAL §7 Disposal). Past it, each such file raises an
     /// [`super::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
     async fn sweep_disposed(&self, family: &mut Family<'_>, db_id: Uuid) -> Result<Swept> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let database_id: String = rtdb_log::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
@@ -881,8 +881,8 @@ impl DomainStorage {
         // descendant hangs under a fork child that the lineage manifest still lists.
         let ledger_kept = !super::lineage::lineage(store, db_id).await?.children.is_empty();
         if !ledger_kept {
-            prefixes.extend(super::erase_ledger::prefixes(self.domain.as_str(), db_id));
-            prefixes.push(super::erasure::patch_prefix(self.domain.as_str(), db_id));
+            prefixes.extend(super::erase_ledger::prefixes(self.storage.domain.as_str(), db_id));
+            prefixes.push(super::erasure::patch_prefix(self.storage.domain.as_str(), db_id));
         }
         let mut listed = Vec::new();
         for prefix in prefixes {
@@ -917,7 +917,7 @@ impl DomainStorage {
     async fn condemned_kept(&self, family: &mut Family<'_>, db_id: Uuid, keys: Vec<ObjectKey>)
         -> Result<(Option<Timestamp>, Vec<super::ErasureIncident>)>
     {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let (mut condemned, mut incidents) = (None::<Timestamp>, Vec::new());
         // Asked once, and only once a condemned file is still reached. With no witness nothing is judged past its
         // deadline: the file is kept, so the next pass, which runs by the earliest `erase_by`, judges it again.
@@ -926,7 +926,7 @@ impl DomainStorage {
             if self.seal_of(&key).await?.is_none() { continue; }
             family.refresh(db_id).await?;
             if !family.reaches(&key, None).await? { continue; }
-            let Some(erase_by) = super::erasure::condemned_until(store, &self.units, self.domain.as_str(), &key).await? else { continue };
+            let Some(erase_by) = super::erasure::condemned_until(store, &self.storage.units, self.storage.domain.as_str(), &key).await? else { continue };
             let lower = match witnessed {
                 Some(lower) => lower,
                 None => *witnessed.insert(self.witnessed_lower(db_id).await),
@@ -952,7 +952,7 @@ impl DomainStorage {
     /// A birth record goes only with the manifest, since a live descendant finds its family's lineage key by walking
     /// the birth records of every ancestor up to the founder.
     async fn forget_ended(&self, db_id: Uuid) -> Result<()> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let mut ended = db_id;
         loop {
             let lineage = super::lineage::lineage(store, ended).await?;
@@ -966,7 +966,7 @@ impl DomainStorage {
                     return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb/custody-destroy-owed",
                         "The fork family still owes a custody key destroy its masking marks do not name yet; its lineage key stays"));
                 }
-                return self.families.destroy(ended).await;
+                return self.storage.families.destroy(ended).await;
             };
             super::lineage::forget_child(store, parent, ended).await?;
             if !super::disposed(store, parent).await? || read_registry(store, parent).await?.is_some()
@@ -980,7 +980,7 @@ impl DomainStorage {
 
     /// Deregisters the disposed `db_id`'s roots, keeping only the pins a fork child still needs.
     pub(crate) async fn finish_disposal(&self, db_id: Uuid) -> Result<()> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let Some(current) = read_registry(store, db_id).await? else { return Ok(()) };
         let mut needed = Vec::new();
         for pin in &current.pins {
@@ -996,22 +996,22 @@ impl DomainStorage {
 
     /// The pages and published files each root reaches.
     async fn reach(&self, roots: &[DbRoot], reachable: &mut BTreeSet<ObjectKey>) -> Result<()> {
-        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
+        let cache = crate::multi::page_cache(self.storage.options.cache_bytes, &self.storage.options.memory);
         for DbRoot { db, root } in roots {
-            let names = self.object_names(*db).await?;
-            let pages = BoundedCatalog::reachable_pages(*root, &self.store, names.clone(), Arc::clone(&cache));
+            let names = self.storage.object_names(*db).await?;
+            let pages = BoundedCatalog::reachable_pages(*root, &self.storage.store, names.clone(), Arc::clone(&cache));
             futures::pin_mut!(pages);
             while let Some(key) = pages.next().await {
                 reachable.insert(key?);
             }
-            let catalog = BoundedCatalog::install(*root, &self.store, names, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(*root, &self.storage.store, names, Arc::clone(&cache)).await?;
             let tables: Vec<_> = catalog.tables().cloned().collect();
             for table in tables {
                 for descriptor in catalog.tries(&table).await?.descriptors() {
                     for name in descriptor.object_names() {
                         reachable.insert(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?);
                     }
-                    reachable.extend(super::erasure::successor_objects(self.store.as_ref(), self.units.keys(), descriptor).await?);
+                    reachable.extend(super::erasure::successor_objects(self.storage.store.as_ref(), self.storage.units.keys(), descriptor).await?);
                 }
             }
         }
@@ -1022,7 +1022,7 @@ impl DomainStorage {
     /// disposed members, and names the strays. It reads the tree through its manifests, never the domain (L9), deletes
     /// nothing and starts no pass; a count that keeps growing names a database whose collection events are not firing.
     pub async fn audit(&self, db: Uuid) -> Result<Audit> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let tree = super::lineage::tree(store, db).await?;
         let mut audit = Audit { members: tree.iter().map(|(member, _)| *member).collect(), ..Audit::default() };
         for (member, _) in &tree {
@@ -1041,7 +1041,7 @@ impl DomainStorage {
     /// first read finds those allocations, every record is read again after the listing and each candidate is read
     /// again last, so an upload that lands, or a deletion that settles, while the audit reads is never named.
     async fn strays(&self, members: &BTreeSet<Uuid>) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let (first, unreadable) = self.accounted(members).await;
         if !unreadable.is_empty() {
             return Ok((Vec::new(), unreadable));
@@ -1094,7 +1094,7 @@ impl DomainStorage {
     /// What `members`' upload tags, retirement records and `unrooted` entries name, and their current roots; or the
     /// members whose state could not be read.
     async fn accounted(&self, members: &BTreeSet<Uuid>) -> ((BTreeSet<ObjectKey>, BTreeSet<Root>), BTreeSet<Uuid>) {
-        let store = self.store.as_ref();
+        let store = self.storage.store.as_ref();
         let (mut accounted, mut roots, mut births, mut unreadable) = (BTreeSet::new(), BTreeSet::new(), BTreeMap::new(), BTreeSet::new());
         for db in members.iter().copied() {
             let read: Result<()> = async {

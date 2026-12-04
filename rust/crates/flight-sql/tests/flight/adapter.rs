@@ -582,7 +582,7 @@ mod erase {
         check("before the erase job").await;
 
         serving.database().lock().await.retained_root(None).await.unwrap();
-        let outcomes = cell.storage().run_erasures(DATABASE).await.unwrap();
+        let outcomes = cell.storage().collector().run_erasures(DATABASE).await.unwrap();
         assert_eq!(outcomes.len(), 2, "{outcomes:?}");
         for outcome in outcomes.values() {
             assert!(outcome.audit == Some(Default::default()), "{outcome:?}");

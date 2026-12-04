@@ -400,7 +400,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     node.erase(parent, &[1]).await.unwrap();
     let erased = cut().await;
 
-    let outcomes = node.storage().run_erasures(parent.0).await.unwrap();
+    let outcomes = node.storage().collector().run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&parent.0) && outcome.reached.contains(&child.0), "{outcome:?}");
     assert!(outcome.punctured > 0, "{outcome:?}");
@@ -464,7 +464,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         other => panic!("the fork answered {other:?}"),
     };
     node.erase(parent, &[1]).await.unwrap();
-    let outcomes = node.storage().run_erasures(parent.0).await.unwrap();
+    let outcomes = node.storage().collector().run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&child.0) && outcome.punctured > 0, "{outcome:?}");
 

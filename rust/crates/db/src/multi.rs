@@ -777,7 +777,7 @@ impl MultiDatabase {
             let ran = async {
                 let newest = crate::domain::erase_ledger::listed(self.store.as_ref(), &self.options.domain, issuer).await?.last().copied();
                 if newest > mark.newest(*issuer.as_bytes()) {
-                    self.options.domain_storage.run_erasures(issuer).await?;
+                    self.options.domain_storage.collector().run_erasures(issuer).await?;
                 }
                 Ok::<_, Anomaly>(())
             }.await;
