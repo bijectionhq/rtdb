@@ -731,6 +731,7 @@ verification/rtdb/evidence/EG-W1-2-route-cutover-restore-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-retry.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-store-holds-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover.md	eg-multi-route
+verification/rtdb/evidence/EG-W1-2-route-fixtures-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-fold-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-layer4-edge.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-node-fixed.md	eg-multi-route
@@ -762,6 +763,7 @@ verification/rtdb/evidence/EG-W3-8-serve-ordered-replay.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-change-feed.md	eg-multi-holder
 verification/rtdb/evidence/EG-W3-holder-hard-cutover.md	eg-multi-holder
 verification/rtdb/evidence/EG-W3-multi-replay.md	eg-multi-holder
+verification/rtdb/evidence/EG-W1-3-route-layer4-tests.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-3-route.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-3-serve-flight-store-purge.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-3-serve-flight.md	eg-multi-serve
