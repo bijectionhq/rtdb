@@ -413,6 +413,9 @@ pub struct EraseAudit {
     pub data_files: usize,
     /// Search runs read that hold a document of such a version.
     pub search_runs: usize,
+    /// Objects of an original whose data object an erase punctured, which still open where no root outside the subtree
+    /// reaches them: the file's metadata and derived files, built over the rows its replacement erased.
+    pub replaced_objects: usize,
     /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
     pub sketch_pages: usize,
     /// Files of an erased table whose catalog record, which no puncture reaches, carries bytes a value derives outside
@@ -428,7 +431,8 @@ impl EraseAudit {
 
     /// Whether the audit found an erased version still reachable, rather than only running out of budget.
     pub fn failed(&self) -> bool {
-        self.data_files > 0 || self.search_runs > 0 || self.sketch_pages > 0 || self.value_bearing_records > 0
+        self.data_files > 0 || self.search_runs > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
+            || self.value_bearing_records > 0
     }
 }
 
@@ -469,6 +473,13 @@ impl<'a> ContentAudit<'a> {
     fn admit(&mut self) -> bool {
         if self.remaining == 0 { self.unfinished = true; }
         self.remaining > 0
+    }
+
+    /// Charges one page read to the pass's budget, where any is left.
+    fn charge(&mut self) -> bool {
+        let admitted = self.admit();
+        self.remaining = self.remaining.saturating_sub(1);
+        admitted
     }
 
     async fn settle(&mut self, name: String, holds: bool, pages: usize) -> Result<Read> {
@@ -534,10 +545,17 @@ impl<'a> ContentAudit<'a> {
         let mut read_runs = Vec::new();
         let erased: &'a ErasedSubjects = self.subjects;
         let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(read_runs) };
-        for record in file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()) {
+        for artefact in &file.artefacts {
+            let Some(record) = artefact.metadata.as_ref() else { continue };
             if record.kind() != rtdb_format::search_manifest::RECORD_KIND { continue }
-            let Some(run) = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?.run else { continue };
-            if run.object.is_none() { continue }
+            let Some(mut run) = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?.run else { continue };
+            // A run published as a derived file names its object on the artefact, as the footprint reaches it.
+            if run.object.is_none() {
+                run.object = artefact.object.as_ref().and_then(|object| object.name.clone());
+            }
+            if run.object.is_none() {
+                return Err(corrupt("a search run the audit must read names no object"));
+            }
             let key = ObjectKey::new(run.object_key()?)?;
             let name = erase_ledger::audited_name(&key);
             let found = match self.known(&name) {
@@ -800,6 +818,7 @@ impl DomainStorage {
     async fn audit_erased_content(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
         let (mut files, mut runs, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut replaced, mut leftover) = (BTreeSet::new(), BTreeSet::new());
         let tables = erased.tables();
         let members = self.members(erased.issuer).await?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
@@ -824,7 +843,13 @@ impl DomainStorage {
                         let Some((key, _, _)) = data_object(descriptor)? else { continue };
                         if outside.contains(&key) { continue; }
                         if content.data_file(table, &slug, descriptor).await? == Read::Holds {
-                            files.insert(key);
+                            files.insert(key.clone());
+                        }
+                        if !replaced.insert(key.clone()) || !content.charge() || self.opens(&key).await? { continue; }
+                        for (object, _, _) in sealed_objects(descriptor)? {
+                            if object == key || outside.contains(&object) || leftover.contains(&object) { continue; }
+                            if !content.charge() { break; }
+                            if self.opens(&object).await? { leftover.insert(object); }
                         }
                     }
                     for descriptor in catalog.tries(table).await?.descriptors() {
@@ -841,9 +866,20 @@ impl DomainStorage {
         }
         audit.data_files = files.len();
         audit.search_runs = runs.len();
+        audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();
         audit.unfinished = content.unfinished;
         Ok(audit)
+    }
+
+    /// Whether `object` opens to a reader, read from its first byte: a punctured object opens for none, and one that is
+    /// absent refuses the audit rather than pass for punctured.
+    async fn opens(&self, object: &ObjectKey) -> Result<bool> {
+        match self.store.get_range(object, 0..1).await {
+            Ok(_) => Ok(true),
+            Err(rtdb_storage::Error::KeyPunctured { .. }) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// `member`'s newest root and every root its registry names, the roots its fork children pin included, each read
@@ -896,8 +932,8 @@ impl DomainStorage {
     /// whose newest root `covered` does not already reach.
     ///
     /// A file a database already reads through a successor is a replacement an earlier pass wrote, which a pass after
-    /// a failed or unfinished audit reaches again: `content` reads it first, and it is rewritten only if it holds a
-    /// subject version. One whose read the budget leaves for a later pass is left as it is, and the audit is unfinished.
+    /// a failed or unfinished audit reaches again: `content` reads it first, and it is left as it is only where it was
+    /// read whole and holds none. One whose read the budget leaves undone is rewritten.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
         &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, tenure: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
@@ -956,20 +992,19 @@ impl DomainStorage {
                         seen.insert(key.clone());
                         let runs_only = reached.iter().all(|object| object.kind == PageKind::SearchRun);
                         // A run over blocks beyond its writer's is one object, so it is kept or replaced whole: the
-                        // writer is rewritten only where a run it carries holds a subject version, or is left for a
-                        // later pass where the budget leaves a run unread.
+                        // writer is left as it is only where every run it carries was read whole and holds none.
                         if runs_only && let Some(slug) = &slug
-                            && content.holding_runs(table, slug, descriptor).await?.is_empty()
+                            && content.runs(table, slug, descriptor).await?.iter().all(|(_, read)| *read == Read::Clean)
                         {
                             continue;
                         }
-                        // A replacement an earlier pass wrote is rewritten only where it holds a subject version, and an
-                        // original the locators reach is left as it is only where it was read whole and holds none.
+                        // A file the locators reach, an original or a replacement an earlier pass wrote, is left as it
+                        // is only where it was read whole and holds none.
                         if let Some(slug) = &slug {
                             let skip = if published.contains(&key) {
                                 content.file_clean(table, slug, descriptor).await?
                             } else {
-                                content.data_file(table, slug, descriptor).await? != Read::Holds
+                                content.data_file(table, slug, descriptor).await? == Read::Clean
                             };
                             if skip { continue; }
                         }

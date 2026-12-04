@@ -1618,6 +1618,101 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
 }
 
 #[tokio::test]
+async fn the_audit_fails_while_an_object_of_an_original_whose_data_was_punctured_still_opens() {
+    use rtdb_storage::sealing::keyrings::{ObjectErasure, Puncture};
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.transact(&put(2, 2, "kept")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let descriptors = catalog.tries(&table()).await.unwrap().descriptors().to_vec();
+    assert_eq!(descriptors.len(), 1, "one flush publishes one file");
+    let original = &descriptors[0];
+    let data = stored(original.data.as_ref().unwrap());
+    let others = original.metadata.iter().chain(original.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())).count();
+    assert!(others > 0, "the file has objects beside its data object");
+    cell.at(2_000);
+    writer.transact(&erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+
+    // The data object punctured as a replacement retires it, with every other object of the file left open.
+    let edit = ObjectErasure { object: data.key.clone(), seal: data.seal, successors: Vec::new(), puncture: Puncture::Whole };
+    cell.keyrings.erase(data.seal.ring(), &[edit]).await.unwrap();
+    let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(audit.replaced_objects, others, "{audit:?}");
+    assert!(audit.failed(), "{audit:?}");
+}
+
+#[tokio::test]
+async fn an_erase_pass_whose_audit_budget_is_spent_still_rewrites_a_replacement_it_reaches() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased first")).await.unwrap();
+    writer.transact(&put(2, 2, "erased second")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    cell.at(2_000);
+    writer.transact(&erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let originals: Vec<_> = published_data(&writer).await.into_iter().map(|data| data.key).collect();
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    let replacements: Vec<Stored> = reader.head().catalog.tries(&table()).await.unwrap().descriptors().iter()
+        .map(|descriptor| stored(descriptor.data.as_ref().unwrap())).filter(|data| !originals.contains(&data.key)).collect();
+    assert_eq!(replacements.len(), 1, "the issuer reads the file holding both rows through its replacement");
+    let replacement = &replacements[0];
+    assert!(opening_pages(&cell, replacement).await.iter().all(|opens| *opens));
+
+    cell.at(3_000);
+    writer.transact(&erase(4, 2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let spent = cell.storage.clone().with_erase_audit_pages(0);
+    let unfinished = spent.run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
+    assert!(opening_pages(&cell, replacement).await.iter().all(|opens| !*opens),
+        "a replacement whose read the budget left undone is rewritten, not left holding the second erase's row");
+}
+
+#[tokio::test]
+async fn the_audit_reads_a_search_run_its_artefact_names_and_refuses_one_named_nowhere_rather_than_pass_it_clean() {
+    use rtdb_format::log::proto::{SearchRun, SearchRunChange, publication};
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    cell.at(2_000);
+    writer.transact(&erase(2, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
+    let slug = writer.head().catalog.table_catalog().entry(&table()).unwrap().slug.clone();
+
+    let run = SearchRun {
+        definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks: vec![1, 2],
+        digest: Some(vec![1; 32]), locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
+    };
+    let record = SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
+    let carrying = |object: Option<publication::PhysicalObject>| publication::File {
+        artefacts: vec![publication::DerivedFile { object, metadata: Some(record.clone()) }],
+        ..Default::default()
+    };
+    let named = publication::PhysicalObject {
+        name: Some(rtdb_types::kernel::ObjectName { database_id: rtdb_types::kernel::DatabaseId([1; 32]), seq: 99 }.into()),
+        ..Default::default()
+    };
+    let read = cell.storage.content_file_clean(&table(), &slug, &carrying(Some(named)), &subjects, usize::MAX).await;
+    assert!(read.is_err(), "a run named on its artefact alone is read, and this one does not read: {read:?}");
+    let read = cell.storage.content_file_clean(&table(), &slug, &carrying(None), &subjects, usize::MAX).await;
+    assert!(read.is_err(), "a run named nowhere refuses the audit: {read:?}");
+}
+
+#[tokio::test]
 async fn an_adapter_erase_of_one_key_leaves_every_other_key_of_its_table_readable() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

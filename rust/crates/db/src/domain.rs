@@ -109,6 +109,13 @@ pub struct DomainStorage {
 }
 
 impl DomainStorage {
+    /// The domain with an erase audit budget of `pages` pages a pass.
+    #[cfg(test)]
+    pub(crate) fn with_erase_audit_pages(mut self, pages: usize) -> Self {
+        self.options.erase_audit_pages = pages;
+        self
+    }
+
     /// `keys` holds the domain's token keys; `keyrings` holds the publication keyrings its units are sealed under, and the
     /// lineage keys its custody group keys are sealed under.
     pub fn new(
