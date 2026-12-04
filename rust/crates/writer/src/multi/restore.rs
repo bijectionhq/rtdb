@@ -7,7 +7,7 @@
 use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, log_anomaly, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
-use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, Restore, RestoreScopeChange};
+use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, Restore, RestoreScopeChange, RestoredCutSeal};
 use rtdb_types::lineage::Digest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -179,6 +179,12 @@ impl Forks<'_> {
             let scope_change = match scope_change {
                 Some(mut scope) => {
                     scope.cut_time_micros = self.database.fork_history().restore_cap_time(position).await?.map(|time| time.0);
+                    if position > 0
+                        && let Some((frame_digest, sealed)) = self.database.write_view().adapter_cut_evidence(position).await?
+                    {
+                        let sealed = sealed.bytes().ok_or_else(|| Anomaly::fault("rtdb/restore-cut-seal", "The surviving cut's Exact seal is missing"))?;
+                        scope.exact_cut = Some(RestoredCutSeal { frame_digest, sealed });
+                    }
                     Some(scope)
                 }
                 None => None,

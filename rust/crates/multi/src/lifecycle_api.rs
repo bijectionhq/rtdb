@@ -899,6 +899,7 @@ impl LifecycleApi {
                                 database_id: wire(resolved.db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
                             }),
                             source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
+                            exact: restore_cut_anchor(cut.mark.cap, cut.exact.as_ref())?,
                         }),
                     ),
                     None => (None, None),
@@ -1662,6 +1663,17 @@ fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     let seal = rtdb_log::WriterSeal::decode(sealed)
         .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
     Ok(Some(rtdb_adapter_server::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
+}
+
+fn restore_cut_anchor(position: u64, exact: Option<&rtdb_fold::meta::RestoredCutSeal>) -> Result<Option<proto::ReadCutEvidence>> {
+    use proto::read_cut_evidence::{Anchor, Record};
+    if position == 0 {
+        return Ok(Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(Empty {})), sealed: None }));
+    }
+    exact.map(|exact| Ok(proto::ReadCutEvidence {
+        anchor: Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&exact.frame_digest) })),
+        sealed: custody_seal(Some(&exact.sealed))?,
+    })).transpose()
 }
 
 /// The scope a suspension request names: a 16-byte database id and its writer epoch.

@@ -790,6 +790,18 @@ pub(super) fn restore_done(done: &proto::RestoreDone, database_id: &[u8], keeps:
         (Some(marker), Some(evidence)) => {
             outcome_cut(evidence.surviving_cut.as_ref(), database_id)?;
             let cut = evidence.surviving_cut.as_ref().ok_or_else(|| Status::internal("adapter restore omitted its surviving cut"))?;
+            if evidence.exact.is_some() || cut.position == 0 {
+                read_provenance(cut, evidence.exact.as_ref(), &[], 0, true, false)?;
+                let sealed = evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref());
+                standalone_seal(sealed, cut.position)?;
+                if let Some(sealed) = sealed {
+                    let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
+                        .map_err(|_| Status::internal("adapter restore's Exact seal is invalid"))?;
+                    if rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id {
+                        return Err(Status::internal("adapter restore's Exact seal names another database"));
+                    }
+                }
+            }
             predecessor.writer_epoch < successor.writer_epoch
                 && marker.cap == Some(cut.position) && marker.cap_time_micros == cut.time_micros
                 && marker.at.is_some_and(|at| evidence.source_through < at)
@@ -826,7 +838,7 @@ mod restore_tests {
         assert!(restore_done(&done, &database_id, false).is_err());
         done.cut_evidence = Some(proto::RestoreCutEvidence {
             surviving_cut: Some(proto::Cut { database_id: database_id.clone(), position: 3, time_micros: None }),
-            source_through: 8, source_root: vec![2; 32].into(),
+            source_through: 8, source_root: vec![2; 32].into(), exact: None,
         });
         assert!(restore_done(&done, &database_id, false).is_ok());
         done.cut_evidence.as_mut().unwrap().source_through = 9;

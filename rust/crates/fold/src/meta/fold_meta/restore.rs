@@ -43,6 +43,13 @@ pub struct RestoreScopeChange {
     pub pool: String,
     pub cell: String,
     pub cut_time_micros: Option<i64>,
+    pub exact_cut: Option<RestoredCutSeal>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoredCutSeal {
+    pub frame_digest: [u8; 32],
+    pub sealed: Vec<u8>,
 }
 
 /// The fork a restore keeps its undone head in, and the name the control plane binds it to.

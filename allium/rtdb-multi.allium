@@ -294,6 +294,7 @@ contract DomainCollection {
         -- The database keeps its log, vault, keys and descendants.
         -- A restore that undoes history installs a new directory head before it replies.
         -- The reply identifies the predecessor and successor serving scopes and the published root that supplies the surviving cut.
+        -- The restore retains the original frame digest and its Exact seal with the receipt when the cut has that evidence.
         -- A restore at the current cut leaves the serving scope unchanged.
         -- The writer runs it under its own writer epoch: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
         -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose database id is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.

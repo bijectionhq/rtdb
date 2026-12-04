@@ -989,6 +989,8 @@ message RestoreCutEvidence {
   // The position and 32-byte top-page digest of the published root whose history supplied the cut.
   uint64 source_through = 2;
   bytes source_root = 3;
+  // The cut's original frame digest and Exact batch seal when retained, or the genesis anchor at position zero.
+  ReadCutEvidence exact = 4;
 }
 
 message RestoreReply {

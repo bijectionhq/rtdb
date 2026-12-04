@@ -575,6 +575,7 @@ The register of formats:
 | 104 | The directory head object stores its writer installation epoch beside the canonical Logkeeper head. In-place segment rolls preserve the epoch in the same CAS. Earlier head records are refused. |
 | 105 | Lifecycle replies encode the database id and writer epoch as a nested scope reference. The suspension register stores that reference by database id. Flat scope receipts and suspension records from the previous format are refused. |
 | 106 | The sealed adapter evidence archive keeps the original batch seal and digest of committed frames before segment disposal. Its cut encoding begins with `RTDB-CUT\x01` and refuses earlier bytes. Format 105 roots are below the readable floor. |
+| 107 | The folded restore receipt keeps the surviving cut’s original frame digest and Exact batch seal where retained. Format 106 roots are refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

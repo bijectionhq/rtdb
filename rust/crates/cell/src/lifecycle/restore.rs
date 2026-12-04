@@ -70,7 +70,7 @@ impl CellLifecycle {
             .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
             retry_digest, predecessor_epoch: predecessor.r#ref.writer_epoch, successor_epoch,
-            pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None,
+            pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None, exact_cut: None,
         };
         let restored = self.storage.cold_restore(db, log, as_of_micros, version, scope_change).await?;
         let receipt = match restored {
@@ -97,6 +97,7 @@ fn receipt(db: Db, restore: Restore) -> Result<RestoreReceipt> {
             mark: RestoreMark { cap: restore.position, at: restore.at, cap_time_micros: scope.cut_time_micros },
             source_through: restore.through,
             source_root: restore.root,
+            exact: scope.exact_cut,
         }),
     })
 }

@@ -205,6 +205,8 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     let evidence = restored.cut_evidence.as_ref().unwrap();
     assert_eq!(evidence.surviving_cut.as_ref().unwrap().position, mark.cap.unwrap());
     assert_eq!(evidence.source_through, before.value.recorded().0);
+    assert!(matches!(evidence.exact.as_ref().and_then(|evidence| evidence.anchor.as_ref()),
+        Some(proto::read_cut_evidence::Anchor::Genesis(_))));
     let kept = db_of(restored.kept_database_id.as_deref().expect("kept"));
     assert_eq!(registers.names().name(&pool("p"), "orders-undone").await.unwrap().unwrap().value.serving(), Some(kept));
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders), "restored in place");

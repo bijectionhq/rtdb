@@ -219,6 +219,7 @@ pub struct RestoredCut {
     pub mark: RestoreMark,
     pub source_through: u64,
     pub source_root: [u8; 32],
+    pub exact: Option<rtdb_fold::meta::RestoredCutSeal>,
 }
 
 /// A node's answer to an [`Act`]: the outcome; for a restore with `keep_as`, the database that keeps the undone head;

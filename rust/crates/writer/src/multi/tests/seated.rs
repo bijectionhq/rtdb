@@ -353,6 +353,7 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     writer.writes().transact(&put(1, 1, "before the restore point")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let c = writer.head().cut().system_time;
+    let cap = writer.head().cut().basis.position();
     writer.writes().transact(&put(2, 2, "undone")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let parked_on = segment(&handle).await;
@@ -364,7 +365,12 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     let stale = logkeeper_contract::HeadVersion(parked_head.version.0 - 1);
     assert_eq!(restorer.forks().restore_cold(&handle, c, stale).await.unwrap_err().code, "rtdb/restore-head-moved",
         "a restore re-roots only the head version its caller read");
-    let (sealed, restored) = restorer.forks().restore_cold(&handle, c, parked_head.version).await.unwrap();
+    let original = writer.write_view().adapter_cut_evidence(cap).await.unwrap().unwrap();
+    let scope = rtdb_fold::meta::RestoreScopeChange {
+        retry_digest: Some([7; 32]), predecessor_epoch: parked_head.version.0, successor_epoch: parked_head.version.0 + 1,
+        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
+    };
+    let (sealed, restored) = restorer.forks().restore_cold_with_scope(&handle, c, parked_head.version, Some(scope.clone())).await.unwrap();
     assert!(!log.holds_key(parked_on.id), "the restore dropped the parked segment before it re-rooted");
     assert_eq!(restored.cap, c);
     let Head::Cold { through, chain, basis: RootBasis::Reroot { prev, leaves }, .. } = &sealed.value else {
@@ -377,6 +383,14 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     assert_eq!(*chain, chain_fold_leaves(parked.chain, leaves), "the folded leaves give the restored chain");
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
     let restored_chain = *chain;
+
+    let replayed = restorer.forks().restore_cold_with_scope(&handle, c, sealed.version, Some(scope)).await.unwrap();
+    assert_eq!(replayed.0.version, sealed.version);
+    let recorded = restorer.fork_history().restore_receipt([7; 32]).unwrap();
+    let exact = recorded.scope_change.unwrap().exact_cut.unwrap();
+    assert_eq!(recorded.position, cap);
+    assert_eq!(exact.frame_digest, original.0);
+    assert_eq!(rtdb_log::WriterSeal::decode(&exact.sealed), Some(original.1));
 
     let woken = wake(&cell, &handle, sealed).await;
     let genesis = segment(&handle).await.genesis;

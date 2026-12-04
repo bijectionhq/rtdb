@@ -1,5 +1,5 @@
 {
- "format_version": 106,
+ "format_version": 107,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1091,6 +1091,7 @@
    "rtdb/reserved-field",
    "rtdb/restore-awake",
    "rtdb/restore-catalog",
+   "rtdb/restore-cut-seal",
    "rtdb/restore-head",
    "rtdb/restore-head-moved",
    "rtdb/restore-past-head",
@@ -1812,6 +1813,7 @@
    "rtdb.adapter.v1.Refusal.withheld=20",
    "rtdb.adapter.v1.Refusal.writer_epoch_stale=47",
    "rtdb.adapter.v1.Refusal.writer_quarantined=45",
+   "rtdb.adapter.v1.RestoreCutEvidence.exact=4",
    "rtdb.adapter.v1.RestoreCutEvidence.source_root=3",
    "rtdb.adapter.v1.RestoreCutEvidence.source_through=2",
    "rtdb.adapter.v1.RestoreCutEvidence.surviving_cut=1",
