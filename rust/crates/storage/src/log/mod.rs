@@ -65,6 +65,13 @@ impl AppendTimestampSource for SuppliedTimestamp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LogOffset(pub i64);
 
+/// A provider observation of the exclusive replay cursor and the first retained record it opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetainedReplayStart {
+    pub after: LogOffset,
+    pub first: LogOffset,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogMetadata {
     pub offset: LogOffset,
@@ -568,6 +575,13 @@ pub trait Log: Send + Sync {
     /// Reports a prefix floor without opening a cursor. This applies to providers where the first
     /// requested replay offset is the preceding offset plus one. An observation does not reserve records.
     async fn retained_floor(&self) -> Result<Option<LogOffset>> { Ok(None) }
+    /// Reports both replay coordinates. A provider with non-adjacent record offsets supplies them together.
+    async fn retained_replay_start(&self) -> Result<Option<RetainedReplayStart>> {
+        Ok(self.retained_floor().await?.map(|first| RetainedReplayStart {
+            after: LogOffset(first.0.saturating_sub(1)),
+            first,
+        }))
+    }
     /// Opens a replay cursor during database recovery, before the log driver starts.
     /// Providers returning a cursor must validate its starting position at admission.
     /// A discarded prefix reports the first requested and first retained offsets.

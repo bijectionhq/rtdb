@@ -50,7 +50,18 @@ impl Log for ClockedLog {
         self.delegate.enqueue(payload, timestamp).await
     }
     fn latest(&self) -> rtdb_storage::Result<LogOffset> { self.delegate.latest() }
+    fn position_at_offset(&self, offset: LogOffset) -> rtdb_storage::Result<rtdb_types::kernel::Pos> {
+        self.delegate.position_at_offset(offset)
+    }
+    fn offset_at_position(&self, position: rtdb_types::kernel::Pos) -> rtdb_storage::Result<LogOffset> {
+        self.delegate.offset_at_position(position)
+    }
     async fn retained_floor(&self) -> rtdb_storage::Result<Option<LogOffset>> { self.delegate.retained_floor().await }
+    async fn retained_replay_start(
+        &self,
+    ) -> rtdb_storage::Result<Option<rtdb_storage::log::RetainedReplayStart>> {
+        self.delegate.retained_replay_start().await
+    }
     async fn recovery_tail(&self, after: LogOffset) -> rtdb_storage::Result<Option<Box<dyn LogTail>>> { self.delegate.recovery_tail(after).await }
     async fn tail(&self, after: LogOffset) -> rtdb_storage::Result<Box<dyn LogTail>> { self.delegate.tail(after).await }
     async fn range(&self, from: LogOffset, to: LogOffset) -> rtdb_storage::Result<Box<dyn LogRange>> { self.delegate.range(from, to).await }

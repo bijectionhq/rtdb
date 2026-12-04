@@ -404,7 +404,16 @@ impl Log for FaultLog {
         Ok(AppendReceipt::observed(async move { owner.around(Operation::DurableReceipt, None, receipt.durable()).await }))
     }
     fn latest(&self) -> Result<LogOffset> { self.inner.latest() }
+    fn position_at_offset(&self, offset: LogOffset) -> Result<rtdb_types::kernel::Pos> {
+        self.inner.position_at_offset(offset)
+    }
+    fn offset_at_position(&self, position: rtdb_types::kernel::Pos) -> Result<LogOffset> {
+        self.inner.offset_at_position(position)
+    }
     async fn retained_floor(&self) -> Result<Option<LogOffset>> { self.inner.retained_floor().await }
+    async fn retained_replay_start(&self) -> Result<Option<rtdb_storage::log::RetainedReplayStart>> {
+        self.inner.retained_replay_start().await
+    }
     async fn recovery_tail(&self, after: LogOffset) -> Result<Option<Box<dyn LogTail>>> {
         let tail = self.owner.around(Operation::RecoveryTail, None, self.inner.recovery_tail(after)).await?;
         Ok(tail.map(|tail| self.wrap_tail(tail)))

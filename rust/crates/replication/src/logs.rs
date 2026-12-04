@@ -4,7 +4,7 @@ use bytes::{Bytes, BytesMut};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{envelope::{chained::{self, ChainedBody, ChainedReplicaFrame}, ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, log::proto};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, cache::BufferPool, log::{AppendBuffer, AppendCapacity, AppendMode, AppendReceipt, GuardedAppend, LocalLogAttachment, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail, StoredAppendReceipt}};
-use rtdb_storage::object_store::ReadReservation;
+use rtdb_storage::{log::RetainedReplayStart, object_store::ReadReservation};
 use rtdb_types::{Anomaly, AnomalyCategory, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp, kernel::{Digest, Header, Pos}};
 
 use crate::maintenance_class::is_maintenance;
@@ -118,6 +118,12 @@ impl EncodedPayload {
 
 pub(crate) type PartitionReplay = Box<dyn LogReplayTail>;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ReplicaReplayStart {
+    pub(crate) after: ReplicaPosition,
+    pub(crate) first: LogOffset,
+}
+
 async fn open_replay(log: &dyn Log, after: LogOffset) -> rtdb_storage::Result<PartitionReplay> {
     match log.shared() {
         Some(shared) => shared.read_after(after).await,
@@ -181,15 +187,31 @@ impl PartitionLogs {
 
     pub fn source_floor(&self) -> Result<SourcePosition> { SourcePosition::from_epoch_offset(self.source_epoch, -1) }
     pub fn replica_floor(&self) -> Result<ReplicaPosition> { ReplicaPosition::from_epoch_offset(self.replica_epoch, -1) }
-    pub(crate) async fn retained_replica_start(&self) -> Result<ReplicaPosition> {
-        let first_retained = self.replica.retained_floor().await?.unwrap_or(LogOffset(0));
-        if first_retained.0 < 0 {
+    pub(crate) async fn retained_replica_start(&self) -> Result<ReplicaReplayStart> {
+        let RetainedReplayStart { after, first } = self
+            .replica
+            .retained_replay_start()
+            .await?
+            .unwrap_or(RetainedReplayStart {
+                after: LogOffset(-1),
+                first: LogOffset(0),
+            });
+        if first.0 < 0 {
             return Err(Anomaly::fault(
                 "rtdb/log-regressed",
                 "The provider reported a negative retained replica offset",
             ));
         }
-        ReplicaPosition::from_epoch_offset(self.replica_epoch, first_retained.0 - 1)
+        if after.0 < -1 || after >= first || (after.0 == -1) != (first.0 == 0) {
+            return Err(Anomaly::fault(
+                "rtdb/log-regressed",
+                "The provider reported an invalid retained replica cursor",
+            ));
+        }
+        Ok(ReplicaReplayStart {
+            after: ReplicaPosition::from_epoch_offset(self.replica_epoch, after.0)?,
+            first,
+        })
     }
     pub(crate) fn storage(&self) -> &Arc<dyn ObjectStore> { &self.store }
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }

@@ -29,7 +29,7 @@ use rtdb_types::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::logs::{PartitionReplay, replica_decode_bound};
+use crate::logs::{PartitionReplay, ReplicaReplayStart, replica_decode_bound};
 use crate::{AppliedProgress, PartitionLogs, TermFence, Verdict};
 
 /// The first bounded catalog image codec.
@@ -147,7 +147,8 @@ pub async fn open_from_root(
 ) -> Result<RecoveredPartition> {
     let work = async {
         let kernel = legacy_database_id(uuid::Uuid::from_bytes(database_id));
-        let after = logs.retained_replica_start().await?;
+        let retained = logs.retained_replica_start().await?;
+        let after = retained.after;
         let observed = logs.latest_replica_position()?;
         let replay_through = match replay {
             Replay::All => None,
@@ -168,7 +169,7 @@ pub async fn open_from_root(
             replay_from: None,
         });
         let (root_published, fence) = if after < observed {
-            newest_publish(logs, after, observed, replay_header, logs.memory()).await?
+            newest_publish(logs, retained, observed, replay_header, logs.memory()).await?
         } else if trimmed {
             return Err(missing_retained_publication());
         } else {
@@ -355,11 +356,12 @@ fn root_cut(meta: &FoldMeta, database_id: [u8; 16], root_publish: &RootPublish) 
 
 async fn newest_publish(
     logs: &PartitionLogs,
-    after: ReplicaPosition,
+    retained: ReplicaReplayStart,
     head: ReplicaPosition,
     start: Option<Header>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Option<RootPublished>, TermFence)> {
+    let after = retained.after;
     let mut replay = logs.replica_replay(after).await?;
     let mut newest = None;
     let mut read = after;
@@ -397,9 +399,7 @@ async fn newest_publish(
                 "The retained scan passed the observed replica head",
             ));
         }
-        if needs_anchor
-            && after.after_offset(logs.replica_epoch).checked_add(1) != Some(record.metadata.offset.0)
-        {
+        if needs_anchor && record.metadata.offset != retained.first {
             return Err(missing_retained_publication());
         }
         if chained::decode_header(&record.payload).is_err() {
@@ -612,10 +612,9 @@ mod tests {
             MemoryBudget::new(1 << 20),
         )
         .unwrap();
-        assert_eq!(
-            logs.retained_replica_start().await.unwrap(),
-            ReplicaPosition(0)
-        );
+        let start = logs.retained_replica_start().await.unwrap();
+        assert_eq!(start.after, ReplicaPosition(0));
+        assert_eq!(start.first, LogOffset(1));
         let error = open_from_root(
             &logs,
             [3; 16],
@@ -720,6 +719,151 @@ mod tests {
             logs.memory(),
         ).await.err().unwrap();
         assert_eq!(refused.code, "rtdb/log-regressed");
+    }
+
+    #[tokio::test]
+    async fn recovery_open_uses_the_retained_local_record_offset() {
+        use bytes::Bytes;
+        use rtdb_storage::{
+            cache::BufferPool,
+            log::{
+                AppendReceipt, LocalLog, LocalLogOptions, Log, LogOffset, LogRange, LogRecord,
+                LogTail, MemoryLog, RetainedReplayStart,
+            },
+        };
+        use rtdb_types::StorageEpoch;
+
+        struct RetainedLocal {
+            log: Arc<LocalLog>,
+            start: RetainedReplayStart,
+        }
+
+        #[async_trait::async_trait]
+        impl Log for RetainedLocal {
+            async fn enqueue(
+                &self,
+                payload: Bytes,
+                timestamp: Timestamp,
+            ) -> rtdb_storage::Result<AppendReceipt> {
+                self.log.enqueue(payload, timestamp).await
+            }
+            fn latest(&self) -> rtdb_storage::Result<LogOffset> {
+                Log::latest(self.log.as_ref())
+            }
+            fn position_at_offset(&self, offset: LogOffset) -> rtdb_storage::Result<Pos> {
+                self.log.position_at_offset(offset)
+            }
+            async fn retained_replay_start(
+                &self,
+            ) -> rtdb_storage::Result<Option<RetainedReplayStart>> {
+                Ok(Some(self.start))
+            }
+            async fn tail(&self, after: LogOffset) -> rtdb_storage::Result<Box<dyn LogTail>> {
+                self.log.tail(after).await
+            }
+            async fn range(
+                &self,
+                from: LogOffset,
+                to: LogOffset,
+            ) -> rtdb_storage::Result<Box<dyn LogRange>> {
+                self.log.range(from, to).await
+            }
+            async fn read_range(
+                &self,
+                from: LogOffset,
+                to: LogOffset,
+            ) -> rtdb_storage::Result<Vec<LogRecord>> {
+                self.log.read_range(from, to).await
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let (log, writer) = LocalLog::open(
+            directory.path().join("replica.log"),
+            LocalLogOptions {
+                maximum_message_bytes: 4096,
+                queue_capacity: 2,
+            },
+        )
+        .unwrap();
+        let cancel = CancellationToken::new();
+        let worker = tokio::spawn(writer.run(cancel.clone()));
+        let previous = log
+            .enqueue(Bytes::from_static(b"previous frame"), Timestamp(41))
+            .await
+            .unwrap()
+            .durable()
+            .await
+            .unwrap();
+        let publish = RootPublish {
+            through: Pos(1),
+            root: [1; 32],
+            codec: CATALOG_CODEC,
+            chain: [2; 32],
+            fold: [3; 32],
+            t_through: Timestamp(41),
+        };
+        let frame = ChainedReplicaFrame {
+            header: Header {
+                prev: [3; 32],
+                replay_from: None,
+            },
+            term: Term(2),
+            sequence: TermSequence(3),
+            body: ChainedBody::RootPublish(publish.clone()),
+        }
+        .encode()
+        .unwrap();
+        let first = log
+            .enqueue(frame.into(), Timestamp(42))
+            .await
+            .unwrap()
+            .durable()
+            .await
+            .unwrap();
+        assert!(first.offset.0 > previous.offset.0 + 1);
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)),
+            Arc::new(RetainedLocal {
+                log,
+                start: RetainedReplayStart {
+                    after: previous.offset,
+                    first: first.offset,
+                },
+            }),
+            StorageEpoch(0),
+            StorageEpoch(0),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            store,
+            cache,
+            MemoryBudget::new(1 << 20),
+        )
+        .unwrap();
+        let retained = logs.retained_replica_start().await.unwrap();
+        let observed = logs.latest_replica_position().unwrap();
+        let (opened, _) = newest_publish(&logs, retained, observed, None, logs.memory())
+            .await
+            .unwrap();
+        assert_eq!(opened.unwrap().root_publish, publish);
+
+        let substituted = ReplicaReplayStart {
+            first: LogOffset(retained.first.0 + 1),
+            ..retained
+        };
+        let refused = newest_publish(&logs, substituted, observed, None, logs.memory())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(
+            refused.message.as_deref(),
+            Some("The retained replica log has no recovery publication at its floor")
+        );
+        cancel.cancel();
+        worker.await.unwrap().unwrap();
     }
 
     #[test]
