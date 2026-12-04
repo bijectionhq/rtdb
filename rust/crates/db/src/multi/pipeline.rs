@@ -1978,6 +1978,7 @@ impl Writes<'_> {
             acknowledged: self.database.state().head,
             recovering: false,
             flush_pressure: false,
+            kept_seals_swept: None,
         });
         Ok(())
     }

@@ -448,7 +448,7 @@ async fn a_kept_seal_is_swept_once_its_receipt_has_expired() {
     writer.write_view().adapter_seal(&applied, &key, true).await.unwrap().expect("a fresh submit is sealed");
     let kept = || crate::domain::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, applied.system_time, &key);
     assert!(kept().await.unwrap().is_some());
-    assert_eq!(writer.write_view().sweep_kept_seals().await.unwrap(), 0, "a live receipt keeps its seal");
+    assert_eq!(writer.writes().sweep_kept_seals().await.unwrap(), 0, "a live receipt keeps its seal");
 
     let retention = rtdb_tx::transact::adapter_receipt_retention(writer.options.adapter_receipt_retention, writer.head().meta.retention().readable_window());
     let hour = 3_600_000_000;
@@ -457,6 +457,22 @@ async fn a_kept_seal_is_swept_once_its_receipt_has_expired() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.writes().transact(&put(2, 2, "witnessed")).await.unwrap();
     writer.writes().transact(&put(3, 3, "folds the witness")).await.unwrap();
-    assert_eq!(writer.write_view().sweep_kept_seals().await.unwrap(), 1, "the receipt's hour has expired");
+    assert_eq!(writer.writes().sweep_kept_seals().await.unwrap(), 1, "the receipt's hour has expired");
     assert!(kept().await.unwrap().is_none());
+
+    let swept = writer.write_state.writer.as_ref().unwrap().kept_seals_swept.expect("the sweep records the hour it reached");
+    let behind = rtdb_types::Timestamp(i64::try_from(swept).unwrap() * hour);
+    crate::domain::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, behind, b"late", bytes::Bytes::from_static(b"seal"))
+        .await.unwrap();
+    assert_eq!(writer.writes().sweep_kept_seals().await.unwrap(), 0, "a later sweep lists only the hours that expired since");
+    assert!(crate::domain::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, behind, b"late").await.unwrap().is_some());
+}
+
+#[test]
+fn the_last_expired_hour_is_the_newest_that_ends_by_the_expiry() {
+    use crate::domain::receipt_seals::last_expired_hour;
+    let hour = 3_600_000_000;
+    assert_eq!(last_expired_hour(rtdb_types::Timestamp(hour - 1)), None, "no hour has ended yet");
+    assert_eq!(last_expired_hour(rtdb_types::Timestamp(hour)), Some(0));
+    assert_eq!(last_expired_hour(rtdb_types::Timestamp(3 * hour + 5)), Some(2));
 }

@@ -89,6 +89,41 @@ impl Writes<'_> {
         }
     }
 
+    /// Deletes the kept seals of every hour whose receipts have all expired, by the keeper-witnessed lower bound on now
+    /// and the receipts' retention, as a retry of them would be refused `KeyExpired`. Lists only the hours that expired
+    /// since this writer's last sweep, and every hour once, at its first. Returns how many it deleted.
+    pub async fn sweep_kept_seals(&mut self) -> Result<usize> {
+        use crate::domain::receipt_seals;
+
+        let head = self.database.head();
+        let Some(lo) = head.meta.witnessed_lo() else { return Ok(0) };
+        let retention = rtdb_tx::transact::adapter_receipt_retention(
+            self.database.options.adapter_receipt_retention, head.meta.retention().readable_window(),
+        );
+        let expired_before = rtdb_types::Timestamp(lo.0.saturating_sub(i64::try_from(retention.as_micros()).unwrap_or(i64::MAX)));
+        let Some(expired) = receipt_seals::last_expired_hour(expired_before) else { return Ok(0) };
+        let Some(writer) = self.database.write_state.writer.as_ref() else { return Err(no_writer()) };
+        let swept = writer.kept_seals_swept;
+        let deleted = {
+            let site = self.database.erasure().erase_site();
+            let (store, domain, database) = (site.store.as_ref(), site.domain.as_str(), site.database);
+            let hours: Vec<u64> = match swept {
+                Some(through) if through >= expired => Vec::new(),
+                Some(through) if expired - through <= receipt_seals::CATCH_UP_HOURS => (through + 1..=expired).collect(),
+                Some(_) | None => receipt_seals::hours(store, domain, database).await?.into_iter().filter(|hour| *hour <= expired).collect(),
+            };
+            let mut deleted = 0;
+            for hour in hours {
+                deleted += receipt_seals::sweep_hour(store, domain, database, hour).await?;
+            }
+            deleted
+        };
+        if let Some(writer) = self.database.write_state.writer.as_mut() {
+            writer.kept_seals_swept = Some(expired);
+        }
+        Ok(deleted)
+    }
+
     /// Resolves one submission by `principal` under the writer epoch its exchange bound.
     /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
@@ -189,19 +224,6 @@ impl WriteView<'_> {
         let bytes = receipt_seals::seal(store, domain, database, receipt.system_time, key).await?
             .ok_or_else(|| Anomaly::fault("rtdb.adapter/kept-seal", "An adapter receipt's kept seal does not read back"))?;
         kept(bytes).map(Some)
-    }
-
-    /// Deletes the kept seals of every hour whose receipts have all expired, by the keeper-witnessed lower bound on now
-    /// and the receipts' retention, as a retry of them would be refused `KeyExpired`. Returns how many it deleted.
-    pub async fn sweep_kept_seals(&self) -> Result<usize> {
-        let head = self.database.head();
-        let Some(lo) = head.meta.witnessed_lo() else { return Ok(0) };
-        let retention = rtdb_tx::transact::adapter_receipt_retention(
-            self.database.options.adapter_receipt_retention, head.meta.retention().readable_window(),
-        );
-        let expired_before = rtdb_types::Timestamp(lo.0.saturating_sub(i64::try_from(retention.as_micros()).unwrap_or(i64::MAX)));
-        let site = self.database.erasure().erase_site();
-        crate::domain::receipt_seals::sweep_expired(site.store.as_ref(), &site.domain, site.database, expired_before).await
     }
 
     fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {

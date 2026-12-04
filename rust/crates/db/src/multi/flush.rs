@@ -409,7 +409,7 @@ impl FlushWriter<'_> {
         }
         let root_published = self.publish_root(writer_epoch, RootCut::Flush { through: Pos(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
         self.drop_covered_segments(writer_epoch).await?;
-        if let Err(error) = self.database.write_view().sweep_kept_seals().await {
+        if let Err(error) = self.database.writes().sweep_kept_seals().await {
             tracing::warn!(code = %error.code, database = %self.database.options.database, "Expired adapter seals were not swept; the next flush sweeps them");
         }
         self.database.flush_read().register_roots(writer_epoch, None).await?;
