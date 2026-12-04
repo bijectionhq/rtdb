@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -10,6 +10,10 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_tx::{SqlArguments, TransactionAuthorization, TxOp};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
+
+#[path = "support/placed.rs"]
+mod placed;
+use placed::{Placed, TestClock};
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
@@ -27,46 +31,38 @@ impl CatalogUsers for CatalogFixtures {
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-struct TickClock(AtomicI64);
-impl Clock for TickClock { fn now(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::Relaxed)) } }
-
-struct Fixture { node: Node, driver: tokio::task::JoinHandle<Result<()>>, session: NativeSession, clock: Arc<TickClock> }
+struct Fixture { placed: Placed, session: NativeSession }
 
 impl Fixture {
     async fn open() -> Self { Self::open_at(1_000_000).await }
     /// A node whose clock, and so its system time, starts at `now`.
     async fn open_at(now: i64) -> Self {
-        let clock = Arc::new(TickClock(AtomicI64::new(now)));
-        let services = NodeServices { resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false)), clock: clock.clone(), ..NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures)) };
-        let mut options = NodeOptions::default();
-        options.replication.assertion_interval = Duration::from_millis(1);
-        options.replication.election_seed = 1;
-        options.replication.flush_max_age = Duration::from_secs(3600);
-        options.automatic_compaction = false;
-        options.automatic_gc = false;
-        let (node, driver) = Node::open(options, services).await.unwrap();
-        let driver = tokio::spawn(driver.run());
-        let session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        Self { node, driver, session, clock }
+        let clock = TestClock::starting_at(now);
+        let local = NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
+        let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
+        let session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+        Self { placed, session }
     }
     async fn close(self) {
         drop(self.session);
-        self.node.shutdown();
-        tokio::time::timeout(Duration::from_secs(60), self.driver).await.unwrap().unwrap().unwrap();
+        self.placed.stop().await;
+    }
+    /// Moves the clock on to `micros`, which is ahead of it.
+    fn set_clock(&self, micros: i64) {
+        let now = self.placed.clock.now().0;
+        self.placed.clock.advance(Duration::from_micros(u64::try_from(micros - now).unwrap()));
     }
     async fn commit(&mut self, sql: &str, rows: Vec<Vec<Value>>) -> Result<()> {
-        let args = if rows.is_empty() { None } else { Some(SqlArguments::from_rows(rows, self.node.memory())?) };
+        let args = if rows.is_empty() { None } else { Some(SqlArguments::from_rows(rows, self.placed.node.memory())?) };
         let result = self.session.state_mut().execute_tx(vec![TxOp::Sql { sql: sql.into(), args }], AutonomousTxOptions::default()).await?;
         assert!(result.committed(), "{sql}: {result:?}");
         Ok(())
     }
     async fn flush(&self) {
-        self.node.catalog().database("xtdb").unwrap().flush().await.unwrap();
-        self.node.sync_all(Duration::from_secs(60), &tokio_util::sync::CancellationToken::new()).await.unwrap();
+        self.placed.flush("xtdb").await;
     }
     async fn compact(&self) {
-        self.node.catalog().database("xtdb").unwrap().compaction().unwrap().compact_all().await.unwrap();
-        self.node.sync_all(Duration::from_secs(60), &tokio_util::sync::CancellationToken::new()).await.unwrap();
+        self.placed.compact_all("xtdb").await;
     }
     async fn rows(&mut self, sql: &str, params: Vec<Value>) -> Vec<Vec<Value>> {
         let mut cursor = self.session.query_sql(sql, params).await.unwrap();
@@ -304,7 +300,7 @@ async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_ou
     fixture.commit("INSERT INTO samples (_id, n, _valid_from, _valid_to) VALUES (?, ?, ?, ?)", rows).await.unwrap();
     fixture.flush().await;
     fixture.compact().await;
-    let tries = fixture.node.catalog().database("xtdb").unwrap().trie_catalog().current_tries(&TableRef::new("public", "samples")).len() as i64;
+    let tries = fixture.placed.trie_catalog("xtdb").await.current_tries(&TableRef::new("public", "samples")).len() as i64;
     assert!(tries >= WEEKS, "compaction wrote a file per week of recency: {tries}");
 
     let numbers = |rows: Vec<Vec<Value>>| { let mut numbers: Vec<i64> = rows.into_iter().map(|row| match row[0] { Value::I64(n) => n, _ => panic!("n is an integer") }).collect(); numbers.sort_unstable(); numbers };
@@ -343,13 +339,13 @@ async fn a_read_of_a_long_history_prunes_the_files_of_versions_superseded_before
     // One entity rewritten every week, each version holding from the moment it was accepted.
     const WEEKS: i64 = 12;
     for week in 0..WEEKS {
-        fixture.clock.0.store(EPOCH + week * WEEK + 3_600_000_000, Ordering::Relaxed);
+        fixture.set_clock(EPOCH + week * WEEK + 3_600_000_000);
         fixture.commit("INSERT INTO prices (_id, n) VALUES (?, ?)", vec![vec![Value::Utf8("widget".into()), Value::I64(week)]]).await.unwrap();
     }
-    fixture.clock.0.store(EPOCH + WEEKS * WEEK, Ordering::Relaxed);
+    fixture.set_clock(EPOCH + WEEKS * WEEK);
     fixture.flush().await;
     fixture.compact().await;
-    let tries = fixture.node.catalog().database("xtdb").unwrap().trie_catalog().current_tries(&TableRef::new("public", "prices")).len() as i64;
+    let tries = fixture.placed.trie_catalog("xtdb").await.current_tries(&TableRef::new("public", "prices")).len() as i64;
     assert!(tries >= WEEKS - 1, "compaction wrote a file per week in which a version was superseded: {tries}");
 
     // The value now: the files of the versions superseded before this week are behind the read.
@@ -381,14 +377,14 @@ const WRITE_COLUMNS: &str = "_id, world, key, idx, op, value, number, label, uni
 #[tokio::test]
 async fn a_ten_thousand_row_insert_commits_within_the_default_execution_budget() {
     let mut fixture = Fixture::open_at(EPOCH + 20 * WEEK).await;
-    assert_eq!(fixture.node.memory().limit_bytes(), 512 * 1024 * 1024);
+    assert_eq!(fixture.placed.node.memory().limit_bytes(), 512 * 1024 * 1024);
     let sql = format!("INSERT INTO writes ({WRITE_COLUMNS}) VALUES ({})", placeholders(12));
     fixture.commit(&sql, (0..10_000).map(write_row).collect()).await.unwrap();
-    let peak = fixture.node.memory().peak_bytes();
+    let peak = fixture.placed.node.memory().peak_bytes();
     assert!(peak < 256 * 1024 * 1024, "10,000 rows of some 300 bytes reserved {peak} bytes");
     let stamped = format!("INSERT INTO samples ({WRITE_COLUMNS}, _valid_from, _valid_to) VALUES ({})", placeholders(14));
     fixture.commit(&stamped, (0..10_000).map(|index| { let mut row = write_row(index); row.push(instant(EPOCH + index as i64)); row.push(instant(EPOCH + index as i64 + 1)); row }).collect()).await.unwrap();
-    let stamped_peak = fixture.node.memory().peak_bytes();
+    let stamped_peak = fixture.placed.node.memory().peak_bytes();
     eprintln!("peak execution memory for 10,000 rows: {peak} bytes with one valid time, {stamped_peak} bytes with a valid time each");
     assert!(stamped_peak < 384 * 1024 * 1024, "10,000 rows with individual valid times reserved {stamped_peak} bytes");
     assert_eq!(fixture.rows("SELECT COUNT(*) FROM writes", vec![]).await, [vec![Value::I64(10_000)]]);
@@ -409,9 +405,8 @@ async fn point_reads_on_tries_without_table_history_agree_with_the_scan_and_open
     fixture.commit("ERASE FROM docs WHERE _id = 7", vec![]).await.unwrap();
     fixture.commit("INSERT INTO docs (_id, v) VALUES (7, 77)", vec![]).await.unwrap();
     fixture.flush().await;
-    let database = fixture.node.catalog().database("xtdb").unwrap();
     let table = TableRef::new("public", "docs");
-    assert!(database.trie_catalog().current_tries(&table).iter().all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
+    assert!(fixture.placed.trie_catalog("xtdb").await.current_tries(&table).iter().all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
         &rtdb_format::entity_history::id(), rtdb_format::entity_history::VERSION).is_none()));
     for compacted in [false, true] {
         if compacted { fixture.compact().await; }

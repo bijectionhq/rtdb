@@ -1,5 +1,4 @@
-use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
-use std::time::Duration;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
@@ -10,6 +9,10 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::{TransactionAuthorization, TxOp};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
+
+#[path = "support/placed.rs"]
+mod placed;
+use placed::{Placed, TestClock};
 
 struct Authority;
 impl TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
@@ -27,20 +30,8 @@ impl CatalogUsers for CatalogFixtures {
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-struct TickClock(AtomicI64);
-impl Clock for TickClock { fn now(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::Relaxed)) } }
-fn services() -> NodeServices {
-    let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
-    NodeServices { resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false)), clock, ..NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), rtdb_node::SearchFileFormat::Paged) }
-}
-fn options() -> NodeOptions {
-    let mut options = NodeOptions::default();
-    options.replication.assertion_interval = Duration::from_millis(1);
-    options.replication.election_seed = 1;
-    options.replication.flush_max_age = Duration::from_secs(3600);
-    options.automatic_compaction = false;
-    options.automatic_gc = false;
-    options
+fn local() -> NodeServices {
+    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged)
 }
 async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     let mut rows = Vec::new();
@@ -69,9 +60,8 @@ fn nearest(label: &str, approximate: bool) -> String {
 
 #[tokio::test]
 async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
-    let (node, driver) = Node::open(options(), services()).await.unwrap();
-    let driver = tokio::spawn(driver.run());
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         commit(&mut session, &format!("INSERT INTO vecs RECORDS {{_id: {id}, label: 'a', embedding: [{x}, {y}]}}")).await;
     }
@@ -79,15 +69,14 @@ async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
     let approximate = ids(rows(session.query_sql(&nearest("a", true), vec![]).await.unwrap()).await);
     assert_eq!(exact, [3, 1, 2]);
     assert_eq!(approximate, exact);
-    node.shutdown();
-    tokio::time::timeout(Duration::from_secs(10), driver).await.unwrap().unwrap().unwrap();
+    drop(session);
+    placed.stop().await;
 }
 
 #[tokio::test]
 async fn vector_index_definitions_require_their_options() {
-    let (node, driver) = Node::open(options(), services()).await.unwrap();
-    let driver = tokio::spawn(driver.run());
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 1, label: 'a', embedding: [1.0, 0.0]}").await;
     for statement in [
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding)",
@@ -107,30 +96,26 @@ async fn vector_index_definitions_require_their_options() {
     assert_eq!(definition[0][4], Value::F64(0.95));
     commit(&mut session, "DROP VECTOR INDEX vecs_embedding").await;
     assert!(rows(session.query_sql("SELECT _id FROM xt.vector_indexes", vec![]).await.unwrap()).await.is_empty());
-    node.shutdown();
-    tokio::time::timeout(Duration::from_secs(10), driver).await.unwrap().unwrap().unwrap();
+    drop(session);
+    placed.stop().await;
 }
 
 #[tokio::test]
 async fn the_approximate_route_reads_published_generations_and_the_frontier_at_the_cut() {
-    let mut options = options();
+    let mut options = Placed::options();
     options.file_size_target = 1;
-    options.automatic_artefacts = false;
-    let (node, driver) = Node::open(options, services()).await.unwrap();
-    let driver = tokio::spawn(driver.run());
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+    let clock = TestClock::starting_at(1_000_000);
+    let placed = Placed::start_with(options, Placed::services(clock.clone(), local()), clock).await;
+    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
     commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) PARTITION BY (label) WITH (dimensions = 2, method = 'ivf', recall = 0.95)").await;
     for id in 0..40 {
         let angle = f64::from(id) * 0.15;
         let label = if id % 2 == 0 { "a" } else { "b" };
         commit(&mut session, &format!("INSERT INTO vecs RECORDS {{_id: {id}, label: '{label}', embedding: [{}, {}]}}", angle.cos(), angle.sin())).await;
     }
-    let database = node.catalog().database("xtdb").unwrap();
-    database.flush().await.unwrap();
-    node.sync_all(Duration::from_secs(10), &tokio_util::sync::CancellationToken::new()).await.unwrap();
-    database.compaction().unwrap().compact_all().await.unwrap();
-    database.build_artefacts().await.unwrap();
-    let catalog = database.trie_catalog();
+    placed.flush("xtdb").await;
+    placed.compact_all("xtdb").await;
+    let catalog = placed.trie_catalog("xtdb").await;
     let settled: Vec<_> = catalog.current_tries(&TableRef::new("public", "vecs")).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty(), "compaction produced no settled trie");
     for trie in settled {
@@ -146,6 +131,6 @@ async fn the_approximate_route_reads_published_generations_and_the_frontier_at_t
     assert_eq!(exact[0], 100, "the live frontier row is nearest");
     assert!(!exact.contains(&2));
     assert_eq!(approximate, exact, "one cluster per small partition probes every row");
-    node.shutdown();
-    tokio::time::timeout(Duration::from_secs(10), driver).await.unwrap().unwrap().unwrap();
+    drop(session);
+    placed.stop().await;
 }
