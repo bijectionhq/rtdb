@@ -500,8 +500,8 @@ process writes.
   its custody scenario.
 - In the test-cell pass: `LogHandle` with its claim and release, `Keepers::{create, log}`, and storage's claim-based
   hooks (`DomainStorage::{claimed_writer_database, scratch_on, obligations}`, `MultiDatabase::open_from_root`,
-  `begin_fork`, `Stream`'s keepers log). Every test cell runs on `MemoryLog` through `rtdb_db::LogCell` (feature
-  `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
+  `begin_fork`, `Stream`'s keepers log).
+  Every test cell runs on `MemoryLog` through `rtdb_db::test_support::LogCell` (feature `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
 - In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers log connection and renewal hook
   (`Keepers::connect` in `rtdb-multi node`). A writer appends through the head register's `Log`; `--log` and the
   cell limit flags are still accepted, unread, until the r4 `Log` adapter takes them. `KeeperWitnesses`/`NoWitnesses` left

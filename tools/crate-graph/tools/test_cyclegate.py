@@ -6,10 +6,10 @@ here = Path(__file__).resolve().parent
 script = here.parent / 'cyclegate.py'
 
 # Every module the gated scenario moves, so no prefix is unmatched; the erasure band reads the writer from below.
-MODS = ['multi/mod', 'multi/adapter_erase', 'multi/log_cell', 'domain/mod', 'domain/erasure', 'domain/erase_progress',
+MODS = ['multi/mod', 'multi/adapter_erase', 'multi/test_support', 'domain/mod', 'domain/erasure', 'domain/erase_progress',
         'domain/collection', 'replay', 'acknowledged', 'head', 'log_entry']
 ROOT = 'pub mod multi;\npub mod domain;\npub mod replay;\npub mod acknowledged;\npub mod head;\npub mod log_entry;\n'
-SUBS = {'multi/mod': 'pub mod adapter_erase;\npub mod log_cell;\npub struct Writer;\n',
+SUBS = {'multi/mod': 'pub mod adapter_erase;\npub mod test_support;\npub struct Writer;\n',
         'domain/mod': 'pub mod erasure;\npub mod erase_progress;\npub mod collection;\n',
         'domain/erasure': 'pub struct Eraser;\npub fn erase(_: crate::multi::Writer) {}\n'}
 

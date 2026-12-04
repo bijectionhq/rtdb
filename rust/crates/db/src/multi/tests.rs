@@ -8,7 +8,7 @@ use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::{Collector, DomainOptions, DomainStorage, ForkCut, LogCell};
+use crate::{Collector, DomainOptions, DomainStorage, ForkCut, test_support::LogCell};
 
 /// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
 #[derive(Default)]
@@ -52,7 +52,7 @@ impl rtdb_directory::ConditionalStore for Marks {
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 struct Cell {
     time_witnesses: Arc<Witnesses>,
-    logs: crate::LogCell,
+    logs: LogCell,
     store: Arc<MemoryStore>,
     time: Arc<AtomicI64>,
     keyrings: Arc<UnitKeyrings>,
@@ -138,7 +138,7 @@ impl Cell {
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
             .with_masking_marks(rtdb_directory::Registers::new(marks.clone()));
-        let logs = crate::LogCell::new(storage.clone(), store.clone());
+        let logs = LogCell::new(storage.clone(), store.clone());
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));

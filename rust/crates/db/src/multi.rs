@@ -55,8 +55,8 @@ mod park;
 pub use park::ColdParked;
 mod fresh;
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
-#[cfg(any(test, feature = "test-util"))]
-pub(crate) mod log_cell;
+#[cfg(feature = "test-util")]
+pub mod test_support;
 mod pipeline;
 mod store_floor;
 pub(crate) mod store_hold;

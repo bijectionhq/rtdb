@@ -33,7 +33,7 @@ SCENARIOS = {
                      'rtdb-db::log_entry'],
         'w-erasure': ['rtdb-db::domain::erasure', 'rtdb-db::domain::erase_progress', 'rtdb-db::domain::collection',
                       'rtdb-db::multi::adapter_erase'],
-        'w-test': ['rtdb-db::multi::log_cell'],
+        'w-test': ['rtdb-db::multi::test_support'],
     }, cut=[]),
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.

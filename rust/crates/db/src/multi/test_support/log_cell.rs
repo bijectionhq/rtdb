@@ -17,10 +17,10 @@ use rtdb_logkeeper::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
-use super::{
-    FreshProbe, MultiDatabase, Won,
+use crate::multi::{
+    FreshProbe, MultiDatabase, Won, no_writer,
     fork::adopt_child,
-    roots::{ColdImage, ColdRoot, ForkCut, ForkRoot},
+    roots::{self, ColdImage, ColdRoot, ForkCut, ForkRoot},
     seat::{checked_head, log_anomaly},
 };
 use rtdb_log::db_log::Seat;
@@ -92,7 +92,7 @@ impl LogCell {
 
     /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
     pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned> {
-        super::roots::put_birth_root(self.store.as_ref(), child, cold).await?;
+        roots::put_birth_root(self.store.as_ref(), child, cold).await?;
         self.handle(OBSERVER).create(DbId(child), cold.root.clone()).await.map_err(log_anomaly)
     }
 
@@ -100,15 +100,15 @@ impl LogCell {
     /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
     /// `RootBasis::Fork` over the checkpoint `parent`'s root object at `at` carries, capped there.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_lineage::Digest, cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
-        let inherited = super::roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
+        let inherited = roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
             return Err(Anomaly::incorrect("rtdb.log-cell/fork-at", "A fork inherits a root its flush checkpointed"));
         };
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
-        let fork = ForkRoot { parent, at, root, cut, depth, window: super::roots::birth_window(window)? };
+        let fork = ForkRoot { parent, at, root, cut, depth, window: roots::birth_window(window)? };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
-        super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
+        roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
         adopt_child(&self.handle(OBSERVER), DbId(child), cold.root.clone(), basis).await.map_err(log_anomaly)?;
         Ok(cold)
     }
@@ -160,15 +160,15 @@ impl LogCell {
         let won = match current.head.clone() {
             Head::Cold { .. } => {
                 let sealed = log.seal(db, current.version, Next::Hot { writer: key, checkpoint: None }).await.map_err(log_anomaly)?;
-                let segment = sealed.head.segment().ok_or_else(super::no_writer)?;
-                let root = ColdImage::of_cold_head(&current.head).ok_or_else(super::no_writer)?;
+                let segment = sealed.head.segment().ok_or_else(no_writer)?;
+                let root = ColdImage::of_cold_head(&current.head).ok_or_else(no_writer)?;
                 Won { log, db, version: sealed.version, segment, root, tail: Vec::new() }
             }
             Head::Hot { writer, segment, .. } => {
                 if writer != key {
                     self.log.silence(writer);
                 }
-                let checkpoint = super::roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
+                let checkpoint = roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
                 let sealed = log.seal(db, current.version, Next::Hot { writer: key, checkpoint }).await.map_err(log_anomaly)?;
                 Won::failover(log, self.store.as_ref(), db, sealed).await?
             }
@@ -209,7 +209,7 @@ impl LogCell {
         checked_head(log.as_ref(), db, &head.head)?;
         let mut database = self.storage.reader_database(db_id).await?;
         let root = match head.head.clone() {
-            cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(super::no_writer)?,
+            cold @ Head::Cold { .. } => ColdImage::of_cold_head(&cold).ok_or_else(no_writer)?,
             Head::Hot { .. } => {
                 let won = Won::failover(Arc::clone(&log), self.store.as_ref(), db, head).await?;
                 let seat = Seat {

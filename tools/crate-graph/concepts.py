@@ -37,7 +37,7 @@ MODULES = {
     # process
     'node::backends': 'process', 'node::kafka_connect': 'process', 'node::postgres': 'process',
     # test
-    'flight-sql::dst': 'test', 'logkeeper::testing': 'test', 'identity::fake': 'test', 'db::multi::log_cell': 'test',
+    'flight-sql::dst': 'test', 'logkeeper::testing': 'test', 'identity::fake': 'test', 'db::multi::test_support': 'test',
     'db::multi::tests': 'test', 'cell::testing': 'test',
 }
 MULTI = {'rtdb-db', 'rtdb-log', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge', 'rtdb-directory', 'rtdb-identity', 'rtdb-logkeeper'}

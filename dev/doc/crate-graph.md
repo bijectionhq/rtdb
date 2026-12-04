@@ -205,7 +205,7 @@ Also worth doing, below the top twelve:
   Node registers the accelerator and inventory ports and supplies the captured partition, catalog view and fallback clock to each maintenance cycle.
   The plug-in uses the injected storage and memory capabilities, and joins its existing parallel page decodes within the read.
 - Move `node::backends`, `kafka_connect` and `postgres` (backend wiring) to the process crate.
-- Move `flight-sql::dst` (681 lines), `logkeeper::testing` (1.3k lines), `identity::fake` (`test-util`) and `db::LogCell` (`test-util`) into test-support crates.
+- Move `flight-sql::dst` (681 lines), `logkeeper::testing` (1.3k lines), `identity::fake` (`test-util`) and `db::test_support` (`test-util`) into test-support crates.
 - Bring `rtdb-db`'s non-Multi parts into the writer, and consider whether a second writer path behind the `multi` feature should remain (§7).
 
 ---
@@ -394,7 +394,7 @@ Free items (fn, struct, enum, trait, type, const, static, union) in production l
 | `logkeeper::testing` | behind `testing`, `pub mod` | 1,279 |
 | `flight-sql::dst` | behind `dst`; `flight-sql` takes `db`, `logkeeper` and `maintenance` edges for it | 681 (783 with other `dst`/`testing` gates) |
 | `identity::fake` | `FakeAuthority` and `FakePort` behind `test-util` | 160 |
-| `db::multi::LogCell` | behind `test-util` | 221 gated lines in `db` |
+| `db::test_support::LogCell` | behind `test-util` | 236 lines |
 | `node::multi_serving::cell::TestCell` | behind `multi` and `testing` | 21 |
 | `types::TestLineageSecret`, `for_tests` constructors | behind `test-key` | 21 |
 | `simulation` | behind `dst` | 187 |
@@ -468,7 +468,7 @@ Module-level targets for every crate that must split; a crate not listed moves w
 | edge | `rtdb-edge` (landed: `front`, `ingress`, `relay`) |
 | serve | `node` (less backend wiring), `auth`, `pgwire`, `flight-sql` (less `dst`), `pg-codec` (with the three startup constants, landed), `adapter`, `pg-source`, `kafka-connect` (landed) |
 | process | `server`, `config`, `ffi`, `filesystem-observer`, `multi` (landed: `process`, `worker`, `agent`, `control`, `handoff`, `lifecycle_api`, `main`), `node::{backends, kafka_connect, postgres}` |
-| test | `conformance`, `e2e`, `simulation`, `flight-sql::dst`, `logkeeper::testing`, `identity::fake`, `db::multi::{log_cell, tests}` |
+| test | `conformance`, `e2e`, `simulation`, `flight-sql::dst`, `logkeeper::testing`, `identity::fake`, `db::test_support`, `db::multi::tests` |
 
 Open questions this mapping leaves for Phase 3:
 - Whether `rtdb-db` stays one crate (one database's writer, Multi-only today) or dissolves into the writer, log and erasure crates above; and whether the standalone path through `replication` and the Multi path through `db::multi::pipeline` are one writer or two.
@@ -542,7 +542,7 @@ Today's crate graph, rebuilt from references, has no cycle.
   The writer asks for collection, erase jobs, custody key destroys and the successors its heads and job roots follow through `Collection`, a trait the writer's `DomainStorage` holds and the erasure band's `ByReachability` implements over a `Collector`; both live in `domain::collection`.
   `multi::reclaim` is the writer's: it finishes what the writer committed (a pending erase's ledger entry and receipt, the destroys its custody revocations owe), its callers are the writer's commit, pipeline and timed paths, and it asks the erasure band for the destroys through `Collection`.
   The predicate read bound (`PREDICATE_READ_BYTES`) is `multi::erase_predicate`'s, which resolves an ancestor's predicate at the writer's head, and the adapter erase reads it from below.
-  `LogCell` is re-exported from `multi::log_cell` at the crate root alone, behind `test-util`, so nothing in the writer names it.
+  The `test-util` feature exposes the memory-backed `LogCell` through `db::test_support`.
 - Dissolving it into the existing band crates (`logkeeper`, `replication`, `reclaim`, `multi`, `simulation`) closes a 31-crate cycle, because those crates already sit below what `rtdb-db` depends on.
 
 ### 9.3 Stale references

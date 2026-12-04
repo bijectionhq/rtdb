@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{ByReachability, DomainOptions, DomainStorage, LogCell, MultiDatabase};
+use rtdb_db::{ByReachability, DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
 use rtdb_storage::{MemoryStore, sealing::keyrings::UnitKeyrings};
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, Timestamp, Value};
