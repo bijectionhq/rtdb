@@ -1,5 +1,6 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
+use rtdb_storage::ObjectRead;
 use std::sync::MutexGuard;
 
 use logkeeper_contract::{
@@ -1552,7 +1553,7 @@ async fn a_cut_whose_root_never_publishes_leaves_its_upload_to_collection() {
     second.flush_writer().flush().await.unwrap().expect("the successor uploads the cut again and publishes it");
     super::collect_all(&cell).await;
     for file in &files {
-        assert!(cell.store.get(file).await.is_err(), "no root names {file}, so collection deletes it");
+        assert!(cell.store.read_object(file, ObjectRead::Whole).await.is_err(), "no root names {file}, so collection deletes it");
     }
     assert_eq!(super::visible_docs(&second).await, 1);
 }

@@ -7,6 +7,7 @@
 //! has no fork child left whose walk passes through it. Databases born before birth records existed have none, and no
 //! record is backfilled for them.
 
+use rtdb_storage::ObjectRead;
 use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
@@ -63,7 +64,7 @@ pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid>
     let mut at = database;
     // Each record steps one fork shallower, so a longer chain is a corrupt one.
     for _ in 0..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
-        let parent = match store.get_fresh(&record_key(at)?).await {
+        let parent = match store.read_object(&record_key(at)?, ObjectRead::Fresh).await {
             Ok(bytes) => Uuid::from_slice(&bytes)
                 .map_err(|_| Anomaly::fault("rtdb/birth-record", format!("The birth record of {at} is malformed")))?,
             Err(StorageError::MissingObject(_)) => return Err(unresolved()),

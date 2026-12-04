@@ -12,6 +12,7 @@
 //! - Collection deletes a record once every object it retires is gone; until then a retry re-deletes, which a missing
 //!   object makes a no-op.
 
+use rtdb_storage::ObjectRead;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
@@ -90,7 +91,7 @@ pub(crate) async fn pending(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(Ob
     keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     let mut records = Vec::with_capacity(keys.len());
     for key in keys {
-        let bytes = match store.get_fresh(&key).await {
+        let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
             Err(StorageError::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),

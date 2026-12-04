@@ -3,6 +3,7 @@
 //! The store a `DomainStorage` is given is rooted at `data/<domain>/`. Every object key under it already names the
 //! database id that wrote it, so a fork child reads its parent's objects in place.
 
+use rtdb_storage::ObjectRead;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{KeyService, database_keys::DatabaseKeys};
@@ -436,7 +437,7 @@ fn tombstone(db_id: Uuid) -> Result<Passthrough> {
 }
 
 pub(crate) async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
-    match store.get_fresh(tombstone(db_id)?.key()).await {
+    match store.read_object(tombstone(db_id)?.key(), ObjectRead::Fresh).await {
         Ok(_) => Ok(true),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),

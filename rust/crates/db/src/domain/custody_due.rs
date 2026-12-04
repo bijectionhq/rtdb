@@ -6,6 +6,7 @@
 //! Collection executes it once the origin's masking mark names the revocation, so a reader that meets the missing key
 //! finds the revocation explaining it: it destroys the key in the key home, then deletes the record.
 
+use rtdb_storage::ObjectRead;
 use bytes::Bytes;
 use rtdb_storage::{Error as StorageError, sealing::Passthrough};
 use rtdb_storage::{ObjectKey, ObjectStore};
@@ -71,7 +72,7 @@ pub(crate) async fn owed(store: &dyn ObjectStore, lineage: Uuid) -> Result<Vec<O
     let mut owed = Vec::new();
     for object in store.list(Some(&lineage_prefix(lineage)?)).await? {
         let destroy = OwedDestroy::parse(lineage, &object.key)?;
-        let bytes = match store.get_fresh(&object.key).await {
+        let bytes = match store.read_object(&object.key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
             // Executed between the list and the read.
             Err(StorageError::MissingObject(_)) => continue,

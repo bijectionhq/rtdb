@@ -1,5 +1,6 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
+use rtdb_storage::ObjectRead;
 use std::collections::BTreeMap;
 
 use rtdb_types::kernel::Pos;
@@ -194,7 +195,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let objects: Vec<String> = unit_names(&cell).await.into_iter().filter(|name| name.starts_with("~objects/")).collect();
     for name in &objects {
         let key = rtdb_storage::ObjectKey::new(name.clone()).unwrap();
-        backup.put(&key, raw.get(&key).await.unwrap()).await.unwrap();
+        backup.put(&key, raw.read_object(&key, ObjectRead::Whole).await.unwrap()).await.unwrap();
     }
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
@@ -202,7 +203,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let copies = rtdb_storage::sealing::unit_store::UnitStore::new(backup, Arc::clone(&cell.keyrings));
     let mut refused = 0;
     for name in objects {
-        if let Err(error) = copies.get(&rtdb_storage::ObjectKey::new(name).unwrap()).await {
+        if let Err(error) = copies.read_object(&rtdb_storage::ObjectKey::new(name).unwrap(), ObjectRead::Whole).await {
             assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-unreadable");
             refused += 1;
         }
@@ -570,14 +571,14 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(raw.get(&key).await.is_ok(), "a swap still in flight may yet name the upload");
+    assert!(raw.read_object(&key, ObjectRead::Whole).await.is_ok(), "a swap still in flight may yet name the upload");
 
     uploads.name_all().await.unwrap();
     for step in 4..7 {
         cell.at(10_000 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(raw.get(&key).await.is_err(), "once named, an upload no root reaches through its successor goes");
+    assert!(raw.read_object(&key, ObjectRead::Whole).await.is_err(), "once named, an upload no root reaches through its successor goes");
 }
 
 #[tokio::test]
@@ -946,7 +947,7 @@ async fn opening_pages(cell: &Cell, object: &Stored) -> Vec<bool> {
     let mut opens = Vec::new();
     for page in 0..object.pages {
         let range = header.page_range(page).unwrap();
-        opens.push(match units.get_range(&object.key, range).await {
+        opens.push(match units.read_object(&object.key, ObjectRead::Range(range)).await {
             Ok(_) => true,
             Err(rtdb_storage::Error::KeyPunctured { .. }) => false,
             Err(error) => panic!("page {page} of {} neither opens nor is punctured: {error}", object.key),
@@ -979,7 +980,7 @@ async fn page_bytes(units: &rtdb_storage::sealing::unit_store::UnitStore, key: &
     let header = units.header_of(key).await.unwrap();
     let mut pages = Vec::new();
     for page in 0..header.page_count() {
-        pages.push(units.get_range(key, header.page_range(page).unwrap()).await.unwrap());
+        pages.push(units.read_object(key, ObjectRead::Range(header.page_range(page).unwrap())).await.unwrap());
     }
     pages
 }
@@ -1045,7 +1046,7 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
 async fn opened_metadata(cell: &Cell, descriptor: &rtdb_format::log::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
     let name: rtdb_types::kernel::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
     let key = rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap();
-    let bytes = cell.units().get(&key).await.unwrap();
+    let bytes = cell.units().read_object(&key, ObjectRead::Whole).await.unwrap();
     let length = bytes.len() as u64;
     let run_index = descriptor.run_index.as_ref().map(rtdb_format::run_index::RunIndexRef::from);
     let memory = rtdb_types::MemoryBudget::new(1 << 26);
@@ -1629,15 +1630,15 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     crate::erase_rows(&mut writer, keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("alice@example.com".into()))])).await.unwrap();
     let record = crate::domain::erase_progress::selection_key("test", DATABASE, &[9; 16]).unwrap();
     let copy = Arc::new(rtdb_storage::MemoryStore::default());
-    copy.put(&record, cell.store.get(&record).await.unwrap()).await.unwrap();
+    copy.put(&record, cell.store.read_object(&record, ObjectRead::Whole).await.unwrap()).await.unwrap();
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_storage::ObjectStore>,
         Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))));
-    assert!(opened().get(&record).await.is_ok(), "the copy opens while the database lives");
+    assert!(opened().read_object(&record, ObjectRead::Whole).await.is_ok(), "the copy opens while the database lives");
     drop(writer);
 
     Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
     assert_eq!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
-    assert!(opened().get(&record).await.is_err(), "the disposal punctured the record with the erase ledger");
+    assert!(opened().read_object(&record, ObjectRead::Whole).await.is_err(), "the disposal punctured the record with the erase ledger");
 }
 
 fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> crate::EraseRows {
@@ -2749,7 +2750,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
 
     // The entry out of every listing while the child publishes, as an entry recorded after the publish's last ledger read is.
     let entry = rtdb_storage::ObjectKey::new(format!("data/test/erase-ledger/{}/{position:016x}", DATABASE.simple())).unwrap();
-    let recorded = cell.store.get(&entry).await.unwrap();
+    let recorded = cell.store.read_object(&entry, ObjectRead::Whole).await.unwrap();
     cell.store.delete(&entry).await.unwrap();
     let published = child.flush_writer().publish_derived(built, request.ledger.clone()).await;
     let rooted = child.forks().retained_root(None).await;
@@ -2769,7 +2770,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
     assert!(second.patched > 0 && second.punctured > 0, "{second:?}");
     assert!(history_objects(&cell.reader(CHILD).await).await.is_empty(), "the pass drops the history from the child's view");
     for history in &histories {
-        assert!(cell.units().get_range(history, 0..1).await.is_err(), "and punctures it");
+        assert!(cell.units().read_object(history, ObjectRead::Range(0..1)).await.is_err(), "and punctures it");
     }
 }
 
@@ -2796,7 +2797,7 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
     assert_eq!(next.patched, 0, "{next:?}");
     assert_eq!(history_objects(&cell.reader(CHILD).await).await, histories);
     for history in &histories {
-        assert!(cell.units().get_range(history, 0..1).await.is_ok(), "the history planned under the erase still opens");
+        assert!(cell.units().read_object(history, ObjectRead::Range(0..1)).await.is_ok(), "the history planned under the erase still opens");
     }
 }
 

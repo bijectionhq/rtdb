@@ -1,6 +1,7 @@
 //! A replaceable value over a store whose puts are create-only: each revision is its own object under `base`, and
 //! creating the next revision is the compare-and-swap.
 
+use rtdb_storage::ObjectRead;
 use bytes::Bytes;
 use rtdb_storage::{Error as StorageError, sealing::{Passthrough, Register}};
 use rtdb_storage::{ObjectKey, ObjectStore};
@@ -43,7 +44,7 @@ impl Versioned {
         // A newer revision can replace the newest listed one, and pruning can delete it, between the list and the
         // read; the next newest is then read instead, and its swap conflicts.
         for revision in self.revisions(store).await?.into_iter().rev() {
-            match store.get_fresh(&self.key(revision)?).await {
+            match store.read_object(&self.key(revision)?, ObjectRead::Fresh).await {
                 Ok(bytes) => return Ok(Observed { revision, bytes: Some(bytes) }),
                 Err(StorageError::MissingObject(_)) => continue,
                 Err(error) => return Err(error.into()),

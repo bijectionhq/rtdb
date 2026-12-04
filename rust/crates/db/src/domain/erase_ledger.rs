@@ -6,6 +6,7 @@
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
+use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
@@ -292,7 +293,7 @@ pub(crate) async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, is
 async fn revoked_groups(store: &dyn ObjectStore, domain: &str, issuer: Uuid, positions: &[u64]) -> Result<BTreeSet<[u8; 16]>> {
     let mut groups = BTreeSet::new();
     for position in positions {
-        let bytes = store.get(&revocation_key(domain, issuer, *position)?).await?;
+        let bytes = store.read_object(&revocation_key(domain, issuer, *position)?, ObjectRead::Whole).await?;
         let Revocation { groups: revoked } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
         groups.extend(revoked);
     }
@@ -364,7 +365,7 @@ pub(crate) async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, is
 
 /// The sealed predicate of `issuer`'s erase request `request`, or `None` for a request that named none.
 pub(crate) async fn sealed_predicate(store: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<Option<Bytes>> {
-    match store.get(&predicate_key(domain, issuer, request)?).await {
+    match store.read_object(&predicate_key(domain, issuer, request)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -421,7 +422,7 @@ pub(crate) async fn resolutions(store: &dyn ObjectStore, domain: &str, issuer: U
             Some(Ok(through)) => Some(through),
             Some(Err(_)) => continue,
         };
-        let bytes = store.get(&object.key).await?;
+        let bytes = store.read_object(&object.key, ObjectRead::Whole).await?;
         let Resolution { iids, cut } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
         let resolver = match (through, cut) {
             (None, None) => Resolver::Writer,
@@ -459,13 +460,13 @@ pub(crate) async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) 
 }
 
 pub(crate) async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
-    let bytes = store.get(&entry_key(domain, issuer, position)?).await?;
+    let bytes = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await?;
     ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
 }
 
 /// `issuer`'s entry at `position`, where it is written yet.
 pub(crate) async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
-    match store.get(&entry_key(domain, issuer, position)?).await {
+    match store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await {
         Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -474,7 +475,7 @@ pub(crate) async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer:
 
 /// One page of an entry's subjects, each with its erase's event ordinal.
 async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<Vec<(Iid, u64)>> {
-    let bytes = store.get(&page_key(domain, issuer, position, table, page)?).await?;
+    let bytes = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await?;
     let Page { subjects } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
     Ok(subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect())
 }

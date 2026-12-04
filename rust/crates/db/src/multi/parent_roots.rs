@@ -17,6 +17,7 @@
 //! on a current-thread runtime it finishes only when the store needs no I/O driver, as a memory store does.
 
 
+use rtdb_storage::ObjectRead;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, mpsc},
@@ -151,7 +152,7 @@ async fn stored(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> Resul
         .map(|object| object.key).collect();
     keys.sort_by(|a, b| b.as_str().cmp(a.as_str()));
     for key in keys {
-        let image = match store.get(&key).await {
+        let image = match store.read_object(&key, ObjectRead::Whole).await {
             Ok(bytes) => RootObject::decode(&bytes)?.image()?,
             // Collected since the listing.
             Err(rtdb_storage::Error::MissingObject(_)) => continue,

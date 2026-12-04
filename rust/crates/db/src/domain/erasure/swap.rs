@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
@@ -286,7 +287,7 @@ impl<'a> EraseSwap<'a> {
         }
         for object in pages {
             if outside.contains(&object) || !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
-            match self.storage.store.get(&object).await {
+            match self.storage.store.read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
                 Err(rtdb_storage::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),

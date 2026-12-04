@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -94,7 +95,7 @@ pub(super) async fn read_metadata_patch(store: &dyn ObjectStore, successor: &Suc
     if PatchKind::of(key.as_str())? != PatchKind::Metadata {
         return Err(corrupt(format!("{key} is no metadata patch")));
     }
-    let bytes = store.get(&key).await?;
+    let bytes = store.read_object(&key, ObjectRead::Whole).await?;
     Replacement::decode(&key, bytes.as_ref())
 }
 
@@ -183,7 +184,7 @@ impl<'a> Patcher<'a> {
         let t_e = subjects.t_e;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
         let decoder = footer_decoder(store, site.view, length).await?;
-        let metadata_bytes: Arc<[u8]> = Arc::from(store.get(site.metadata).await?.as_ref());
+        let metadata_bytes: Arc<[u8]> = Arc::from(store.read_object(site.metadata, ObjectRead::Whole).await?.as_ref());
         let blooming = blooming_blocks(Arc::clone(&metadata_bytes), site.trie.run_index.as_ref(), memory)?;
         let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
             .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
@@ -201,7 +202,7 @@ impl<'a> Patcher<'a> {
                 blocks.insert(block, done.clone());
                 continue;
             }
-            let bytes = store.get_range(site.view, range).await?.to_vec();
+            let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
             let hides = |iid: rtdb_types::Iid, system_from: Timestamp, ordinal: u64| {
                 iids.get(&iid).is_some_and(|erased| (system_from, ordinal) <= (t_e, *erased))
             };
@@ -252,10 +253,10 @@ impl<'a> Patcher<'a> {
 async fn footer_decoder(store: &dyn ObjectStore, key: &ObjectKey, length: u64) -> Result<rtdb_format::ipc::PageDecoder> {
     const TRAILER: u64 = 10;
     let end = length.checked_sub(TRAILER).ok_or_else(|| corrupt(format!("{key} is too short to be an Arrow file")))?;
-    let trailer = store.get_range(key, end..length).await?;
+    let trailer = store.read_object(key, ObjectRead::Range(end..length)).await?;
     let footer_length = i32::from_le_bytes(trailer.get(..4).and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| corrupt("a short Arrow trailer"))?);
     let start = end.checked_sub(u64::try_from(footer_length).map_err(corrupt)?).ok_or_else(|| corrupt(format!("{key}'s footer outruns it")))?;
-    let footer = store.get_range(key, start..end).await?;
+    let footer = store.read_object(key, ObjectRead::Range(start..end)).await?;
     rtdb_format::ipc::PageDecoder::from_footer(&footer, start, None)
 }
 

@@ -16,6 +16,7 @@
 //! A fork child's log starts a fresh chain at its cap, the position of the parent publication it inherits, so the
 //! child's positions are its parent's up to the cap and its own after it.
 
+use rtdb_storage::ObjectRead;
 use std::{collections::BTreeSet, time::Duration};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
@@ -455,7 +456,7 @@ pub(crate) async fn put_cold(store: &dyn ObjectStore, db: Uuid, epoch: u64, imag
 /// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park or re-root whose seal
 /// landed and whose object did not.
 pub(crate) async fn put_cold_if_missing(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    match store.get(&root_key(db, image.through)?).await {
+    match store.read_object(&root_key(db, image.through)?, ObjectRead::Whole).await {
         Ok(_) => Ok(()),
         Err(rtdb_storage::Error::MissingObject(_)) => put_cold(store, db, epoch, image).await,
         Err(error) => Err(error.into()),
@@ -506,7 +507,7 @@ pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(
         let root = object_at(store, db, checkpoint.through).await?.root;
         return Ok(Some((DurablePoint::Checkpoint(Box::new(checkpoint)), root)));
     }
-    let birth = match store.get(&root_key(db, Lsn(0))?).await {
+    let birth = match store.read_object(&root_key(db, Lsn(0))?, ObjectRead::Whole).await {
         Ok(bytes) => RootObject::decode(&bytes)?.image()?,
         Err(rtdb_storage::Error::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
@@ -547,7 +548,7 @@ pub async fn newest_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<C
     let Some(newest) = listed.into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str())) else {
         return Ok(None);
     };
-    let image = RootObject::decode(&store.get(&newest).await?)?.image()?;
+    let image = RootObject::decode(&store.read_object(&newest, ObjectRead::Whole).await?)?.image()?;
     if root_key(db, image.decode()?.object_position())? != newest {
         return Err(malformed("a root object is named for another position"));
     }
@@ -556,7 +557,7 @@ pub async fn newest_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<C
 
 /// The root object of `db` at `through`, with its basis.
 pub async fn object_at(store: &dyn ObjectStore, db: Uuid, through: Lsn) -> Result<ColdImage> {
-    RootObject::decode(&store.get(&root_key(db, through)?).await?)?.image()
+    RootObject::decode(&store.read_object(&root_key(db, through)?, ObjectRead::Whole).await?)?.image()
 }
 
 /// The newest root object of `db`, decoded: a root it cut, or the birth root it was created with.
@@ -597,7 +598,7 @@ pub(crate) async fn root_images(store: &dyn ObjectStore, db: Uuid) -> Result<Vec
     keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
-        let image = RootObject::decode(&store.get(&key).await?)?.image()?;
+        let image = RootObject::decode(&store.read_object(&key, ObjectRead::Whole).await?)?.image()?;
         objects.push((key, image));
     }
     Ok(objects)

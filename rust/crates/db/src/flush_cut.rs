@@ -558,6 +558,7 @@ fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObjectRead;
     use super::*;
 
     #[test]
@@ -795,7 +796,7 @@ mod tests {
             let descriptor = &publication.wire().outputs[0];
             let reference = ObjectRef::try_from(descriptor).unwrap();
             let bytes = store
-                .get_expecting(&object_key(reference.name).unwrap(), &reference.digest)
+                .read_object(&object_key(reference.name).unwrap(), ObjectRead::Expecting(&reference.digest))
                 .await
                 .unwrap();
             let mut file = ArrowFile::open(bytes.to_vec().into(), None).unwrap();

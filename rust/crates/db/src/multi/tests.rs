@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
@@ -617,7 +618,7 @@ async fn collection_leaves_an_object_no_record_retires_and_no_upload_tagged() {
     cell.store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
 
     assert_eq!(collect_all(&cell).await.deleted, 0, "no pass lists the domain for candidates");
-    assert!(cell.store.get(&stray).await.is_ok());
+    assert!(cell.store.read_object(&stray, ObjectRead::Whole).await.is_ok());
 }
 
 #[tokio::test]
@@ -634,11 +635,11 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
         "tagged before it was uploaded");
 
     collect_all(&cell).await;
-    assert!(cell.store.get_fresh(&upload).await.is_ok(), "its writer epoch may still publish it");
+    assert!(cell.store.read_object(&upload, ObjectRead::Fresh).await.is_ok(), "its writer epoch may still publish it");
 
     writer.flush_writer().park().await.unwrap();
     let _successor = cell.writer(DATABASE, 2).await;
-    assert!(cell.store.get_fresh(&upload).await.is_err(),
+    assert!(cell.store.read_object(&upload, ObjectRead::Fresh).await.is_err(),
         "the successor's registration ends the writer epoch, and that event collects what nothing names");
     assert!(!crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&upload), "its tag went with it");
 }
@@ -713,7 +714,7 @@ async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_type
     let mut rings = std::collections::BTreeMap::new();
     for name in unit_names(cell).await {
         let key = rtdb_storage::ObjectKey::new(name.clone()).unwrap();
-        let sealed = raw.get(&key).await.unwrap();
+        let sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap();
         rings.insert(name, rtdb_storage::sealing::unit::UnitHeader::parse(&key, &sealed).unwrap().seal.ring());
     }
     rings
@@ -726,7 +727,7 @@ async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) 
     let mut opened = Vec::new();
     for name in unit_names(cell).await.difference(before) {
         let key = rtdb_storage::ObjectKey::new(name.clone()).unwrap();
-        opened.push((name.clone(), units.get(&key).await.unwrap()));
+        opened.push((name.clone(), units.read_object(&key, ObjectRead::Whole).await.unwrap()));
     }
     opened
 }
@@ -858,8 +859,8 @@ async fn a_database_reads_its_fork_familys_units_and_is_refused_another_familys(
     let other = cell.writer(OTHER, 1).await;
     for name in parents {
         let key = rtdb_storage::ObjectKey::new(name.clone()).unwrap();
-        assert!(child.buffers().object_store().get(&key).await.is_ok(), "the fork child reads its parent's {name}");
-        let refused = other.buffers().object_store().get(&key).await.unwrap_err();
+        assert!(child.buffers().object_store().read_object(&key, ObjectRead::Whole).await.is_ok(), "the fork child reads its parent's {name}");
+        let refused = other.buffers().object_store().read_object(&key, ObjectRead::Whole).await.unwrap_err();
         assert_eq!(Anomaly::from(refused).code, "rtdb/foreign-keyring", "another fork family is refused {name}");
     }
 }
@@ -876,9 +877,9 @@ async fn a_unit_copied_to_another_name_does_not_open() {
     let name = unit_names(&cell).await.into_iter().find(|name| name.starts_with("~objects/")).expect("a data unit");
     let (original, copy) = (rtdb_storage::ObjectKey::new(name).unwrap(),
         rtdb_storage::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(11).simple())).unwrap());
-    assert!(units.get(&original).await.is_ok());
-    cell.store.put(&copy, raw.get(&original).await.unwrap()).await.unwrap();
-    assert!(units.get(&copy).await.is_err(), "a unit's seal binds it to the name it was written under");
+    assert!(units.read_object(&original, ObjectRead::Whole).await.is_ok());
+    cell.store.put(&copy, raw.read_object(&original, ObjectRead::Whole).await.unwrap()).await.unwrap();
+    assert!(units.read_object(&copy, ObjectRead::Whole).await.is_err(), "a unit's seal binds it to the name it was written under");
 }
 
 fn erase(key: u8, id: i64) -> Transact {
@@ -1350,7 +1351,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     Reclamation::over(&cell.storage).collect_db(DATABASE).await.unwrap();
     let mut gone = false;
     for file in &files {
-        gone |= cell.store.get(file).await.is_err();
+        gone |= cell.store.read_object(file, ObjectRead::Whole).await.is_err();
     }
     assert!(gone, "collection took a file only the expired pin held");
 
@@ -2095,12 +2096,12 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     writer.writes().transact(&put(2, 2, "publishes the compaction")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     collect_all(&cell).await;
-    for key in &abandoned { assert!(cell.store.get(key).await.is_ok(), "{key}'s writer epoch may still publish it"); }
+    for key in &abandoned { assert!(cell.store.read_object(key, ObjectRead::Whole).await.is_ok(), "{key}'s writer epoch may still publish it"); }
 
     writer.flush_writer().park().await.unwrap();
     let successor = cell.writer(DATABASE, 2).await;
-    for key in &published { assert!(cell.store.get(key).await.is_ok(), "{key} is reachable from the new root"); }
-    for key in &abandoned { assert!(cell.store.get(key).await.is_err(), "{key} no root reaches goes once its writer epoch ends"); }
+    for key in &published { assert!(cell.store.read_object(key, ObjectRead::Whole).await.is_ok(), "{key} is reachable from the new root"); }
+    for key in &abandoned { assert!(cell.store.read_object(key, ObjectRead::Whole).await.is_err(), "{key} no root reaches goes once its writer epoch ends"); }
     let reader = cell.reader(DATABASE).await;
     assert_eq!(reader.head().cut(), successor.head().cut());
 }
@@ -2138,14 +2139,14 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
 
     collect_all(&cell).await;
     for file in &inherited {
-        assert!(cell.store.get(file).await.is_ok(), "the child's root reaches {file}");
+        assert!(cell.store.read_object(file, ObjectRead::Whole).await.is_ok(), "the child's root reaches {file}");
     }
     let mut reader = cell.reader(CHILD).await;
     assert!(reader.writes().tx_status(&[1; 16]).await.is_ok(), "the child still reads what it inherited");
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     for file in &inherited {
-        assert!(cell.store.get(file).await.is_err(), "once the child goes, nothing current reaches {file}");
+        assert!(cell.store.read_object(file, ObjectRead::Whole).await.is_err(), "once the child goes, nothing current reaches {file}");
     }
 }
 
@@ -2180,7 +2181,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
         assert!(reader.writes().tx_status(&[key; 16]).await.is_ok(), "row {key}'s file and pages survive both passes");
     }
     for file in current_files(&writer).await {
-        assert!(cell.store.get(&file).await.is_ok(), "{file} the current root names survives both passes");
+        assert!(cell.store.read_object(&file, ObjectRead::Whole).await.is_ok(), "{file} the current root names survives both passes");
     }
 }
 
@@ -2224,7 +2225,7 @@ async fn flushed(cell: &Cell) -> (MultiDatabase, crate::domain::RegisteredRoot, 
 
 async fn present(cell: &Cell, files: &[rtdb_storage::ObjectKey]) -> bool {
     for file in files {
-        if cell.store.get(file).await.is_err() { return false; }
+        if cell.store.read_object(file, ObjectRead::Whole).await.is_err() { return false; }
     }
     true
 }
@@ -2540,10 +2541,10 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
     let (_writer, _root, files) = flushed(&cell).await;
     let unit = files.iter().find(|file| rtdb_storage::sealing::unit_store::is_unit(file)).expect("the flush sealed a data unit").clone();
     let copy = Arc::new(MemoryStore::default());
-    copy.put(&unit, cell.store.get(&unit).await.unwrap()).await.unwrap();
+    copy.put(&unit, cell.store.read_object(&unit, ObjectRead::Whole).await.unwrap()).await.unwrap();
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_storage::ObjectStore>,
         Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))));
-    assert!(opened().get(&unit).await.is_ok(), "the copy opens while its object is live");
+    assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_ok(), "the copy opens while its object is live");
     let records = rtdb_storage::ObjectKey::new(format!("collection/retired/{}", DATABASE.simple())).unwrap();
 
     let ended = cell.end(DATABASE).await;
@@ -2554,7 +2555,7 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
 
     failing.store(false, Ordering::SeqCst);
     assert_eq!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
-    assert!(opened().get(&unit).await.is_err(), "the rerun punctured the object the failed pass deleted");
+    assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_err(), "the rerun punctured the object the failed pass deleted");
     assert!(cell.store.list(Some(&records)).await.unwrap().is_empty());
 }
 
@@ -2568,7 +2569,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     cell.create(DATABASE).await;
     let (_writer, _root, files) = flushed(&cell).await;
     let unit = files.iter().find(|file| is_unit(file)).expect("the flush sealed a data unit").clone();
-    let lineage = UnitHeader::parse(&unit, &cell.store.get(&unit).await.unwrap()).unwrap().seal.lineage;
+    let lineage = UnitHeader::parse(&unit, &cell.store.read_object(&unit, ObjectRead::Whole).await.unwrap()).unwrap().seal.lineage;
     let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
     let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
     let sealing = UnitStore::new(Arc::clone(&raw), Arc::clone(&keyrings))
@@ -2577,20 +2578,20 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     sealing.put_unit(&rtdb_storage::UnitName::new(orphan.clone()).unwrap(), rtdb_storage::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
     let copy = Arc::new(MemoryStore::default());
-    copy.put(&orphan, cell.store.get(&orphan).await.unwrap()).await.unwrap();
+    copy.put(&orphan, cell.store.read_object(&orphan, ObjectRead::Whole).await.unwrap()).await.unwrap();
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_storage::ObjectStore>,
         Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))));
-    assert!(opened().get(&orphan).await.is_ok());
+    assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_ok());
     failing.store(true, Ordering::SeqCst);
     assert!(Reclamation::over(&cell.storage).collect_db(DATABASE).await.is_err(), "the pass fails once the key home refuses its punctures");
-    assert!(cell.store.get(&orphan).await.is_ok(), "the failed pass deleted nothing it had not punctured");
-    assert!(opened().get(&orphan).await.is_ok(), "nothing was punctured");
+    assert!(cell.store.read_object(&orphan, ObjectRead::Whole).await.is_ok(), "the failed pass deleted nothing it had not punctured");
+    assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_ok(), "nothing was punctured");
 
     failing.store(false, Ordering::SeqCst);
     cell.at(10 + 60_000_005);
     Reclamation::over(&cell.storage).collect_db(DATABASE).await.unwrap();
-    assert!(opened().get(&orphan).await.is_err(), "the next pass punctured the orphan's entry");
-    assert!(cell.store.get(&orphan).await.is_err(), "and deleted it");
+    assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_err(), "the next pass punctured the orphan's entry");
+    assert!(cell.store.read_object(&orphan, ObjectRead::Whole).await.is_err(), "and deleted it");
     let leftovers = rtdb_storage::ObjectKey::new(format!("collection/punctures/{}/orphan-", DATABASE.simple())).unwrap();
     assert!(cell.store.list(Some(&leftovers)).await.unwrap().is_empty(), "no pass writes an intent");
 }
@@ -2604,7 +2605,7 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
     cell.create(DATABASE).await;
     let (_writer, _root, files) = flushed(&cell).await;
     let unit = files.iter().find(|file| is_unit(file)).expect("the flush sealed a data unit").clone();
-    let sealed = cell.store.get(&unit).await.unwrap();
+    let sealed = cell.store.read_object(&unit, ObjectRead::Whole).await.unwrap();
     let orphan = rtdb_storage::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     cell.store.put(&orphan, sealed.clone()).await.unwrap();
     crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, &orphan).await.unwrap();
@@ -2614,9 +2615,9 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
         Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))));
 
     Reclamation::over(&cell.storage).collect_db(DATABASE).await.unwrap();
-    assert!(cell.store.get(&orphan).await.is_err(), "the orphan goes");
-    assert!(opened().get(&unit).await.is_ok(), "the live unit's entry was not punctured");
-    assert!(cell.store.get(&unit).await.is_ok());
+    assert!(cell.store.read_object(&orphan, ObjectRead::Whole).await.is_err(), "the orphan goes");
+    assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_ok(), "the live unit's entry was not punctured");
+    assert!(cell.store.read_object(&unit, ObjectRead::Whole).await.is_ok());
 }
 
 /// The first pass deletes the disposal record and the pages it retires, then fails on its keyring punctures, leaving the
@@ -3297,7 +3298,7 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
         async move {
             let mut held = false;
             for file in catalog_files(&catalog).await {
-                let bytes = units.get(&file).await.unwrap();
+                let bytes = units.read_object(&file, ObjectRead::Whole).await.unwrap();
                 held |= bytes.windows(CLEAR.len()).any(|window| window == CLEAR.as_bytes());
             }
             held
@@ -3367,7 +3368,7 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
     let units = cell.units();
     let catalog = Arc::clone(&child.state().transactions.head().catalog);
     for file in catalog_files(&catalog).await {
-        let bytes = units.get(&file).await.unwrap();
+        let bytes = units.read_object(&file, ObjectRead::Whole).await.unwrap();
         assert!(!bytes.windows(CLEAR.len()).any(|window| window == CLEAR.as_bytes()), "{file:?} holds the revoked row's clear column");
     }
     assert_eq!(visible_docs(&child).await, 1);
@@ -3428,7 +3429,7 @@ async fn a_revoked_groups_plain_put_leaves_no_clear_column_in_the_files_once_rew
         async move {
             let mut held = false;
             for file in catalog_files(&catalog).await {
-                let bytes = units.get(&file).await.unwrap();
+                let bytes = units.read_object(&file, ObjectRead::Whole).await.unwrap();
                 held |= bytes.windows(CLEAR.len()).any(|window| window == CLEAR.as_bytes());
             }
             held
@@ -3751,13 +3752,13 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
     let rings = unit_rings(&cell).await;
     let (unit, ring) = rings.iter().find(|(name, _)| name.starts_with("~objects/")).expect("the flush sealed a data unit");
     let unit = rtdb_storage::ObjectKey::new(unit.clone()).unwrap();
-    node_b.get(&unit).await.unwrap();
+    node_b.read_object(&unit, ObjectRead::Whole).await.unwrap();
     assert!(cache.resident_bytes() > 0, "node B caches the plaintext under its lease of the keyring");
 
     cell.keyrings.retire(*ring).await.unwrap();
-    assert!(node_b.get(&unit).await.is_ok(), "within its lease node B still serves what it cached");
+    assert!(node_b.read_object(&unit, ObjectRead::Whole).await.is_ok(), "within its lease node B still serves what it cached");
     clock.advance(L_KEY);
-    assert_eq!(Anomaly::from(node_b.get(&unit).await.unwrap_err()).code, "rtdb/unit-unreadable",
+    assert_eq!(Anomaly::from(node_b.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable",
         "once its lease ends node B reads the retired keyring afresh and refuses the unit");
 }
 
@@ -3807,7 +3808,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
-    assert!(cell.store.get_fresh(&file).await.is_ok(), "no root reaches the publication's position yet");
+    assert!(cell.store.read_object(&file, ObjectRead::Fresh).await.is_ok(), "no root reaches the publication's position yet");
 
     writer.writes().transact(&put(2, 2, "past the publication")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
@@ -3815,7 +3816,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     collect_all(&cell).await;
     cell.at(10 + 2 * 60_000_005);
     collect_all(&cell).await;
-    assert!(cell.store.get_fresh(&file).await.is_err(), "a root past the position names it or proves nothing does");
+    assert!(cell.store.read_object(&file, ObjectRead::Fresh).await.is_err(), "a root past the position names it or proves nothing does");
 }
 
 #[tokio::test]
@@ -3855,7 +3856,7 @@ async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds()
 
     collect_all(&cell).await;
     for file in &files {
-        assert!(cell.store.get(file).await.is_ok(), "{file} the newest root object reaches stays");
+        assert!(cell.store.read_object(file, ObjectRead::Whole).await.is_ok(), "{file} the newest root object reaches stays");
     }
 }
 
@@ -3878,7 +3879,7 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     collect_all(&cell).await;
 
     for key in current {
-        assert!(cell.store.get(&key).await.is_ok(), "{key} the current root reaches survives a pass whose newest root object is stale");
+        assert!(cell.store.read_object(&key, ObjectRead::Whole).await.is_ok(), "{key} the current root reaches survives a pass whose newest root object is stale");
     }
     writer.writes().transact(&put(3, 3, "after the pass")).await.unwrap();
 }
@@ -3969,7 +3970,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         Reclamation::over(&cell.storage).collect_db(db_id).await.unwrap();
     }
     for key in tops.iter().chain(&reached) {
-        assert!(cell.store.get(key).await.is_ok(), "{key}, which a registered root reaches under its own lineage, survives collection");
+        assert!(cell.store.read_object(key, ObjectRead::Whole).await.is_ok(), "{key}, which a registered root reaches under its own lineage, survives collection");
     }
 }
 
@@ -4045,7 +4046,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
 
     Reclamation::over(&cell.storage).collect_db(DATABASE).await.unwrap();
 
-    assert!(cell.store.get(&old).await.is_ok(), "the child's birth root names it");
+    assert!(cell.store.read_object(&old, ObjectRead::Whole).await.is_ok(), "the child's birth root names it");
     let mut child = cell.reader(CHILD).await;
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok(), "the child reads through the old root");
 }
@@ -4103,7 +4104,7 @@ async fn one_databases_collection_touches_no_other_databases_objects() {
     assert_eq!(root_objects(&cell, DATABASE).await.len(), 2, "the newest published root and the one before it");
     assert_eq!(own_objects(&cell, OTHER).await, other, "no other database's objects are retired");
     for file in &files[&OTHER] {
-        assert!(cell.store.get(file).await.is_ok(), "{file} of the other database stays");
+        assert!(cell.store.read_object(file, ObjectRead::Whole).await.is_ok(), "{file} of the other database stays");
     }
 }
 
@@ -4186,7 +4187,7 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
     let audit = Reclamation::over(&cell.storage).audit(DATABASE).await.unwrap();
     assert!(audit.unreadable.is_empty());
     assert_eq!(audit.strays, vec![stray.clone()], "only the untagged object no root reaches is a stray");
-    assert!(cell.store.get(&stray).await.is_ok(), "the audit deletes nothing");
+    assert!(cell.store.read_object(&stray, ObjectRead::Whole).await.is_ok(), "the audit deletes nothing");
 }
 
 #[tokio::test]
@@ -4221,12 +4222,12 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
         publish_root(&mut parent, key).await;
     }
     parent.flush_read().collect().await.unwrap();
-    assert!(cell.store.get(&pinned).await.is_ok(), "the child's fork pin keeps the root it was born on");
+    assert!(cell.store.read_object(&pinned, ObjectRead::Whole).await.is_ok(), "the child's fork pin keeps the root it was born on");
 
     parent.erasure_work().reclaim_keys().await.unwrap();
 
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none());
-    assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
+    assert!(cell.store.read_object(&pinned, ObjectRead::Whole).await.is_err(), "the release retires the root the pin protected");
 }
 
 /// A cell whose head register names no cell limits.

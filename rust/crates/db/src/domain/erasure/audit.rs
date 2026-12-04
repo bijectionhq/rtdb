@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::{keys::TableSlug, log::proto::publication};
@@ -286,7 +287,7 @@ impl<'a> ErasureAudit<'a> {
             for catalog in plan.retained_catalogs(member).await? {
                 for page in erased.sketch_pages(&catalog).await? {
                     if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
-                    match self.storage.store.get(&page).await {
+                    match self.storage.store.read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,
                         Err(rtdb_storage::Error::KeyPunctured { .. }) => {}
                         Err(error) => return Err(error.into()),
@@ -361,7 +362,7 @@ impl<'a> ErasureAudit<'a> {
     /// Whether `object` opens to a reader, read from its first byte: a punctured object opens for none, and one that is
     /// absent refuses the audit rather than pass for punctured.
     async fn opens(&self, object: &ObjectKey) -> Result<bool> {
-        match self.storage.store.get_range(object, 0..1).await {
+        match self.storage.store.read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(true),
             Err(rtdb_storage::Error::KeyPunctured { .. }) => Ok(false),
             Err(error) => Err(error.into()),

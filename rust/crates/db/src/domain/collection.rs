@@ -19,6 +19,7 @@
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
 
+use rtdb_storage::ObjectRead;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -108,7 +109,7 @@ pub(crate) fn loss_released(db_id: Uuid) -> Result<Passthrough> {
 }
 
 pub(crate) async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
-    match store.get_fresh(loss_released(db_id)?.key()).await {
+    match store.read_object(loss_released(db_id)?.key(), ObjectRead::Fresh).await {
         Ok(_) => Ok(true),
         Err(StorageError::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),
@@ -684,7 +685,7 @@ impl Reclamation<'_> {
         if !key.as_str().starts_with(&format!("db/{db}/roots/")) {
             return Ok(false);
         }
-        let bytes = match self.storage.store.get_fresh(key).await {
+        let bytes = match self.storage.store.read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
             Err(rtdb_storage::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),

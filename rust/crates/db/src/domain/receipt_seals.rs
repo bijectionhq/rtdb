@@ -3,6 +3,7 @@
 //! receipt was stamped, so the writer drops a whole hour once every receipt in it has expired, and disposal sweeps the
 //! database's prefix.
 
+use rtdb_storage::ObjectRead;
 use bytes::Bytes;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, Timestamp};
@@ -35,7 +36,7 @@ pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, databas
 
 /// The seal [`record_seal`] kept for the receipt stamped `time` under `key`.
 pub(crate) async fn seal(store: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result<Option<Bytes>> {
-    match store.get(&seal_key(domain, database, time, key)?).await {
+    match store.read_object(&seal_key(domain, database, time, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),

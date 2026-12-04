@@ -4,6 +4,7 @@
 //! seal.
 //! The ledger's writer reads none of them.
 
+use rtdb_storage::ObjectRead;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -65,7 +66,7 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
     let object = selector_key(domain, issuer, key)?;
     match erase_ledger::put_unit(store, object.clone(), Bytes::copy_from_slice(&digest)).await {
         Ok(()) => Ok(()),
-        Err(rtdb_storage::Error::ConflictingObject(_)) if store.get(&object).await?.as_ref() == digest => Ok(()),
+        Err(rtdb_storage::Error::ConflictingObject(_)) if store.read_object(&object, ObjectRead::Whole).await?.as_ref() == digest => Ok(()),
         Err(rtdb_storage::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
             "rtdb/idempotency-key", "The key belongs to an erase of other rows")),
         Err(error) => Err(error.into()),
@@ -93,7 +94,7 @@ pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, is
 
 /// What the erase request under `key` resolved to, or `None` while nothing is recorded.
 pub(crate) async fn selection(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
-    match store.get(&selection_key(domain, issuer, key)?).await {
+    match store.read_object(&selection_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -120,7 +121,7 @@ pub(crate) async fn record_attempt(sealing: &dyn ObjectStore, domain: &str, issu
 
 /// The head position the first attempt of the erase request under `key` recorded, or `None` where none transacted.
 pub(crate) async fn attempt(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<u64>> {
-    match store.get(&attempt_key(domain, issuer, key)?).await {
+    match store.read_object(&attempt_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => <[u8; 8]>::try_from(bytes.as_ref()).map(|from| Some(u64::from_be_bytes(from)))
             .map_err(|_| Anomaly::fault("rtdb/erase-attempt", "An erase attempt's recorded position is not 8 bytes")),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
@@ -149,7 +150,7 @@ pub(crate) async fn record_frame(sealing: &dyn ObjectStore, domain: &str, issuer
 
 /// The frame digest [`record_frame`] recorded for the erase request under `key`, or `None` while it has not answered.
 pub(crate) async fn frame(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
-    match store.get(&frame_key(domain, issuer, key)?).await {
+    match store.read_object(&frame_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -176,7 +177,7 @@ pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, issuer:
 
 /// The seal [`record_seal`] recorded for the erase request under `key`, or `None` while it has not answered.
 pub(crate) async fn seal(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
-    match store.get(&seal_key(domain, issuer, key)?).await {
+    match store.read_object(&seal_key(domain, issuer, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -260,7 +261,7 @@ mod tests {
         };
         assert_eq!((refused.category, refused.code.as_str()), (rtdb_types::AnomalyCategory::Conflict, "rtdb/idempotency-key"));
 
-        let winner = store.get(&selector_key("domain", issuer, b"key").unwrap()).await.unwrap();
+        let winner = store.read_object(&selector_key("domain", issuer, b"key").unwrap(), ObjectRead::Whole).await.unwrap();
         claim_selector(store.as_ref(), "domain", issuer, b"key", winner.as_ref().try_into().unwrap()).await
             .expect("a retry of the claiming request names the same rows");
         claim_selector(store.as_ref(), "domain", issuer, b"other key", [2; 32]).await.expect("another key is unclaimed");

@@ -1,6 +1,7 @@
 //! The seals of what each retirement record (`retirements`) retires, beside it under `collection/punctures/`, which
 //! collection writes before a record's first deletion and removes once its punctures are done.
 
+use rtdb_storage::ObjectRead;
 use rtdb_types::kernel::LineageId;
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +48,7 @@ pub(crate) async fn seals(
 ) -> Result<Vec<(ObjectKey, UnitSeal)>> {
     let record = seals_record(record_key)?;
     let key = record.key();
-    match store.get_fresh(key).await {
+    match store.read_object(key, ObjectRead::Fresh).await {
         Ok(bytes) => return decode_seals(&bytes),
         Err(StorageError::MissingObject(_)) => {}
         Err(error) => return Err(error.into()),
@@ -56,7 +57,7 @@ pub(crate) async fn seals(
     match record.write(store, encode_seals(&seals)?).await {
         Ok(_) => Ok(seals),
         // A concurrent pass wrote them first, perhaps after a deletion this pass's read missed: theirs stand.
-        Err(StorageError::ConflictingObject(_)) => decode_seals(&store.get_fresh(key).await?),
+        Err(StorageError::ConflictingObject(_)) => decode_seals(&store.read_object(key, ObjectRead::Fresh).await?),
         Err(error) => Err(error.into()),
     }
 }
