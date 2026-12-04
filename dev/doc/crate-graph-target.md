@@ -203,10 +203,21 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 - custody and erasure, a passive service over the fold;
 - the park lifecycle, a sealed `Seated | Parking | Parked` replacing the `parking`, `seat` and `assigned` fields.
 
-### Thin protocol services and missing value types
+### Thin protocol services and transaction resolution
 
-`flight-sql::Service` (141 methods) and `tx::OpenTransaction` (141) each sit at a protocol or resolution boundary and absorb what belongs behind it.
-A protocol service decodes, calls the session and encodes; everything else moves to the session or the writer.
+`flight-sql::Service` (141 methods) and `tx::OpenTransaction` (141) were measured at their protocol and resolution boundaries.
+A protocol service decodes, calls the session and encodes.
+The session and writer own the work behind that boundary.
+
+`OpenTransaction` in `rtdb-resolve` is the passive aggregate root for resolution of one transaction.
+`TransactionWrites` owns its staged writes, and `TransactionReads` owns the base read and opens each query against the current overlay.
+`TransactionSql` resolves SQL mutations and document patches.
+`TransactionDocuments` admits direct document puts and inserts, and `TransactionGrants` reads and stages footprint grants.
+`TransactionReceipts` is the passive part for recording and retiring outcomes and retry receipts.
+The root supplies the decision time and clock evidence, dispatches source operations, and finishes the transaction.
+
+### Missing value types
+
 Functions with many parameters are missing a value type that the callers build once.
 The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` for the epoch-index backfill, `StoreResolve` for `tx::resolve_store`, `RankedQuery` for `PartitionRankSource::open`, `TrieInput` and `RunDocuments` for the logical search lane, and `FileSpec` and `TreeExtras` for the search file writers.
 `NearestPartitionRank` is the passive value for ranking one nearest-query partition with its overlay shadows and ordinal.
