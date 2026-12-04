@@ -269,6 +269,10 @@ async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again(
 
     let retention = rtdb_tx::transact::adapter_receipt_retention(writer.options.adapter_receipt_retention, writer.head().meta.readable_window());
     cell.at(applied.system_time.0 + i64::try_from(retention.as_micros()).unwrap() + 1);
+    // A retention of D_seg ages the segment out on the keepers' clock, so the node reopens its writer on a fresh one.
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
     writer.transact(&put(2, 2, "witnessed")).await.unwrap();
     writer.transact(&put(3, 3, "folds the witness")).await.unwrap();
     assert!(writer.head().meta.witnessed_lo().is_some_and(|lo| lo.0 > applied.system_time.0), "the keepers' witness folded");

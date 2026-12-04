@@ -930,28 +930,6 @@ async fn the_witnessed_interval_a_writer_folded_survives_replay_into_its_success
     assert_eq!(witnessed_lower(&second).await, rtdb_types::Timestamp(1_000));
 }
 
-#[tokio::test]
-async fn a_waker_whose_segment_expired_before_its_first_append_reseals_and_commits() {
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let (sealed, writer) = seal_hot(&handle, cold.version).await;
-    let segment = writer.segment().clone();
-
-    // The waker paused past the keepers' expiry of its empty segment.
-    log.expire(segment.id);
-    let mut paused = writer_database(&cell).await;
-    paused.open_writer(woken(&handle, writer, sealed.version, &cold.value)).await.unwrap();
-    assert!(paused.transact(&put(1, 1, "after the pause")).await.is_err(), "the first append finds the tombstone");
-    assert!(paused.needs_reseal());
-
-    let won = reseal(&cell, &mut paused).await;
-    let mut resealed = writer_database(&cell).await;
-    resealed.open_writer(won).await.unwrap();
-    resealed.transact(&put(1, 1, "after the reseal")).await.unwrap();
-    assert_eq!(super::visible_docs(&resealed).await, 1);
-}
-
 fn before(key: u8, id: i64, deadline: i64) -> Transact {
     let mut timed = put(key, id, "before the deadline");
     timed.window.before = Some(rtdb_types::Timestamp(deadline));
@@ -1551,22 +1529,28 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
     assert_eq!(super::visible_docs(&second).await, 2);
 }
 
-/// A segment past its lifetime refuses the write `Expired`, which appended nothing: the writer keeps its writer epoch, the
-/// refusal is definite rather than an unknown outcome, and the retry lands once.
+/// A segment past its lifetime refuses every write `Expired`, which appended nothing: the refusal is definite rather than
+/// an unknown outcome, the tombstone refuses the retry too, and the writer keeps the capability to reseal, after which
+/// the retry lands once.
 #[tokio::test]
-async fn an_expired_segment_refuses_a_write_without_withdrawing_its_writer() {
+async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_until_it_reseals() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
-    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let through_faults = DatabaseLog { heads: Arc::clone(&faults) as _, ..handle.clone() };
-    let (won, writer) = seal_hot(&through_faults, cold.version).await;
+    let (won, writer) = seal_hot(&handle, cold.version).await;
+    log.expire(writer.segment().id);
     let mut database = writer_database(&cell).await;
     database.open_writer(woken(&handle, writer, won.version, &cold.value)).await.unwrap();
 
-    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Expired));
-    let refused = database.transact(&put(1, 1, "expired")).await.err().map(|error| (error.category, error.code));
-    assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, rtdb_log::db_log::SEGMENT_EXPIRED.into())));
-    database.transact(&put(1, 1, "retried")).await.expect("the writer kept its writer epoch");
-    assert_eq!(visible_docs(&database).await, 1);
+    for attempt in ["expired", "retried"] {
+        let refused = database.transact(&put(1, 1, attempt)).await.err().map(|error| (error.category, error.code));
+        assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, rtdb_log::db_log::SEGMENT_EXPIRED.into())), "{attempt}");
+    }
+    assert!(database.needs_reseal());
+
+    let won = reseal(&cell, &mut database).await;
+    let mut resealed = writer_database(&cell).await;
+    resealed.open_writer(won).await.unwrap();
+    resealed.transact(&put(1, 1, "after the reseal")).await.unwrap();
+    assert_eq!(visible_docs(&resealed).await, 1);
 }
