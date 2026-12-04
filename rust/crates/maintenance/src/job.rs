@@ -3,7 +3,8 @@ use rtdb_format::{CustodyIndex, PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
 use rtdb_index_meta::FoldMeta;
-use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
+use rtdb_storage::ExpectedObject;
+use rtdb_types::kernel::{Edge, Name};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 

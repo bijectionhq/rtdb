@@ -1,10 +1,7 @@
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
-use crate::reclaim::{
-    Settled,
-    deletion::{ConfirmedDeletion, GrantedDeletion},
-    ledger::StoreLedgerRevision,
-};
+use crate::ledger::{Ledger, StoreLedgerRevision};
+use rtdb_types::kernel::Settled;
 use crate::{
     Error, IoRegion, ObjectKey, ObjectObservation, ObjectRead, ObjectStore, ObservedRead, Precondition, ReadReservation, Result,
     RetainedBytes, StoredObject,
@@ -112,7 +109,7 @@ pub trait PublicationUploads: Send + Sync {
 pub trait ExactAllocationDeletion: Send + Sync {
     /// The path is encoded for the provider and scoped to the store's configured prefix.
     /// Return an error if any retained version can still be read or the outcome is uncertain.
-    async fn erase(&self, deletion: &GrantedDeletion, path: &Path) -> Result<Settled>;
+    async fn erase(&self, key: &ObjectKey, path: &Path) -> Result<Settled>;
 }
 
 /// Provider inventory used to settle exactly the Classic publication selected by a grant.
@@ -221,10 +218,10 @@ impl RemoteStore {
         Ok(self)
     }
 
-    pub fn reclamation_ledger(&self) -> rtdb_types::Result<crate::reclaim::ledger::Ledger> {
-        let key = crate::reclaim::ledger::LEDGER_KEY;
+    pub fn reclamation_ledger(&self) -> rtdb_types::Result<crate::ledger::Ledger> {
+        let key = crate::ledger::LEDGER_KEY;
         let path = self.objects.path_for(&format!(".tmp/{key}"))?;
-        crate::reclaim::ledger::Ledger::remote(self.objects.client.clone(), path, self.io.clone())
+        crate::ledger::Ledger::remote(self.objects.client.clone(), path, self.io.clone())
     }
 
     /// Supplies server-side offset pagination for the same provider allocation.
@@ -443,7 +440,7 @@ impl ObjectStore for RemoteStore {
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
 
     fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
 
@@ -611,29 +608,25 @@ impl ReservedReads for RemoteStore {
 }
 
 #[async_trait]
-impl crate::reclaim::Reclamation for RemoteStore {
-    fn open_ledger(
-        &self,
-        database: crate::reclaim::kernel::DatabaseId,
-        cipher: Arc<crate::sealing::cipher::Cipher>,
-    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
-        use crate::reclaim::ledger::ReclamationLedger;
-
-        Ok(ReclamationLedger::new(self.reclamation_ledger()?, database, cipher))
+impl crate::retirement::Retirement for RemoteStore {
+    fn ledger(&self) -> rtdb_types::Result<Ledger> {
+        self.reclamation_ledger()
     }
 
-    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<Settled> {
         if self.cell {
             return Err(Error::Closed("Cell storage requires provider retirement authority".into()));
         }
-        let path = self.objects.path(deletion.key())?;
+        let path = self.objects.path(key)?;
+        let key = key.clone();
         let provider = self.allocation_deletion.clone().ok_or_else(|| {
             Error::Closed("The remote store has no exact allocation deletion provider".into())
         })?;
         self.io
             .run_async(async move {
-                let outcome = provider.erase(&deletion, &path).await?;
-                Ok(deletion.confirm(outcome))
+                let outcome = provider.erase(&key, &path).await?;
+                observer(outcome);
+                Ok(outcome)
             })
             .await
     }

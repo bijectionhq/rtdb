@@ -10,6 +10,7 @@ pub mod erase;
 mod grant;
 mod graph;
 mod image;
+pub mod ledger;
 mod name;
 mod policy;
 mod process;
@@ -18,9 +19,9 @@ mod step;
 
 pub use classify::{ReadOutcome, classify, classify_session};
 pub use disposal::{DisposalImage, TerminalState, TerminalStateImage, dispose};
-pub use edges::{CutLife, Edge, EdgeSet, Edges, RecoveryEdges, Scope, SourceWatermarks};
+pub use edges::{CutLife, EdgeSet, Edges, RecoveryEdges, Scope, SourceWatermarks};
 pub use grant::{
-    Grant, Settled, SourceTrimGrant, TrimGrant, grant, grant_trim, grant_trim_src, plan, settle,
+    Grant, SourceTrimGrant, TrimGrant, grant, grant_trim, grant_trim_src, plan, settle,
     trim_bound, trim_bound_src,
 };
 pub use graph::{Explanation, Origin, PathStep, Reach, reach, why};

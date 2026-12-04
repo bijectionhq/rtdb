@@ -61,6 +61,10 @@ Deleted:
 Injected rather than moved:
 - `storage::local_catalog::terminal_name` reads `format::keys::is_compacted_primary_file`; the writer passes that test to `LocalStore` when it opens one, so the local catalog stops knowing which fold files are terminal.
 
+The authenticated ledger, root admissions and grant-driven allocation and retirement live in `rtdb-reclaim`.
+The store supplies the byte CAS, provider deletion and I/O lifetime ports.
+S3, Azure and GCS receive a provider-scoped key from the store after the ledger has verified the grant.
+
 ### Roles
 
 The opener holds the passive `KeyRetirement` capability for one key service and fixes the type of grant it accepts.
@@ -262,7 +266,7 @@ What decides it is what each module asks of a format:
 
 Into the fold:
 - `storage::cow_pages` (`ObjectPageStore`, `FreshPages`) → `rtdb-index-io`; the search crate depends directly on the adapters (landed)
-- The `AllocatedPages` test fixture lives in `rust/crates/index/src/allocated_pages.rs` and exercises allocation through `AllocationWriter` and `PageStore`.
+- The `AllocatedPages` test fixture lives in `rust/crates/reclaim/src/ledger/allocated_pages.rs` and exercises allocation through `AllocationWriter` and `PageStore`.
 - `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index-io`, beside the copy-on-write page adapters (landed)
 - the page projections of `ObjectStore` → a passive `PageReader` in `rtdb-index` over `get(key, range)` and `UnitStore::open`, as the read half of the five-primitive cut
 

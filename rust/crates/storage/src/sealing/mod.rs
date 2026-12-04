@@ -616,7 +616,7 @@ impl ObjectStore for EncryptingStore {
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
     fn apple_sync(&self) -> crate::AppleSync { self.inner.apple_sync() }
     async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))
@@ -974,20 +974,13 @@ impl ReservedReads for EncryptingStore {
 }
 
 #[async_trait]
-impl crate::reclaim::Reclamation for EncryptingStore {
-    fn open_ledger(
-        &self,
-        database: crate::reclaim::kernel::DatabaseId,
-        cipher: Arc<crate::sealing::cipher::Cipher>,
-    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
-        crate::reclaim::of(self.inner.as_ref()).open_ledger(database, cipher)
+impl crate::retirement::Retirement for EncryptingStore {
+    fn ledger(&self) -> rtdb_types::Result<crate::ledger::Ledger> {
+        crate::retirement::of(self.inner.as_ref()).ledger()
     }
 
-    async fn delete_granted(
-        &self,
-        deletion: crate::reclaim::deletion::GrantedDeletion,
-    ) -> crate::Result<crate::reclaim::deletion::ConfirmedDeletion> {
-        crate::reclaim::of(self.inner.as_ref()).delete_granted(deletion).await
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> crate::Result<rtdb_types::kernel::Settled> {
+        crate::retirement::of(self.inner.as_ref()).delete_versions(key, observer).await
     }
 }
 

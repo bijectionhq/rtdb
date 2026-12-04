@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_reclaim::{
+use crate::{
     AllocationRecord, AllocationStatus, Cuts, Digest, Edge, EdgeSet, Epoch,
     DatabaseId, Name, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State,
     StateImage, Target,
@@ -485,7 +485,7 @@ impl TryFrom<RootRecord> for Root {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_reclaim::{DisposalImage, TerminalState, TerminalStateImage, erase::TerminalReadback};
+    use crate::{DisposalImage, TerminalState, TerminalStateImage, erase::TerminalReadback};
 
     #[derive(Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]

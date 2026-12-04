@@ -97,7 +97,7 @@ impl Backend for RemoteLedger {
         &self,
         expected: Option<ObservedEntry>,
         replacement: Entry,
-        context: Option<CasObservation>,
+        observer: Option<Box<dyn CasObserver>>,
     ) -> Result<bool> {
         let ledger = self.clone();
         self.io
@@ -105,7 +105,7 @@ impl Backend for RemoteLedger {
                 let next = replacement.revision;
                 let expected_revision = revision(expected.as_ref());
                 let result = ledger.replace(expected, replacement).await;
-                observe_cas(context.as_ref(), expected_revision, next, &result);
+                observe_cas(observer.as_deref(), expected_revision, next, &result);
                 Ok(result)
             })
             .await?

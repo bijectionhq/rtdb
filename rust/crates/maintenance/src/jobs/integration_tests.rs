@@ -5,7 +5,8 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_index::catalog::{BoundedCatalog, CatalogEvent, pages::read::PageCache, Taint};
 use rtdb_index_catalog::TableCatalog;
 use crate::{ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
-use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_database_id}};
+use rtdb_storage::{MemoryStore, ObjectStore};
+use rtdb_types::{kernel::{Edge, Name}, object_keys::legacy_database_id};
 use rtdb_types::{TableRef, Timestamp, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 
 fn name(seq: u64) -> ObjectName {

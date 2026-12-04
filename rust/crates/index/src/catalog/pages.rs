@@ -32,7 +32,8 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_fold::intake::Watermarks;
 use rtdb_format::{PublishRecord, log::proto::publication};
-use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
+use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_types::kernel::{Edge, Name};
 use rtdb_trie::FileMeta;
 use rtdb_types::{
     Anomaly, LogicalType, Result, StructFields, TableRef, Timestamp,

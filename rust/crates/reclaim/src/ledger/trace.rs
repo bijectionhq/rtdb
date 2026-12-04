@@ -1,12 +1,12 @@
-use rtdb_reclaim::{
-    Cuts, Epoch, Grant, DatabaseId, LocalId, Name, Position, Settled, SourcePosition, Src,
+use crate::{
+    Cuts, Epoch, Grant, DatabaseId, LocalId, Name, Position, SourcePosition, Src,
 };
 #[cfg(test)]
-use rtdb_reclaim::{DisposalImage, erase::TerminalReadback};
+use crate::{DisposalImage, erase::TerminalReadback};
 use rtdb_metrics::dst_trace;
 use rtdb_types::{
     Result,
-    kernel::{Cut, Intake, KeyName, ObjectName, Pos},
+    kernel::{Cut, Intake, KeyName, ObjectName, Pos, Settled},
 };
 use serde_json::{Value, json};
 
@@ -148,7 +148,7 @@ pub(super) struct CasObservation {
     pub grants: Vec<Grant>,
 }
 
-pub(super) fn observe_cas(
+fn observe_cas(
     context: Option<&CasObservation>,
     expected: u64,
     replacement: u64,
@@ -157,6 +157,12 @@ pub(super) fn observe_cas(
     dst_trace::record("reclamation_cas", || {
         cas_fields(context, expected, replacement, result)
     });
+}
+
+impl rtdb_storage::ledger::CasObserver for CasObservation {
+    fn finished(&self, expected: u64, replacement: u64, result: &Result<bool>) {
+        observe_cas(Some(self), expected, replacement, result);
+    }
 }
 
 #[cfg(test)]
@@ -487,7 +493,7 @@ mod tests {
             head: 12,
             change: CasChange::TerminalDisposal {
                 marker: DisposalImage {
-                    terminal: rtdb_reclaim::erase::TerminalReadback {
+                    terminal: crate::erase::TerminalReadback {
                         database_id: database,
                         final_database_position: 12,
                         last_record_digest: [5; 32],

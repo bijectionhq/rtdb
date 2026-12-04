@@ -640,3 +640,14 @@ pub fn table_page_digest(key: &str, owner: &str) -> Option<[u8; 32]> {
     }
     Some(hash)
 }
+
+/// Embeds a deployment's existing UUID in the shared database id namespace.
+pub fn legacy_database_id(uuid: Uuid) -> DatabaseId {
+    padded_uuid(*uuid.as_bytes())
+}
+
+fn padded_uuid(uuid: [u8; 16]) -> DatabaseId {
+    let mut database_id = [0; 32];
+    database_id[16..].copy_from_slice(&uuid);
+    DatabaseId(database_id)
+}

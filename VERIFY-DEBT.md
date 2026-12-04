@@ -59,6 +59,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `dev(verify): follow the writer seal decoder in the erase shell` (codex-dead-zero): the static shell gate passed. No Cargo verification applies.
 - `test(index): remove the empty test-support feature` (codex-testkit-db): built: no. cargo check --locked -p rtdb-index -p rtdb-tx --tests
+- `refactor(reclaim): own authenticated ledger decisions above storage` (codex-cg-inversions): built: no. Run `cargo test --locked -p rtdb-reclaim --features remote --lib ledger::`, `cargo test --locked -p rtdb-storage --features remote --lib ledger::`, `cargo check --locked -p rtdb-azure -p rtdb-gcs -p rtdb-s3 --all-features --tests` and `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`.
 
 - `test(index): compile the allocation page fixture with its tests` (codex-dead-zero): built: no. Run `cargo test --locked -p rtdb-index --lib allocated_pages`.
 

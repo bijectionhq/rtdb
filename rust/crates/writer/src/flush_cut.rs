@@ -12,7 +12,8 @@ use rtdb_index::catalog::BoundedCatalog;
 use rtdb_index::{
     BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
 };
-use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, UnitName, reclaim::names::legacy_database_id};
+use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, UnitName};
+use rtdb_types::object_keys::legacy_database_id;
 use rtdb_temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
 };

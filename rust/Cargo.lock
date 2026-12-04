@@ -5432,6 +5432,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-reclaim",
  "rtdb-session",
  "rtdb-simulation",
  "rtdb-sql",
@@ -6013,6 +6014,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-query-accelerate",
+ "rtdb-reclaim",
  "rtdb-resolve",
  "rtdb-search",
  "rtdb-session",
@@ -6374,8 +6376,22 @@ dependencies = [
 name = "rtdb-reclaim"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "bytes",
+ "object_store",
+ "parking_lot",
+ "ring",
+ "rtdb-crypt",
+ "rtdb-format",
+ "rtdb-metrics",
+ "rtdb-storage",
  "rtdb-types",
+ "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -6674,12 +6690,9 @@ dependencies = [
  "ring",
  "rtdb-affinity",
  "rtdb-columnar",
- "rtdb-crypt",
  "rtdb-directory",
- "rtdb-format",
  "rtdb-metrics",
  "rtdb-observe",
- "rtdb-reclaim",
  "rtdb-types",
  "serde",
  "serde_json",

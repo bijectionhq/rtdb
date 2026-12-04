@@ -1,10 +1,6 @@
-use crate::reclaim::{
-    Settled,
-    deletion::{ConfirmedDeletion, GrantedDeletion},
-    kernel::DatabaseId,
-    ledger::{Ledger, ReclamationLedger, StoreLedgerRevision},
-};
-use crate::sealing::{cipher::Cipher, unit_store::UnitName};
+use crate::ledger::{Ledger, StoreLedgerRevision};
+use rtdb_types::kernel::Settled;
+use crate::sealing::unit_store::UnitName;
 use crate::{AppleSync, Error, IoRegion, ReservedReads, Result};
 use async_trait::async_trait;
 use rtdb_columnar::page_layout::ObjectForm;
@@ -323,7 +319,7 @@ pub trait ObjectStore: Send + Sync {
     }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { None }
     /// This store's part in physical reclamation; `None` reclaims nothing.
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { None }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::sealing::LocalErasureCustody>> { None }
     async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
     /// Published checkpoint files survive a process restart on the same storage.
@@ -487,7 +483,7 @@ impl ObjectStore for MemoryStore {
     fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let objects = self.objects.read();
         let bytes = objects.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))?;
@@ -563,28 +559,23 @@ impl ReservedReads for MemoryStore {
 }
 
 #[async_trait]
-impl crate::reclaim::Reclamation for MemoryStore {
-    fn open_ledger(
-        &self,
-        database: DatabaseId,
-        cipher: Arc<Cipher>,
-    ) -> rtdb_types::Result<ReclamationLedger> {
-        let ledger = self.reclamation.get_or_init(Ledger::memory).clone();
-        Ok(ReclamationLedger::new(ledger, database, cipher))
+impl crate::retirement::Retirement for MemoryStore {
+    fn ledger(&self) -> rtdb_types::Result<Ledger> {
+        Ok(self.reclamation.get_or_init(Ledger::memory).clone())
     }
 
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
         self.delete(key).await?;
         Ok(true)
     }
-    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
-        let key = deletion.key();
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<Settled> {
         let outcome = if self.objects.write().remove(key).is_some() {
             Settled::Deleted
         } else {
             Settled::ConclusivelyAbsent
         };
-        Ok(deletion.confirm(outcome))
+        observer(outcome);
+        Ok(outcome)
     }
 }
 
@@ -1258,7 +1249,7 @@ impl ObjectStore for LocalStore {
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
     fn syncs_checkpoints(&self) -> bool { true }
@@ -1440,21 +1431,19 @@ impl ReservedReads for LocalStore {
 }
 
 #[async_trait]
-impl crate::reclaim::Reclamation for LocalStore {
+impl crate::retirement::Retirement for LocalStore {
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
         self.delete(key).await?;
         Ok(true)
     }
-    fn open_ledger(
-        &self,
-        database: DatabaseId,
-        cipher: Arc<Cipher>,
-    ) -> rtdb_types::Result<ReclamationLedger> {
-        Ok(ReclamationLedger::new(Ledger::local(self), database, cipher))
+    fn ledger(&self) -> rtdb_types::Result<Ledger> {
+        Ok(Ledger::local(self))
     }
-    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
-        let key = deletion.key().clone();
-        self.remove_in_region(key, move || deletion.confirm(Settled::Deleted)).await
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<Settled> {
+        self.remove_in_region(key.clone(), move || {
+            observer(Settled::Deleted);
+            Settled::Deleted
+        }).await
     }
 }
 

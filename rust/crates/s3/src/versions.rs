@@ -9,7 +9,7 @@ use aws_sdk_s3::types::{
 };
 use bytes::Bytes;
 use object_store::path::Path;
-use rtdb_storage::reclaim::{Settled, deletion::GrantedDeletion};
+use rtdb_types::kernel::Settled;
 use rtdb_storage::{
     Error, IoRegion, ObjectKey,
     remote::{
@@ -100,8 +100,8 @@ struct AllocationVersionDeletion(Arc<VersionedInventory>);
 
 #[async_trait::async_trait]
 impl ExactAllocationDeletion for AllocationVersionDeletion {
-    async fn erase(&self, deletion: &GrantedDeletion, path: &Path) -> rtdb_storage::Result<Settled> {
-        let key = deletion.key().clone();
+    async fn erase(&self, key: &ObjectKey, path: &Path) -> rtdb_storage::Result<Settled> {
+        let key = key.clone();
         if path != &self.0.object_path(&key)? {
             return Err(Error::Closed(
                 "The exact-version inventory belongs to another storage".into(),

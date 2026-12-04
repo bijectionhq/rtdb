@@ -1,4 +1,4 @@
-use crate::{Error, IoClass, IoLane, ReadLease, Result, reclaim::roots::ReadRoot};
+use crate::{Error, IoClass, IoLane, ReadLease, Result};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use tokio_util::{
@@ -14,10 +14,14 @@ tokio::task_local! {
     static IO_CLASS: IoClass;
 }
 
+pub trait RootReadAuthority: Send + Sync {
+    fn begin_io(&self) -> Result<Arc<dyn Send + Sync>>;
+}
+
 /// Keeps captured catalogs and their read authority alive through provider operations.
 pub struct HeldView {
     _owners: Arc<[Arc<dyn Send + Sync>]>,
-    roots: Arc<[Arc<ReadRoot>]>,
+    roots: Arc<[Arc<dyn RootReadAuthority>]>,
 }
 
 impl HeldView {
@@ -37,7 +41,7 @@ impl HeldView {
     }
 
     /// The caller pairs the local root with a catalog captured at that root's cut.
-    pub fn rooted(owner: Arc<dyn Send + Sync>, root: Arc<ReadRoot>) -> Arc<Self> {
+    pub fn rooted(owner: Arc<dyn Send + Sync>, root: Arc<dyn RootReadAuthority>) -> Arc<Self> {
         Arc::new(Self {
             _owners: Arc::from([owner]),
             roots: Arc::from([root]),
@@ -144,7 +148,7 @@ impl IoRegion {
         HELD_VIEW.scope(Some(view), work).await
     }
 
-    pub(crate) async fn without_read_authority<F: std::future::Future>(work: F) -> F::Output {
+    pub async fn without_read_authority<F: std::future::Future>(work: F) -> F::Output {
         HELD_VIEW.scope(None, READ_LEASE.scope(None, work)).await
     }
 

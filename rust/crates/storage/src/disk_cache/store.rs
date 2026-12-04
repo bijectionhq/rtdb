@@ -94,7 +94,7 @@ impl ObjectStore for CachedStore {
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
     fn apple_sync(&self) -> crate::AppleSync { self.remote.apple_sync() }
     fn local_maintenance_store(&self) -> Option<&crate::LocalStore> { self.remote.local_maintenance_store() }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
@@ -257,32 +257,26 @@ impl ReservedReads for CachedStore {
 }
 
 #[async_trait]
-impl crate::reclaim::Reclamation for CachedStore {
-    fn open_ledger(
-        &self,
-        database: crate::reclaim::kernel::DatabaseId,
-        cipher: Arc<crate::sealing::cipher::Cipher>,
-    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
-        crate::reclaim::of(self.remote.as_ref()).open_ledger(database, cipher)
+impl crate::retirement::Retirement for CachedStore {
+    fn ledger(&self) -> rtdb_types::Result<crate::ledger::Ledger> {
+        crate::retirement::of(self.remote.as_ref()).ledger()
     }
 
-    async fn delete_granted(
-        &self,
-        deletion: crate::reclaim::deletion::GrantedDeletion,
-    ) -> Result<crate::reclaim::deletion::ConfirmedDeletion> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<rtdb_types::kernel::Settled> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
-        let key = self.key(deletion.key())?;
-        self.cache.invalidate(&key)?;
-        let outcome = crate::reclaim::of(self.remote.as_ref()).delete_granted(deletion).await?;
-        self.cache.invalidate(&key)?;
+        let cache_key = self.key(key)?;
+        self.cache.invalidate(&cache_key)?;
+        let outcome = crate::retirement::of(self.remote.as_ref()).delete_versions(key, observer).await?;
+        self.cache.invalidate(&cache_key)?;
         Ok(outcome)
     }
+
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         self.cache.invalidate(&self.key(key)?)?;
-        if !crate::reclaim::of(self.remote.as_ref()).reclaim_unreachable_object(key).await? {
+        if !crate::retirement::of(self.remote.as_ref()).reclaim_unreachable_object(key).await? {
             return Ok(false);
         }
         self.cache.invalidate(&self.key(key)?)?;

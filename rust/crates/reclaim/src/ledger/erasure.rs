@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_types::kernel::ErasureProfile;
-use rtdb_reclaim::{
+use crate::{
     State,
     erase::{
         CommittedErase, CommittedReceipt, DeadlineImage, DisposalArmImage, DisposalPlan, Erase,
@@ -16,7 +16,7 @@ use rtdb_types::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::ledger::ReclamationSnapshot;
+use super::ReclamationSnapshot;
 
 const IMAGE_VERSION: u8 = 1;
 
@@ -340,13 +340,13 @@ impl Disposal {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_reclaim::erase::{Arm, ArmPolicy, ArmSample, arm, confirm_arm, pull_inherited};
+    use crate::erase::{Arm, ArmPolicy, ArmSample, arm, confirm_arm, pull_inherited};
 
     use super::*;
 
     fn fixture() -> (State, ErasureIdentity, ErasureState, CommittedErase) {
         let identity = DatabaseId([3; 32]);
-        let ledger = rtdb_reclaim::install(&State::new(identity), 1).unwrap();
+        let ledger = crate::install(&State::new(identity), 1).unwrap();
         let ledger = ledger
             .allocate_key(ledger.require_installed(1).unwrap(), identity, identity, 5)
             .unwrap();
@@ -366,10 +366,8 @@ mod tests {
     async fn erasure_snapshot_requires_the_key_from_its_own_ledger_revision() {
         use std::sync::Arc;
 
-        use crate::{
-            reclaim::ledger::{Ledger, ReclamationLedger},
-            sealing::cipher::Cipher,
-        };
+        use crate::ledger::ReclamationLedger;
+        use rtdb_storage::{ledger::Ledger, sealing::cipher::Cipher};
 
         let (_, identity, state, _) = fixture();
         let ledger = ReclamationLedger::new(

@@ -2121,6 +2121,7 @@ mod model {
 
     #[cfg(test)]
     mod tests {
+        use rtdb_types::kernel::{Edge, Settled};
         use super::*;
 
         const IDENTITY: ErasureIdentity = HistoryDatabaseId([1; 32]);
@@ -2434,7 +2435,7 @@ mod model {
             use std::ops::RangeInclusive;
 
             use crate::{
-                Cuts, Edge, EdgeSet, Edges, Name, Owner, RecoveryEdges, RootId, Settled,
+                Cuts, EdgeSet, Edges, Name, Owner, RecoveryEdges, RootId,
                 SourcePosition, SourceWatermarks, Src, State, Target, advance_head, create, grant,
                 install, retain, retain_recovery, settle,
             };

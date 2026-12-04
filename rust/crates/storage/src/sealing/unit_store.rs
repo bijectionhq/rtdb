@@ -813,7 +813,7 @@ mod tests {
     use super::*;
     use crate::{
         MemoryStore,
-        reclaim::ledger::{CasOutcome, Ledger},
+        ledger::{CasOutcome, Ledger},
         sealing::keyrings::ManualClock,
     };
 

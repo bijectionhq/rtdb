@@ -75,6 +75,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim = { path = "../reclaim" }
 rtdb-query-accelerate.workspace = true
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true

@@ -1,13 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
-use crate::{Digest, DatabaseId, Name, Position, SourcePosition, Src};
-
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct Edge {
-    pub name: Name,
-    pub digest: Digest,
-}
+use rtdb_types::kernel::Edge;
+use crate::{DatabaseId, Name, Position, SourcePosition, Src};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Scope {

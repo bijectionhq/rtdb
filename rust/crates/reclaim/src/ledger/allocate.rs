@@ -1,22 +1,16 @@
-use std::{
-    fs::File,
-    io::{self, Read},
-    path::Path,
-    sync::Arc,
-};
+use std::{path::Path, sync::Arc};
 
 use bytes::Bytes;
 use ring::digest::{SHA256, digest};
 use rtdb_types::object_keys::PhysicalObjectName;
-use rtdb_reclaim::{Digest, Edge, Edges, DatabaseId, Position};
+use crate::{Digest, Edges, DatabaseId, Position};
+use rtdb_types::kernel::Edge;
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectPublication, Result};
 
-use crate::{Error, ObjectStore, allocation::ObjectAllocator};
+use rtdb_storage::{ObjectKey, ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};
 
-use super::{
-    ledger::{CasOutcome, ReclamationLedger},
-    names::legacy_database_id,
-};
+use super::ReclamationLedger;
+use rtdb_types::object_keys::legacy_database_id;
 
 /// Writes fresh allocation names within one producer database id.
 pub struct AllocationWriter {
@@ -132,8 +126,8 @@ impl AllocationWriter {
                 CasOutcome::Conflict => continue,
             }
         };
-        let key = crate::ObjectKey::new(name.to_string())?;
-        let publication = self.objects.write(&key, bytes, crate::Precondition::Absent).await?;
+        let key = ObjectKey::new(name.to_string())?;
+        let publication = self.objects.write(&key, bytes, rtdb_storage::Precondition::Absent).await?;
         Ok(StoredAllocation {
             name,
             digest,
@@ -162,34 +156,4 @@ fn content_digest(bytes: &[u8]) -> Digest {
         .as_ref()
         .try_into()
         .expect("SHA-256 digest width")
-}
-
-fn snapshot_file(path: &Path, length: u64) -> Result<Bytes> {
-    let mut source = File::open(path).map_err(|error| Error::io(path, error))?;
-    let directory = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut snapshot =
-        tempfile::tempfile_in(directory).map_err(|error| Error::io(directory, error))?;
-    let copied = io::copy(&mut source.by_ref().take(length), &mut snapshot)
-        .map_err(|error| Error::io(path, error))?;
-    let mut extra = [0];
-    if copied != length
-        || source
-            .read(&mut extra)
-            .map_err(|error| Error::io(path, error))?
-            != 0
-    {
-        return Err(Anomaly::fault(
-            "rtdb.storage/allocation-file-length",
-            "The completed file length differs from its recorded length",
-        ));
-    }
-    if length == 0 {
-        return Ok(Bytes::new());
-    }
-    // SAFETY: this anonymous snapshot has no other writer and this handle only maps it before closing.
-    let map = unsafe { memmap2::Mmap::map(&snapshot) }.map_err(|error| Error::io(path, error))?;
-    Ok(Bytes::from_owner(map))
 }

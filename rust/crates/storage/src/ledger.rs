@@ -2,7 +2,6 @@ use crate::ObjectRead;
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Write},
-    num::NonZeroUsize,
     path::PathBuf,
     sync::Arc,
 };
@@ -15,26 +14,32 @@ use rtdb_types::{Anomaly, Result};
 
 use crate::{AppleSync, Error, IoRegion, LocalStore, ObjectKey, object_store::sync_publication_parents};
 
-use super::trace::{CasObservation, observe_cas};
 
-mod authenticated;
-#[cfg(feature = "remote")]
-mod remote;
-pub(in crate::reclaim) struct ErasureKeyBirth {
-    pub producer: rtdb_reclaim::DatabaseId,
-    pub generation: u64,
-}
-
-pub use authenticated::{
-    AppliedHoldChange, AppliedHoldChanges, CommittedGrant, CommittedReplicaTrim,
-    CommittedSourceTrim, GrantOutcome, InstalledEpoch, ReclamationLedger, ReclamationSnapshot,
-    RecoveryCheckpoint, ReplicaTrimOutcome, SessionRenewal,
-};
-pub(super) use authenticated::{SessionWrite, refused as refusal};
 
 pub(crate) const LEDGER_KEY: &str = "reclaim-ledger";
 const MAGIC: &[u8] = b"RTDBRECLAIM\x01";
-pub const DEFAULT_RECOVERY_ROOTS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
+#[cfg(feature = "remote")]
+mod remote;
+
+pub trait CasObserver: Send {
+    fn finished(&self, expected: u64, replacement: u64, result: &Result<bool>);
+}
+
+fn observe_cas(observer: Option<&dyn CasObserver>, expected: u64, replacement: u64, result: &Result<bool>) {
+    if let Some(observer) = observer {
+        observer.finished(expected, replacement, result);
+    } else {
+        rtdb_metrics::dst_trace::record("reclamation_cas", || serde_json::json!({
+            "expected_revision": expected,
+            "replacement_revision": replacement,
+            "outcome": match result {
+                Ok(true) => "committed",
+                Ok(false) => "conflict",
+                Err(_) => "unknown",
+            },
+        }));
+    }
+}
 
 /// The compare-and-swap object in one database's storage root.
 #[derive(Clone)]
@@ -104,7 +109,7 @@ impl LedgerSnapshot {
         revision(self.observed.as_ref())
     }
 
-    fn next_revision(&self) -> Result<u64> {
+    pub fn next_revision(&self) -> Result<u64> {
         self.revision()
             .checked_add(1)
             .ok_or_else(|| ledger_error("The reclamation ledger exhausted its revision numbers"))
@@ -116,14 +121,14 @@ impl LedgerSnapshot {
         self.cas_observed(bytes, None).await
     }
 
-    async fn cas_observed(
+    pub async fn cas_observed(
         self,
         bytes: Bytes,
-        context: Option<CasObservation>,
+        observer: Option<Box<dyn CasObserver>>,
     ) -> Result<CasOutcome> {
         let revision = self.next_revision()?;
         let entry = Entry { revision, bytes };
-        let committed = self.backend.cas(self.observed, entry, context).await?;
+        let committed = self.backend.cas(self.observed, entry, observer).await?;
         Ok(if committed {
             CasOutcome::Committed { revision }
         } else {
@@ -210,7 +215,7 @@ trait Backend: Send + Sync {
         &self,
         expected: Option<ObservedEntry>,
         replacement: Entry,
-        context: Option<CasObservation>,
+        observer: Option<Box<dyn CasObserver>>,
     ) -> Result<bool>;
 }
 
@@ -227,7 +232,7 @@ impl Backend for MemoryLedger {
         &self,
         expected: Option<ObservedEntry>,
         replacement: Entry,
-        context: Option<CasObservation>,
+        observer: Option<Box<dyn CasObserver>>,
     ) -> Result<bool> {
         let mut entry = self.0.lock();
         let expected_revision = revision(expected.as_ref());
@@ -237,7 +242,7 @@ impl Backend for MemoryLedger {
             *entry = Some(replacement);
         }
         let result = Ok(accepted);
-        observe_cas(context.as_ref(), expected_revision, next, &result);
+        observe_cas(observer.as_deref(), expected_revision, next, &result);
         result
     }
 }
@@ -335,7 +340,7 @@ impl Backend for LocalLedger {
         &self,
         expected: Option<ObservedEntry>,
         replacement: Entry,
-        context: Option<CasObservation>,
+        observer: Option<Box<dyn CasObserver>>,
     ) -> Result<bool> {
         let ledger = self.clone();
         self.io
@@ -346,7 +351,7 @@ impl Backend for LocalLedger {
                     .map(ObservedEntry::into_locked)
                     .transpose()
                     .and_then(|expected| ledger.replace(expected, replacement));
-                observe_cas(context.as_ref(), expected_revision, next, &result);
+                observe_cas(observer.as_deref(), expected_revision, next, &result);
                 Ok(result)
             })
             .await?
@@ -383,7 +388,7 @@ impl Backend for StoreLedger {
         &self,
         expected: Option<ObservedEntry>,
         replacement: Entry,
-        context: Option<CasObservation>,
+        observer: Option<Box<dyn CasObserver>>,
     ) -> Result<bool> {
         let expected_revision = revision(expected.as_ref());
         if replacement.revision != expected_revision.saturating_add(1) {
@@ -396,7 +401,7 @@ impl Backend for StoreLedger {
             Err(Error::ConflictingObject(_)) => Ok(false),
             Err(error) => Err(error.into()),
         };
-        observe_cas(context.as_ref(), expected_revision, next, &result);
+        observe_cas(observer.as_deref(), expected_revision, next, &result);
         result
     }
 }

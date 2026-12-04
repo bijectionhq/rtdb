@@ -9,7 +9,8 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::{PhysicalObjectName, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::catalog::BoundedCatalog;
-use rtdb_storage::{ObjectKey, ObjectStore, UnitName, reclaim::names::legacy_database_id};
+use rtdb_storage::{ObjectKey, ObjectStore, UnitName};
+use rtdb_types::object_keys::legacy_database_id;
 use rtdb_types::{
     Anomaly, Result, TableRef,
     kernel::{ObjectName, ObjectRef, Pos, Publication},

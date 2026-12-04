@@ -1,25 +1,14 @@
-use rtdb_types::object_keys::{ObjectId, ObjectKind, PhysicalObjectName};
-use rtdb_reclaim::{Digest, Grant, DatabaseId, Name};
+use rtdb_types::object_keys::{ObjectId, ObjectKind, PhysicalObjectName, legacy_database_id};
+use crate::{Digest, Grant, DatabaseId, Name};
 use rtdb_types::kernel::ObjectName;
 use uuid::{Uuid, Variant};
 
-use crate::{ObjectKey, Result};
+use rtdb_storage::{ObjectKey, Result};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObjectCoordinate {
     Default(PhysicalObjectName),
     Store(ObjectId),
-}
-
-/// Embeds a deployment's existing UUID in the shared database id namespace.
-pub fn legacy_database_id(uuid: Uuid) -> DatabaseId {
-    padded_uuid(*uuid.as_bytes())
-}
-
-fn padded_uuid(uuid: [u8; 16]) -> DatabaseId {
-    let mut database_id = [0; 32];
-    database_id[16..].copy_from_slice(&uuid);
-    DatabaseId(database_id)
 }
 
 fn uuid_bytes(database_id: DatabaseId) -> Option<[u8; 16]> {
@@ -76,7 +65,7 @@ impl ObjectCoordinate {
                 };
                 producer[..8].copy_from_slice(&kind.to_be_bytes());
                 producer[8..].copy_from_slice(&id.epoch.to_be_bytes());
-                (padded_uuid(producer), id.seq)
+                (legacy_database_id(Uuid::from_bytes(producer)), id.seq)
             }
         };
         Name::Obj(ObjectName { database_id, seq })

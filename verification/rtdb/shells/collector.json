@@ -1,9 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/storage/src/reclaim/deletion.rs"],
+      "paths": ["rust/crates/reclaim/src/ledger/deletion.rs"],
       "require": {
-        "database checked before provider deletion": "(?s)self\\.database\\s*!=\\s*grant\\.grant\\(\\)\\.database\\(\\).*?\\.delete_granted\\(GrantedDeletion"
+        "database checked before provider deletion": "(?s)self\\.database\\s*!=\\s*grant\\.grant\\(\\)\\.database\\(\\).*?let\\s+key\\s*=\\s*grant\\.object_key\\(\\)\\?;.*?\\.delete_versions\\(\\&key,"
       }
     }
   ]

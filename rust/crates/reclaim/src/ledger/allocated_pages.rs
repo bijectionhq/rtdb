@@ -2,10 +2,11 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_format::cow_tree::{PageAddress, PageDigest, PageStore, RootRef, page_children};
 use rtdb_types::object_keys::PhysicalObjectName;
-use rtdb_storage::reclaim::kernel::{Edge, Edges, Position};
+use crate::{Edges, Position};
+use rtdb_types::kernel::Edge;
 use rtdb_types::{Anomaly, Result};
 
-use rtdb_storage::reclaim::{
+use super::{
     allocate::{AllocationWriter, StoredAllocation},
     names::ObjectCoordinate,
 };
@@ -99,11 +100,12 @@ mod tests {
     use super::*;
     use rtdb_storage::{
         MemoryStore, ObjectKey, ObjectStore,
-        reclaim::ledger::{Ledger, ReclamationLedger},
+        ledger::Ledger,
         sealing::cipher::Cipher,
     };
     use rtdb_format::cow_tree::{self, Edit, NoSummary, Row, page_key};
-    use rtdb_storage::reclaim::kernel::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
+    use super::super::ReclamationLedger;
+    use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
     use rtdb_types::MemoryBudget;
 
     struct StoredPages {

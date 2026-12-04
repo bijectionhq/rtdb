@@ -1,3 +1,4 @@
+use rtdb_types::object_keys::legacy_database_id;
 use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -8,7 +9,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::CatalogTrie;
 use rtdb_index_mask::ErasedSubjects;
 use rtdb_storage::{
-    ObjectKey, ObjectStore, UnitName, reclaim::names::legacy_database_id,
+    ObjectKey, ObjectStore, UnitName,
     sealing::{keyrings::Successor, unit::UnitHeader, view::PatchPage},
 };
 use rtdb_types::{Result, StatsSeed, TableRef, Timestamp, Value, kernel::{ObjectName, UnitSeal}};

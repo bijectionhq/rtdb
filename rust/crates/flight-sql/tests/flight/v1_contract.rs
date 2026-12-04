@@ -2484,11 +2484,11 @@ async fn rtdb_v1_remote_consumer() {
 struct FixtureTokenKeys(rtdb_crypt::tokens::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_crypt::ServiceGeneration {
-    rtdb_crypt::ServiceGeneration { domain: rtdb_storage::reclaim::names::legacy_database_id(database), generation }
+    rtdb_crypt::ServiceGeneration { domain: rtdb_types::object_keys::legacy_database_id(database), generation }
 }
 
-fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_storage::reclaim::kernel::erase::CondemnedKey {
-    use rtdb_storage::reclaim::kernel::{
+fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_reclaim::erase::CondemnedKey {
+    use rtdb_reclaim::{
         EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
     };
     struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
@@ -2508,7 +2508,7 @@ fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_storage::reclaim::
         .unwrap();
     let released = release_allocation(&allocated, producer, &name).unwrap();
     let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
-    rtdb_storage::reclaim::kernel::erase::CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+    rtdb_reclaim::erase::CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
 }
 
 #[async_trait]

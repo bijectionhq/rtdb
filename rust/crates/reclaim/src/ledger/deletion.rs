@@ -1,26 +1,16 @@
 use std::sync::Arc;
 
-use rtdb_reclaim::{Grant, DatabaseId, erase::CondemnedKey};
-use rtdb_types::{Anomaly, kernel::KeyName};
+use crate::{Grant, DatabaseId, erase::CondemnedKey};
+use rtdb_types::{Anomaly, kernel::{KeyName, Settled}};
 
-use crate::{Error, ObjectKey, ObjectStore, Result};
+use rtdb_storage::{Error, ObjectStore, Result};
 
-use super::{
-    Settled,
-    ledger::{CommittedGrant, ReclamationLedger, refusal},
-    trace::observe_delete,
-};
+use super::{CommittedGrant, ReclamationLedger, authenticated::refused as refusal, trace::observe_delete};
 
 /// Performs physical reclamation in one database storage.
 pub struct ReclamationDeleter {
     database: DatabaseId,
     objects: Arc<dyn ObjectStore>,
-}
-
-/// A checked grant for one provider call in its database storage.
-pub struct GrantedDeletion {
-    key: ObjectKey,
-    grant: Grant,
 }
 
 /// The provider has confirmed deletion or conclusive absence for this exact grant.
@@ -31,27 +21,12 @@ pub struct ConfirmedDeletion {
 }
 
 impl ConfirmedDeletion {
-    pub(in crate::reclaim) fn grant(&self) -> &Grant {
+    pub(in crate::ledger) fn grant(&self) -> &Grant {
         &self.grant
     }
 
     pub fn outcome(&self) -> Settled {
         self.outcome
-    }
-}
-
-impl GrantedDeletion {
-    pub fn key(&self) -> &ObjectKey {
-        &self.key
-    }
-
-    /// Records a provider confirmation while the worker still owns this operation.
-    pub fn confirm(self, outcome: Settled) -> ConfirmedDeletion {
-        observe_delete(&self.grant, outcome);
-        ConfirmedDeletion {
-            grant: self.grant,
-            outcome,
-        }
     }
 }
 
@@ -97,11 +72,12 @@ impl ReclamationDeleter {
                 "The grant belongs to another database id".into(),
             ));
         }
-        super::of(self.objects.as_ref())
-            .delete_granted(GrantedDeletion {
-                key: grant.object_key()?,
-                grant: grant.grant().clone(),
-            })
-            .await
+        let key = grant.object_key()?;
+        let grant = grant.grant().clone();
+        let observed = grant.clone();
+        let outcome = rtdb_storage::retirement::of(self.objects.as_ref())
+            .delete_versions(&key, Box::new(move |outcome| observe_delete(&observed, outcome)))
+            .await?;
+        Ok(ConfirmedDeletion { grant, outcome })
     }
 }

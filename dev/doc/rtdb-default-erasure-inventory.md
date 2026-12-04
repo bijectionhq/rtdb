@@ -22,7 +22,7 @@ The [timed erasure laws](../../verification/rtdb/RTDB/Erase/Timed.lean) identify
 
 While tracking a catalog cut, the replica driver identifies the first applied erase in a staged write at the replica position where it observed that write.
 The reclamation kernel separately validates the committed erase identity and supplies the arm, rotation and settlement transitions.
-The authenticated storage ledger encodes the erasure subrecord with the same history identity and validates it against the ledger on reopen. [Replica observation](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/driver/erasure.rs) · [Erasure transitions](../../rust/crates/reclaim/src/erase.rs) · [Storage image](../../rust/crates/storage/src/reclaim/erase.rs)
+The authenticated storage ledger encodes the erasure subrecord with the same history identity and validates it against the ledger on reopen. [Replica observation](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/driver/erasure.rs) · [Erasure transitions](../../rust/crates/reclaim/src/erase.rs) · [Storage image](../../rust/crates/reclaim/src/ledger/erasure.rs)
 
 The release case joins the applied erase, durable deadline, replacement closure, old-key settlement and provider I/O drain for the same database id.
 It must reopen a qualified Local and Kafka profile from the recorded progress and confirm that a refused or interrupted settlement cannot release a success receipt.

@@ -423,7 +423,7 @@ mod tests {
     const GROUP: CustodyGroupId = [2; 16];
 
     fn head(store: &Arc<dyn rtdb_storage::ObjectStore>) -> HeadState {
-        HeadState::empty(rtdb_storage::reclaim::names::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
+        HeadState::empty(rtdb_types::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
             rtdb_index::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests())
     }
 

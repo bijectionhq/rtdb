@@ -486,3 +486,15 @@ mod tests {
         assert_eq!(frame.header.replay_from, Some(Pos(2)));
     }
 }
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Edge {
+    pub name: Name,
+    pub digest: Digest,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Settled {
+    Deleted,
+    ConclusivelyAbsent,
+}

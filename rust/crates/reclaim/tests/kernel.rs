@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
-use rtdb_types::kernel::ErasureProfile;
+use rtdb_types::kernel::{Edge, ErasureProfile, Settled};
 use rtdb_reclaim::erase::{
     Arm, ArmPolicy, ArmSample, DisposalRecord, EraseRestoreError, ErasureState,
     TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory,

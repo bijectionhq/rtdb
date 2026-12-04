@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, collections::BTreeSet};
 
-use rtdb_types::kernel::{Intake, Pos};
+use rtdb_types::kernel::{Intake, Pos, Settled};
 
 use crate::graph::{Reach, reach};
 use crate::state::AllocationStatus;
@@ -27,12 +27,6 @@ impl Grant {
     pub fn digest(&self) -> Option<Digest> {
         self.digest
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Settled {
-    Deleted,
-    ConclusivelyAbsent,
 }
 
 pub fn plan(state: &State, edges: &dyn Edges, candidates: &[Name]) -> Vec<Name> {

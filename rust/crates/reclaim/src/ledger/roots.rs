@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use parking_lot::Mutex;
-use rtdb_reclaim::{
+use crate::{
     Age, Cuts, Dropped, Edges, DatabaseId, IoPermit, LocalId, Position, Proposal, ReadOutcome,
     RootError, RootId, RootTable, Target,
 };
@@ -14,11 +14,12 @@ use rtdb_types::{
 };
 use uuid::Uuid;
 
-use crate::{Error, IoRegion, ObjectStore, Result, allocation::ObjectAllocator};
+use rtdb_storage::{Error, IoRegion, ObjectStore, Result, allocation::ObjectAllocator, io_region::RootReadAuthority, ledger::CasOutcome};
 
 use super::{
     allocate::AllocationWriter,
-    ledger::{CasOutcome, ReclamationLedger, SessionWrite, refusal},
+    ReclamationLedger,
+    authenticated::{SessionWrite, refused as refusal},
     names::legacy_database_id,
     trace::{LocalChange, observe_local},
 };
@@ -262,7 +263,7 @@ impl ReadRoot {
     /// The caller invokes this after the protected provider operation reports absence.
     pub async fn classify_missing(&self) -> rtdb_types::Result<ReadOutcome> {
         let snapshot = IoRegion::without_read_authority(self.session.ledger.read()).await?;
-        Ok(rtdb_reclaim::classify_session(
+        Ok(crate::classify_session(
             snapshot.state(),
             self.session.session(),
             self.cut,
@@ -298,7 +299,7 @@ impl ReadRoot {
         self.begin_io()
     }
 
-    pub(crate) fn begin_io(&self) -> Result<Arc<RootIo>> {
+    fn begin_io(&self) -> Result<Arc<RootIo>> {
         let mut table = self.session.table.lock();
         let permit = table.begin_io(self.local).map_err(|error| {
             Error::Closed(format!("The held view cannot admit more I/O: {error:?}"))
@@ -312,6 +313,12 @@ impl ReadRoot {
             session: self.session.clone(),
             permit: Some(permit),
         }))
+    }
+}
+
+impl RootReadAuthority for ReadRoot {
+    fn begin_io(&self) -> Result<Arc<dyn Send + Sync>> {
+        Ok(self.begin_io()?)
     }
 }
 

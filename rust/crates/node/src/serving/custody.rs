@@ -249,7 +249,7 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_crypt::{KeyRetirement, LocalKeyService, ServiceGeneration};
-    use rtdb_storage::reclaim::kernel::erase::CondemnedKey;
+    use rtdb_reclaim::erase::CondemnedKey;
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, TableRef, kernel::DatabaseId};
@@ -258,7 +258,7 @@ mod tests {
     use super::*;
 
     fn condemn(generation: ServiceGeneration) -> CondemnedKey {
-        use rtdb_storage::reclaim::kernel::{
+        use rtdb_reclaim::{
             EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
         };
         struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
@@ -401,7 +401,7 @@ mod tests {
             vault.create(GROUP).await.unwrap();
             let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
             let head = HeadState::empty(
-                rtdb_storage::reclaim::names::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
+                rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
                 rtdb_index::catalog::pages::read::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests(),
             );
             let storage = Arc::new(BufferPool::new(store, 1 << 20));

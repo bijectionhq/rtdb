@@ -2,25 +2,20 @@ use std::{cmp::Reverse, collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_types::object_keys::PhysicalObjectName;
-use rtdb_reclaim::{
-    Digest, Edge, Edges, Epoch, Grant, DatabaseId, Name, Owner, Position, Reason, RecoveryEdges,
-    Refusal, RootId, Settled, SourcePosition, Src, State, Target,
+use crate::{
+    Digest, Edges, Epoch, Grant, DatabaseId, Name, Owner, Position, Reason, RecoveryEdges,
+    Refusal, RootId, SourcePosition, Src, State, Target,
     erase::{EraseClip, ErasureIdentity, ForkRetarget, clip_for_commit},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
 use uuid::Uuid;
 
-use super::{CasOutcome, ErasureKeyBirth, Ledger, LedgerSnapshot};
-use crate::{
-    Error, ObjectKey,
-    reclaim::{
-        deletion::ConfirmedDeletion,
-        erase::encode_erasure_state,
-        image::{self, KeySettlements},
-        names::{ObjectCoordinate, legacy_database_id},
-        trace::{CasChange, CasObservation, SessionObservation, SessionTransition, observe_grant},
-    },
-    sealing::cipher::Cipher,
+use rtdb_storage::{Error, ObjectKey, ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot}, sealing::cipher::Cipher};
+use rtdb_types::{kernel::{Edge, Settled}, object_keys::legacy_database_id};
+use super::{
+    ErasureKeyBirth, deletion::ConfirmedDeletion, erasure::encode_erasure_state,
+    image::{self, KeySettlements}, names::ObjectCoordinate,
+    trace::{CasChange, CasObservation, SessionObservation, SessionTransition, observe_grant},
 };
 
 /// The authenticated state of one database's reclamation ledger.
@@ -189,7 +184,7 @@ impl CommittedGrant {
     }
 
     /// Resolves the canonical provider key from the grant's recorded identity.
-    pub fn object_key(&self) -> crate::Result<ObjectKey> {
+    pub fn object_key(&self) -> rtdb_storage::Result<ObjectKey> {
         ObjectCoordinate::from_grant(&self.0)
             .ok_or_else(|| Error::Closed("The grant does not address a stored object".into()))?
             .key()
@@ -253,7 +248,7 @@ impl ReclamationLedger {
     }
 
     /// The caller encodes the generation from `birth` in the initial erasure image.
-    pub(in crate::reclaim) async fn initialize_with_erasure(
+    pub(in crate::ledger) async fn initialize_with_erasure(
         &self,
         epoch: Epoch,
         birth: Option<ErasureKeyBirth>,
@@ -309,10 +304,10 @@ impl ReclamationLedger {
 }
 
 fn install_state(state: &State, epoch: Epoch) -> Result<State> {
-    rtdb_reclaim::install(state, epoch).map_err(refused)
+    crate::install(state, epoch).map_err(refused)
 }
 
-pub(in crate::reclaim) fn refused(refusal: Refusal) -> Anomaly {
+pub(in crate::ledger) fn refused(refusal: Refusal) -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Conflict,
         "rtdb.storage/reclaim-ledger-refused",
@@ -328,7 +323,7 @@ fn already_initialized() -> Anomaly {
     )
 }
 
-pub(in crate::reclaim) enum SessionWrite {
+pub(in crate::ledger) enum SessionWrite {
     Written(CasOutcome),
     Refused(Refusal),
 }
@@ -350,7 +345,7 @@ impl ReclamationSnapshot {
     /// Prepares the subrecord from this snapshot before submitting the CAS.
     /// A birth and its prepared image must name the same generation.
     /// The preparation only computes bytes. Provider effects follow confirmed publication.
-    pub(in crate::reclaim) async fn commit_erasure(
+    pub(in crate::ledger) async fn commit_erasure(
         self,
         epoch: Epoch,
         birth: Option<ErasureKeyBirth>,
@@ -362,7 +357,7 @@ impl ReclamationSnapshot {
 
     #[cfg(test)]
     /// Commits erasure state with an observation checked against the prepared subrecord.
-    pub(in crate::reclaim) async fn commit_erasure_change(
+    pub(in crate::ledger) async fn commit_erasure_change(
         mut self,
         epoch: Epoch,
         birth: Option<ErasureKeyBirth>,
@@ -459,14 +454,14 @@ impl ReclamationSnapshot {
         CommittedGrant(grant)
     }
 
-    pub(in crate::reclaim) async fn register_allocation(
+    pub(in crate::ledger) async fn register_allocation(
         self,
         name: PhysicalObjectName,
         digest: Digest,
         children: &[Edge],
         edges: &(dyn Edges + Sync),
     ) -> Result<CasOutcome> {
-        let state = rtdb_reclaim::create(
+        let state = crate::create(
             &self.state,
             edges,
             legacy_database_id(name.database_id),
@@ -478,14 +473,14 @@ impl ReclamationSnapshot {
         self.cas(state, "allocate", &[]).await
     }
 
-    pub(in crate::reclaim) async fn release_allocation(
+    pub(in crate::ledger) async fn release_allocation(
         self,
         producer: DatabaseId,
         name: PhysicalObjectName,
     ) -> Result<bool> {
         let name = ObjectCoordinate::Default(name).name();
         let state =
-            rtdb_reclaim::release_allocation(&self.state, producer, &name).map_err(refused)?;
+            crate::release_allocation(&self.state, producer, &name).map_err(refused)?;
         if self.state == state {
             return Ok(true);
         }
@@ -506,7 +501,7 @@ impl ReclamationSnapshot {
         edges: &(dyn Edges + Sync),
     ) -> Result<CasOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
-        let state = rtdb_reclaim::advance_head(installed, edges, head).map_err(refused)?;
+        let state = crate::advance_head(installed, edges, head).map_err(refused)?;
         self.cas(state, "advance_head", &[]).await
     }
 
@@ -530,10 +525,10 @@ impl ReclamationSnapshot {
             ));
         }
         let mut state =
-            rtdb_reclaim::advance_head(installed, edges, applied.through).map_err(refused)?;
+            crate::advance_head(installed, edges, applied.through).map_err(refused)?;
         for change in applied.changes {
             state = match change {
-                AppliedHoldChange::Retain { id, root, target } => rtdb_reclaim::retain(
+                AppliedHoldChange::Retain { id, root, target } => crate::retain(
                     state.require_installed(epoch).map_err(refused)?,
                     edges,
                     Owner::Hold(*id),
@@ -541,7 +536,7 @@ impl ReclamationSnapshot {
                     target.clone(),
                 ),
                 AppliedHoldChange::Release { id } => {
-                    rtdb_reclaim::end(&state, Owner::Hold(*id), Reason::Released)
+                    crate::end(&state, Owner::Hold(*id), Reason::Released)
                 }
             }
             .map_err(refused)?;
@@ -570,7 +565,7 @@ impl ReclamationSnapshot {
                 "The checkpoint already has an active recovery root",
             ));
         }
-        let mut state = rtdb_reclaim::retain_recovery(
+        let mut state = crate::retain_recovery(
             installed,
             history,
             checkpoint.id,
@@ -598,12 +593,12 @@ impl ReclamationSnapshot {
             ));
         }
         for (_, _, id) in superseded {
-            state = rtdb_reclaim::release(&state, id, Reason::Released).map_err(refused)?;
+            state = crate::release(&state, id, Reason::Released).map_err(refused)?;
         }
         self.cas(state, "retain_checkpoint", &[]).await
     }
 
-    pub(in crate::reclaim) fn has_session_root(
+    pub(in crate::ledger) fn has_session_root(
         &self,
         session: DatabaseId,
         id: RootId,
@@ -613,14 +608,14 @@ impl ReclamationSnapshot {
             .any(|(own, root)| own == id && &root.target == target)
     }
 
-    pub(in crate::reclaim) async fn register_session(
+    pub(in crate::ledger) async fn register_session(
         mut self,
         session: DatabaseId,
         root: RootId,
         target: Target,
         edges: &(dyn Edges + Sync),
     ) -> Result<CasOutcome> {
-        let state = rtdb_reclaim::retain_session(&self.state, edges, session, root, target)
+        let state = crate::retain_session(&self.state, edges, session, root, target)
             .map_err(refused)?;
         self.renewals.insert(session, self.storage.next_revision()?);
         self.cas(
@@ -644,7 +639,7 @@ impl ReclamationSnapshot {
             })
     }
 
-    pub(in crate::reclaim) async fn renew_session(
+    pub(in crate::ledger) async fn renew_session(
         mut self,
         session: DatabaseId,
     ) -> Result<CasOutcome> {
@@ -683,7 +678,7 @@ impl ReclamationSnapshot {
         {
             return Ok(CasOutcome::Conflict);
         }
-        let state = rtdb_reclaim::end(
+        let state = crate::end(
             &self.state,
             Owner::Session(observed.session),
             Reason::SessionExpired,
@@ -703,7 +698,7 @@ impl ReclamationSnapshot {
         .await
     }
 
-    pub(in crate::reclaim) fn has_session_coverage(
+    pub(in crate::ledger) fn has_session_coverage(
         &self,
         session: DatabaseId,
         targets: &[Target],
@@ -714,7 +709,7 @@ impl ReclamationSnapshot {
         current.len() == targets.len() && targets.iter().all(|target| current.contains(&target))
     }
 
-    pub(in crate::reclaim) async fn replace_session(
+    pub(in crate::ledger) async fn replace_session(
         mut self,
         session: DatabaseId,
         edges: &(dyn Edges + Sync),
@@ -723,14 +718,14 @@ impl ReclamationSnapshot {
         let mut state = self.state.clone();
         for target in targets {
             let root = RootId(Uuid::new_v4().as_u128());
-            state = match rtdb_reclaim::retain_session(&state, edges, session, root, target.clone())
+            state = match crate::retain_session(&state, edges, session, root, target.clone())
             {
                 Ok(state) => state,
                 Err(reason) => return Ok(SessionWrite::Refused(reason)),
             };
         }
         for (root, _) in session_cut_roots(&self.state, session) {
-            state = match rtdb_reclaim::release(&state, root, Reason::Released) {
+            state = match crate::release(&state, root, Reason::Released) {
                 Ok(state) => state,
                 Err(reason) => return Ok(SessionWrite::Refused(reason)),
             };
@@ -749,7 +744,7 @@ impl ReclamationSnapshot {
         ))
     }
 
-    pub(in crate::reclaim) async fn fence_session_attempt(
+    pub(in crate::ledger) async fn fence_session_attempt(
         self,
         session: DatabaseId,
     ) -> Result<CasOutcome> {
@@ -800,7 +795,7 @@ impl ReclamationSnapshot {
             return Ok(ReplicaTrimOutcome::Baseline);
         }
         let (state, grant) =
-            rtdb_reclaim::grant_trim(installed, edges, through).map_err(refused)?;
+            crate::grant_trim(installed, edges, through).map_err(refused)?;
         let Some(revision) = self
             .commit_trim(state, CasChange::TrimReplica(grant.through()))
             .await?
@@ -825,7 +820,7 @@ impl ReclamationSnapshot {
     ) -> Result<Option<CommittedSourceTrim>> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
         let (state, grant) =
-            rtdb_reclaim::grant_trim_src(installed, edges, source, through).map_err(refused)?;
+            crate::grant_trim_src(installed, edges, source, through).map_err(refused)?;
         Ok(self
             .commit_trim(
                 state,
@@ -862,7 +857,7 @@ impl ReclamationSnapshot {
         candidates: &[Name],
     ) -> Result<GrantOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
-        let (state, grants) = rtdb_reclaim::grant(installed, edges, candidates);
+        let (state, grants) = crate::grant(installed, edges, candidates);
         if grants.is_empty() {
             return Ok(GrantOutcome::NoEligibleObjects);
         }
@@ -890,7 +885,7 @@ impl ReclamationSnapshot {
         grant: &Grant,
         outcome: Settled,
     ) -> Result<CasOutcome> {
-        let state = rtdb_reclaim::settle(&self.state, grant, outcome).map_err(refused)?;
+        let state = crate::settle(&self.state, grant, outcome).map_err(refused)?;
         if let Name::Key(key) = grant.name()
             && !self.state.is_settled(grant.name())
         {
@@ -934,14 +929,14 @@ impl ReclamationSnapshot {
                 grants: grants.to_vec(),
             }
         });
-        self.storage.cas_observed(sealed, observation).await
+        self.storage.cas_observed(sealed, observation.map(|event| Box::new(event) as Box<dyn CasObserver>)).await
     }
 }
 
 fn session_cut_roots(
     state: &State,
     session: DatabaseId,
-) -> impl Iterator<Item = (RootId, &rtdb_reclaim::Root)> {
+) -> impl Iterator<Item = (RootId, &crate::Root)> {
     state.roots().filter(move |(_, entry)| {
         entry.owner == Owner::Session(session)
             && entry.target.cuts.is_some()
@@ -1051,23 +1046,21 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use crate::ObjectRead;
+    use rtdb_storage::ObjectRead;
     use std::ops::RangeInclusive;
 
-    use rtdb_reclaim::{
+    use crate::{
         Cuts, EdgeSet, Position, RootError, SourcePosition, SourceWatermarks, Src, create,
         release_allocation,
     };
     use rtdb_types::kernel::ObjectName;
 
     use super::*;
-    use crate::{
-        HeldView, IoRegion, LocalStore, MemoryStore, ObjectStore,
-        reclaim::{
-            allocate::{AllocationWriter, CompletedFile},
-            deletion::ReclamationDeleter,
-            roots::{CoverageUpdate, SessionRegistration, SessionRoots},
-        },
+    use rtdb_storage::{HeldView, IoRegion, LocalStore, MemoryStore, ObjectStore};
+    use crate::ledger::{
+        allocate::{AllocationWriter, CompletedFile},
+        deletion::ReclamationDeleter,
+        roots::{CoverageUpdate, SessionRegistration, SessionRoots},
     };
 
     struct EmptyEdges;
@@ -1120,9 +1113,9 @@ mod tests {
         ledger.initialize(1, Bytes::new()).await.unwrap();
         let snapshot = ledger.read().await.unwrap();
         let installed = snapshot.state().require_installed(1).unwrap();
-        let advanced = rtdb_reclaim::advance_head(installed, &EmptyEdges, 4).unwrap();
+        let advanced = crate::advance_head(installed, &EmptyEdges, 4).unwrap();
         let installed = advanced.require_installed(1).unwrap();
-        let state = rtdb_reclaim::clip(installed, 2, 2).unwrap();
+        let state = crate::clip(installed, 2, 2).unwrap();
         snapshot.cas(state, "fixture", &[]).await.unwrap();
         let roots = SessionRegistration::new(Arc::clone(&ledger), 2)
             .register(4, &EmptyEdges)
@@ -1205,7 +1198,7 @@ mod tests {
             IoRegion::reading(inner, region.run_async(async { Ok(()) })),
         )
         .await;
-        assert!(matches!(retry, Err(crate::Error::Closed(_))));
+        assert!(matches!(retry, Err(rtdb_storage::Error::Closed(_))));
         finish.send(()).unwrap();
         region.close_and_wait().await;
         assert!(!roots.holds_local());
@@ -1317,12 +1310,12 @@ mod tests {
         let (ledger, roots) = acknowledged_session_at(Ledger::local(&local)).await;
         let root = roots.admit(2, 0).unwrap();
         let view = HeldView::rooted(Arc::new(()), root.clone());
-        let key = crate::ObjectKey::new("missing").unwrap();
+        let key = ObjectKey::new("missing").unwrap();
         let absence = IoRegion::reading(view.clone(), local.read_object(&key, ObjectRead::Whole)).await;
-        assert!(matches!(absence, Err(crate::Error::MissingObject(_))));
+        assert!(matches!(absence, Err(rtdb_storage::Error::MissingObject(_))));
         assert_eq!(
             root.classify_missing().await.unwrap(),
-            rtdb_reclaim::ReadOutcome::Fault
+            crate::ReadOutcome::Fault
         );
 
         let before = ledger.read().await.unwrap();
@@ -1340,7 +1333,7 @@ mod tests {
         );
         assert_eq!(
             root.classify_missing().await.unwrap(),
-            rtdb_reclaim::ReadOutcome::Fault
+            crate::ReadOutcome::Fault
         );
 
         let latest = ledger.read().await.unwrap();
@@ -1354,7 +1347,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             classified,
-            rtdb_reclaim::ReadOutcome::Refusal(Reason::SessionExpired)
+            crate::ReadOutcome::Refusal(Reason::SessionExpired)
         );
     }
 
@@ -1436,7 +1429,7 @@ mod tests {
         assert!(!roots.holds_local());
         assert_eq!(
             root.classify_missing().await.unwrap(),
-            rtdb_reclaim::ReadOutcome::Refusal(Reason::SessionExpired)
+            crate::ReadOutcome::Refusal(Reason::SessionExpired)
         );
     }
 
@@ -1681,7 +1674,7 @@ mod tests {
         #[cfg(feature = "remote")]
         let stores = {
             let mut stores = stores;
-            stores.push(Arc::new(crate::remote::RemoteStore::new(
+            stores.push(Arc::new(rtdb_storage::remote::RemoteStore::new(
                 Arc::new(object_store::memory::InMemory::new()),
                 None,
             )));
@@ -1782,7 +1775,7 @@ mod tests {
         assert_eq!(deleted.outcome(), Settled::Deleted);
         assert!(matches!(
             store.read_object(&retired_key, ObjectRead::Whole).await,
-            Err(crate::Error::MissingObject(_))
+            Err(rtdb_storage::Error::MissingObject(_))
         ));
         store.put(&retired_key, body.clone()).await.unwrap();
         assert!(matches!(
@@ -1796,7 +1789,7 @@ mod tests {
         deleter.delete_grant(&late).await.unwrap();
         assert!(matches!(
             store.read_object(&retired_key, ObjectRead::Whole).await,
-            Err(crate::Error::MissingObject(_))
+            Err(rtdb_storage::Error::MissingObject(_))
         ));
         assert_eq!(store.read_object(&survivor.key().unwrap(), ObjectRead::Whole).await.unwrap(), body);
     }
@@ -1930,7 +1923,7 @@ mod tests {
     async fn ledger_key_destructor_requires_a_committed_grant_and_exact_provider_confirmation() {
         use rtdb_crypt::{KeyService, LocalKeyService};
 
-        use crate::reclaim::deletion::destroy_key_grant;
+        use crate::ledger::deletion::destroy_key_grant;
 
         let database = DatabaseId([14; 32]);
         let producer = DatabaseId([15; 32]);
@@ -2056,7 +2049,7 @@ mod tests {
             ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path,
         };
 
-        use crate::remote::{ExactAllocationDeletion, RemoteStore};
+        use rtdb_storage::remote::{ExactAllocationDeletion, RemoteStore};
 
         struct Provider(Arc<dyn ProviderStore>);
 
@@ -2064,10 +2057,10 @@ mod tests {
         impl ExactAllocationDeletion for Provider {
             async fn erase(
                 &self,
-                deletion: &crate::reclaim::deletion::GrantedDeletion,
+                key: &ObjectKey,
                 path: &Path,
-            ) -> crate::Result<Settled> {
-                assert_eq!(path, &Path::from(format!("part/{}", deletion.key())));
+            ) -> rtdb_storage::Result<Settled> {
+                assert_eq!(path, &Path::from(format!("part/{key}")));
                 self.0.delete(path).await.unwrap();
                 assert!(matches!(
                     self.0.head(path).await,
@@ -2127,7 +2120,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_terminal_arm_emits_only_the_prepared_ledger_record() {
-        use rtdb_reclaim::erase::{
+        use crate::erase::{
             Arm, ArmPolicy, ArmSample, DisposalRecord, ErasureState,
             TerminalReadback, arm_disposal, disposal_inventory,
         };
@@ -2309,7 +2302,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_erasure_clip_commits_the_cut_and_erasure_state_together() {
-        use rtdb_reclaim::erase::{
+        use crate::erase::{
             Arm, ArmPolicy, ArmSample, CommittedErase, Erase, ErasureState,
             RotationReadback, Scope, arm, clipped_key_candidates, confirm_arm, plan_rotation,
             record_applied_rotation,
@@ -2408,7 +2401,7 @@ mod tests {
                     through: rotation_cut,
                     cover: &cover,
                 },
-                crate::reclaim::ledger::DEFAULT_RECOVERY_ROOTS,
+                crate::ledger::DEFAULT_RECOVERY_ROOTS,
                 &EmptyEdges,
             )
             .await
@@ -2594,20 +2587,14 @@ mod tests {
         let local_reopened: Arc<dyn ObjectStore> =
             Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         for (original, reopened) in [(Arc::clone(&memory), memory), (local, local_reopened)] {
-            let first = original
-                .reclamation().unwrap().open_ledger(database, Arc::clone(&cipher))
-                .unwrap();
-            let second = reopened
-                .reclamation().unwrap().open_ledger(database, Arc::clone(&cipher))
-                .unwrap();
+            let first = ReclamationLedger::new(rtdb_storage::retirement::of(original.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
+            let second = ReclamationLedger::new(rtdb_storage::retirement::of(reopened.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
             let installed = first.initialize(7, Bytes::new()).await.unwrap();
             let observed = second.read().await.unwrap();
             assert_eq!(observed.revision(), installed.revision());
             assert_eq!(observed.state().epoch(), Some(7));
             assert!(second.initialize(8, Bytes::new()).await.is_err());
-            let wrong_database = reopened
-                .reclamation().unwrap().open_ledger(DatabaseId([5; 32]), Arc::clone(&cipher))
-                .unwrap();
+            let wrong_database = ReclamationLedger::new(rtdb_storage::retirement::of(reopened.as_ref()).ledger().unwrap(), DatabaseId([5; 32]), Arc::clone(&cipher));
             assert!(wrong_database.read().await.is_err());
         }
     }

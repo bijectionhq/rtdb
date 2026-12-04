@@ -1,3 +1,4 @@
+use rtdb_types::kernel::Edge;
 use std::collections::BTreeSet;
 
 use rtdb_types::kernel::{KeyName, Pos};
@@ -5,7 +6,7 @@ use rtdb_types::kernel::{KeyName, Pos};
 use crate::graph::{clip_target, reach, reach_target};
 use crate::state::{AllocationRecord, AllocationStatus};
 use crate::{
-    Digest, Edge, EdgeSet, Edges, DatabaseId, Installed, Name, Owner, Position, Reason, Refusal,
+    Digest, EdgeSet, Edges, DatabaseId, Installed, Name, Owner, Position, Reason, Refusal,
     Root, RootId, SourcePosition, State, Target,
 };
 

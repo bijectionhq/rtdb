@@ -71,7 +71,7 @@ rust/crates/format/src/cow_tree.rs	r-w3-storage
 rust/crates/format/src/data.rs	r-w5-compaction
 rust/crates/types/src/object_keys.rs	r-w3-storage
 rust/crates/columnar/src/page_layout.rs	r-w3-storage
-rust/crates/index/src/allocated_pages.rs	r-w3-storage
+rust/crates/reclaim/src/ledger/**	r-w3-storage
 rust/crates/gcs/**	r-w2-replication
 rust/crates/identity/**	eg-w8-access
 rust/crates/identity-issuer/**	eg-w8-access
@@ -159,7 +159,7 @@ rust/crates/sql/**	r-w4-query
 rust/crates/store-api/**	r-w9-retire-docs
 rust/crates/storage/**	r-w3-storage
 rust/crates/storage/src/log/**	r-w2-replication
-rust/crates/storage/src/reclaim/erase.rs	r-w7-erase
+rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase
 rust/crates/storage/src/sealing/delivery.rs	r-w7-erase
 rust/crates/store/**	r-w9-retire-docs
 rust/crates/store/src/erasure.rs	r-w7-erase

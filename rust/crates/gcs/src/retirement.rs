@@ -1,3 +1,4 @@
+use rtdb_types::kernel::Settled;
 use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
 
 use http::Method;
@@ -7,8 +8,8 @@ use object_store::{
     path::Path,
 };
 use rtdb_storage::{
+    ObjectKey,
     Error, Result,
-    reclaim::{Settled, deletion::GrantedDeletion},
     remote::ExactAllocationDeletion,
 };
 use serde::Deserialize;
@@ -150,7 +151,7 @@ impl AllocationRetirement {
 
 #[async_trait::async_trait]
 impl ExactAllocationDeletion for AllocationRetirement {
-    async fn erase(&self, _deletion: &GrantedDeletion, path: &Path) -> Result<Settled> {
+    async fn erase(&self, _key: &ObjectKey, path: &Path) -> Result<Settled> {
         self.settle(path).await
     }
 }

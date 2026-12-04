@@ -61,6 +61,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-reclaim = { path = "../reclaim" }
 rtdb-adapter.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-simulation.workspace = true
