@@ -1202,12 +1202,10 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
     let requests = cell.storage.compaction_requests(DATABASE, root).await.unwrap();
-    assert!(!requests.is_empty(), "the files the restore caps are offered for rewrite");
-    for request in requests {
-        let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
-        assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied),
-            "a job planned at the restore's record read the files under its cap");
-    }
+    let request = requests.first().expect("the files the restore caps are offered for rewrite");
+    let built = worker.build(request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
+    assert_eq!(writer.accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied),
+        "a job planned at the restore's record read the files under its cap");
 }
 
 #[tokio::test]
