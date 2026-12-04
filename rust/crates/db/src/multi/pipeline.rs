@@ -1706,6 +1706,13 @@ impl Writes<'_> {
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
+        if let AttemptError::DbLog(DbLogError::Equivocated) = error {
+            let anomaly = super::db_log_error(DbLogError::Equivocated);
+            tracing::error!(database = %self.database.options.database, code = %anomaly.code,
+                "The keepers refused this writer's append as equivocation: another process holds its writer key");
+            self.withdraw_writer();
+            return anomaly;
+        }
         let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired));
         let anomaly = match error {
             AttemptError::DbLog(

@@ -14,7 +14,7 @@ pub mod terminal;
 mod writer_seal;
 
 pub use database_log::{DatabaseLog, PoolLog, fork_child};
-pub use db_log::{DbLogError, DbLogResult, Epoch, Page, QuorumHead, SEGMENT_EXPIRED};
+pub use db_log::{DbLogError, DbLogResult, Epoch, Page, QuorumHead, SEGMENT_EXPIRED, WRITER_EQUIVOCATED};
 pub use limits::{LogId, LogLimits, ROLL_LEAD, roll_lead};
 pub use refusal::{FENCE_CERTIFICATE, LOG_UNKNOWN, ROOT_UNSETTLED, fence_refused, log_error, write_error};
 pub use seat_writer::{SeatWriter, Stand};

@@ -77,6 +77,10 @@ mod tests {
             assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::Unavailable, LOG_UNKNOWN));
         }
         assert_eq!(write_error(WriteError::Definite(Refusal::Fenced)).category, AnomalyCategory::Forbidden);
+        let equivocated = crate::db_log::write_error(WriteError::Definite(Refusal::Corrupted));
+        assert_eq!(equivocated, crate::db_log::DbLogError::Equivocated, "an append refused as equivocation is definite");
+        let anomaly = crate::db_log::db_log_error(equivocated);
+        assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::Fault, crate::WRITER_EQUIVOCATED), "never retried");
         assert_eq!(log_error(Refusal::Unreachable).category, AnomalyCategory::Unavailable);
         assert_eq!(log_error(Refusal::InvalidFence).code, FENCE_CERTIFICATE);
     }

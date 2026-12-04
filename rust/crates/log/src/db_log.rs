@@ -45,6 +45,10 @@ pub enum DbLogError {
     Unavailable,
     /// Served data failed verification.
     Corrupted,
+    /// Definite, and never retried: the keepers refused an append whose seal equivocates with one of this writer's key
+    /// they hold (Logkeeper's `SegRefusal::Equivocated`), so another process holds the writer key, and the segment must
+    /// be resealed.
+    Equivocated,
 }
 
 impl fmt::Display for DbLogError {
@@ -477,6 +481,7 @@ pub fn log_error(error: Refusal) -> DbLogError {
 /// is re-sent.
 pub fn write_error(error: WriteError) -> DbLogError {
     match error {
+        WriteError::Definite(Refusal::Corrupted) => DbLogError::Equivocated,
         WriteError::Definite(refusal) => log_error(refusal),
         WriteError::Unknown(_) => DbLogError::Unavailable,
     }
@@ -624,6 +629,9 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
 /// at once, and a retry lands on the fresh segment.
 pub const SEGMENT_EXPIRED: &str = "rtdb/segment-expired";
 
+/// The code of an append the keepers refused as equivocation: an incident, since two processes hold one writer key.
+pub const WRITER_EQUIVOCATED: &str = "rtdb/writer-equivocated";
+
 pub fn db_log_error(error: DbLogError) -> Anomaly {
     let (category, code) = match error {
         DbLogError::Fenced | DbLogError::Unauthorized => {
@@ -640,6 +648,7 @@ pub fn db_log_error(error: DbLogError) -> Anomaly {
         DbLogError::NotFound => (AnomalyCategory::NotFound, "rtdb/unknown-database"),
         DbLogError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/log-unavailable"),
         DbLogError::Corrupted => (AnomalyCategory::Fault, "rtdb/log-corrupted"),
+        DbLogError::Equivocated => (AnomalyCategory::Fault, WRITER_EQUIVOCATED),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
     if matches!(error, DbLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }

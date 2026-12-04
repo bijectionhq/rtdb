@@ -302,6 +302,7 @@
    "rtdb.multi/front-refused",
    "rtdb.multi/handoff-seal",
    "rtdb.multi/handoff-successor",
+   "rtdb.multi/heads",
    "rtdb.multi/hello-timeout",
    "rtdb.multi/history-window",
    "rtdb.multi/history-window-unread",
@@ -1223,6 +1224,7 @@
    "rtdb/world-setting-in-transaction",
    "rtdb/write-pipeline-closed",
    "rtdb/write-scope",
+   "rtdb/writer-equivocated",
    "rtdb/writer-fenced",
    "rtdb/written-basis"
   ],
