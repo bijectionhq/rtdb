@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, Pool, Put, Registers, Tagged, now_ms};
+use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, Pool, Put, Registers, Tagged, now_ms};
+use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -83,7 +84,7 @@ impl Edge {
     pub async fn resolve(&self, name: &str) -> Result<Resolved> {
         for _ in 0..2 {
             let pool = self.route(name).await?;
-            match self.registers.name(&pool, name).await?.map(|observed| observed.value) {
+            match self.registers.names().name(&pool, name).await?.map(|observed| observed.value) {
                 Some(NameRecord::Bound { db, .. }) => {
                     let candidates = self.ring(&pool, db).await?;
                     return Ok(Resolved { pool, db, candidates });
@@ -231,7 +232,7 @@ impl Control {
         let observed = self.registers.routes().route(&self.cell, name).await?;
         if let Some(route) = &observed {
             if route.value == wanted { return Ok(()); }
-            match self.registers.name(&route.value.pool, name).await?.map(|observed| observed.value) {
+            match self.registers.names().name(&route.value.pool, name).await?.map(|observed| observed.value) {
                 Some(NameRecord::Bound { .. } | NameRecord::Moved { .. }) if route.value.pool == *pool => {
                     return Err(taken(format!("is bound in {pool} as {}", route.value.tier).as_str()));
                 }
@@ -248,7 +249,7 @@ impl Control {
     /// The operator's route write: `route → pool`, only once `pool`'s name binds a database. Repairs a route a crashed
     /// pool move or create left behind; never points the edge at a pool that does not serve the name.
     pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<()> {
-        if self.registers.name(pool, name).await?.and_then(|observed| observed.value.serving()).is_none() {
+        if self.registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()).is_none() {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/route", format!("{name} is not bound in {pool}")));
         }
         let observed = self.registers.routes().route(&self.cell, name).await?;
@@ -263,7 +264,7 @@ impl Control {
 
     /// Pool move step 5: `route A → B`, only once `B`'s name binds the database (step 4 done).
     pub async fn move_route(&self, name: &str, from: &Pool, to: &Pool) -> Result<()> {
-        if self.registers.name(to, name).await?.and_then(|observed| observed.value.serving()).is_none() {
+        if self.registers.names().name(to, name).await?.and_then(|observed| observed.value.serving()).is_none() {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} is not bound in {to} yet")));
         }
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
@@ -312,10 +313,10 @@ impl Control {
     /// the route moves, and `A`'s name becomes `Moved{B}`. Each step is idempotent, so a crashed move is finished by
     /// running it again.
     pub async fn pool_move(&self, name: &str, a: &(impl PoolSide + ?Sized), b: &(impl PoolSide + ?Sized)) -> Result<()> {
-        let db = match self.registers.name(a.pool(), name).await?.map(|observed| observed.value) {
+        let db = match self.registers.names().name(a.pool(), name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => db,
             Some(NameRecord::Moved { pool }) if pool == *b.pool() => {
-                let Some(db) = self.registers.name(b.pool(), name).await?.and_then(|observed| observed.value.serving()) else {
+                let Some(db) = self.registers.names().name(b.pool(), name).await?.and_then(|observed| observed.value.serving()) else {
                     return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} is moving")));
                 };
                 db

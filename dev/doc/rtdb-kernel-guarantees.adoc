@@ -232,7 +232,7 @@ Multi still needs the corresponding Logkeeper premises and the same-tenant fork 
 G16 Name binding and lineage::
 At each control observation a name resolves to at most one active database id.
 A conditional update changes the binding, and a retired or superseded database id cannot commit or reuse its identity.
-Multi's head-register cutover changes name bindings by compare-and-swap in the selected pool's name register. link:../../rust/crates/directory/src/registers.rs[Pool name register]
+Multi's head-register cutover changes name bindings by compare-and-swap in the selected pool's name register. link:../../rust/crates/directory/src/registers/name.rs[Pool name register]
 Create and move require a data pool.
 The names `control` and `keepers` are reserved for the corresponding service roles. link:https://github.com/bijectionhq/rtdb/commit/36075da06e18fcd0b1634caa2684fa763f16f25e[Reserved pool admission]
 Creation establishes its head before publishing the name, and disposal ends the head before dropping the binding.

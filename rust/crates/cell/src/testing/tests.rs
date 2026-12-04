@@ -189,8 +189,8 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         "the adopted head carries the chain and root basis of the end it continues");
     assert_eq!(adopted.version, HeadVersion(ended.version.0 + 1), "B's versions continue A's");
     assert_eq!(registers.routes().route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
-    assert!(matches!(registers.name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
-    assert_eq!(registers.name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
+    assert!(matches!(registers.names().name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
+    assert_eq!(registers.names().name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
     // A answers Elsewhere; B wakes it. A repeat of the move is a no-op.
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake in A"), Outcome::Elsewhere { pool: b.clone() });
     assert_eq!(y.lifecycle.wake(db, false).await.expect("wake in B"), Outcome::Writing { db });
@@ -236,7 +236,7 @@ async fn a_moved_end_with_a_forged_certificate_is_refused_before_anything_is_ado
     let refused = control.pool_move("n", &x.lifecycle, &y.lifecycle).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/fence-certificate");
     assert!(matches!(y.db(db).head().await, Err(Refusal::NotFound)), "B adopted nothing");
-    assert!(registers.name(&b, "n").await.expect("name").is_none(), "B bound nothing");
+    assert!(registers.names().name(&b, "n").await.expect("name").is_none(), "B bound nothing");
     assert_eq!(registers.routes().route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(a.clone()), "the route stays in A");
     assert_eq!(y.lifecycle.adopt_moved("n", &a, db).await.unwrap_err().code, "rtdb/fence-certificate");
 
@@ -257,7 +257,7 @@ async fn a_moved_end_on_a_minority_certificate_that_declares_no_loss_is_refused(
     assert!(forged.check_basis(&log_a.database(db.0).db, log_a.verifier.as_ref(), None).is_err(), "a one-reply certificate on an End that declares no loss");
     assert_eq!(control.pool_move("n", &x.lifecycle, &y.lifecycle).await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(matches!(y.db(db).head().await, Err(Refusal::NotFound)), "B adopted nothing");
-    assert!(registers.name(&pool("b"), "n").await.expect("name").is_none());
+    assert!(registers.names().name(&pool("b"), "n").await.expect("name").is_none());
 }
 
 /// A parked head whose certificate is forged is refused before the wake's CAS, and a timer that reads it leaves its
@@ -764,7 +764,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     o.log.heads.create(&o.db(orphan).db, point.fork_root).await.expect("create");
     assert_eq!(head(&o.log, db).await, before, "the refused declaration sealed nothing");
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED);
-    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
+    assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
 
     let (Outcome::Created { db: successor }, surviving) = o.lifecycle.declare_lost_surviving("n", &evidence()).await.expect("declare") else {
         panic!("no successor")
@@ -779,7 +779,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     assert_eq!(*parent, durable, "D′ forks from D's newest checkpoint");
     assert_eq!(**continued, durable, "the one D's awake head continues");
     assert_eq!((cap, through), (durable.through, durable.through));
-    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
+    assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     // The lost head carries the minority's certificate, which every reader accepts for a declared loss: it answers
     // Gone (the name binds the successor), not Elsewhere in its own pool.
     assert_eq!(o.lifecycle.wake(db, false).await.expect("the lost head reads back"), Outcome::Gone);
@@ -827,7 +827,7 @@ async fn a_never_flushed_created_databases_loss_creates_an_empty_successor() {
     assert!(matches!(&ended, Head::End { basis: RootBasis::Lost { durable: DurablePoint::Empty, .. }, end: Lsn(0),
         cause: EndCause::Lost { successor: Some((_, named)) }, .. } if *named == log_db(successor)), "lost on its empty birth, naming the successor: {ended:?}");
     assert!(matches!(head(&o.log, successor).await.value, Head::Cold { basis: RootBasis::Empty, through: Lsn(0), .. }), "created empty");
-    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
+    assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), db.0, "it joins the lost database's family");
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
 }
@@ -846,7 +846,7 @@ async fn a_never_flushed_fork_childs_loss_adopts_its_fork_root_basis_with_the_pa
     assert_eq!(*named, log_db(successor));
     let Head::Cold { basis, .. } = head(&o.log, successor).await.value else { panic!("the successor is born parked") };
     assert_eq!(basis, born, "the successor adopts the lost child's `RootBasis::Fork`");
-    assert_eq!(registers.name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
+    assert_eq!(registers.names().name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     assert!(lineage_manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
         "the fork edge to the successor is in the parent's lineage manifest");
     assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
@@ -912,7 +912,7 @@ async fn a_declared_loss_with_a_reachable_quorum_fails_over_and_disposes_of_its_
     assert_eq!(*writer, key(3), "D failed over to the declaring node");
     assert!(matches!(&next.predecessor, Predecessor::Segment { id, .. } if *id == genesis.id()), "sealed onward from the fenced segment");
     assert_eq!(o.lifecycle.writing(), vec![db], "served at the same id");
-    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db), "the name still binds D");
+    assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db), "the name still binds D");
 
     let successors = storage.successors.lock().clone();
     assert_eq!(successors.len(), 1, "one D′ was made before the seal");
@@ -928,7 +928,7 @@ async fn a_declared_loss_with_a_reachable_quorum_fails_over_and_disposes_of_its_
     assert_eq!(retried.code, NOT_LOST);
     assert_eq!(storage.successors.lock().len(), 1, "the retry made no second D′");
     assert_eq!(head(&o.log, db).await, after, "the retry sealed nothing");
-    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
+    assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
 
     // Parked since: still not lost, and still no D′.
     assert_eq!(o.lifecycle.park(db).await.expect("park"), Outcome::Done);
@@ -1127,12 +1127,12 @@ async fn a_free_database_is_born_at_one_day_and_the_node_refuses_more() {
     control.route_new("m", &p, Tier::Free).await.expect("route");
     let before = storage.born.lock().len();
     assert_eq!(x.lifecycle.create_windowed("m", Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
-    assert!(registers.name(&p, "m").await.expect("name").is_none(), "no name");
+    assert!(registers.names().name(&p, "m").await.expect("name").is_none(), "no name");
     assert_eq!(storage.born.lock().len(), before, "no root was written: nothing exists");
 
     control.route_new("c", &p, Tier::Free).await.expect("route");
     assert_eq!(x.lifecycle.fork_windowed("n", "c", None, Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
-    assert!(registers.name(&p, "c").await.expect("name").is_none());
+    assert!(registers.names().name(&p, "c").await.expect("name").is_none());
     assert_eq!(storage.born.lock().len(), before, "the refused fork wrote no root");
 }
 

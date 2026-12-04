@@ -90,7 +90,7 @@ impl CellLifecycle {
     /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
     pub async fn end_unbound(&self, db: Db, name: Option<&str>) -> Result<Outcome> {
         if let Some(name) = name
-            && let Some(observed) = self.registers.name(&self.options.pool, name).await?
+            && let Some(observed) = self.registers.names().name(&self.options.pool, name).await?
             && observed.value.serving() == Some(db)
         {
             return Ok(Outcome::Done);

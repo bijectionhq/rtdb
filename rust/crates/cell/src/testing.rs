@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{
     BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,

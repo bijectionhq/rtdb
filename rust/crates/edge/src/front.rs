@@ -15,7 +15,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{NameRecord, Pool, Registers};
+use rtdb_directory::{Pool, Registers};
+use rtdb_directory::registers::name::NameRecord;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -134,7 +135,7 @@ impl Front {
 
     /// The database `name` binds in this node's pool. A name another pool serves is refused here.
     async fn database(&self, name: &str) -> Result<LineageDbId> {
-        match self.registers.name(self.holdings.pool(), name).await?.map(|observed| observed.value) {
+        match self.registers.names().name(self.holdings.pool(), name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => Ok(LineageDbId(db.0)),
             _ => Err(refused("This pool serves no database by that name")),
         }

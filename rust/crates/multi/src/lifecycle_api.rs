@@ -67,7 +67,8 @@ use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
-use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, now_ms};
+use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, now_ms};
+use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -743,7 +744,7 @@ impl LifecycleApi {
         let name = named.value.name.clone();
         let Some(route) = self.registers().routes().route(self.cell(), &name).await? else { return Ok(Err(gone(GoneCause::Dropped))) };
         if !caller.admits(&route.value.pool) { return Ok(Err(Reason::Forbidden(Empty {}))) }
-        let state = self.registers().name(&route.value.pool, &name).await?.map(|observed| observed.value);
+        let state = self.registers().names().name(&route.value.pool, &name).await?.map(|observed| observed.value);
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
             return Ok(Err(gone_for(Some((db, &named.value)), state)));
         }
@@ -769,7 +770,7 @@ impl LifecycleApi {
                 rescope: Some(Rescope { pool: Some(pool.to_string()), database_id: None, surviving_prefix: None }),
             })),
             Outcome::Gone => {
-                let state = self.registers().name(pool, name).await?.map(|observed| observed.value);
+                let state = self.registers().names().name(pool, name).await?.map(|observed| observed.value);
                 Err(gone_for(subject, state))
             }
         })
@@ -939,7 +940,7 @@ impl LifecycleBackend for BoundRelay {
 /// Records the hint `named/<cell>/<db> = name`, only once `name/<pool>/<name>` binds `db`: a name that does not bind
 /// it writes nothing. A record naming another name is stale (the database was never bound there) and is repaired.
 pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
-    if registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
+    if registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
         tracing::debug!(target: "rtdb_multi::lifecycle", %db, name, "The name does not bind the database; named/ is not written");
         return Ok(());
     }
@@ -957,7 +958,7 @@ pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Poo
 /// The admin drop of `name` in `pool`: the act, then the kept fork decision of the database the name bound, which a
 /// name already `Dropped{db}` (a drop that stopped before deleting it) still names.
 pub(crate) async fn drop_named(registers: &Registers, cell: &Cell, acts: &dyn Acts, pool: &Pool, name: &str) -> Result<Outcome> {
-    let state = registers.name(pool, name).await?.map(|observed| observed.value);
+    let state = registers.names().name(pool, name).await?.map(|observed| observed.value);
     let outcome = acts.act(pool, state.as_ref().and_then(NameRecord::serving), &Act::Drop { name: name.to_owned() }).await?.outcome.outcome()?;
     if let (Outcome::Done | Outcome::Gone, Some(NameRecord::Bound { db, .. } | NameRecord::Dropped { db })) = (&outcome, state) {
         forget_fork_decision(registers, cell, db).await?;
@@ -997,7 +998,7 @@ pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn 
         name: name.to_owned(), keepers: claim.keepers.clone(), terminated: claim.terminated.clone(),
         statement: claim.statement.clone(), confirmed: claim.confirmed, successor, step,
     };
-    let Some(db) = registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
+    let Some(db) = registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
         return acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?.outcome.outcome();
     };
     if let Some(lost) = registers.named(cell, db).await?.and_then(|observed| observed.value.succeeds)

@@ -35,7 +35,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, Domain, NameRecord, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, Domain, Pool, Registers, now_ms};
+use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use rtdb_identity::{Certified, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -218,7 +219,7 @@ impl ControlPlane {
 
     /// The database `name` binds in `pool`, if any: the act is ranked for it, so it usually reaches the writer first.
     async fn bound(&self, pool: &Pool, name: &str) -> Result<Option<Db>> {
-        Ok(match self.registers().name(pool, name).await?.map(|observed| observed.value) {
+        Ok(match self.registers().names().name(pool, name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => Some(db),
             _ => None,
         })

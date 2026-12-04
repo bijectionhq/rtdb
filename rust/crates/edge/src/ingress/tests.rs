@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rtdb_directory::{Cell, Db, FileStore, MemberRecord, MemberRole, NameRecord, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, FileStore, MemberRecord, MemberRole, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::{RouteRecord, Tier};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -115,7 +116,7 @@ impl Cluster {
 
     async fn bind(&self, pool: &str) {
         let pool = Pool::new(pool);
-        self.registers.put_name(&pool, "orders", None, &NameRecord::Bound { db: self.db, share: None, read_fanout: None }).await.unwrap();
+        self.registers.names().put_name(&pool, "orders", None, &NameRecord::Bound { db: self.db, share: None, read_fanout: None }).await.unwrap();
         let node = format!("{pool}-node");
         let record = MemberRecord {
             role: MemberRole::Node, zone: "a".into(), addr: "127.0.0.1:7000".into(), key_digest: "00".into(), peer_cache: None, cache: None,
