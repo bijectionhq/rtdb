@@ -541,6 +541,23 @@ async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_th
 }
 
 #[tokio::test]
+async fn a_writer_reopened_on_a_new_segment_parks_before_its_first_write_there() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "before the reseal")).await.unwrap();
+    log.lose_member(segment(&handle).await.id);
+    first.fence_for_move().await.unwrap();
+    let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
+    let mut second = residence(&cell).await;
+    second.open_writer(won).await.unwrap();
+
+    second.park().await.unwrap();
+    assert_eq!(super::visible_docs(&second).await, 1);
+}
+
+#[tokio::test]
 async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlement_closes_the_edge() {
     let cell = Cell::new();
     let log = MemoryLog::default();
