@@ -127,6 +127,14 @@ Before acknowledgement, the writer can replace a proposal if the ledger CAS fini
 The acknowledged deadline remains fixed on retry.
 The default-mode engine rotates and destroys key generations using its ledger-derived inventory, and each plaintext cache follows the life of its root.
 Multi seals objects under publication keyrings and makes retired pages unreadable by puncturing their derivation seeds.
+The erase footprint routes an affected IID through the data page index and records the exact reached leaves.
+Flush, compaction and rewrite declare the Arrow layout when sealing data objects and refuse an unparseable layout before provider publication. link:https://github.com/bijectionhq/rtdb/commit/69b49f1ccede9ccd53bf6991977a4fc97538a6a4[Arrow page layout admission]
+The puncture uses those leaves when they cover at most 30 percent of a known page count.
+A larger footprint or unavailable page index calls for a whole-object puncture.
+The successor still names a complete rewritten object. The reader needs page-level composition to combine rewritten pages with untouched originals.
+The page audit checks readable data pages for erased versions even beside punctured pages. link:https://github.com/bijectionhq/rtdb/commit/fc49c1d0debaf96e6fa2b437bf643e0c8cc16b80[Per-page footprint, puncture and audit]
+The release check also needs to account for live data-page keys when the audit cannot open a footer or dictionary.
+The footer loss control exhibits a readable event page after the independently keyed footer is destroyed. link:../../verification/rtdb/RTDB/Erase/Controls.lean[Independent page key control]
 Multi's physical bound includes the lifetime of copies of those keyrings and their opened plaintext. link:../../rust/crates/storage/src/sealing/keyrings.rs[Keyring leases] · link:../../rust/crates/storage/src/sealing/plaintext_cache.rs[Plaintext cache]
 The platform supplies the keys.
 RTDB now uses Logkeeper's KeyHome package for lineage keys, publication keyrings and custody, with two regional KMS clients in the S3 configuration.
@@ -137,6 +145,9 @@ The RTDB epoch caller still supplies the domain in the cell field, so that path 
 On the keeper's clock, after a forget returns a previously issued lease expires by `L_KEY` and then refuses the forgotten epoch.
 With a 30-second local lease, 1,000 ppm rate error and microsecond sample truncation, the system law gives a sufficient shared elapsed bound of 30,030,032 microseconds from the forget return.
 Applying that bound requires checking the lease at each use and excluding issuance for the forgotten key. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Forget-relative elapsed bound]
+The segment-key law applies the bound at ciphertext decryption using the start of the original request to the key home.
+The checkout-boundary control accepts checkout one nanosecond before expiry and rejects use exactly at expiry.
+The release check needs the runtime to carry the original lease start through a cache hit and sample the suspend-aware clock immediately before decryption. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Use-time lease law and checkout control]
 For any deployment serving epoch-key records, the release gate has to preserve the original key identity through settlement and reopen while another cell's epoch remains live. link:https://github.com/bijectionhq/logkeeper/commit/182ff4f5b28f64be591b980c95967235e13de0c7[Keeper key home] · link:https://github.com/bijectionhq/logkeeper/commit/71dd973f089039c9ea52abdb2b5629683397c2b8[Cell and pool scope] · link:https://github.com/bijectionhq/logkeeper/commit/b87a2f904c37d713f5c570756717265c8f25f840[Forget-relative lease check]
 The newer Terraform deployment grants segment-key operations to node roles and removes key-home and KMS access from keeper roles.
 Upstream Logkeeper seals each payload on append, binding the segment, position and masking class.

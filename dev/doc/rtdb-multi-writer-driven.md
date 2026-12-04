@@ -26,6 +26,9 @@ A node that cannot read the selected head format refuses installation. [Neighbou
 **Pin expiry.** A new pin deadline schedules a collection pass.
 Collection judges retention against the greater of the folded and freshly obtained keeper-witnessed lower bounds.
 A failed witness round leaves the folded bound in force, and collection can proceed while the database stays parked.
+Upstream Logkeeper's write-free witness binds the challenge, cell, keeper and zone to each signed clock sample and verifies replies from a quorum of distinct zones.
+Each keeper preserves its last signed sample across restart, clamps backward readings and refuses a forward jump above its allowed step. [Write-free keeper witness](https://github.com/bijectionhq/logkeeper/commit/06678a901957e2f762e3f56547fe21ac05350863) · [Monotone signed samples](https://github.com/bijectionhq/logkeeper/commit/c212294ed8855b0dfb1604a9e20619a288404e55)
+The RTDB cutover needs to wire that operation to collection for parked databases whose sealed segment is unavailable.
 For a previously armed pin-expiry marker, the timer asks the sealed segment's keepers for a fresh fence witness and schedules a retry if the earliest keeper time has yet to pass the expiry. [Collection and pin deadlines](https://github.com/bijectionhq/rtdb/commit/08fc9fa5543c3b7112cfe7f7cdbd57240d068ebe) · [Previously armed timers](https://github.com/bijectionhq/rtdb/commit/e54b9b0b0978e13e4b15c330d300e0e7f1d14ae8)
 
 **Handoff and park.** The departing writer fences its segment and withdraws.
