@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(index): move the bare snapshot fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit -p rtdb-query -p rtdb-resolve -p rtdb-node -p rtdb-flight-sql -p rtdb-search -p rtdb-sql --tests`, `cargo test --locked -p rtdb-query --test scan`, and `cargo test --locked -p rtdb-resolve --test returning`.
+
 - `test(maintenance): keep the rewrite fixture in unit tests` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-maintenance --tests` and `cargo test --locked -p rtdb-maintenance --lib jobs::integration_tests`.
 
 - `dev(lint): record the corrected suspension answer tag` (codex-testkit): built: no. Run `cargo test --locked -p rtdb-cell --lib a_suspended_answer_round_trips_with_its_receipt`.

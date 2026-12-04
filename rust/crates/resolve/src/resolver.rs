@@ -1307,7 +1307,7 @@ fn require_unchanged_range(verified: Result<bool>) -> Result<()> {
 mod tests {
     use rtdb_columnar::EntityIdRef;
     use rtdb_index::Snapshot;
-    use rtdb_index::read::over_bare_snapshot;
+    use rtdb_testkit::snapshot::over_bare_snapshot;
     use super::*;
 
 

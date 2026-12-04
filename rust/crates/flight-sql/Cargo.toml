@@ -73,7 +73,7 @@ protoc-bin-vendored.workspace = true
 [dev-dependencies]
 rtdb-directory.workspace = true
 rtdb-flight-sql = { path = ".", features = ["multi"] }
-rtdb-index = { workspace = true, features = ["test-support"] }
+rtdb-testkit.workspace = true
 rtdb-node = { workspace = true, features = ["testing"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 

@@ -1572,7 +1572,7 @@ mod tests {
             let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
             let catalog = CatalogSnapshot::new(
                 "xtdb",
-                BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], storage))]),
+                BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], storage))]),
                 false,
             ).unwrap();
             let prepared = rtdb_sql::prepare_in("SELECT _id FROM docs ORDER BY _id", &catalog, &rtdb_sql::PrepareOptions::default(), &memory).unwrap();

@@ -49,7 +49,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-rtdb-index = { workspace = true, features = ["test-support"] }
+rtdb-testkit.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }
 bytes.workspace = true
 

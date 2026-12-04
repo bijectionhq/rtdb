@@ -5417,6 +5417,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-storage",
+ "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
  "serde",
@@ -5851,6 +5852,7 @@ dependencies = [
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-temporal",
+ "rtdb-testkit",
  "rtdb-text",
  "rtdb-trie",
  "rtdb-tx",
@@ -6051,6 +6053,7 @@ dependencies = [
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-temporal",
+ "rtdb-testkit",
  "rtdb-text",
  "rtdb-trie",
  "rtdb-types",
@@ -6094,6 +6097,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-sql",
  "rtdb-storage",
+ "rtdb-testkit",
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",
@@ -6154,6 +6158,7 @@ dependencies = [
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-temporal",
+ "rtdb-testkit",
  "rtdb-text",
  "rtdb-types",
  "rtdb-vector",
@@ -6314,6 +6319,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-storage",
+ "rtdb-testkit",
  "rtdb-trie",
  "rtdb-types",
  "rtdb-xtql",
@@ -6368,6 +6374,15 @@ dependencies = [
  "rtdb-types",
  "serde",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "rtdb-testkit"
+version = "0.1.0"
+dependencies = [
+ "rtdb-index",
+ "rtdb-storage",
+ "rtdb-types",
 ]
 
 [[package]]

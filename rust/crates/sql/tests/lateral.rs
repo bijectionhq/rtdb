@@ -34,7 +34,7 @@ fn context() -> Arc<QueryContext> {
         for row in rows { transaction.put(TableRef::new("public", table), row.into_iter().map(|(name, value)| (name.into(), value)).collect(), Interval::ALL).unwrap(); }
     }
     state.apply(&transaction.stage().unwrap()).unwrap();
-    let database = DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }

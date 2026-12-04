@@ -3528,7 +3528,7 @@ mod tests {
     }
 
     fn descriptor_scan(snapshot: Snapshot, table: TableRef, storage: Arc<BufferPool>) -> (Scan, Execution, Arc<MemoryBudget>) {
-        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(snapshot), storage);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let field = Field { id: ColumnId(0), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: binding.columns["v"].clone() };
@@ -6135,7 +6135,7 @@ mod tests {
         state.apply(&write.stage().unwrap()).unwrap();
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(state.value().snapshot()), storage);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let table = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let columns = ["_id", "user_metadata"].into_iter().enumerate().map(|(index, name)| Field {
@@ -6189,7 +6189,7 @@ mod tests {
         state.apply(&write.stage().unwrap()).unwrap();
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(state.value().snapshot()), storage);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot()), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let name = QualifiedTable { database: "xtdb".into(), table };
         assert!(!catalog.table(&name).unwrap().unwrap().columns.contains_key(ARCHIVE_TX_FROM));
@@ -6249,7 +6249,7 @@ mod tests {
         assert_eq!(leaves.len(), 1);
         assert!(leaves[0].path().as_slice().is_empty());
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(snapshot), storage);
+        let database = DatabaseSnapshot::from_read(rtdb_testkit::snapshot::over_bare_snapshot(snapshot), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let time = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });

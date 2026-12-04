@@ -23,7 +23,7 @@ fn context(transaction_scoped: bool) -> Arc<QueryContext> {
         }
         tx.put(TableRef::new("CaseSchema", "CaseTable"), StructFields::from([("_id".into(), Value::I64(1)), ("CaseColumn".into(), Value::I64(40))]), Interval::ALL).unwrap();
         state.apply(&tx.stage().unwrap()).unwrap();
-        databases.insert(database.into(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))));
+        databases.insert(database.into(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))));
     }
     let catalog = CatalogSnapshot::new("xtdb", databases, transaction_scoped).unwrap();
     QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()

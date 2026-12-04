@@ -38,7 +38,7 @@ store_filter = { package = "bijection-store-filter", path = "../../vendor/biject
 store.workspace = true
 
 [features]
-# `read::over_bare_snapshot`, which tests in other crates read a hand-built snapshot through.
+# Still requested by the rtdb-tx manifest until its test dependencies are migrated.
 test-support = []
 
 [dev-dependencies]

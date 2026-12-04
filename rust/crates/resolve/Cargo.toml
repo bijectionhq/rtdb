@@ -29,7 +29,7 @@ sha2.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
-rtdb-index = { workspace = true, features = ["test-support"] }
+rtdb-testkit.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
 rtdb-trie.workspace = true

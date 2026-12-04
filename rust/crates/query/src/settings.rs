@@ -424,7 +424,8 @@ pub fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anoma
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::{PartitionState, TransactionBuffer, read::over_bare_snapshot};
+    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{Interval, MemoryBudget, StructFields, TableRef};
 

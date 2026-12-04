@@ -383,11 +383,11 @@ fn transaction_catalog_contains_exactly_one_database_and_resolving_partition() {
     let snapshot = state.value().snapshot();
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
     for partitions in [vec![], vec![snapshot.clone(), snapshot.clone()]] {
-        let databases = BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(partitions.into_iter().map(rtdb_index::read::over_bare_snapshot).collect(), Arc::clone(&storage)))]);
+        let databases = BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(partitions.into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::clone(&storage)))]);
         let error = match CatalogSnapshot::new("xtdb", databases, true) { Ok(_) => panic!("transaction catalog accepted a sibling partition"), Err(error) => error };
         assert_eq!(error.code, "rtdb.query/transaction-partition-scope");
     }
-    let database = DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(snapshot)], storage);
+    let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot)], storage);
     assert!(CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database.clone())]), true).is_ok());
     let error = match CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database.clone()), ("other".into(), database)]), true) {
         Ok(_) => panic!("transaction catalog accepted another database"), Err(error) => error,

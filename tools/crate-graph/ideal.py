@@ -73,6 +73,7 @@ MAP = {
     'rtdb-filesystem-observer': ('process', 1, 'filesystem source binary'),
     'rtdb-identity-issuer': ('process', 1, 'certificate issuance lambda'),
     'rtdb-conformance': ('test', 0, 'conformance harness'),
+    'rtdb-testkit': ('test', 0, 'shared test fixtures'),
     'rtdb-e2e': ('test', 0, 'end-to-end harness'),
     'rtdb-simulation': ('test', 0, 'deterministic simulation inputs'),
 }

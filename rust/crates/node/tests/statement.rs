@@ -13,7 +13,7 @@ use rtdb_types::{Anomaly, Interval, LogicalType, PgType, ScalarType, TableRef, T
 use tokio_util::sync::CancellationToken;
 
 fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot::new(state.map(|state| vec![state.value().snapshot()]).unwrap_or_default().into_iter().map(rtdb_index::read::over_bare_snapshot).collect(), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
+    let database = DatabaseSnapshot::new(state.map(|state| vec![state.value().snapshot()]).unwrap_or_default().into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, Arc::clone(memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
@@ -1270,7 +1270,7 @@ async fn a_column_join_returns_the_row_joins_rows_in_its_order() {
     state.apply(&buffer.stage().unwrap()).unwrap();
     let mut results = Vec::new();
     for build_rows in [100_000, 50] {
-        let database = DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
+        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let options = QueryOptions { join_build_rows: build_rows, ..QueryOptions::default() };
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap();

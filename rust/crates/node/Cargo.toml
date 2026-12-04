@@ -73,7 +73,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-search.workspace = true
-rtdb-index = { workspace = true, features = ["test-support"] }
+rtdb-testkit.workspace = true
 rtdb-text.workspace = true
 rtdb-trie.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }

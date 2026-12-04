@@ -97,7 +97,7 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
         databases.insert(
             name.to_owned(),
             DatabaseSnapshot::from_read(
-                rtdb_index::read::over_bare_snapshot(snapshot),
+                rtdb_testkit::snapshot::over_bare_snapshot(snapshot),
                 storage,
             ),
         );
