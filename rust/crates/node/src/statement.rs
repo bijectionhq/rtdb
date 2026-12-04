@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use rtdb_columnar::{MemoryReservation, OwnedBatch};
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
-use rtdb_query_prepare::RuntimeSchema;
+use rtdb_query_operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor, SharedPlan, SharedPlanKey};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_resolve::{PreparedDml, ScheduledOperation};

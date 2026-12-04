@@ -8,10 +8,10 @@ use rtdb_types::{LogicalType, Result, Value};
 
 use rtdb_query_columnar::FilteredUnnestCounts;
 use rtdb_query_columnar::PredicateSelection;
-use rtdb_query_prepare::{OperatorTemplate, Predicates, Projections, StackedFilters};
+use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
-use rtdb_query_prepare::{EmittedRelation, RuntimeSchema};
+use rtdb_query_operators::{EmittedRelation, RuntimeSchema};
 use crate::window::{RowNumberLimit, TopKWindow};
 use crate::invalid;
 
@@ -1876,7 +1876,7 @@ mod template_tests {
     fn a_kept_compiled_plan_keeps_what_a_fresh_build_decides() {
         let relation = plan();
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
-        let compiled = rtdb_query_prepare::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
+        let compiled = rtdb_query_operators::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [LogicalType::Scalar(ScalarType::I64)];
         let mode = rtdb_query_cursor::EmissionMode::Execution;
         let kept = nodes(&compiled.emit(&relation, &integers, &query, mode).unwrap());

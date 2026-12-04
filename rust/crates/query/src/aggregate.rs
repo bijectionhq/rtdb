@@ -30,7 +30,7 @@ use rtdb_query_cursor::OwnedRow;
 use rtdb_query_aggregate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_query_cursor::EmissionMode;
-use rtdb_query_prepare::{EmittedRelation};
+use rtdb_query_operators::{EmittedRelation};
 use rtdb_query_set_keys::{BatchKeyIndex, KeyColumns};
 use rtdb_query_columnar::ordered_keys::NativeKeyKind;
 use crate::invalid;

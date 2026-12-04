@@ -1,3 +1,4 @@
+use crate::invalid;
 use rtdb_types::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
@@ -1356,8 +1357,4 @@ pub fn operator_name(relation: &Relation) -> &'static str {
         RelationNode::Apply { kind, .. } => match kind { rtdb_plan::ApplyKind::Inner => "apply-cross-join", rtdb_plan::ApplyKind::Left | rtdb_plan::ApplyKind::LeftUnnest => "apply-left-join", rtdb_plan::ApplyKind::Semi => "apply-semi-join", rtdb_plan::ApplyKind::Anti => "apply-anti-join", rtdb_plan::ApplyKind::Exists | rtdb_plan::ApplyKind::Mark => "apply-mark-join", rtdb_plan::ApplyKind::Single | rtdb_plan::ApplyKind::Scalar | rtdb_plan::ApplyKind::Pull | rtdb_plan::ApplyKind::PullMany => "apply-single-join" },
         RelationNode::PatchGaps { .. } => "patch-gaps",
     }
-}
-
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

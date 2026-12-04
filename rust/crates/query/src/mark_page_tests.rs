@@ -1,4 +1,4 @@
-use rtdb_query_prepare::EmittedRelation;
+use rtdb_query_operators::EmittedRelation;
 use super::*;
 use rtdb_query_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_columnar::MemoryBudget;

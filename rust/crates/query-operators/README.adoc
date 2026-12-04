@@ -2,3 +2,6 @@
 
 Relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
 The caller supplies table statistics and identifies which tables support MATCH evaluation in their scans.
+
+Prepared queries use its funded emitted schemas, compiled operator templates and admission caches.
+Plan descriptions share the operator names used for analysis and tracing.

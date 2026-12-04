@@ -1,3 +1,0 @@
-= rtdb-query-prepare
-
-Funded runtime schemas, compiled operator templates and admission caches for prepared queries.

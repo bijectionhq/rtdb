@@ -48,7 +48,7 @@ impl AnalysisNode {
             _ => Attributes::None,
         };
         let children = relation.children().iter().map(|child| Self::build(child, reservation)).collect::<Result<_>>()?;
-        Ok(Arc::new(Self { op: rtdb_query_explain::operator_name(relation), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
+        Ok(Arc::new(Self { op: rtdb_query_operators::operator_name(relation), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
     }
     pub fn child(&self, index: usize) -> Option<Arc<Self>> { self.children.get(index).cloned() }
     pub fn set_pushdowns(&self, pushdowns: &crate::pushdown::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<()> {

@@ -313,7 +313,7 @@ async fn window_assigns_nullable_composite_partitions_in_first_seen_order() {
 
 #[tokio::test]
 async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
-    use rtdb_query_prepare::EmittedRelation;
+    use rtdb_query_operators::EmittedRelation;
     use rtdb_plan::{Expr, Relation, RelationNode};
 
     let execution = execution(1);
@@ -351,7 +351,7 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
 
 #[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
-    use rtdb_query_prepare::EmittedRelation;
+    use rtdb_query_operators::EmittedRelation;
     use rtdb_plan::{Expr, Relation, RelationNode};
     use rtdb_types::TimeUnit;
 
