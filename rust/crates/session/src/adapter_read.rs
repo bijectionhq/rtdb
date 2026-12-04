@@ -6,6 +6,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
+use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
+
+use crate::{AdapterChanges, AdapterChangesRequest};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
 use rtdb_index_meta::Cut;
@@ -83,7 +87,7 @@ pub struct AdapterRows {
 pub const ADAPTER_READ_BYTES: u64 = 64 << 20;
 
 /// Reads `ranges` at the head, or at the applied position `at` within the history window.
-pub(crate) async fn read(
+pub async fn read_adapter_ranges(
     head: &HeadState, storage: &Arc<BufferPool>, ranges: &[AdapterRange], at: Option<u64>,
 ) -> Result<AdapterRows> {
     let current = head.cut();
@@ -259,4 +263,19 @@ mod tests {
         assert_eq!(page(rows(&[b"a", b"b"]), two), AdapterPage { rows: rows(&[b"a", b"b"]), resume: None }, "a page that ends its range");
         assert_eq!(page(rows(&[b"c", b"b", b"a"]), None), AdapterPage { rows: rows(&[b"c", b"b", b"a"]), resume: None });
     }
+}
+
+#[async_trait]
+pub trait AdapterReader: Send + Sync {
+    /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
+    /// fences its delivery.
+    async fn adapter_read(
+        &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
+    ) -> Result<(AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)>;
+
+    /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
+    async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
+
+    /// Waits until this database applies a position above `observed`, including one applied before the call.
+    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;
 }

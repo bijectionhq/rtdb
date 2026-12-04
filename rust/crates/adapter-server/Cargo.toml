@@ -28,6 +28,7 @@ rtdb-columnar.workspace = true
 rtdb-native-api.workspace = true
 rtdb-node.workspace = true
 rtdb-keys.workspace = true
+rtdb-session.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
 sha2.workspace = true

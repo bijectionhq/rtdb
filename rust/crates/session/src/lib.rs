@@ -1,5 +1,10 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod adapter_read;
+pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterRow, AdapterReader, AdapterRows, AdapterWork, read_adapter_ranges};
+mod adapter_changes;
+pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, read_adapter_changes};
+
 mod feed;
 pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, append_change_rows};
 

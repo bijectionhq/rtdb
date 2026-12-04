@@ -7,7 +7,7 @@ use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};
 use rtdb_index_meta::{FoldMeta, Cut};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_session::{ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyContributors, Feed, StoreTouches, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, append_change_rows};
+use rtdb_session::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyContributors, Feed, StoreTouches, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, append_change_rows};
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};
 use rtdb_index_reader::{ReadKey, ReadSet};
@@ -22,10 +22,6 @@ use rtdb_types::{
 };
 use tokio_util::sync::CancellationToken;
 
-pub(crate) mod adapter_read;
-pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterRow, AdapterRows, AdapterWork};
-pub(crate) mod adapter_changes;
-pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore};
 pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
@@ -190,19 +186,7 @@ pub use rtdb_writer::{StoreReadTurn};
 /// The byte-table adapter's exchange with a database: ranged reads, the feed of touches after a cursor, and submits and
 /// handoffs under the writer epoch an exchange binds.
 #[async_trait]
-pub trait Adapter: Send + Sync {
-    /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
-    /// fences its delivery.
-    async fn adapter_read(
-        &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
-    ) -> Result<(AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)>;
-
-    /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
-    async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
-
-    /// Waits until this database applies a position above `observed`, including one applied before the call.
-    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;
-
+pub trait Adapter: AdapterReader {
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
     async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterWriter>;
 

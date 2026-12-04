@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 
 use async_trait::async_trait;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges};
-use rtdb_session::{ChangeGroup, ChangeOrder, ChangePage, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
+use rtdb_session::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
@@ -1118,10 +1118,10 @@ impl WorkloadFeed for MultiServing {
 }
 
 #[async_trait]
-impl Adapter for MultiServing {
+impl AdapterReader for MultiServing {
     async fn adapter_read(
-        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
-    ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
+        &self, ranges: Vec<rtdb_session::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_session::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
         use rtdb_keys::storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
         self.serve(async {
@@ -1136,7 +1136,7 @@ impl Adapter for MultiServing {
                 ).await?;
                 PlaintextView::track_protected_cut(held.clone(), lease.clone())?;
                 IoRegion::reading(held, IoRegion::leased(Some(lease), async {
-                    let mut rows = crate::serving::adapter_read::read(&head, &self.storage, &ranges, at).await?;
+                    let mut rows = rtdb_session::read_adapter_ranges(&head, &self.storage, &ranges, at).await?;
                     let position = rows.cut.basis.position();
                     if evidence && position > 0 {
                         rows.frame_digest = Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?);
@@ -1149,11 +1149,11 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_changes(
-        &self, request: crate::serving::AdapterChangesRequest, _cancellation: &CancellationToken,
-    ) -> Result<crate::serving::AdapterChanges> {
+        &self, request: rtdb_session::AdapterChangesRequest, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_session::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
-            crate::serving::adapter_changes::changes(&head, &self.storage, &request).await
+            rtdb_session::read_adapter_changes(&head, &self.storage, &request).await
         }).await
     }
 
@@ -1167,7 +1167,10 @@ impl Adapter for MultiServing {
             }
         }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled")))
     }
+}
 
+#[async_trait]
+impl Adapter for MultiServing {
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterWriter> {
         self.serve(async { self.database.lock().await.writes().adapter_writer().await }).await
     }
@@ -3251,11 +3254,11 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
-        let ranges = vec![crate::serving::AdapterRange {
+        let ranges = vec![rtdb_session::AdapterRange {
             table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         }];
         let (read, view) = driver.adapter_read(ranges, None, true, &CancellationToken::new()).await.unwrap();
-        assert_eq!(read.ranges, vec![crate::serving::AdapterPage { rows: vec![], resume: None }]);
+        assert_eq!(read.ranges, vec![rtdb_session::AdapterPage { rows: vec![], resume: None }]);
         let grant = view.grant().await.unwrap();
         assert!(grant.is_bounded());
         grant.check().unwrap();
@@ -3301,14 +3304,14 @@ mod tests {
         (cell, driver)
     }
 
-    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> crate::serving::AdapterRange {
-        crate::serving::AdapterRange {
+    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> rtdb_session::AdapterRange {
+        rtdb_session::AdapterRange {
             table: TableRef::new("public", "bytes"), start: start.to_vec(), end: end.map(<[u8]>::to_vec),
             after: after.map(<[u8]>::to_vec), reverse, limit: std::num::NonZeroUsize::new(limit),
         }
     }
 
-    fn page_keys(page: &crate::serving::AdapterPage) -> Vec<Vec<u8>> {
+    fn page_keys(page: &rtdb_session::AdapterPage) -> Vec<Vec<u8>> {
         page.rows.iter().map(|(key, _, _)| key.clone()).collect()
     }
 
@@ -3374,7 +3377,7 @@ mod tests {
             let resume = (limit > 0 && expected.len() > limit).then(|| expected[limit - 1].0.clone());
             if limit > 0 { expected.truncate(limit); }
             let (read, _) = driver.adapter_read(vec![range.clone()], None, false, &cancel).await.unwrap();
-            assert_eq!(read.ranges[0], crate::serving::AdapterPage { rows: expected, resume }, "{range:?}");
+            assert_eq!(read.ranges[0], rtdb_session::AdapterPage { rows: expected, resume }, "{range:?}");
         }
     }
 
@@ -3410,7 +3413,7 @@ mod tests {
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
         use bytes::Bytes;
         use rtdb_tx::adapter;
-        use crate::serving::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+        use rtdb_session::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3463,13 +3466,13 @@ mod tests {
         assert_eq!(scoped.len(), touches.len());
         assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled byte table sees none of its touches");
 
-        let range = crate::serving::AdapterRange {
+        let range = rtdb_session::AdapterRange {
             table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         };
         let (read, _) = driver.adapter_read(vec![range], None, true, &cancel).await.unwrap();
         assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
         let origins = read.ranges[0].rows.iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
-        assert_eq!(origins, vec![(b"k".to_vec(), crate::serving::AdapterOrigin { database: None, position: second.basis.position() })],
+        assert_eq!(origins, vec![(b"k".to_vec(), rtdb_session::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
         driver.database.lock().await.forks().restore_to(first.system_time, None).await.unwrap();
@@ -3494,7 +3497,7 @@ mod tests {
     async fn adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key() {
         use bytes::Bytes;
         use rtdb_tx::adapter;
-        use crate::serving::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+        use rtdb_session::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({

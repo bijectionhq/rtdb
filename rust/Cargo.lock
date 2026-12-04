@@ -4999,6 +4999,7 @@ dependencies = [
  "rtdb-native-api",
  "rtdb-node",
  "rtdb-reclaim",
+ "rtdb-session",
  "rtdb-tx",
  "rtdb-types",
  "sha2 0.10.9",

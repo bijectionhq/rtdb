@@ -85,7 +85,7 @@ pub enum AdapterChanges {
 }
 
 /// The touches the request selects, read at the head.
-pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
+pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
     let AdapterChangesRequest { table, ranges, after, through, scope } = request;
     let (after, through, scope) = (*after, *through, scope.as_ref());
     let current = head.cut();
