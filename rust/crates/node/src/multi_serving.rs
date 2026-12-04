@@ -4,15 +4,14 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-<<<<<<< HEAD
 use rtdb_db::{
     IngestPort, JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, SourceFactories, WritePipeline, unknown_source_kind,
 };
-use rtdb_index::{fold_meta::{FoldMeta, SourceBinding, SourceCursor}, head::{Cut, HeadState}};
-=======
-use rtdb_db::{JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
-use rtdb_index::{erase_inflight::{ERASED_SINCE_BASIS, InflightBasis}, fold_meta::FoldMeta, head::{Cut, HeadState}};
->>>>>>> e406f634bf (feat(db): work in flight from before an erase is refused past T_INFLIGHT and re-bases)
+use rtdb_index::{
+    erase_inflight::{ERASED_SINCE_BASIS, InflightBasis},
+    fold_meta::{FoldMeta, SourceBinding, SourceCursor},
+    head::{Cut, HeadState},
+};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
     CustodyGroupId, CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
