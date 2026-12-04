@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(store): own conditional registers` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-store --lib directory; cargo check --locked -p rtdb-host -p rtdb-cell -p rtdb-erasure --all-features --tests.
+- `refactor(index): verify mirrored masks through the writer port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-writer --lib a_fenced_old_segment_never_answers_the_exact_head && cargo test --locked -p rtdb-node --lib multi_serving`.
 
 - `refactor(metrics): own runtime trace recording` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-metrics --lib; cargo check --locked -p rtdb-writer -p rtdb-query -p rtdb-storage -p rtdb-flight-sql --all-features --tests.
 - `refactor(fold): consolidate the table registry` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-fold --lib table_catalog && cargo check --locked -p rtdb-index-live -p rtdb-index-pages -p rtdb-node -p rtdb-host -p rtdb-query -p rtdb-writer --all-features --tests`.

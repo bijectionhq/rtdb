@@ -1,11 +1,51 @@
 //! The writer's side of the erase ledger (`rtdb_index_ledger::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
-use rtdb_store::directory::registers::masking_mark::MaskingMark;
-use rtdb_index_meta::EraseBy;
-use rtdb_types::{Anomaly, Result};
+use std::sync::Arc;
 
-use super::erasure::ErasureView;
+use rtdb_fold::erase_mask::LedgerMark;
+use rtdb_index::exact_mirror::ExactMasking;
+use rtdb_index_ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
+use rtdb_index_meta::EraseBy;
+use rtdb_storage::ObjectStore;
+use rtdb_store::directory::registers::masking_mark::MaskingMark;
+use rtdb_types::{Anomaly, Result};
+use uuid::Uuid;
+
+use super::{MultiDatabase, erasure::ErasureView};
+
+struct ExactMaskWitness {
+    store: Arc<dyn ObjectStore>,
+    domain: String,
+    marks: Option<MaskingMarks>,
+    database: Uuid,
+    mark: LedgerMark,
+    revocations: RevocationMark,
+}
+
+#[async_trait::async_trait]
+impl ExactMasking for ExactMaskWitness {
+    async fn ledgers_unchanged(&self) -> Result<bool> {
+        if let Some(marks) = &self.marks {
+            return Ok(!self.revocations.marked_past(marks, self.database, &self.mark).await?);
+        }
+        let chain = self.mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
+        Ok(!erase_ledger::overtaken(self.store.as_ref(), &self.domain, &chain, &self.mark).await?
+            && !self.revocations.overtaken(self.store.as_ref(), &self.domain).await?)
+    }
+}
+
+impl MultiDatabase {
+    pub(super) fn exact_masking(&self) -> Option<Arc<dyn ExactMasking>> {
+        let mark = self.ledger_reads.read_mark()?;
+        let revocations = self.ledger_reads.revocation_mark()?;
+        Some(Arc::new(ExactMaskWitness {
+            store: Arc::clone(&self.store), domain: self.options.domain.clone(),
+            marks: self.options.domain_storage.masking_marks(), database: self.options.database,
+            mark, revocations,
+        }))
+    }
+}
 
 impl ErasureView<'_> {
     /// Writes the ledger entry of the pending erase when the writer that committed it stopped before writing it.

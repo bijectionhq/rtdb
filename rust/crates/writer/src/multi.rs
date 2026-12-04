@@ -487,10 +487,7 @@ impl MultiDatabase {
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
-        ExactQuorumMirror::new(
-            self.seat_state.fresh.clone(), Arc::clone(&self.exact_mirror), Arc::clone(&self.store),
-            self.options.domain.clone(), self.options.domain_storage.masking_marks(), self.options.database,
-        )
+        ExactQuorumMirror::new(self.seat_state.fresh.clone(), Arc::clone(&self.exact_mirror))
     }
 
     pub(crate) fn clear_exact_mirror(&self) {
@@ -502,8 +499,7 @@ impl MultiDatabase {
             database_id: self.database_id(),
             head: self.erasure().masked(self.durable_transactions().head()),
             committed_head: state.head.0,
-            ledgers: self.ledger_reads.read_mark(),
-            revocations: self.ledger_reads.revocation_mark(),
+            masking: self.exact_masking(),
         });
         *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
     }

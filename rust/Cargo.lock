@@ -5721,7 +5721,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-index-artefact",
  "rtdb-index-inventory",
- "rtdb-index-ledger",
  "rtdb-index-live",
  "rtdb-index-meta",
  "rtdb-index-pages",

@@ -2,13 +2,8 @@
 
 use std::sync::{Arc, RwLock};
 
-use rtdb_fold::erase_mask::LedgerMark;
 use rtdb_log::FreshProbe;
-use rtdb_storage::ObjectStore;
 use rtdb_types::{Result, rtdb_v1::Basis};
-use uuid::Uuid;
-
-use rtdb_index_ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
 
 use crate::head::HeadState;
 
@@ -17,10 +12,8 @@ pub struct VerifiedExactState {
     pub database_id: [u8; 16],
     pub head: HeadState,
     pub committed_head: u64,
-    /// The newest entry of each erase ledger of the lineage chain `head` masks; `None` before the first read of them.
-    pub ledgers: Option<LedgerMark>,
-    /// The newest revocation record of each ancestor `head` masks; `None` before the first read of them.
-    pub revocations: Option<RevocationMark>,
+    /// The masking evidence captured at the installed head, if the writer read the ledgers.
+    pub masking: Option<Arc<dyn ExactMasking>>,
 }
 
 /// Passive snapshot returned by `ExactQuorumMirror::probe`.
@@ -28,34 +21,22 @@ pub struct ExactMirrorView {
     pub head: HeadState,
     pub committed_head: u64,
     pub probe: FreshProbe,
-    ledgers: Option<LedgerMark>,
-    revocations: Option<RevocationMark>,
-    listing: LedgerListing,
+    masking: Option<Arc<dyn ExactMasking>>,
 }
 
-/// Where a lineage chain's erase ledgers are listed: the domain's store, under the domain's name, and where their
-/// masking marks are read when the domain keeps them.
-#[derive(Clone)]
-struct LedgerListing {
-    store: Arc<dyn ObjectStore>,
-    domain: String,
-    marks: Option<MaskingMarks>,
-    database: Uuid,
+/// Supplies fresh masking evidence for the ledger marks captured with a verified head.
+#[async_trait::async_trait]
+pub trait ExactMasking: Send + Sync {
+    async fn ledgers_unchanged(&self) -> Result<bool>;
 }
 
 impl ExactMirrorView {
-    /// Whether every erase ledger of the lineage chain still ends at the entry the mirrored head masks under, and every
-    /// ancestor's revocation records at the record, so that an ancestor's erase or custody revocation since then counts
-    /// as masking past the head; a head that never read its ledgers does not.
+    /// Whether the masks captured with the head still cover the latest erase and revocation records.
     pub async fn ledgers_unchanged(&self) -> Result<bool> {
-        let (Some(mark), Some(revocations)) = (&self.ledgers, &self.revocations) else { return Ok(false) };
-        let chain = mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
-        let LedgerListing { store, domain, marks, database } = &self.listing;
-        if let Some(marks) = marks {
-            return Ok(!revocations.marked_past(marks, *database, mark).await?);
+        match &self.masking {
+            Some(masking) => masking.ledgers_unchanged().await,
+            None => Ok(false),
         }
-        Ok(!erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?
-            && !revocations.overtaken(store.as_ref(), domain).await?)
     }
 }
 
@@ -64,15 +45,11 @@ impl ExactMirrorView {
 pub struct ExactQuorumMirror {
     fresh: Option<FreshProbe>,
     snapshot: Arc<RwLock<Option<VerifiedExactState>>>,
-    listing: LedgerListing,
 }
 
 impl ExactQuorumMirror {
-    pub fn new(
-        fresh: Option<FreshProbe>, snapshot: Arc<RwLock<Option<VerifiedExactState>>>, store: Arc<dyn ObjectStore>,
-        domain: String, marks: Option<MaskingMarks>, database: Uuid,
-    ) -> Self {
-        Self { fresh, snapshot, listing: LedgerListing { store, domain, marks, database } }
+    pub fn new(fresh: Option<FreshProbe>, snapshot: Arc<RwLock<Option<VerifiedExactState>>>) -> Self {
+        Self { fresh, snapshot }
     }
 
     /// The mirrored head, when it covers `basis` and a fresh probe can confirm it.
@@ -88,9 +65,7 @@ impl ExactQuorumMirror {
             head: state.head.clone(),
             committed_head: state.committed_head,
             probe: fresh,
-            ledgers: state.ledgers.clone(),
-            revocations: state.revocations.clone(),
-            listing: self.listing.clone(),
+            masking: state.masking.clone(),
         })
     }
 }
