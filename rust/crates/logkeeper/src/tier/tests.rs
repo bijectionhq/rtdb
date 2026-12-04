@@ -207,9 +207,13 @@ async fn one_directory_refreshes_every_pool_log_over_one_discovery() {
     assert!(Arc::ptr_eq(directory.discovery(), &discovery), "the transport and the directory share one discovery");
     let tier = tier(&keepers, &cell, &own, &cell);
     assert_eq!(tier.refresh_keepers(&directory, &own).await.unwrap(), 6);
+    counted.counts.take();
+    tier.refresh_keepers(&directory, &own).await.unwrap();
     let alone = counted.counts.take();
 
     tier.log(&other).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(counted.counts.take(), alone, "a pool log opened between refreshes is refreshed once as it opens");
     assert_eq!(tier.refresh_keepers(&directory, &own).await.unwrap(), 6);
     let both = counted.counts.take();
     assert_eq!(both.get("get").copied(), alone.get("get").map(|gets| gets * 2), "each pool log is refreshed: {alone:?} {both:?}");

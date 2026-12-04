@@ -112,7 +112,7 @@ pub struct LogkeeperLogs {
     transport: Arc<dyn Transport>,
     /// The cell's one keeper directory, which every pool log of this node is refreshed through, over the discovery the
     /// transport locates keepers by.
-    directory: KeeperDirectory,
+    directory: Arc<KeeperDirectory>,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
 }
@@ -174,7 +174,7 @@ impl LogkeeperLogs {
     fn over(
         identity: &NodeIdentity,
         transport: Arc<dyn Transport>,
-        directory: KeeperDirectory,
+        directory: Arc<KeeperDirectory>,
         port: Arc<dyn KeeperPort>,
         store: Arc<dyn ConditionalStore>,
         members: Vec<Member>,

@@ -6,7 +6,7 @@
 use std::{
     collections::HashMap,
     io,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
@@ -77,8 +77,8 @@ pub fn keeper_discovery(hints: Arc<dyn HintStore>, cell: &str, zones: &Zones) ->
 /// The cell's one keeper directory, shared by its pool logs: it reads `hints` of `cell`'s `zones` at
 /// `hint/<cell>/<zone>/b<prefix>/<keeper>` (no keeper roster, and nothing listed: a refresh reads the leaves of the
 /// node's own hash points) and teaches `discovery`, the one the transport locates through, what each refresh reads.
-pub fn keeper_directory(hints: Arc<dyn HintStore>, cell: &str, zones: &Zones, discovery: Arc<HintDiscovery>) -> KeeperDirectory {
-    KeeperDirectory::new(hints, cell.to_owned(), zones.names().to_vec(), discovery)
+pub fn keeper_directory(hints: Arc<dyn HintStore>, cell: &str, zones: &Zones, discovery: Arc<HintDiscovery>) -> Arc<KeeperDirectory> {
+    Arc::new(KeeperDirectory::new(hints, cell.to_owned(), zones.names().to_vec(), discovery))
 }
 
 /// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
@@ -115,6 +115,9 @@ pub struct LogTier {
     /// What every client fetches a checkpoint's root through when it verifies one.
     roots: Arc<dyn RootFetch>,
     pools: Mutex<HashMap<PoolId, Arc<Log>>>,
+    /// The cell's keeper directory, from the first [`LogTier::refresh_keepers`]: a pool client opened after it is
+    /// refreshed through it at once.
+    directory: OnceLock<Arc<KeeperDirectory>>,
 }
 
 impl LogTier {
@@ -140,15 +143,16 @@ impl LogTier {
         config.validate().map_err(invalid)?;
         Ok(Self {
             port, registers, keepers: KeeperSet::new(keepers), cell, config, verifier, segment_keys, roots,
-            pools: Mutex::default(),
+            pools: Mutex::default(), directory: OnceLock::new(),
         })
     }
 
     /// Refreshes every open pool client through the cell's `directory`, `own` (the pool the node writes) first, opening
     /// it if need be: each reads the leaves of this node's hash points (GETs only, `node_buckets × zones` in steady state,
     /// whatever the size of the cell), teaches the shared discovery their live addresses, and places new segments on
-    /// their eligible keepers, which a draining keeper is not. Returns how many are eligible.
-    pub async fn refresh_keepers(&self, directory: &KeeperDirectory, own: &PoolId) -> io::Result<usize> {
+    /// their eligible keepers, which a draining keeper is not. Returns how many are eligible. From the first, a pool
+    /// client opened between refreshes is refreshed through `directory` as it opens ([`LogTier::log`]).
+    pub async fn refresh_keepers(&self, directory: &Arc<KeeperDirectory>, own: &PoolId) -> io::Result<usize> {
         let own = self.log(own)?;
         let eligible = directory.refresh(&own).await?;
         let others: Vec<Arc<Log>> = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).values()
@@ -158,6 +162,7 @@ impl LogTier {
         for log in others {
             directory.refresh(&log).await?;
         }
+        let _ = self.directory.set(Arc::clone(directory));
         Ok(eligible)
     }
 
@@ -166,18 +171,30 @@ impl LogTier {
         self.config.segment_lifetime
     }
 
-    /// This process's client on `pool`'s heads and segments: the same client for the process's life.
+    /// This process's client on `pool`'s heads and segments: the same client for the process's life. A client opened
+    /// once the tier has a directory is refreshed through it at once, on the caller's runtime, so it never places on
+    /// the members the tier was built with; until that refresh lands it places nowhere.
     pub fn log(&self, pool: &PoolId) -> io::Result<Arc<Log>> {
         let mut pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(log) = pools.get(pool) {
             return Ok(Arc::clone(log));
         }
+        let directory = self.directory.get().cloned();
+        let keepers = match directory {
+            Some(_) => KeeperSet::new(Vec::new()),
+            None => self.keepers.clone(),
+        };
         let client = Log::new(
-            Arc::clone(&self.port), Arc::clone(&self.registers), Arc::clone(&self.segment_keys), self.keepers.clone(), self.cell.clone(),
+            Arc::clone(&self.port), Arc::clone(&self.registers), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
             pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
         pools.insert(pool.clone(), Arc::clone(&client));
+        if let (Some(directory), Ok(runtime)) = (directory, tokio::runtime::Handle::try_current()) {
+            let opened = Arc::clone(&client);
+            // A failed read leaves it to the next timed refresh.
+            runtime.spawn(async move { let _ = directory.refresh(&opened).await; });
+        }
         Ok(client)
     }
 }

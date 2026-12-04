@@ -1554,13 +1554,13 @@ fn zones(names: &[&str]) -> crate::Zones {
 }
 
 /// The cell's keeper directory over `hints`, and the one discovery it teaches.
-fn directory_over(hints: Arc<dyn logkeeper::HintStore>) -> logkeeper::KeeperDirectory {
+fn directory_over(hints: Arc<dyn logkeeper::HintStore>) -> Arc<logkeeper::KeeperDirectory> {
     let zones = zones(&["a", "b", "c"]);
     let discovery = rtdb_logkeeper::keeper_discovery(Arc::clone(&hints), "cell", &zones);
     rtdb_logkeeper::keeper_directory(hints, "cell", &zones, discovery)
 }
 
-fn directory() -> logkeeper::KeeperDirectory {
+fn directory() -> Arc<logkeeper::KeeperDirectory> {
     directory_over(Arc::new(logkeeper::MemoryHints::new()))
 }
 

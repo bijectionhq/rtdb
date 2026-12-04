@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 logkeeper-contract.workspace = true
 rtdb-identity = { path = "../identity" }
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
 logkeeper = { workspace = true, features = ["stream"] }
 logkeeper-net = { workspace = true, features = ["tls"] }
 
