@@ -10,8 +10,7 @@ use rtdb_logkeeper::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
-    MultiDatabase, WriterEpoch,
-    due::Due,
+    MultiDatabase, Owing, WriterEpoch,
     flush::Trigger,
     no_writer,
     roots::{ColdImage, RootRef, put_cold},
@@ -24,13 +23,13 @@ fn tail_moving() -> Anomaly {
 }
 
 /// What `seal(Cold { root, through, chain })` installs, with `through` the recovered end of the writer's segment and
-/// `chain` the log's chain digest there, which the fence certificate binds, and the timers the parked database owes.
+/// `chain` the log's chain digest there, which the fence certificate binds, and what the parked database owes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ColdParked {
     /// The root the head parks on; its object is written once the seal gives it a basis.
     pub root: RootRef,
     pub chain: Digest32,
-    pub due: Vec<Due>,
+    pub owing: Owing,
 }
 
 impl MultiDatabase {
@@ -73,7 +72,7 @@ impl MultiDatabase {
             let chain = self.chain_at(through).await?;
             let last_masking = self.last_masking().await?.min(end);
             let root = self.cut_root(writer_epoch, end, chain, last_masking).await?;
-            let due = self.due(root.through != opened).await?;
+            let owing = self.owing(root.through != opened).await?;
             let (fenced, recovered) = fenced_end(seat.log.as_ref(), &seat.segment,
                 seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
             self.writer_epoch = None;
@@ -81,7 +80,7 @@ impl MultiDatabase {
             if fenced != end {
                 return Err(tail_moving());
             }
-            Ok(ColdParked { due, root, chain: recovered })
+            Ok(ColdParked { owing, root, chain: recovered })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {

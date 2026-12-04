@@ -135,7 +135,7 @@ Then, before the caller is answered (`db/src/multi.rs`, the erase path; `db/src/
 Until `EraseRecorded` folds, the receipt carries `Erasure::Pending`; writes and `tx_status` refuse `rtdb/erasure-pending` (`require_armed_erasure`, `tx_status_in`).
 Once folded the receipt reads `Erasure::Armed { unreadable_by: erase_by }` (`tx/src/transact/erase_apply.rs`, `arm_erasure`, `settle_erasure`).
 A writer that stopped between commit and entry writes the owed entry on its next pass (`ensure_pending_ledger_entry`).
-While any erase has an open deadline the database owes an `Erase` obligation due at once, which drives the issuer's Erasure timer (`db/src/multi/obligations.rs`, `db/src/multi/due.rs`).
+While any erase has an open deadline the database owes an `Erase` obligation due at once, which drives the issuer's Erasure timer (`db/src/multi/obligations.rs`, `cell/src/due.rs`).
 
 ### 4.2 Footprint
 

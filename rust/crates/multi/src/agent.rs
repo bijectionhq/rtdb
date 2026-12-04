@@ -700,8 +700,8 @@ impl NodeActs for Agent {
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
 
-fn owed(due: Vec<rtdb_db::Due>) -> Vec<Owed> {
-    due.into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
+fn owed(owing: &rtdb_db::Owing) -> Vec<Owed> {
+    rtdb_cell::due::due(owing).into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
 }
 
 fn fork_from(at: ForkAt) -> ForkFrom {
@@ -927,7 +927,7 @@ impl Writer for NodeWriter {
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
             let parked = self.serving.database().lock().await.park_cold().await?;
-            let due = owed(parked.due.clone());
+            let due = owed(&parked.owing);
             *self.parked.lock() = Some(parked);
             Ok(due)
         })
@@ -993,7 +993,7 @@ impl Writer for NodeWriter {
     }
 
     fn owed(&self) -> Fut<'_, Vec<Owed>> {
-        Box::pin(async move { Ok(owed(self.serving.database().lock().await.due(false).await?)) })
+        Box::pin(async move { Ok(owed(&self.serving.database().lock().await.owing(false).await?)) })
     }
 
     fn reclaim(&self) -> Fut<'_, ()> {

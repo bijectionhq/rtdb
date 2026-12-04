@@ -117,14 +117,14 @@ fi
 clock_files=(
   rust/crates/db/src/domain/erasure.rs rust/crates/db/src/domain/collection.rs rust/crates/db/src/domain/erase_ledger.rs
   rust/crates/db/src/domain/erase_progress.rs
-  rust/crates/db/src/multi/reclaim.rs rust/crates/db/src/multi/due.rs rust/crates/db/src/multi/obligations.rs
+  rust/crates/db/src/multi/reclaim.rs rust/crates/db/src/multi/obligations.rs
   rust/crates/db/src/multi/store_hold.rs rust/crates/db/src/multi/park.rs
 )
 clock_reads=(
   # When the next disposal pass runs.
   'rust/crates/db/src/domain/collection.rs:Timestamp((self.storage.options.clock)().0.saturating_add(micros(self.storage.options.disposal_pace)))'
-  # When the weekly sampled sweep is due.
-  'rust/crates/db/src/multi/due.rs:let now = (self.clock)();'
+  # What the parked database's timers are ordered from, and when the weekly sampled sweep is due.
+  'rust/crates/db/src/multi/obligations.rs:let now = (self.clock)();'
   # A failed custody key destroy's due item, due at once.
   'rust/crates/db/src/multi/reclaim.rs:let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.clock)(), reason: super::ObligationReason::Revoke }] };'
   # The transport's local sample of a Store hold's remaining allowance, which the keepers' upper bound decided.

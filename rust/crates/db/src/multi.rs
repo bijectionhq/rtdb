@@ -37,7 +37,7 @@ mod erase_predicate;
 mod obligations;
 mod obligation_sink;
 pub use obligation_sink::ObligationSink;
-pub use obligations::{Obligation, ObligationReason, ObligationSet};
+pub use obligations::{Obligation, ObligationReason, ObligationSet, Owing};
 pub(crate) mod fork;
 pub mod adapter_erase;
 pub mod adapter_submit;
@@ -56,7 +56,6 @@ pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 mod log_cell;
 #[cfg(any(test, feature = "test-util"))]
 pub use log_cell::LogCell;
-pub mod due;
 mod pipeline;
 mod store_floor;
 pub(crate) mod store_hold;

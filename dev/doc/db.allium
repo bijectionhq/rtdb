@@ -3550,7 +3550,7 @@ rule ParkSealsColdRoot {
     -- A recovered timed write with no terminal record cannot park: only a writer decides it, so the database fails over instead.
     -- What the parked database owes is returned as `due/` timers: `Erasure` at each key deadline, `Sweep` a week out while any is owed, and `Collect` when the writer cut a root past the one it opened from.
     -- A pin needs no timer: it expires by folded time.
-    -- See: db/src/multi/park.rs, db/src/multi/due.rs
+    -- See: db/src/multi/park.rs, db/src/multi/obligations.rs (Owing), cell/src/due.rs
     when: ParkRequested(database)
 
     ensures: database.head = Cold(root_at(E), E, chain_at(E))

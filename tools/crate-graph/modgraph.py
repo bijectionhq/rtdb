@@ -41,13 +41,12 @@ SCENARIOS = {
                      'rtdb-db::domain::root_registry', 'rtdb-db::domain::retirements'],
         'w-erasure': ['rtdb-db::domain::erasure', 'rtdb-db::domain::erase_progress', 'rtdb-db::domain::collection',
                       'rtdb-db::multi::adapter_erase', 'rtdb-db::multi::reclaim'],
-        'w-cell': ['rtdb-db::multi::due'],
         'w-test': ['rtdb-db::multi::log_cell'],
     }, cut=[]),
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.
 SCENARIOS['dissolve rtdb-db into the existing band crates (crate-graph.md §7)'] = dict(moves={
-    {'w-writer': 'rtdb-replication', 'w-erasure': 'rtdb-reclaim', 'w-cell': 'rtdb-cell',
+    {'w-writer': 'rtdb-replication', 'w-erasure': 'rtdb-reclaim',
      'w-test': 'rtdb-simulation'}[k]: v
     for k, v in SCENARIOS['dissolve rtdb-db into new band crates (crate-graph.md §7)']['moves'].items()}, cut=[])
 

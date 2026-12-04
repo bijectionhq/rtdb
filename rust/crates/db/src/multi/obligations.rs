@@ -23,6 +23,21 @@ pub struct ObligationSet {
     pub obligations: Vec<Obligation>,
 }
 
+/// What a database owes while no writer may be running, as its writer read it from its folded head: the control plane
+/// arms its timers from it (`rtdb_cell::due`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Owing {
+    /// The writer's clock when it read them, which orders the timers due at once.
+    pub now: Timestamp,
+    pub obligations: ObligationSet,
+    /// Whether this writer cut a root past the one it opened from, so that files may have retired since.
+    pub root_moved: bool,
+    /// Whether the database runs an external source, which a parked database polls upstream for.
+    pub runs_source: bool,
+    /// When each live history pin expires, and stops holding collection back.
+    pub pin_expiries: Vec<Timestamp>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObligationReason {
     /// An erase is open: its erase job, run by the database's pool nodes without waking it or any descendant, replaces
@@ -57,5 +72,17 @@ impl MultiDatabase {
             .chain(closure.then_some(Obligation { at: now, reason: ObligationReason::Closure }))
             .collect();
         Ok(ObligationSet { through, obligations })
+    }
+
+    /// What the database owes while no writer may be running. `root_moved` says whether this writer cut a root past the
+    /// one it opened from.
+    pub async fn owing(&self, root_moved: bool) -> Result<Owing> {
+        let now = (self.clock)();
+        let obligations = self.obligations().await?;
+        let meta = &self.state().transactions.head().meta;
+        Ok(Owing {
+            now, obligations, root_moved, runs_source: meta.running_source().is_some(),
+            pin_expiries: meta.live_pins(None).map(|(_, pin)| pin.expires).collect(),
+        })
     }
 }

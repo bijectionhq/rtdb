@@ -549,7 +549,7 @@ The Lean count control and fresh estimate laws distinguish invalidating sketches
 The native case must compare two histories that differ by an erased row and check the same planning outputs after a sharing child reopens. [Count disclosure control](rtdb/evidence/W7-erased-catalog-counts.md) · [Fresh estimate laws](rtdb/evidence/W5-fresh-stats-landed.md)
 
 The holder arms durable control-plane work for a pending erase and hands over its obligations on park.
-The agent dispatches the erase job through domain storage. [Due items](../rust/crates/db/src/multi/due.rs) · [Due-item reconciler](../rust/crates/multi/src/agent.rs)
+The agent dispatches the erase job through domain storage. [Due items](../rust/crates/cell/src/due.rs) · [Due-item reconciler](../rust/crates/multi/src/agent.rs)
 Holder residences install the commit-time sink, which attempts to arm the full outstanding set before replying.
 Each set carries its journal position, and a stored item rejects writes and clears from an older fold.
 The ordered erasure model preserves a confirmed pending deadline when it applies a later record before the receipt.

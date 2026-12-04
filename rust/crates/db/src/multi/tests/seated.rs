@@ -92,7 +92,7 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
     };
     assert_eq!((*through, *last_masking), (parked.root.through, parked.root.last_masking));
     assert_eq!(parked.chain, *chain, "the park seals on the chain the fence recovered");
-    assert!(parked.due.iter().any(|due| due.kind == crate::DueKind::Collect), "the root moved past the empty one it opened from");
+    assert!(parked.owing.root_moved, "the root moved past the empty one it opened from");
     assert_eq!(crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.root.through));
 
     let mut woken = wake(&cell, &handle, sealed).await;
