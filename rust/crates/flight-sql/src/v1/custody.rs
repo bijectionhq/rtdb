@@ -869,7 +869,7 @@ impl Service {
         owner: [u8; 32],
         proofs: &[Vec<u8>],
         cutoff: Timestamp,
-    ) -> Result<(Basis, Option<u64>), Status> {
+    ) -> Result<(CustodyContributors, Basis, Option<u64>), Status> {
         if !(1..=MAX_READ_PROOFS).contains(&proofs.len()) {
             return Err(unavailable());
         }
