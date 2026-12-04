@@ -89,6 +89,42 @@ class ShellTests(unittest.TestCase):
             gate, (gate.replace("(head,", "(other_head,"), ""),
         )
 
+    def test_sealing_cannot_reuse_the_creation_assignment(self):
+        branch = "let (keyring, until) = if objects.created {\n            self.keyrings.lease(object, self.seal(ordinal)).await?"
+        self.check_rejected_replacements(
+            "keyring-lease", "every assignment after creation leases the ring even when its ordinal already exists",
+            branch, (branch.replace("self.keyrings.lease(object, self.seal(ordinal)).await?", "objects.first_assignment.clone()"),
+                     branch.replace("if objects.created", "if objects.created && !objects.ordinals.contains_key(name)"),
+                     branch.replace("if objects.created", "if objects.created && objects.ordinals.len() < 2")),
+        )
+
+    def test_chunk_sealers_cannot_cache_an_earlier_lease_check(self):
+        loop = "    for (chunk, entry) in header.entries.iter().enumerate() {"
+        guard = "let Some(current) = keyring.current() else { return Ok(Err(LeaseEnded)) };"
+        copy = "        let start = entry.start as usize;\n        let mut buffer = plaintext[start..start + entry.length as usize].to_vec();"
+        read = "        let mut buffer = vec![0; entry.length as usize];\n        source.read_exact(&mut buffer).map_err(io)?;"
+        for mode, plaintext in (("in-memory", copy), ("streaming", read)):
+            action = "copy" if mode == "in-memory" else "read"
+            self.check_rejected_replacements(
+                "keyring-lease", f"the {mode} sealer rechecks the lease after each chunk {action}",
+                f"{loop}\n{plaintext}\n        {guard}", (f"    {guard}\n{loop}\n{plaintext}",),
+            )
+
+    def test_ended_file_seal_cannot_keep_its_tempfile(self):
+        call = ("let Ok((sha256, _)) = unit::seal_stream(&assigned, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?\n"
+                "                else { return Ok(Err(assigned)) };")
+        self.check_rejected_replacements(
+            "keyring-lease", "a file attempt drops incomplete output and publishes only a completed unit",
+            call, (call.replace("Ok(Err(assigned))", "Ok(Ok((sealed, [0; 32], length, layout.page_count() as u32)))"),),
+        )
+
+    def test_ended_assignment_cannot_renew_without_a_key_home_read(self):
+        renewal = "let keyring = Arc::new(self.keyrings.fresh(object, assigned.seal).await?);\n        Ok(AssignedKeyring { keyring, until: started + L_KEY, ..assigned })"
+        self.check_rejected_replacements(
+            "keyring-lease", "an ended assignment renews from an uncached read of the same ring", renewal,
+            ("Ok(assigned)", renewal.replace("self.keyrings.fresh(object, assigned.seal).await?", "(*assigned.keyring).clone()")),
+        )
+
     def test_feed_rejects_a_page_from_another_head(self):
         read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
         self.check_rejected_replacements(

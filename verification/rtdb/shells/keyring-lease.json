@@ -1,0 +1,39 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/storage/src/sealing/keyrings.rs"
+      ],
+      "require": {
+        "the cached lease keeps its original expiry": "let\\s+now\\s+=\\s+self\\.clock\\.now\\(\\);\\s+if\\s+let\\s+Some\\(lease\\)\\s+=\\s+leases\\.get\\(\\&at\\)\\.filter\\(\\|lease\\|\\s+now\\s+<\\s+lease\\.until\\)\\s+\\{\\s+return\\s+Ok\\(\\(Arc::clone\\(\\&lease\\.keyring\\),\\s+lease\\.until\\)\\);\\s+\\}\\s+now",
+        "fresh lease starts before the key home read and rejects expiry": "let\\s+keyring\\s+=\\s+self\\s+\\.keyrings\\s+\\.read\\(home\\(at\\.0\\),\\s+\\&keyring_name\\(seal\\.keyring\\)\\)\\s+\\.await\\s+\\.map_err\\(\\|error\\|\\s+key_error\\(object,\\s+error\\)\\)\\?\\s+\\.ok_or_else\\(\\|\\|\\s+Error::UnitKeyMissing\\s+\\{\\s+key:\\s+object\\.to_string\\(\\),\\s+\\}\\)\\?;\\s+let\\s+until\\s+=\\s+started\\s+\\+\\s+L_KEY;\\s+let\\s+mut\\s+leases\\s+=\\s+self\\.leases\\.lock\\(\\);\\s+let\\s+now\\s+=\\s+self\\.clock\\.now\\(\\);\\s+if\\s+now\\s+>=\\s+until\\s+\\{",
+        "every assignment after creation leases the ring even when its ordinal already exists": "let\\s+ordinal\\s+=\\s+match\\s+objects\\.ordinals\\.get\\(name\\)\\s+\\{\\s+Some\\(ordinal\\)\\s+=>\\s+\\*ordinal,\\s+None\\s+=>\\s+u16::try_from\\(objects\\.ordinals\\.len\\(\\)\\)[^;]*;\\s*let\\s+\\(keyring,\\s+until\\)\\s+=\\s+if\\s+objects\\.created\\s+\\{\\s+self\\.keyrings\\.lease\\(object,\\s+self\\.seal\\(ordinal\\)\\)\\.await\\?\\s+\\}\\s+else\\s+\\{",
+        "an ended assignment renews from an uncached read of the same ring": "pub\\(crate\\)\\s+async\\s+fn\\s+renewed\\(\\&self,\\s+object:\\s+\\&ObjectKey,\\s+assigned:\\s+AssignedKeyring\\)\\s+\\->\\s+Result<AssignedKeyring>\\s+\\{\\s+if\\s+assigned\\.leased\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(assigned\\);\\s+\\}\\s+let\\s+started\\s+=\\s+self\\.keyrings\\.now\\(\\);\\s+let\\s+keyring\\s+=\\s+Arc::new\\(self\\.keyrings\\.fresh\\(object,\\s+assigned\\.seal\\)\\.await\\?\\);\\s+Ok\\(AssignedKeyring\\s+\\{\\s+keyring,\\s+until:\\s+started\\s+\\+\\s+L_KEY,\\s+\\.\\.assigned\\s+\\}\\)\\s+\\}",
+        "renewal reads the key home past every lease": "async\\s+fn\\s+fresh\\(\\&self,\\s+object:\\s+\\&ObjectKey,\\s+seal:\\s+UnitSeal\\)\\s+\\->\\s+Result<Keyring>\\s+\\{\\s+self\\.keyrings\\.read\\(home\\(seal\\.lineage\\),\\s+\\&keyring_name\\(seal\\.keyring\\)\\)\\.await\\s+\\.map_err\\(\\|error\\|\\s+key_error\\(object,\\s+error\\)\\)\\?\\s+\\.ok_or_else\\(\\|\\|\\s+Error::UnitKeyMissing\\s+\\{\\s+key:\\s+object\\.to_string\\(\\)\\s+\\}\\)\\s+\\}",
+        "the assigned keyring checks the lease clock whenever a chunk asks for it": "fn\\s+holds\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.clock\\.now\\(\\)\\s+<\\s+self\\.until\\s+\\}\\s+\\}\\s+impl\\s+super::unit::SealingKeyring\\s+for\\s+AssignedKeyring\\s+\\{\\s+fn\\s+current\\(\\&self\\)\\s+\\->\\s+Option<\\&Keyring>\\s+\\{\\s+self\\.holds\\(\\)\\.then_some\\(\\&\\*self\\.keyring\\)\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/storage/src/sealing/unit.rs"
+      ],
+      "require": {
+        "the in-memory sealer rechecks the lease after each chunk copy": "for\\s+\\(chunk,\\s+entry\\)\\s+in\\s+header\\.entries\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+let\\s+start\\s+=\\s+entry\\.start\\s+as\\s+usize;\\s+let\\s+mut\\s+buffer\\s+=\\s+plaintext\\[start\\.\\.start\\s+\\+\\s+entry\\.length\\s+as\\s+usize\\]\\.to_vec\\(\\);\\s+let\\s+Some\\(current\\)\\s+=\\s+keyring\\.current\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Err\\(LeaseEnded\\)\\)\\s+\\};\\s+Frames::new\\(current,\\s+\\&header,\\s+object\\)\\.seal\\(chunk,\\s+\\&mut\\s+buffer\\)\\?;\\s+sealed\\.extend_from_slice\\(\\&buffer\\);",
+        "the streaming sealer rechecks the lease after each chunk read": "for\\s+\\(chunk,\\s+entry\\)\\s+in\\s+header\\.entries\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+let\\s+mut\\s+buffer\\s+=\\s+vec!\\[0;\\s+entry\\.length\\s+as\\s+usize\\];\\s+source\\.read_exact\\(\\&mut\\s+buffer\\)\\.map_err\\(io\\)\\?;\\s+let\\s+Some\\(current\\)\\s+=\\s+keyring\\.current\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Err\\(LeaseEnded\\)\\)\\s+\\};\\s+Frames::new\\(current,\\s+\\&header,\\s+object\\)\\.seal\\(chunk,\\s+\\&mut\\s+buffer\\)\\?;\\s+sink\\.write_all\\(\\&buffer\\)\\.map_err\\(io\\)\\?;",
+        "only test code uses a bare keyring to seal": "\\#\\[cfg\\(test\\)\\]\\s+impl\\s+SealingKeyring\\s+for\\s+Keyring\\s+\\{\\s+fn\\s+current\\(\\&self\\)\\s+\\->\\s+Option<\\&Keyring>\\s+\\{\\s+Some\\(self\\)\\s+\\}\\s+\\}",
+        "the guarded chunk step calls authenticated encryption": "fn\\s+seal\\(\\&self,\\s+chunk:\\s+usize,\\s+buffer:\\s+\\&mut\\s+Vec<u8>\\)\\s+\\->\\s+crate::Result<\\(\\)>\\s+\\{\\s+self\\.key\\(chunk\\)\\?\\.seal_in_place_append_tag\\(Self::nonce\\(chunk\\),\\s+Aad::from\\(self\\.aad\\(chunk\\)\\),\\s+buffer\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/storage/src/sealing/unit_store.rs"
+      ],
+      "require": {
+        "in-memory sealing renews each attempt and publishes only a completed unit": "let\\s+mut\\s+assigned\\s+=\\s+self\\.keys\\.assign\\(key\\)\\.await\\?;\\s+for\\s+_\\s+in\\s+0\\.\\.SEAL_ATTEMPTS\\s+\\{\\s+assigned\\s+=\\s+self\\.keys\\.renewed\\(key,\\s+assigned\\)\\.await\\?;\\s+let\\s+seal\\s+=\\s+assigned\\.seal;\\s+let\\s+Ok\\(sealed\\)\\s+=\\s+unit::seal\\(\\&assigned,\\s+seal,\\s+key,\\s+\\&layout,\\s+plaintext\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};[\\s\\S]*?return\\s+Ok\\(SealedUnit\\s+\\{\\s+name,\\s+body:\\s+SealedBody::Bytes\\(sealed\\),\\s+stored\\s+\\}\\);\\s+\\}\\s+Err\\(lease_ended\\(key\\)\\)",
+        "file sealing renews each attempt": "let\\s+mut\\s+assigned\\s+=\\s+self\\.keys\\.assign\\(name\\.key\\(\\)\\)\\.await\\?;\\s+for\\s+_\\s+in\\s+0\\.\\.SEAL_ATTEMPTS\\s+\\{\\s+assigned\\s+=\\s+self\\.keys\\.renewed\\(name\\.key\\(\\),\\s+assigned\\)\\.await\\?;\\s+let\\s+seal\\s+=\\s+assigned\\.seal;",
+        "a file attempt drops incomplete output and publishes only a completed unit": "let\\s+mut\\s+sealed\\s+=\\s+tempfile::NamedTempFile::new\\(\\)\\.map_err\\(io\\)\\?;\\s+let\\s+Ok\\(\\(sha256,\\s+_\\)\\)\\s+=\\s+unit::seal_stream\\(\\&assigned,\\s+seal,\\s+\\&object,\\s+\\&layout,\\s+\\&mut\\s+plaintext,\\s+sealed\\.as_file_mut\\(\\)\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(Err\\(assigned\\)\\)\\s+\\};\\s+sealed\\.as_file\\(\\)\\.sync_all\\(\\)\\.map_err\\(io\\)\\?;\\s+Ok\\(Ok\\(\\(sealed,\\s+sha256,\\s+length,\\s+layout\\.page_count\\(\\)\\s+as\\s+u32\\)\\)\\)\\s+\\}\\)\\.await\\.map_err\\(\\|error\\|\\s+Error::Task\\(error\\.to_string\\(\\)\\)\\)\\?\\?;\\s+match\\s+attempt\\s+\\{\\s+Ok\\(\\(sealed,\\s+sha256,\\s+length,\\s+pages\\)\\)\\s+=>\\s+\\{\\s+let\\s+stored\\s+=\\s+StoredUnit\\s+\\{\\s+sha256,\\s+length,\\s+sealed:\\s+Some\\(SealedPages\\s+\\{\\s+seal,\\s+pages\\s+\\}\\)\\s+\\};\\s+return\\s+Ok\\(SealedUnit\\s+\\{\\s+name,\\s+body:\\s+SealedBody::File\\(sealed\\),\\s+stored\\s+\\}\\);\\s+\\}\\s+Err\\(ended\\)\\s+=>\\s+assigned\\s+=\\s+ended,\\s+\\}\\s+\\}\\s+Err\\(lease_ended\\(name\\.key\\(\\)\\)\\)",
+        "the sealer attempts at most twice before refusing an ended lease": "const\\s+SEAL_ATTEMPTS:\\s+usize\\s+=\\s+2;"
+      }
+    }
+  ]
+}
