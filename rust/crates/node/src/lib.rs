@@ -5,7 +5,6 @@ mod sql_snapshots;
 mod catalog;
 mod config;
 mod database;
-mod read_selection;
 mod node;
 mod runtime;
 mod metrics;
