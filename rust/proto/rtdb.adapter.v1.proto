@@ -713,10 +713,15 @@ message RestoreReply {
 // gone. Erasures that reach the database's history reach the successor through
 // the fork, as they reach any descendant.
 //
-// Only a seal is a decision. A refusal changes nothing in the database and
-// leaves its retry key holding no decision: REPLAY_ONLY answers NoDecision
-// until a seal is decided, and an ordered retry, under any retry key, decides
-// afresh against the head as it then is. Once sealed, the seal never changes.
+// Only a seal is a decision. A refusal changes nothing in the database's
+// history and leaves its retry key holding no decision: REPLAY_ONLY answers
+// NoDecision until a seal is decided, and an ordered retry, under any retry
+// key, decides afresh against the head as it then is. Once sealed, the seal
+// never changes.
+//
+// Changed: a database whose writer is awake is parked before its head is
+// checked, so the check reads an exact head. A refused seal_terminal leaves
+// the database parked, not awake; it wakes on its next use.
 //
 // A drop of the sealed database is a later lifecycle step and does not change
 // the decision: REPLAY_ONLY after the drop answers the same TerminalSealed.
