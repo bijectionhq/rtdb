@@ -3,14 +3,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use prost_types::Any;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_pg_source::{PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetrics, SourceMetricsFactory, DIRECT_MIRROR_TYPE};
-use rtdb_replication::{DriverStatus, TermHandle};
+use rtdb_columnar::MemoryBudget;
+use rtdb_db::{SourceBinding, SourceCursor, SourceFactory};
+use rtdb_pg_source::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE, upstream_past};
 use rtdb_types::{Anomaly, Result};
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
-
-use crate::{ExternalSource, ExternalSourceDriver, ExternalSourceFactory};
 
 pub trait PostgresIndexerFactory: Send + Sync {
     fn validate(&self, configuration: &Any) -> Result<()>;
@@ -66,48 +62,43 @@ impl PostgresSourceFactory {
                 format!("no remote configured with alias '{alias}' — add a '!Postgres' entry under 'remotes:' in node config"),
             ).with_context("alias", alias.into())),
         };
-        if let Some(indexer) = &source.indexer {
-            if indexer.type_url != DIRECT_MIRROR_TYPE {
-                self.indexers.get(&indexer.type_url).ok_or_else(|| invalid(format!("No native PostgreSQL indexer registered for '{}'", indexer.type_url)))?.validate(indexer)?;
-            }
+        let indexer = &source.indexer;
+        if indexer.type_url != DIRECT_MIRROR_TYPE {
+            self.indexers.get(&indexer.type_url).ok_or_else(|| invalid(format!("No native PostgreSQL indexer registered for '{}'", indexer.type_url)))?.validate(indexer)?;
         }
         Ok((source, remote))
     }
 }
+
+/// The settings of a binding of this kind, as its configuration.
+fn configuration_of(settings: &[u8]) -> Any {
+    Any { type_url: CONFIG_TYPE.into(), value: settings.to_vec() }
+}
+
 #[async_trait]
-impl ExternalSourceFactory for PostgresSourceFactory {
-    fn validate(&self, configuration: &Any) -> Result<()> { self.configuration(configuration).map(|_| ()) }
-    async fn open(&self, configuration: &Any, database: &str, _: Arc<rtdb_storage::IoRegion>) -> Result<Box<dyn ExternalSource>> {
-        let configuration_charge = self.memory.reserve(configuration.value.len().checked_mul(512).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?)?;
-        let (source, remote) = self.configuration(configuration)?;
-        let remote_bound = [&remote.hostname, &remote.database, &remote.username, &remote.password].into_iter().try_fold(4096usize, |bytes, value| bytes.checked_add(value.len()).ok_or_else(allocation_overflow))?;
-        let remote_charge = self.memory.reserve(remote_bound)?;
-        let remote = remote.clone();
-        let indexer = source.indexer.as_ref().filter(|indexer| indexer.type_url != DIRECT_MIRROR_TYPE).map(|indexer| {
+impl SourceFactory for PostgresSourceFactory {
+    fn validate(&self, settings: &[u8]) -> Result<()> { self.configuration(&configuration_of(settings)).map(|_| ()) }
+
+    /// Opens a driver for `binding`, with the connection settings and credentials of the node-local remote its
+    /// settings name.
+    async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn rtdb_db::SourceDriver>> {
+        let (source, remote) = self.configuration(&configuration_of(&binding.settings))?;
+        let indexer = Some(&source.indexer).filter(|indexer| indexer.type_url != DIRECT_MIRROR_TYPE).map(|indexer| {
             self.indexers.get(&indexer.type_url).ok_or_else(|| invalid("PostgreSQL indexer is absent"))?.open(indexer)
         }).transpose()?;
-        let metrics = self.metrics.as_ref().map(|metrics| metrics.register_source(database, &source.slot_name)).transpose()?;
-        Ok(Box::new(PostgresSource { remote, source, memory: Arc::clone(&self.memory), indexer, metrics, reservations: [configuration_charge, remote_charge] }))
+        let database = uuid::Uuid::from_bytes(binding.owner).to_string();
+        let metrics = self.metrics.as_ref().map(|metrics| metrics.register_source(&database, &source.slot_name)).transpose()?;
+        let driver = SourceDriver::new(remote.clone(), source, Arc::clone(&self.memory), indexer)?;
+        Ok(Box::new(match metrics { Some(metrics) => driver.with_metrics(metrics), None => driver }))
     }
-}
-struct PostgresSource { remote: Remote, source: SourceConfig, memory: Arc<MemoryBudget>, indexer: Option<Arc<dyn PgIndexer>>, metrics: Option<Arc<dyn SourceMetrics>>, reservations: [Arc<MemoryReservation>; 2] }
-#[async_trait]
-impl ExternalSource for PostgresSource {
-    async fn assign(&mut self) -> Result<Box<dyn ExternalSourceDriver>> {
-        let bound = self.reservations.iter().try_fold(0usize, |bytes, reservation| bytes.checked_add(reservation.bytes()).ok_or_else(allocation_overflow))?;
-        let reservation = self.memory.reserve(bound)?;
-        let driver = SourceDriver::new(self.remote.clone(), self.source.clone(), Arc::clone(&self.memory), self.indexer.clone())?;
-        let driver = match &self.metrics { Some(metrics) => driver.with_metrics(Arc::clone(metrics)), None => driver };
-        Ok(Box::new(PostgresDriver { driver, _reservation: reservation }))
+
+    async fn upstream_past(&self, binding: &SourceBinding, cursor: Option<&SourceCursor>) -> Result<bool> {
+        let (source, remote) = self.configuration(&configuration_of(&binding.settings))?;
+        upstream_past(remote, &source, Arc::clone(&self.memory), cursor).await
     }
+
+    /// A PostgreSQL position names its own phase, so a binding records no high-water mark.
+    async fn snapshot_until(&self, _: &SourceBinding) -> Result<Option<SourceCursor>> { Ok(None) }
 }
-struct PostgresDriver { driver: SourceDriver, _reservation: Arc<MemoryReservation> }
-#[async_trait]
-impl ExternalSourceDriver for PostgresDriver {
-    async fn run(self: Box<Self>, term: TermHandle, after: Option<Arc<[u8]>>, blocks: watch::Receiver<DriverStatus>, cancellation: CancellationToken) -> Result<()> {
-        let Self { driver, _reservation } = *self;
-        driver.run(term, after, blocks, cancellation).await
-    }
-}
+
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb.postgres/invalid-config", message) }
-fn allocation_overflow() -> Anomaly { invalid("Source allocation exceeds addressable memory") }

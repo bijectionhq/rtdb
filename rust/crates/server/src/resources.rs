@@ -108,6 +108,17 @@ pub fn open_backend_resources_with_keys(
     }
     #[cfg(feature = "gcs")]
     { resources = resources.with_gcs()?; }
+    Ok((resources, sources, registrations))
+}
+
+pub(crate) use open_backend_resources_with_keys as open;
+
+/// The external source kinds a Multi node runs, by binding kind, with the connection settings and credentials of the
+/// node's configured remotes.
+#[cfg(feature = "multi")]
+pub fn source_factories(config: &NodeConfiguration, memory: &Arc<MemoryBudget>) -> Result<rtdb_db::SourceFactories> {
+    #[allow(unused_mut)]
+    let mut sources = rtdb_db::SourceFactories::new();
     #[cfg(feature = "pg-source")]
     {
         use rtdb_node::{PostgresSourceFactory, PostgresSourceRemote};
@@ -125,14 +136,13 @@ pub fn open_backend_resources_with_keys(
             };
             (name.clone(), entry)
         }).collect();
-        let factory = PostgresSourceFactory::from_remote_registry(remotes, Arc::clone(memory))?
-            .with_metrics(metrics.clone());
+        let factory = PostgresSourceFactory::from_remote_registry(remotes, Arc::clone(memory))?;
         sources.insert("xtdb.postgres.proto.PostgresSourceConfig".into(), Arc::new(factory));
     }
-    Ok((resources, sources, registrations))
+    #[cfg(not(any(feature = "pg-source", feature = "kafka-connect")))]
+    let _ = (config, memory);
+    Ok(sources)
 }
-
-pub(crate) use open_backend_resources_with_keys as open;
 
 /// The key service of `config`'s storage domain, or `None` when it names none.
 #[cfg(feature = "multi")]

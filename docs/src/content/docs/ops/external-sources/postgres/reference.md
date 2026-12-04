@@ -2,6 +2,24 @@
 title: Postgres External Source
 ---
 
+<details>
+<summary>Changelog (last updated v2.next)</summary>
+
+v2.next: valid time from upstream, and an interrupted snapshot restarts
+
+: A row's valid time starts when upstream committed it, or when the snapshot was taken — see [valid time](#valid-time).
+
+  Previously a snapshot row's system time was XTDB's ingest time and a streamed row's was its Postgres commit time; valid time followed system time.
+  Valid time records when a fact became known, so it comes from upstream, and system time is always the ingest time.
+
+  An interrupted snapshot used to need the database detached and attached again; it now restarts from the start on its own, dropping and re-creating the replication slot.
+  Give each source its own `slotName`: a source that snapshots again drops the slot it names.
+
+  A custom indexer maps one upstream change to rows, with no transaction handle, and states each row's valid time.
+  No configuration changes are needed.
+
+</details>
+
 ## Prerequisites
 
 PostgreSQL 17 or later.
@@ -102,25 +120,22 @@ This external source works in two phases:
 
 snapshot
 :   The initial mode of a Postgres External Source.
-    Scans all rows for tables in the publication into XTDB.
-    :::caution
-    If interrupted, snapshotting can fail requiring a DETACH then re-ATTACH
-    :::
+    Scans all rows for tables in the publication into XTDB, each table in primary-key order.
+    If the snapshot is interrupted, XTDB drops the replication slot and snapshots again from the start, under a new binding of the source.
 
 streaming
 :   Translates transactions from Postgres into XTDB transactions.
 
-## System Time
+## Valid time
 
-The system time of rows depends on the phase of the Postgres External Source.
+A row's valid time starts when the fact became known upstream, unless the row carries its own `_valid_from`.
 
-| Phase | System Time |
+| Phase | Valid from, without a `_valid_from` column |
 | --- | --- |
-| Snapshot | XTDB's internal system time (i.e. it is unrelated to the upstream Postgres' system clock) |
+| Snapshot | The time the snapshot was taken, read from Postgres |
 | Streaming | The timestamp of the Postgres transaction (the timestamp on the `commit` message) |
 
-An upstream timestamp that doesn't follow the previous transaction's system time isn't refused: XTDB moves it 1µs past the previous transaction's system time.
-An upstream timestamp in the future is used as it is, and the transactions after it then take system times after it.
+A row's system time is the time XTDB ingested it.
 
 
 ## Surviving a Postgres failover

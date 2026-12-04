@@ -49,6 +49,7 @@ The `SourceBinding` holds the source's `kind`, its connection `settings` with no
 A source runs only on the database whose id equals `owner`.
 `credential` is a reference to a credential wrapped in the key home under the database's lineage, as the S1 rule has every secret stored: the fold never holds the secret itself.
 Only the owner's writer, and the control process polling for it, dereference it; a fork child never does.
+The PostgreSQL and Kafka Connect factories do not dereference it yet: they take the connection settings and credentials of the node's configured remote that the binding's settings name by alias.
 
 The binding is declared through the lifecycle API at create, as the create request's optional `SourceSpec`.
 Rebind, rebind at an explicit cursor, and unbind are lifecycle API commands too, never client SQL; the owning writer turns each into its own `BindSource` or `UnbindSource`.
@@ -81,6 +82,13 @@ It is not a client and holds no session, so there is no second writer to fence.
 In Multi the acknowledged append is durable on its own, so ingest does not wait for a checkpoint, as the non-Multi `recoverable_external_checkpoint` does.
 Upstream acknowledgement only lets upstream release retention; the fold's cursor is the truth, and on start `SourceIngest` seeks upstream to it.
 Kafka uses manual partition assignment seeded from the cursor, never consumer-group offsets.
+
+### Indexers
+
+An indexer maps one upstream change, with its schema context, to `SourceWrite`s: `Put { table, id, doc, valid_from, valid_to }` or `Delete { table, id, valid_from, valid_to }`.
+It is a pure function: it holds no transaction handle, does no I/O, and maps the same change to the same rows every time, so a replayed change writes what it wrote the first time.
+Valid time is explicit on every row, and is when the fact became true or known upstream: a Postgres change's commit time, the time a snapshot was taken, or a row's own temporal columns.
+The driver stamps each row with the change's upstream position, so the position, and with it the cursor, stays the driver's.
 
 ### Objects and roles
 

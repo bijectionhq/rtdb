@@ -17,6 +17,8 @@ dst = ["rtdb-db/dst"]
 s3 = ["rtdb-directory/s3", "dep:aws-config"]
 # The node identity port over AWS Private CA.
 aws = ["rtdb-identity/aws"]
+# The external source kinds a node runs.
+pg-source = ["rtdb-server/pg-source"]
 
 [dependencies]
 aws-config = { version = "=1.13.0", optional = true }

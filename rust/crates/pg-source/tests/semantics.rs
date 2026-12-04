@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use prost::Message;
 use prost_types::Any;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::postgres::proto::{PostgresSourceConfig, PostgresSourceToken};
-use rtdb_pg_source::{CONFIG_TYPE, DIRECT_MIRROR_TYPE, ConfirmationState, Decoder, Lsn, ReconnectPolicy, ResumeToken, RowKind, SourceConfig, read_text};
+use rtdb_format::postgres::proto::PostgresSourceConfig;
+use rtdb_pg_source::{CONFIG_TYPE, DIRECT_MIRROR_TYPE, ConfirmationState, Decoder, Lsn, ReconnectPolicy, RowKind, SourceConfig, read_text};
 use rtdb_types::{TableRef, TimeUnit, Value};
 
 fn persisted_config(indexer: Option<Any>, ignore_tables: Vec<String>) -> Any {
@@ -73,18 +73,9 @@ fn opening_from_applied_resume_does_not_acknowledge_it_past_the_durable_extent()
     assert_eq!(state.confirmed(), Lsn(0)); assert_eq!(state.confirmable(), Lsn(100));
 }
 #[test]
-fn source_tokens_retain_signed_lsn_bits_and_reject_incomplete_snapshots() {
-    let token = ResumeToken::new(Lsn(u64::MAX), true);
-    assert_eq!(ResumeToken::decode(&token.encode()).unwrap(), token);
-    assert_eq!("FFFFFFFF/FFFFFFFF".parse::<Lsn>().unwrap(), token.lsn);
-    assert_eq!(ResumeToken::new(Lsn(1), false).require_complete().unwrap_err().code, "xtdb.postgres/incomplete-snapshot");
-    for malformed in [
-        PostgresSourceToken { latest_committed_lsn: None, snapshot_completed: Some(false) },
-        PostgresSourceToken { latest_committed_lsn: Some(0), snapshot_completed: None },
-    ] {
-        assert_eq!(ResumeToken::decode(&malformed.encode_to_vec()).unwrap_err().code,
-            "xtdb.postgres/invalid-source-token");
-    }
+fn an_lsn_prints_and_parses_as_its_two_hexadecimal_words() {
+    assert_eq!("FFFFFFFF/FFFFFFFF".parse::<Lsn>().unwrap(), Lsn(u64::MAX));
+    assert_eq!(Lsn(0x1_0000_0002).to_string(), "1/2");
 }
 #[test]
 fn reconnect_delay_doubles_caps_and_jitters_downward() {

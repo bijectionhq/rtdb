@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
-use rtdb_index::{catalog::PageCache, fold_meta::FoldMetaLimits};
+use rtdb_db::{IngestBatch, IngestPort, Ingested, PgPosition, SourceCursor, SourcePosition, SourceStart, SourceWrite};
 use rtdb_types::Value;
 use crate::{ConfirmationState, Remote, SourceConfig, SslMode, snapshot::SnapshotReader, stream::ChangeStream, wire::Connection};
 
@@ -61,14 +61,6 @@ fn change_cell(transaction: &crate::decoder::DecodedTransaction, field: &str) ->
     rtdb_columnar::read_value(batch.schema_ref().field(column), batch.column(column).as_ref(), 0).unwrap()
 }
 
-struct Effects;
-#[async_trait::async_trait]
-impl rtdb_replication::DatabaseEffects for Effects {
-    fn check_db_op(&self, _: &rtdb_format::log::proto::resolved_tx::DbOp) -> rtdb_types::Result<()> { Ok(()) }
-    async fn apply_db_op(&self, _: &rtdb_format::log::proto::resolved_tx::DbOp) -> rtdb_types::Result<()> { Ok(()) }
-}
-struct Authority;
-impl rtdb_tx::TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> rtdb_types::Result<()> { Ok(()) } }
 async fn wait_for_slot_release(control: &mut Connection, slot: &str) {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
@@ -83,264 +75,96 @@ async fn wait_for(mut predicate: impl FnMut() -> bool) {
     tokio::time::timeout(Duration::from_secs(20), async { while !predicate() { tokio::time::sleep(Duration::from_millis(10)).await; } }).await.unwrap();
 }
 
-async fn recover(logs: &Arc<rtdb_replication::PartitionLogs>) -> rtdb_replication::RecoveredPartition {
-    rtdb_replication::open_from_root(
-        logs,
-        [7; 16],
-        PageCache::new(MemoryBudget::new(1 << 24)),
-        rtdb_trie::TrieConfig::default(),
-        FoldMetaLimits::default(),
-        rtdb_types::LineageKeys::for_tests(),
-        rtdb_replication::Replay::All,
-        &tokio_util::sync::CancellationToken::new(),
-    )
-    .await
-    .unwrap()
+/// The writer's port as a driver sees it: it records each batch and answers with the batch's end.
+#[derive(Default)]
+struct RecordingPort {
+    batches: std::sync::Mutex<Vec<IngestBatch>>,
+    restarts: std::sync::Mutex<Vec<u64>>,
 }
 
-#[tokio::test]
-#[ignore = "requires an explicitly configured PostgreSQL 17+ server with wal_level=logical and replication credentials"]
-async fn native_source_reconnects_without_reapplying_or_confirming_beyond_the_adopted_extent() {
-    use rtdb_storage::{MemoryStore, cache::BufferPool, log::MemoryLog};
-    use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationConfig, ReplicationDriver, Role};
-    use rtdb_types::StorageEpoch;
-    use tokio_util::sync::CancellationToken;
-    let mut remote = Remote::new(std::env::var("RTDB_PG_HOST").unwrap_or_else(|_| "127.0.0.1".into()), std::env::var("RTDB_PG_DATABASE").expect("RTDB_PG_DATABASE"), std::env::var("RTDB_PG_USER").expect("RTDB_PG_USER"), std::env::var("RTDB_PG_PASSWORD").unwrap_or_default());
-    remote.port = std::env::var("RTDB_PG_PORT").unwrap_or_else(|_| "5432".into()).parse().unwrap(); remote.ssl = SslMode::Disable; remote.status_interval = Duration::from_millis(50);
-    let suffix = uuid::Uuid::new_v4().simple().to_string(); let table = format!("rtdb_flow_{suffix}"); let publication = format!("rtdb_pub_{suffix}"); let slot = format!("rtdb_slot_{suffix}");
-    let memory = MemoryBudget::new(1 << 30); let store = Arc::new(MemoryStore::default()); let cache = Arc::new(BufferPool::new(store.clone(), 1 << 27));
-    let logs = PartitionLogs::new(Arc::new(MemoryLog::new(1 << 27)), Arc::new(MemoryLog::new(1 << 27)), StorageEpoch(0), StorageEpoch(0), rtdb_format::keys::CURRENT_STORAGE_VERSION, StorageEpoch(0), store.clone(), Arc::clone(&cache), Arc::clone(&memory)).unwrap();
-    let recovered = recover(&logs).await;
-    let partition = Arc::clone(&recovered.partition); let progress = ProgressMonitor::new(recovered.progress.clone());
-    let resolve = Arc::new(rtdb_tx::ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "cdc".into(), storage: cache, memory: Arc::clone(&memory), query_options: Default::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Authority), execution_observer: None, tracer: None });
-    let (handle, driver) = ReplicationDriver::new(ReplicationConfig { external_source: true, ..Default::default() }, Arc::clone(&logs), recovered, progress, resolve, Arc::new(Effects), CancellationToken::new()).unwrap();
-    let replica_job = tokio::spawn(driver.run()); wait_for(|| matches!(handle.status().role, Role::Leading(_))).await;
-    let mut control = Connection::open(&remote, false, Arc::clone(&memory)).await.unwrap();
-    control.query(&format!("CREATE TABLE {table} (_id integer PRIMARY KEY, value text)")).await.unwrap(); control.query(&format!("INSERT INTO {table} VALUES (1, 'snapshot')")).await.unwrap(); control.query(&format!("CREATE PUBLICATION {publication} FOR TABLE {table}")).await.unwrap();
-    let config = mirror_config(&slot, &publication);
-    let source = crate::SourceDriver::new(remote, config, Arc::clone(&memory), None).unwrap(); let cancellation = CancellationToken::new();
-    let status = source.watch_status();
-    let source_job = tokio::spawn(source.run(handle.term().unwrap(), None, handle.watch_status(), cancellation.clone()));
-    let applied_token = || handle.progress().current().external_token.as_deref().and_then(|token| crate::ResumeToken::decode(token).ok());
-    wait_for(|| applied_token().is_some_and(|token| token.snapshot_completed)).await;
-    assert_eq!(partition.value().live().tables().get(&rtdb_types::TableRef::new("public", &table)).map(|table| table.row_count()), Some(1));
-    handle.flush().await.unwrap(); wait_for(|| handle.status().root_published.is_some()).await;
-    let term = handle.term().unwrap();
-    let published = term.recoverable_external_checkpoint().await.unwrap().unwrap();
-    let durable = crate::ResumeToken::decode(published.as_bytes()).unwrap().lsn;
-    control.query(&format!("INSERT INTO {table} VALUES (2, 'unflushed')")).await.unwrap(); wait_for(|| applied_token().is_some_and(|token| token.lsn > durable)).await;
-    let applied = applied_token().unwrap().lsn;
-    let published = term.recoverable_external_checkpoint().await.unwrap().unwrap();
-    assert_eq!(crate::ResumeToken::decode(published.as_bytes()).unwrap().lsn, durable);
-
-    let active_pid = format!("SELECT active_pid FROM pg_replication_slots WHERE slot_name = '{slot}'");
-    let pid = control.query(&active_pid).await.unwrap().rows[0].cell(0).unwrap().unwrap().parse::<i32>().unwrap();
-    let terminated = control.query(&format!("SELECT pg_terminate_backend({pid})")).await.unwrap();
-    assert_eq!(terminated.rows[0].cell(0).unwrap(), Some("t"));
-    tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            let slot = control.query(&active_pid).await.unwrap();
-            let active = slot.rows[0].cell(0).unwrap().map(|pid| pid.parse::<i32>().unwrap());
-            if active.is_some_and(|active| active != pid) { break; }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }).await.unwrap();
-
-    control.query(&format!("INSERT INTO {table} VALUES (3, 'after reconnect')")).await.unwrap();
-    wait_for(|| status.borrow().commits >= 2).await;
-    assert_eq!(status.borrow().commits, 2);
-    assert_eq!(status.borrow().events, 2);
-    assert!(applied_token().unwrap().lsn > applied);
-    for _ in 0..20 {
-        let result = control.query(&format!("SELECT confirmed_flush_lsn::text FROM pg_replication_slots WHERE slot_name = '{slot}'")).await.unwrap();
-        let confirmed: crate::Lsn = result.rows[0].cell(0).unwrap().unwrap().parse().unwrap(); assert!(confirmed < applied);
-        tokio::time::sleep(Duration::from_millis(50)).await;
+#[async_trait::async_trait]
+impl IngestPort for RecordingPort {
+    async fn ingest(&self, batch: IngestBatch) -> rtdb_types::Result<Ingested> {
+        let cursor = batch.end.clone();
+        self.batches.lock().unwrap().push(batch);
+        Ok(Ingested::AlreadyIngested { cursor })
     }
-    cancellation.cancel(); source_job.await.unwrap().unwrap(); handle.shutdown(); replica_job.await.unwrap().unwrap();
-    let recovered = recover(&logs).await;
-    assert_eq!(crate::ResumeToken::decode(recovered.progress.external_token.as_deref().unwrap()).unwrap().lsn, durable);
-    wait_for_slot_release(&mut control, &slot).await;
-    control.query(&format!("SELECT pg_drop_replication_slot('{slot}')")).await.unwrap(); control.query(&format!("DROP PUBLICATION {publication}")).await.unwrap(); control.query(&format!("DROP TABLE {table}")).await.unwrap();
+
+    async fn restart(&self, bound_at: u64, _: Option<SourceCursor>) -> rtdb_types::Result<SourceStart> {
+        self.restarts.lock().unwrap().push(bound_at);
+        Ok(SourceStart { bound_at: bound_at + 1, cursor: None })
+    }
+}
+
+impl RecordingPort {
+    fn ends(&self) -> Vec<(u64, SourceCursor)> {
+        self.batches.lock().unwrap().iter().map(|batch| (batch.bound_at, batch.end.clone())).collect()
+    }
 }
 
 #[tokio::test]
-#[ignore = "requires an explicitly configured PostgreSQL 17+ server with wal_level=logical and replication credentials"]
-async fn native_source_recovers_confirmed_local_log_transactions_before_the_first_publication() {
-    use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationConfig, ReplicationDriver, Role};
-    use rtdb_storage::{LocalStore, cache::BufferPool, log::{LocalLog, LocalLogOptions}};
-    use rtdb_types::StorageEpoch;
-    use tokio_util::sync::CancellationToken;
+async fn a_committed_change_maps_through_the_indexer_to_rows_at_its_lsn() {
+    let memory = MemoryBudget::new(1 << 26);
+    let (actual, _) = crate::decoder::tests::transactions(&memory);
+    let mut remote = Remote::new("unused.invalid".into(), "db".into(), "user".into(), "password".into());
+    remote.ssl = SslMode::Disable;
+    let driver = crate::SourceDriver::new(remote, mirror_config("slot", "publication"), Arc::clone(&memory), None).unwrap();
+    let rows = driver.rows(&actual, PgPosition::Stream { lsn: actual.lsn.0 }).unwrap();
+    assert_eq!(rows.len(), 6);
+    assert!(rows.iter().all(|row| row.position == SourcePosition::Pg(PgPosition::Stream { lsn: actual.lsn.0 })));
+    assert!(matches!(rows[3].write, SourceWrite::Delete { .. }));
+    let SourceWrite::Put { valid_from, ref doc, .. } = rows[0].write else { panic!("a put") };
+    assert_eq!(valid_from, rtdb_types::Timestamp(1_577_836_800_000_000), "the row's own _valid_from");
+    assert!(!doc.contains_key("_id") && !doc.contains_key("_valid_from"));
+}
 
-    let directory = tempfile::tempdir().unwrap();
-    let memory = MemoryBudget::new(1 << 28);
-    let start_target = || async {
-        let open_log = |name| LocalLog::open(&directory.path().join(name),
-            LocalLogOptions { maximum_message_bytes: 4 << 20, queue_capacity: 32 }).unwrap();
-        let (source, intake) = open_log("source");
-        let (replica, db_log) = open_log("replica");
-        let stop_logs = CancellationToken::new();
-        let logs_jobs = [tokio::spawn(intake.run(stop_logs.clone())), tokio::spawn(db_log.run(stop_logs.clone()))];
-        let store = Arc::new(LocalStore::open(directory.path().join("objects")).unwrap());
-        let cache = Arc::new(BufferPool::new(store.clone(), 1 << 25));
-        let logs = PartitionLogs::new(source, replica, StorageEpoch(0), StorageEpoch(0),
-            rtdb_format::keys::CURRENT_STORAGE_VERSION, StorageEpoch(0), store.clone(), cache.clone(), memory.clone()).unwrap();
-        let recovered = recover(&logs).await;
-        let partition = recovered.partition.clone();
-        let progress = ProgressMonitor::new(recovered.progress.clone());
-        let resolve = Arc::new(rtdb_tx::ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "cdc".into(), storage: cache, memory: memory.clone(), query_options: Default::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Authority), execution_observer: None, tracer: None });
-        let (handle, driver) = ReplicationDriver::new(ReplicationConfig { external_source: true, ..Default::default() },
-            logs, recovered, progress, resolve, Arc::new(Effects), CancellationToken::new()).unwrap();
-        let replication = tokio::spawn(driver.run());
-        wait_for(|| matches!(handle.status().role, Role::Leading(_))).await;
-        (handle, replication, partition, stop_logs, logs_jobs)
-    };
-
+fn remote_from_env() -> Remote {
     let mut remote = Remote::new(std::env::var("RTDB_PG_HOST").unwrap_or_else(|_| "127.0.0.1".into()), std::env::var("RTDB_PG_DATABASE").expect("RTDB_PG_DATABASE"), std::env::var("RTDB_PG_USER").expect("RTDB_PG_USER"), std::env::var("RTDB_PG_PASSWORD").unwrap_or_default());
     remote.port = std::env::var("RTDB_PG_PORT").unwrap_or_else(|_| "5432".into()).parse().unwrap();
     remote.ssl = SslMode::Disable;
     remote.status_interval = Duration::from_millis(50);
+    remote
+}
+
+#[tokio::test]
+#[ignore = "requires an explicitly configured PostgreSQL 17+ server with wal_level=logical and replication credentials"]
+async fn a_driver_ingests_its_snapshot_batch_by_batch_then_the_stream_and_restarts_a_snapshot_it_lost() {
+    use rtdb_db::SourceDriver as _;
+    use tokio_util::sync::CancellationToken;
+    let remote = remote_from_env();
     let suffix = uuid::Uuid::new_v4().simple().to_string();
-    let table = format!("rtdb_early_{suffix}");
-    let publication = format!("rtdb_pub_{suffix}");
-    let slot = format!("rtdb_slot_{suffix}");
-    let mut control = Connection::open(&remote, false, memory.clone()).await.unwrap();
+    let table = format!("rtdb_flow_{suffix}"); let publication = format!("rtdb_pub_{suffix}"); let slot = format!("rtdb_slot_{suffix}");
+    let memory = MemoryBudget::new(1 << 28);
+    let mut control = Connection::open(&remote, false, Arc::clone(&memory)).await.unwrap();
     control.query(&format!("CREATE TABLE {table} (_id integer PRIMARY KEY, value text)")).await.unwrap();
-    control.query(&format!("INSERT INTO {table} VALUES (1, 'snapshot')")).await.unwrap();
+    control.query(&format!("INSERT INTO {table} VALUES (2, 'snapshot'), (1, 'snapshot')")).await.unwrap();
     control.query(&format!("CREATE PUBLICATION {publication} FOR TABLE {table}")).await.unwrap();
-    let config = mirror_config(&slot, &publication);
 
-    let (handle, replication, _, stop_logs, logs_jobs) = start_target().await;
-    let source = crate::SourceDriver::new(remote.clone(), config.clone(), memory.clone(), None).unwrap();
-    let cancel_source = CancellationToken::new();
-    let source_job = tokio::spawn(source.run(handle.term().unwrap(), None, handle.watch_status(), cancel_source.clone()));
-    let applied = || handle.progress().current().external_token.as_deref().and_then(|token| crate::ResumeToken::decode(token).ok());
-    wait_for(|| applied().is_some_and(|token| token.snapshot_completed)).await;
-    let snapshot_lsn = applied().unwrap().lsn;
-    control.query(&format!("INSERT INTO {table} VALUES (2, 'replica only')")).await.unwrap();
-    wait_for(|| applied().is_some_and(|token| token.lsn > snapshot_lsn)).await;
-    let confirmed = applied().unwrap().lsn;
-    tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            let result = control.query(&format!("SELECT confirmed_flush_lsn::text FROM pg_replication_slots WHERE slot_name = '{slot}'")).await.unwrap();
-            let upstream: crate::Lsn = result.rows[0].cell(0).unwrap().unwrap().parse().unwrap();
-            if upstream >= confirmed { break; }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }).await.unwrap();
-    assert!(handle.status().root_published.is_none());
-    cancel_source.cancel();
-    source_job.await.unwrap().unwrap();
-    handle.shutdown();
-    replication.await.unwrap().unwrap();
-    drop(handle);
-    stop_logs.cancel();
-    for job in logs_jobs { job.await.unwrap().unwrap(); }
+    let port = Arc::new(RecordingPort::default());
+    let driver = Box::new(crate::SourceDriver::new(remote.clone(), mirror_config(&slot, &publication), Arc::clone(&memory), None).unwrap());
+    let cancellation = CancellationToken::new();
+    let lost = SourceStart { bound_at: 7, cursor: Some(SourceCursor::Pg(PgPosition::Snapshot { lsn: 1, batch_seq: 3 })) };
+    let job = tokio::spawn(driver.run(lost, port.clone() as Arc<dyn IngestPort>, cancellation.clone()));
+    wait_for(|| port.ends().iter().any(|(_, end)| matches!(end, SourceCursor::Pg(PgPosition::Stream { .. })))).await;
+    assert_eq!(*port.restarts.lock().unwrap(), vec![7], "a snapshot the driver did not finish is read afresh under a new binding");
+    let ends = port.ends();
+    assert!(ends.iter().all(|(bound_at, _)| *bound_at == 8));
+    let SourceCursor::Pg(PgPosition::Snapshot { lsn, batch_seq: 1 }) = ends[0].1 else { panic!("the first batch ends at the second: {ends:?}") };
+    assert_eq!(ends.last().unwrap().1, SourceCursor::Pg(PgPosition::Stream { lsn: lsn + 1 }));
+    let first = port.batches.lock().unwrap()[0].rows.iter().map(|row| match &row.write {
+        SourceWrite::Put { id, .. } => id.clone(),
+        SourceWrite::Delete { .. } => panic!("a snapshot reads puts"),
+    }).collect::<Vec<_>>();
+    assert_eq!(first, vec![rtdb_types::EntityId::Integer(1), rtdb_types::EntityId::Integer(2)], "a snapshot reads by primary key");
 
-    let (handle, replication, partition, stop_logs, logs_jobs) = start_target().await;
-    let after = handle.progress().current().external_token.unwrap();
-    assert_eq!(crate::ResumeToken::decode(&after).unwrap().lsn, confirmed);
-    assert!(handle.status().root_published.is_none());
-    let table_ref = rtdb_types::TableRef::new("public", &table);
-    let row_count = || partition.value().live().tables().get(&table_ref).map(|table| table.row_count());
-    assert_eq!(row_count(), Some(2));
-    wait_for_slot_release(&mut control, &slot).await;
-    let source = crate::SourceDriver::new(remote, config, memory.clone(), None).unwrap();
-    let cancel_resumed = CancellationToken::new();
-    let source_job = tokio::spawn(source.run(handle.term().unwrap(), Some(after), handle.watch_status(), cancel_resumed.clone()));
-    control.query(&format!("INSERT INTO {table} VALUES (3, 'resumed')")).await.unwrap();
-    wait_for(|| row_count() == Some(3)).await;
-    cancel_resumed.cancel();
-    source_job.await.unwrap().unwrap();
-    handle.shutdown();
-    replication.await.unwrap().unwrap();
-    stop_logs.cancel();
-    for job in logs_jobs { job.await.unwrap().unwrap(); }
+    control.query(&format!("INSERT INTO {table} VALUES (3, 'streamed')")).await.unwrap();
+    wait_for(|| port.batches.lock().unwrap().iter().any(|batch| batch.rows.iter().any(|row| matches!(row.position, SourcePosition::Pg(PgPosition::Stream { .. }))))).await;
+    cancellation.cancel();
+    job.await.unwrap().unwrap();
     wait_for_slot_release(&mut control, &slot).await;
     control.query(&format!("SELECT pg_drop_replication_slot('{slot}')")).await.unwrap();
     control.query(&format!("DROP PUBLICATION {publication}")).await.unwrap();
     control.query(&format!("DROP TABLE {table}")).await.unwrap();
-}
-
-fn source_resolve_context(memory: &Arc<MemoryBudget>) -> rtdb_tx::ResolveContext {
-    use rtdb_storage::{MemoryStore, cache::BufferPool};
-    use tokio_util::sync::CancellationToken;
-
-    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-    rtdb_tx::ResolveContext {
-        database: "cdc".into(), storage, memory: Arc::clone(memory), cancellation: CancellationToken::new(),
-        default_tz: "UTC".into(), authorization: Arc::new(Authority), query_options: Default::default(),
-        scan_accelerators: Default::default(), footprint_grants: Default::default(), decision_clock: None, world_constraints: None,
-        execution_observer: None, tracer: None, write_event_origins: false,
-        owned_witness_scope: None,
-    }
-}
-
-#[derive(Default)]
-struct NonemptyMirror {
-    indexed: std::sync::atomic::AtomicUsize,
-}
-
-#[async_trait::async_trait]
-impl crate::PgIndexer for NonemptyMirror {
-    async fn index_transaction(&self, source: &crate::PgTransaction, target: &mut rtdb_tx::OpenTransaction<'_>) -> rtdb_types::Result<()> {
-        assert!(!source.operations.is_empty());
-        assert_eq!(source.commit_time, Some(target.tx_key().system_time));
-        self.indexed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        crate::PgIndexer::index_transaction(&crate::DirectMirror, source, target).await
-    }
-}
-
-#[tokio::test]
-async fn completing_a_snapshot_does_not_offer_an_empty_transaction_to_the_custom_indexer() {
-    use rtdb_format::envelope::ReplicaBody;
-    use rtdb_types::{SourcePosition, TableRef, Timestamp};
-
-    let memory = MemoryBudget::new(1 << 26);
-    let context = source_resolve_context(&memory);
-    let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-    let mut resolver = rtdb_tx::TxResolver::new(None, SourcePosition(-1), None, &memory).unwrap();
-    let indexer = Arc::new(NonemptyMirror::default());
-    let (mut rows, _) = crate::decoder::tests::transactions(&memory);
-    let lsn = crate::Lsn(123);
-    let page = crate::decoder::DecodedTransaction::new(lsn, None, vec![rows.batches.remove(0)]);
-    let marker = crate::decoder::DecodedTransaction::new(lsn, None, Vec::new());
-    let table = TableRef::new("public", "a").schema_and_table();
-    for (transaction, completed) in [(page, false), (marker, true)] {
-        let token = crate::ResumeToken::new(lsn, completed).encode();
-        let mut writer = crate::indexer::ImportWriter { transaction, indexer: Some(indexer.clone()), memory: Arc::clone(&memory) };
-        let resolved = resolver.resolve_external(partition.snapshot(), resolver.next_position().unwrap(), Timestamp(1_600_000_000_000_000), None, Some(token.clone()), &mut writer, &context).await.unwrap();
-        let record = resolved.to_replica_body(&memory).unwrap();
-        let ReplicaBody::ResolvedTx(record) = record.body() else { unreachable!() };
-        assert_eq!(record.external_source_token.as_deref(), Some(token.as_slice()));
-        assert_eq!(record.table_data.contains_key(&table), !completed);
-    }
-    assert_eq!(indexer.indexed.load(std::sync::atomic::Ordering::Relaxed), 1);
-}
-
-#[tokio::test]
-async fn pg_source_arrow_wal_keeps_replica_table_bytes_and_event_ordinals() {
-    use rtdb_format::envelope::ReplicaBody;
-    use rtdb_index::PartitionState;
-    use rtdb_types::{SourcePosition, Timestamp};
-
-    let memory = MemoryBudget::new(1 << 26);
-    let context = source_resolve_context(&memory);
-    let partition = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-    let (actual, legacy) = crate::decoder::tests::transactions(&memory);
-    let mut replicas = Vec::new();
-    for transaction in [actual, legacy] {
-        let mut resolver = rtdb_tx::TxResolver::new(None, SourcePosition(-1), None, &memory).unwrap();
-        let mut writer = crate::indexer::ImportWriter { transaction, indexer: None, memory: Arc::clone(&memory) };
-        let resolved = resolver.resolve_external(partition.snapshot(), resolver.next_position().unwrap(), Timestamp(1_600_000_000_000_000), None, Some(vec![1, 2, 3]), &mut writer, &context).await.unwrap();
-        replicas.push(resolved.to_replica_body(&memory).unwrap());
-    }
-    let [actual, expected] = replicas.as_slice() else { unreachable!() };
-    let (ReplicaBody::ResolvedTx(actual), ReplicaBody::ResolvedTx(expected)) = (actual.body(), expected.body()) else { unreachable!() };
-    assert_eq!(actual.external_source_token, expected.external_source_token);
-    assert_eq!(actual.table_data.keys().collect::<Vec<_>>(), expected.table_data.keys().collect::<Vec<_>>());
-    for (table, page) in &actual.table_data {
-        assert!(page == &expected.table_data[table], "replica Arrow bytes differ for {table}");
-    }
 }
 
 #[tokio::test]

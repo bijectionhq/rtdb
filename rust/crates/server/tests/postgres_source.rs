@@ -3,10 +3,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::MemoryBudget;
+use rtdb_db::{CredentialRef, SourceBinding};
 use rtdb_format::config::decode_database_yaml;
-use rtdb_metrics::Registry;
-use rtdb_server::{config::NodeConfiguration, open_backend_resources};
-use rtdb_storage::IoRegion;
+use rtdb_server::{config::NodeConfiguration, source_factories};
 use rtdb_types::AnomalyCategory;
 use serde_json::Value;
 
@@ -33,16 +32,20 @@ remotes:
         false,
     ).unwrap();
     let memory = MemoryBudget::new(64 << 20);
-    let metrics = Registry::new("fixture", Arc::clone(&memory)).unwrap();
-    let (_, sources, _) = open_backend_resources(&config, &memory, &metrics).unwrap();
-    let factory = &sources["xtdb.postgres.proto.PostgresSourceConfig"];
-    let source = |alias: &str| decode_database_yaml(&format!(
-        "externalSource: !Postgres\n  remote: {alias}\n  slotName: test_slot\n  publicationName: test_publication\n  indexer: !DirectMirror {{}}",
-    )).unwrap().external_source.unwrap();
+    let sources = source_factories(&config, &Arc::clone(&memory)).unwrap();
+    let kind = "xtdb.postgres.proto.PostgresSourceConfig";
+    let factory = &sources[kind];
+    let source = |alias: &str| SourceBinding {
+        owner: [1; 16], kind: kind.into(), credential: CredentialRef::new(alias).unwrap(), rewound: false, bound_at: 0,
+        snapshot_until: None,
+        settings: decode_database_yaml(&format!(
+            "externalSource: !Postgres\n  remote: {alias}\n  slotName: test_slot\n  publicationName: test_publication\n  indexer: !DirectMirror {{}}",
+        )).unwrap().external_source.unwrap().value,
+    };
 
     let postgres = source("upstream");
-    factory.validate(&postgres).unwrap();
-    factory.open(&postgres, "mirror", IoRegion::new()).await.unwrap();
+    factory.validate(&postgres.settings).unwrap();
+    factory.open(&postgres).await.unwrap();
 
     for (alias, actual_type) in [
         ("absent", None),
@@ -51,9 +54,8 @@ remotes:
         ("blobs", Some("AzureRemote")),
     ] {
         let source = source(alias);
-        let validation_error = factory.validate(&source).unwrap_err();
-        let opening_error = factory.open(&source, "mirror", IoRegion::new()).await
-            .err().expect("opening the source unexpectedly succeeded");
+        let validation_error = factory.validate(&source.settings).unwrap_err();
+        let opening_error = factory.open(&source).await.err().expect("opening the source unexpectedly succeeded");
         assert_eq!(opening_error, validation_error);
         assert_eq!(validation_error.category, AnomalyCategory::Incorrect);
 

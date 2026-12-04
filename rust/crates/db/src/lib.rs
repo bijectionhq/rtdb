@@ -27,6 +27,7 @@ pub use multi::ingest::{
     IngestBatch, IngestPort, IngestRow, Ingested, SourceDriver, SourceFactories, SourceFactory, SourceStart, SourceWrite,
     unknown_source_kind,
 };
+pub use rtdb_index::fold_meta::{CredentialRef, PgPosition, SourceBinding, SourceCursor, SourcePosition};
 pub use multi::restore::Restored;
 pub use rtdb_format::db_log::KeptFork;
 pub use multi::StoreReadTurn;

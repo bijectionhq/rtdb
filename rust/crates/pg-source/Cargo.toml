@@ -6,8 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["replication-ingest"]
-replication-ingest = ["dep:rtdb-replication", "dep:rtdb-tx"]
+default = ["ingest"]
+ingest = ["dep:rtdb-db"]
 
 [dependencies]
 arrow-array.workspace = true
@@ -21,8 +21,7 @@ parking_lot.workspace = true
 rtdb-format.workspace = true
 rtdb-expr.workspace = true
 rtdb-pg-codec.workspace = true
-rtdb-replication = { workspace = true, optional = true }
-rtdb-tx = { workspace = true, optional = true }
+rtdb-db = { workspace = true, optional = true }
 async-trait.workspace = true
 bytes.workspace = true
 chrono.workspace = true

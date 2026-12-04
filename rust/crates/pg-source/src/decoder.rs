@@ -70,7 +70,7 @@ impl DecodedTransaction {
         self.batches.iter().map(|batch| batch.rows.batch().num_rows()).sum()
     }
 
-    fn to_rows(&self, memory: &Arc<MemoryBudget>) -> Result<PgTransaction> {
+    pub(crate) fn to_rows(&self, memory: &Arc<MemoryBudget>) -> Result<PgTransaction> {
         decode_rows(self.lsn, self.commit_time, self.ordered_runs(), memory)
     }
 

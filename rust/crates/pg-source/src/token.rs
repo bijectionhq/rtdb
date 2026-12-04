@@ -1,6 +1,4 @@
 use std::fmt;
-use prost::Message;
-use rtdb_format::postgres::proto::PostgresSourceToken;
 use rtdb_types::{Anomaly, Result};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -16,26 +14,6 @@ impl std::str::FromStr for Lsn {
         let high = u32::from_str_radix(high, 16).map_err(|_| invalid())?;
         let low = u32::from_str_radix(low, 16).map_err(|_| invalid())?;
         Ok(Self((u64::from(high) << 32) | u64::from(low)))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResumeToken { pub lsn: Lsn, pub snapshot_completed: bool }
-impl ResumeToken {
-    pub fn new(lsn: Lsn, snapshot_completed: bool) -> Self { Self { lsn, snapshot_completed } }
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let invalid = |message: String| Anomaly::incorrect("xtdb.postgres/invalid-source-token", message);
-        let token = PostgresSourceToken::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        let lsn = token.latest_committed_lsn.ok_or_else(|| invalid("Source token has no committed LSN".into()))?;
-        let snapshot_completed = token.snapshot_completed.ok_or_else(|| invalid("Source token has no snapshot status".into()))?;
-        Ok(Self { lsn: Lsn(lsn as u64), snapshot_completed })
-    }
-    pub fn encode(&self) -> Vec<u8> {
-        PostgresSourceToken { latest_committed_lsn: Some(self.lsn.0 as i64), snapshot_completed: Some(self.snapshot_completed) }.encode_to_vec()
-    }
-    pub fn require_complete(&self) -> Result<Lsn> {
-        if self.snapshot_completed { Ok(self.lsn) }
-        else { Err(Anomaly::fault("xtdb.postgres/incomplete-snapshot", "The initial PostgreSQL snapshot did not complete; clear this database's logs and object storage before importing it again")) }
     }
 }
 

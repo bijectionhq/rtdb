@@ -1,11 +1,14 @@
+//! The PostgreSQL source's driver: it reads a snapshot and then the change stream, and hands each batch to the
+//! database's writer through its ingest port (`dev/doc/multi-external-sources.md`).
+
 use std::{sync::Arc, time::Duration};
-use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
+use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_replication::{DriverStatus, ExternalReceipt, TermHandle};
+use rtdb_db::{IngestBatch, IngestPort, IngestRow, Ingested, PgPosition, SourceCursor, SourcePosition, SourceStart};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use crate::{decoder::DecodedTransaction, ConfirmationState, Lsn, PgIndexer, Remote, ResumeToken, SourceConfig, config::DIRECT_MIRROR_TYPE, indexer::ImportWriter, snapshot::{SnapshotReader, publication_exists}, stream::ChangeStream};
+use crate::{decoder::DecodedTransaction, ConfirmationState, DirectMirror, Lsn, PgChange, PgIndexer, Remote, SourceConfig, config::DIRECT_MIRROR_TYPE, snapshot::{SnapshotReader, drop_slot, publication_exists}, stream::ChangeStream, wire::protocol};
 
 #[derive(Clone, Debug)]
 pub struct ReconnectPolicy { pub initial_delay: Duration, pub maximum_delay: Duration, pub jitter: f64, pub reset_after: Duration }
@@ -24,7 +27,6 @@ pub enum SourcePhase { Starting, Snapshot, Connecting, Streaming, Stopped }
 #[derive(Clone, Debug)]
 pub struct SourceStatus { pub phase: SourcePhase, pub events: u64, pub commits: u64, pub last_commit_time: Option<Timestamp>, pub last_commit_lag_seconds: Option<f64>, pub received: Lsn, pub held: Lsn, pub confirmed: Lsn }
 struct Applied { events: usize, commit_time: Option<Timestamp> }
-type Pending = FuturesOrdered<BoxFuture<'static, Result<Applied>>>;
 
 #[derive(Clone)]
 pub struct SourceObserver(Arc<SourceObservation>);
@@ -51,23 +53,22 @@ impl SourceObserver {
 }
 
 pub struct SourceDriver {
-    remote: Remote, config: SourceConfig, indexer: Option<Arc<dyn PgIndexer>>, memory: Arc<MemoryBudget>, reconnect: ReconnectPolicy, maximum_pending: usize, status: watch::Sender<SourceStatus>, sampling: CancellationToken,
+    remote: Remote, config: SourceConfig, indexer: Arc<dyn PgIndexer>, memory: Arc<MemoryBudget>, reconnect: ReconnectPolicy, status: watch::Sender<SourceStatus>, sampling: CancellationToken,
     metrics: Option<Arc<dyn crate::SourceMetrics>>,
 }
 impl SourceDriver {
     pub fn new(remote: Remote, config: SourceConfig, memory: Arc<MemoryBudget>, indexer: Option<Arc<dyn PgIndexer>>) -> Result<Self> {
         remote.validate()?; config.validate()?;
         let indexer = match indexer {
-            Some(indexer) => Some(indexer),
-            None if config.indexer.type_url == DIRECT_MIRROR_TYPE => None,
+            Some(indexer) => indexer,
+            None if config.indexer.type_url == DIRECT_MIRROR_TYPE => Arc::new(DirectMirror),
             None => return Err(Anomaly::incorrect("xtdb.postgres/unknown-indexer", "A registered native indexer is required for this source configuration")),
         };
         let status = watch::channel(SourceStatus { phase: SourcePhase::Starting, events: 0, commits: 0, last_commit_time: None, last_commit_lag_seconds: None, received: Lsn(0), held: Lsn(0), confirmed: Lsn(0) }).0;
-        Ok(Self { remote, config, indexer, memory, reconnect: ReconnectPolicy::default(), maximum_pending: 128, status, sampling: CancellationToken::new(), metrics: None })
+        Ok(Self { remote, config, indexer, memory, reconnect: ReconnectPolicy::default(), status, sampling: CancellationToken::new(), metrics: None })
     }
     pub fn with_metrics(mut self, metrics: Arc<dyn crate::SourceMetrics>) -> Self { self.metrics = Some(metrics); self }
     pub fn with_reconnect_policy(mut self, policy: ReconnectPolicy) -> Result<Self> { policy.validate()?; self.reconnect = policy; Ok(self) }
-    pub fn with_maximum_pending(mut self, maximum: usize) -> Result<Self> { if maximum == 0 { return Err(Anomaly::incorrect("xtdb.postgres/invalid-pending-limit", "The source requires a positive pending transaction limit")); } self.maximum_pending = maximum; Ok(self) }
     pub fn watch_status(&self) -> watch::Receiver<SourceStatus> { self.status.subscribe() }
     pub fn observer(&self) -> Result<SourceObserver> {
         let bytes = [&self.remote.hostname, &self.remote.database, &self.remote.username, &self.remote.password, &self.config.slot_name]
@@ -76,116 +77,102 @@ impl SourceDriver {
         Ok(SourceObserver(Arc::new(SourceObservation { status: self.status.subscribe(), remote: self.remote.clone(), slot: self.config.slot_name.clone(),
             memory: Arc::clone(&self.memory), assignment: self.sampling.clone(), _reservation: reservation })))
     }
-    /// The caller owns this future and must cancel and join it before assigning the source to another term.
-    /// `after` supplies applied progress to resume from. Confirmation uses checkpoint or replay evidence.
-    pub async fn run(self, term: TermHandle, after: Option<Arc<[u8]>>, mut blocks: watch::Receiver<DriverStatus>, cancellation: CancellationToken) -> Result<()> {
-        let _sampling_region = self.sampling.clone().drop_guard();
-        let _metrics_region = self.metrics.as_ref().map(|metrics| metrics.assigned(self.observer()?)).transpose()?;
-        let result = tokio::select! { _ = cancellation.cancelled() => Ok(()), result = self.run_inner(&term, after, &mut blocks) => result };
-        self.status.send_modify(|status| status.phase = SourcePhase::Stopped);
-        result
-    }
-    async fn run_inner(&self, term: &TermHandle, after: Option<Arc<[u8]>>, blocks: &mut watch::Receiver<DriverStatus>) -> Result<()> {
+    async fn run_inner(&self, start: SourceStart, port: &dyn IngestPort) -> Result<()> {
         if !publication_exists(&self.remote, &self.config, Arc::clone(&self.memory)).await? { return Err(Anomaly::incorrect("xtdb.postgres/missing-publication", "Publication does not exist on the upstream; create it before attaching the source")); }
-        let resume = match after { Some(token) => ResumeToken::decode(&token)?.require_complete()?, None => self.snapshot(term).await? };
-        self.stream(term, resume, blocks).await
+        let (bound_at, resume) = match start.cursor {
+            None => (start.bound_at, self.snapshot(start.bound_at, port).await?),
+            // An exported snapshot dies with the session that exported it, so a snapshot this driver did not finish is
+            // read afresh under a new binding rather than resumed against a different one.
+            Some(SourceCursor::Pg(PgPosition::Snapshot { .. })) => {
+                let restarted = port.restart(start.bound_at, None).await?;
+                (restarted.bound_at, self.snapshot(restarted.bound_at, port).await?)
+            }
+            Some(SourceCursor::Pg(PgPosition::Stream { lsn })) => (start.bound_at, Lsn(lsn.saturating_sub(1))),
+            Some(SourceCursor::Partitions(_)) => return Err(Anomaly::incorrect("rtdb/source-cursor-kind", "A PostgreSQL source reads an LSN cursor")),
+        };
+        self.stream(bound_at, port, resume).await
     }
-    async fn submit(&self, term: &TermHandle, transaction: DecodedTransaction, completed: bool) -> Result<BoxFuture<'static, Result<Applied>>> {
-        let events = transaction.row_count(); let commit_time = transaction.commit_time;
-        let token = ResumeToken::new(transaction.lsn, completed).encode();
-        let receipt = term.submit_external(Box::new(ImportWriter { transaction, indexer: self.indexer.clone(), memory: Arc::clone(&self.memory) }), commit_time, Some(token)).await?;
-        Ok(applied(receipt, events, commit_time))
-    }
-    async fn snapshot(&self, term: &TermHandle) -> Result<Lsn> {
-        self.status.send_modify(|status| status.phase = SourcePhase::Snapshot);
-        let mut snapshot = SnapshotReader::open(&self.remote, &self.config, Arc::clone(&self.memory)).await?;
-        let mut pending = Pending::new();
-        while let Some(transaction) = snapshot.next_batch().await? {
-            if pending.len() >= self.maximum_pending { if let Some(result) = pending.next().await { result?; } }
-            pending.push_back(self.submit(term, transaction, false).await?);
+    /// The rows `transaction` maps to, each at `position`.
+    pub(crate) fn rows(&self, transaction: &DecodedTransaction, position: PgPosition) -> Result<Vec<IngestRow>> {
+        let committed_at = transaction.commit_time.ok_or_else(|| protocol("A PostgreSQL change has no commit time"))?;
+        let changes = transaction.to_rows(&self.memory)?;
+        let mut rows = Vec::with_capacity(changes.operations.len());
+        for operation in &changes.operations {
+            let change = PgChange { table: &operation.table, kind: operation.kind, row: &operation.row, committed_at };
+            rows.extend(self.indexer.index(&change)?.into_iter().map(|write| IngestRow { position: SourcePosition::Pg(position), write }));
         }
+        Ok(rows)
+    }
+    async fn ingest(&self, port: &dyn IngestPort, batch: IngestBatch, events: usize, commit_time: Option<Timestamp>) -> Result<()> {
+        if let Ingested::Committed { .. } = port.ingest(batch).await? {
+            self.record_applied(Applied { events, commit_time });
+        }
+        Ok(())
+    }
+    /// Reads the snapshot under the binding made at `bound_at`, batch by batch, and answers the LSN the stream resumes
+    /// after. Each batch's cursor is the next batch's position; the last moves the cursor to the stream.
+    async fn snapshot(&self, bound_at: u64, port: &dyn IngestPort) -> Result<Lsn> {
+        self.status.send_modify(|status| status.phase = SourcePhase::Snapshot);
+        drop_slot(&self.remote, &self.config, Arc::clone(&self.memory)).await?;
+        let mut snapshot = SnapshotReader::open(&self.remote, &self.config, Arc::clone(&self.memory)).await?;
         let lsn = snapshot.lsn;
-        pending.push_back(self.submit(term, DecodedTransaction::new(lsn, None, Vec::new()), true).await?);
-        while let Some(result) = pending.next().await { result?; }
+        let mut batch_seq = 0u64;
+        while let Some(transaction) = snapshot.next_batch().await? {
+            let rows = self.rows(&transaction, PgPosition::Snapshot { lsn: lsn.0, batch_seq })?;
+            batch_seq += 1;
+            let end = SourceCursor::Pg(PgPosition::Snapshot { lsn: lsn.0, batch_seq });
+            self.ingest(port, IngestBatch { bound_at, rows, end }, transaction.row_count(), transaction.commit_time).await?;
+        }
+        let end = SourceCursor::Pg(PgPosition::Stream { lsn: lsn.0.saturating_add(1) });
+        port.ingest(IngestBatch { bound_at, rows: Vec::new(), end }).await?;
         snapshot.finish().await?;
         Ok(lsn)
     }
-    async fn stream(&self, term: &TermHandle, resume: Lsn, blocks: &mut watch::Receiver<DriverStatus>) -> Result<()> {
-        let mut confirmation = ConfirmationState::new(resume, durable(term, blocks).await?);
-        recoverable_token(term, &mut confirmation)?;
-        let mut pending = Pending::new(); let mut failures = 0u32; let mut random = uuid::Uuid::new_v4().as_u128() as u64;
+    /// Streams the changes committed after `resume`. Upstream is acknowledged only through what the writer committed,
+    /// which the keepers acknowledged before the port answered.
+    async fn stream(&self, bound_at: u64, port: &dyn IngestPort, resume: Lsn) -> Result<()> {
+        let mut confirmation = ConfirmationState::new(resume, Some(resume));
+        let mut failures = 0u32; let mut random = uuid::Uuid::new_v4().as_u128() as u64;
         loop {
             self.status.send_modify(|status| status.phase = SourcePhase::Connecting);
             random = random.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let delay = self.reconnect.delay_after(failures, (random >> 11) as f64 / ((1u64 << 53) as f64));
-            let start = confirmation.held();
-            let open = async { tokio::time::sleep(delay).await; ChangeStream::open(&self.remote, &self.config, start, Arc::clone(&self.memory)).await };
-            tokio::pin!(open);
-            let result = loop {
-                tokio::select! {
-                    result = &mut open => break result,
-                    result = pending.next(), if !pending.is_empty() => if let Some(result) = result {
-                        self.record_applied(result?);
-                        recoverable_token(term, &mut confirmation)?;
-                    },
-                    change = blocks.changed() => {
-                        change.map_err(|_| stopped())?;
-                        confirmation.adopted(durable(term, blocks).await?);
-                    }
-                }
+            tokio::time::sleep(delay).await;
+            let mut stream = match ChangeStream::open(&self.remote, &self.config, confirmation.held(), Arc::clone(&self.memory)).await {
+                Ok(stream) => stream,
+                Err(error) if retryable(&error) => { failures = failures.saturating_add(1); continue; }
+                Err(error) => return Err(error),
             };
-            let mut stream = match result { Ok(stream) => stream, Err(error) if retryable(&error) => { failures = failures.saturating_add(1); continue; }, Err(error) => return Err(error) };
             let opened = tokio::time::Instant::now();
             let mut interval = tokio::time::interval(self.remote.status_interval); interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             self.status.send_modify(|status| status.phase = SourcePhase::Streaming);
-            let mut initial_status = true;
+            let mut force = true;
             let failure = loop {
-                if initial_status {
-                    let permit = confirmation.acknowledgement();
-                    if let Err(error) = stream.acknowledge(&permit).await { break error; }
-                    confirmation.confirmed_through(permit.through());
-                    initial_status = false;
-                }
-                enum Event { Read(Result<crate::stream::StreamUpdate>), Applied(Option<Result<Applied>>), Durable(std::result::Result<(), watch::error::RecvError>), Tick }
-                let can_read = pending.len() < self.maximum_pending;
-                let event = tokio::select! {
-                    update = stream.read(), if can_read => Event::Read(update),
-                    result = pending.next(), if !pending.is_empty() => Event::Applied(result),
-                    change = blocks.changed() => Event::Durable(change),
-                    _ = interval.tick() => Event::Tick,
-                };
-                let force = match event {
-                    Event::Read(Ok(update)) => {
-                        confirmation.received_through(update.received);
-                        if let Some(transaction) = update.transaction {
-                            failures = 0;
-                            if transaction.lsn > confirmation.held() {
-                                let lsn = transaction.lsn;
-                                pending.push_back(self.submit(term, transaction, true).await?);
-                                confirmation.submitted(lsn);
-                            }
-                        }
-                        update.reply_requested
-                    }
-                    Event::Read(Err(error)) => break error,
-                    Event::Applied(Some(result)) => {
-                        self.record_applied(result?);
-                        recoverable_token(term, &mut confirmation)?;
-                        false
-                    },
-                    Event::Applied(None) => false,
-                    Event::Durable(change) => { change.map_err(|_| stopped())?; confirmation.adopted(durable(term, blocks).await?); false },
-                    Event::Tick => {
-                        confirmation.adopted(durable(term, blocks).await?);
-                        true
-                    },
-                };
                 let permit = confirmation.acknowledgement();
                 if force || permit.through() > confirmation.confirmed() {
                     if let Err(error) = stream.acknowledge(&permit).await { break error; }
                     confirmation.confirmed_through(permit.through());
                 }
                 self.status.send_modify(|status| { status.received = confirmation.received(); status.held = confirmation.held(); status.confirmed = confirmation.confirmed(); });
+                force = tokio::select! {
+                    update = stream.read() => match update {
+                        Ok(update) => {
+                            confirmation.received_through(update.received);
+                            if let Some(transaction) = update.transaction.filter(|transaction| transaction.lsn > confirmation.held()) {
+                                failures = 0;
+                                let lsn = transaction.lsn;
+                                let rows = self.rows(&transaction, PgPosition::Stream { lsn: lsn.0 })?;
+                                let end = SourceCursor::Pg(PgPosition::Stream { lsn: lsn.0.saturating_add(1) });
+                                self.ingest(port, IngestBatch { bound_at, rows, end }, transaction.row_count(), transaction.commit_time).await?;
+                                confirmation.submitted(lsn);
+                                confirmation.adopted(Some(lsn));
+                            }
+                            update.reply_requested
+                        }
+                        Err(error) => break error,
+                    },
+                    _ = interval.tick() => true,
+                };
             };
             drop(stream);
             if !retryable(&failure) { return Err(failure); }
@@ -199,28 +186,31 @@ impl SourceDriver {
         if let Some(metrics) = &self.metrics { metrics.applied(applied.events, lag); }
     }
 }
+
+#[async_trait]
+impl rtdb_db::SourceDriver for SourceDriver {
+    /// Reads upstream from `start` until `cancellation` fires, handing each batch to `port`.
+    async fn run(self: Box<Self>, start: SourceStart, port: Arc<dyn IngestPort>, cancellation: CancellationToken) -> Result<()> {
+        let _sampling_region = self.sampling.clone().drop_guard();
+        let _metrics_region = self.metrics.as_ref().map(|metrics| metrics.assigned(self.observer()?)).transpose()?;
+        let result = tokio::select! { _ = cancellation.cancelled() => Ok(()), result = self.run_inner(start, port.as_ref()) => result };
+        self.status.send_modify(|status| status.phase = SourcePhase::Stopped);
+        result
+    }
+}
+
+/// Whether upstream holds changes past `cursor` that the slot has not had acknowledged, asked of the slot's position
+/// alone; always for a binding with no cursor or a snapshot it did not finish.
+pub async fn upstream_past(remote: &Remote, config: &SourceConfig, memory: Arc<MemoryBudget>, cursor: Option<&SourceCursor>) -> Result<bool> {
+    let Some(SourceCursor::Pg(PgPosition::Stream { .. })) = cursor else { return Ok(true) };
+    let mut connection = crate::wire::Connection::open(remote, false, memory).await?;
+    let query = format!("SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn) > 0 FROM pg_replication_slots WHERE slot_name = {}", crate::config::literal(&config.slot_name)?);
+    let result = connection.query(&query).await?;
+    Ok(result.rows.first().map(|row| row.cell(0)).transpose()?.flatten() != Some("f"))
+}
 fn observer_overflow() -> Anomaly { Anomaly::incorrect("xtdb.postgres/allocation-overflow", "PostgreSQL metric observation allocation exceeds range") }
 fn commit_lag_seconds(now_millis: i64, commit: Timestamp) -> f64 { now_millis.wrapping_sub(commit.0.div_euclid(1000)) as f64 / 1000.0 }
-fn applied(receipt: ExternalReceipt, events: usize, commit_time: Option<Timestamp>) -> BoxFuture<'static, Result<Applied>> {
-    Box::pin(async move { receipt.applied().await?; Ok(Applied { events, commit_time }) })
-}
-async fn durable(term: &TermHandle, blocks: &mut watch::Receiver<DriverStatus>) -> Result<Option<Lsn>> {
-    drop(blocks.borrow_and_update());
-    let Some(recoverable) = term.recoverable_external_checkpoint().await? else { return Ok(None); };
-    let token = ResumeToken::decode(recoverable.as_bytes())?;
-    Ok(token.snapshot_completed.then_some(token.lsn))
-}
-fn recoverable_token(term: &TermHandle, confirmation: &mut ConfirmationState) -> Result<()> {
-    if let Some(recoverable) = term.recoverable_external_token() {
-        let token = ResumeToken::decode(recoverable.as_bytes())?;
-        if token.snapshot_completed {
-            confirmation.recovered_by_replay(token.lsn);
-        }
-    }
-    Ok(())
-}
 fn retryable(error: &Anomaly) -> bool { error.category == AnomalyCategory::Unavailable && error.code.starts_with("xtdb.postgres/") }
-fn stopped() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb.postgres/assignment-ended", "PostgreSQL source assignment ended") }
 
 #[cfg(test)]
 mod metric_tests {

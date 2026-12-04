@@ -13,7 +13,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use rtdb_db::SourceFactories;
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemClock, Trust};
 use rtdb_logkeeper::LogId;
 use rtdb_logkeeper::log::LogLimits;
@@ -216,6 +215,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
     let local_registers = ready.map(|_| registers.clone());
+    let sources = rtdb_server::source_factories(&configuration, &memory)?;
     let running = process::start_node(NodeSettings {
         identity, registers, logs, standing, configuration,
         allocation_limit_bytes, memory,
@@ -224,7 +224,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         peer_cache: Some(SocketAddr::new(peer.ip(), peer_cache_port(arguments)?)),
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
-        sources: SourceFactories::new(),
+        sources,
         agent,
     }).await?;
     if let (Some(path), Some(registers)) = (ready, local_registers) {
