@@ -3,7 +3,7 @@ use rtdb_store::ObjectRead;
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
