@@ -1268,10 +1268,10 @@ impl Custody for MultiServing {
         }).await
     }
 
-    async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.writes().store_writer_handoff_receipt(handoff).await
+                self.database.lock().await.writes().store_writer_handoff_receipt(handoff).await.map(Into::into)
             }).await.ok_or_else(interrupted)?
         }).await
     }

@@ -166,7 +166,7 @@ pub trait Custody: Send + Sync {
 
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt>;
 
-    async fn store_writer_handoff_receipt(&self, _handoff: StoreWriterHandoff, _cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn store_writer_handoff_receipt(&self, _handoff: StoreWriterHandoff, _cancellation: &CancellationToken) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
         Err(Anomaly::unsupported("rtdb.store/handoff-unsupported", "This route cannot confirm a writer handoff"))
     }
 

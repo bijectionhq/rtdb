@@ -22,6 +22,15 @@ pub trait Writer: Send + Sync {
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
 }
 
+impl dyn Writer + '_ {
+    pub async fn order_store_writer(
+        &self, command: rtdb_cell::store_writer::StoreWriterCommand, database: [u8; 16],
+        memory: Arc<rtdb_types::MemoryReservation>, cancellation: &CancellationToken,
+    ) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
+        self.transact(command.transaction(database, memory), cancellation).await.map(Into::into)
+    }
+}
+
 /// How many attempts a write its client did not read inside is decided in: each one after a decided conflict is
 /// resolved again at a fresh read. Its client saw nothing of the earlier read, so a fresh resolution is the serial
 /// execution it asked for.

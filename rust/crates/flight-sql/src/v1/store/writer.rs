@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_types::store::writer::{StoreWriterFence, StoreWriterHandoff};
 use rtdb_session::auth::PlacementFence;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
-use rtdb_tx::transact::{Outcome, Receipt, Transact};
+use rtdb_cell::store_writer::{StoreWriterCommand, StoreWriterOutcome, StoreWriterSettlement};
 use tonic::Status;
 
 use rtdb_store_api::{database_id, fence, ordered_claim};
@@ -12,14 +12,14 @@ use super::{Call, Service, proto};
 
 
 fn close_reply(
-    receipt: Receipt, expected: [u8; 16], expected_epoch: Option<u64>,
+    receipt: StoreWriterSettlement, expected: [u8; 16], expected_epoch: Option<u64>,
 ) -> Result<proto::FenceWriterReply, Status> {
-    let Outcome::StoreWriterClosed { epoch, final_cut, previous } = receipt.outcome else {
+    let StoreWriterOutcome::Closed { epoch, final_cut, previous } = receipt.outcome else {
         return Err(Status::internal("The fence did not return its ordered close receipt"));
     };
     if epoch == 0 || expected_epoch.is_some_and(|expected| epoch != expected)
         || final_cut.basis.database_id() != expected
-        || final_cut.basis.position() >= receipt.basis.position()
+        || final_cut.basis.position() >= receipt.cut.basis.position()
     {
         return Err(Status::internal("The ordered closure belongs to another request or source"));
     }
@@ -30,7 +30,7 @@ fn close_reply(
     }).transpose()?;
     Ok(proto::FenceWriterReply {
         database_id: expected.to_vec(), epoch,
-        fenced: Some(proto::Stamp { version: receipt.basis.position(), micros: receipt.system_time.0 }),
+        fenced: Some(proto::Stamp { version: receipt.cut.basis.position(), micros: receipt.cut.system_time.0 }),
         final_cut: Some(proto::Stamp { version: final_cut.basis.position(), micros: final_cut.system_time.0 }),
         previous,
     })
@@ -48,7 +48,7 @@ fn handoff_request(request: &proto::HandoffWriterRequest) -> Result<StoreWriterH
 }
 
 fn handoff_reply(
-    request: proto::HandoffWriterRequest, receipt: Receipt, expected: [u8; 16],
+    request: proto::HandoffWriterRequest, receipt: StoreWriterSettlement, expected: [u8; 16],
 ) -> Result<Vec<u8>, Status> {
     Ok(proto::HandoffWriterReply {
         handoff: Some(request),
@@ -66,7 +66,7 @@ impl Service {
         let expected = database_id(&request.database_id)?;
         let fence = fence(request.epoch, None)?;
         let receipt = self.order_store_writer(call, expected, PlacementFence::Close { epoch: fence.epoch },
-            Transact::set_store_writer(expected, fence)).await?;
+            StoreWriterCommand::Close(fence)).await?;
         Ok(close_reply(receipt, expected, Some(fence.epoch))?.encode_to_vec())
     }
 
@@ -79,7 +79,7 @@ impl Service {
             operation: handoff.operation, predecessor: handoff.predecessor, successor: handoff.successor,
         };
         let receipt = self.order_store_writer(call, expected, authority,
-            Transact::handoff_store_writer(expected, handoff)).await?;
+            StoreWriterCommand::Handoff(handoff)).await?;
         handoff_reply(request, receipt, expected)
     }
 
@@ -113,22 +113,21 @@ impl Service {
             .map_err(|_| error::incorrect("A store writer claim attempt has 16 bytes"))?;
         let fence = StoreWriterFence { epoch: request.epoch, writer: Some(assignment) };
         let permission = PlacementFence::Claim { epoch: request.epoch, assignment };
-        let mut command = Transact::claim_store_writer(expected, fence, attempt);
-        if let Some(floor) = request.reading_floor_micros {
-            let first = floor.checked_add(1).filter(|_| floor >= 0)
-                .ok_or_else(|| error::incorrect("The Store reading floor must allow a later clock sample"))?;
-            command.window.not_before = Some(rtdb_types::Timestamp(first));
-        }
+        let not_before = request.reading_floor_micros.map(|floor| {
+            floor.checked_add(1).filter(|_| floor >= 0).map(rtdb_types::Timestamp)
+                .ok_or_else(|| error::incorrect("The Store reading floor must allow a later clock sample"))
+        }).transpose()?;
+        let command = StoreWriterCommand::Claim { fence, attempt, not_before };
         let receipt = self.order_store_writer(call, expected, permission, command).await?;
-        if receipt.outcome != Outcome::Then {
+        if !matches!(receipt.outcome, StoreWriterOutcome::Claimed) {
             return Err(Status::internal("The Store did not confirm the exact writer claim"));
         }
-        Ok(proto::ClaimWriterReply { claim: Some(request), generation: receipt.basis.position() }.encode_to_vec())
+        Ok(proto::ClaimWriterReply { claim: Some(request), generation: receipt.cut.basis.position() }.encode_to_vec())
     }
 
     async fn order_store_writer(
-        &self, call: &Call, expected: [u8; 16], permission: PlacementFence, mut command: Transact,
-    ) -> Result<Receipt, Status> {
+        &self, call: &Call, expected: [u8; 16], permission: PlacementFence, command: StoreWriterCommand,
+    ) -> Result<StoreWriterSettlement, Status> {
         if self.follower_only() || call.session.fresh_replica {
             return Err(error::unsupported(FENCE_WRITER));
         }
@@ -154,13 +153,14 @@ impl Service {
         }
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
-        command.request_memory = Some(call.request_reservation());
-        let receipt = crate::v1::writer(driver, FENCE_WRITER)?.transact(command, &call.cancellation).await.map_err(error::anomaly)?;
+        let receipt = crate::v1::writer(driver, FENCE_WRITER)?
+            .order_store_writer(command, expected, call.request_reservation(), &call.cancellation)
+            .await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         match &receipt.outcome {
-            Outcome::Refused { error: refusal } => Err(error::anomaly(refusal.clone())),
-            _ if receipt.basis.database_id() == expected => Ok(receipt),
+            StoreWriterOutcome::Refused(refusal) => Err(error::anomaly(refusal.clone())),
+            _ if receipt.cut.basis.database_id() == expected => Ok(receipt),
             _ => Err(Status::internal("The store writer fence did not confirm its ordered request")),
         }
     }

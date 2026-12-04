@@ -43,6 +43,7 @@ pub mod history;
 pub mod read_progress;
 pub mod read_tokens;
 pub mod timed_store;
+pub mod store_writer;
 pub mod lifecycle;
 pub use lifecycle::AdapterLifecycle;
 mod local_catalog;
