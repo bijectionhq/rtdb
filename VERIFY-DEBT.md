@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(index-reader): the reader owns serving cut lookups` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib a_projected_cursor_resolves`, `cargo test --locked -p rtdb-node --lib a_version_is_placed_at_the_batch_that_wrote_it`, and `cargo check --locked -p rtdb-index-reader -p rtdb-node --all-features --tests`.
+
 - `refactor(fold): relocate the proved Store resolver sources` (codex-split-index2): built: no. cargo test --locked -p rtdb-index-store --lib; cargo test --locked -p rtdb-index-meta --lib store_rows; run the existing Store Verus and Lean bindings and mutation controls.
 - `refactor(types): own passive page view names` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types --lib store::page_view; cargo test --locked -p rtdb-storage --lib unit_store; cargo check --locked -p rtdb-index-inventory -p rtdb-erasure --tests.
 - `refactor(session): session owns held row feeds` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib change_rows_close_the_previous_image`, `cargo test --locked -p rtdb-node --lib serving::batches`, and `cargo check --locked -p rtdb-node -p rtdb-flight-sql --all-features --tests`.

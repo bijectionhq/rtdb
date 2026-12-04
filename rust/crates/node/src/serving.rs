@@ -10,7 +10,6 @@ use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_session::{ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyContributors, Feed, StoreTouches, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, append_change_rows};
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};
-use rtdb_query::{QueryContext};
 use rtdb_index_reader::{ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
@@ -31,6 +30,7 @@ pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
 pub mod cut;
+#[cfg(test)]
 mod reads;
 mod sizes;
 pub(crate) use sizes::store_size_snapshot;
@@ -557,7 +557,7 @@ pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, re
     let keys = std::iter::once(range).chain(markers.iter().cloned())
         .map(|range| ReadKey::Range { table: rtdb_index_meta::store_rows::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
         .collect();
-    let reads = reads::read(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
+    let reads = rtdb_index_reader::read_with_limit(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
 }
 
@@ -570,7 +570,7 @@ pub(crate) async fn require_store_closure_ready(
     }
     let cut = head.cut();
     let key = ReadKey::Range { table: rtdb_index_meta::store_rows::store_table(), lo: Vec::new(), hi: Vec::new() };
-    let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
+    let reads = rtdb_index_reader::read_with_limit(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&WholeStore(&reads), &head.meta, cut, head.snapshot.lineage_keys()).require_store_closure_ready_at(ranges, served)
 }
 
@@ -640,7 +640,7 @@ pub(crate) async fn point_histories(
     bytes: u64,
 ) -> Result<ReadSet> {
     let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
-    reads::read(head, storage, &keys, at, bytes).await
+    rtdb_index_reader::read_with_limit(head, storage, &keys, at, bytes).await
 }
 
 pub(crate) fn require_unlabelled_store(meta: &FoldMeta) -> Result<()> {

@@ -5,7 +5,9 @@ use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_meta::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
+use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
+
+use rtdb_index_reader::basis_ahead;
 
 use super::QueryHead;
 
@@ -83,7 +85,7 @@ async fn select(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<C
         }
         At::Exactly(basis) => exact(head, storage, basis).await,
         At::AsOf(time) => {
-            let position = super::reads::batch_at(head, storage, time).await?;
+            let position = rtdb_index_reader::batch_at(head, storage, time).await?;
             exact(head, storage, Basis::new(current.basis.database_id(), position)).await
         }
     }
@@ -94,7 +96,7 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
     require_database_id(current, basis)?;
     if basis > current.basis { return Err(basis_ahead()); }
     if basis == current.basis { return Ok(current); }
-    Ok(Cut { basis, system_time: super::reads::batch_time(head, storage, basis.position()).await? })
+    Ok(Cut { basis, system_time: rtdb_index_reader::batch_time(head, storage, basis.position()).await? })
 }
 
 /// The read of `head` at `cut` with the files of the tables `reads` scans resident: the read law's one entry.
@@ -176,11 +178,6 @@ fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
         return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
     }
     Ok(())
-}
-
-pub(crate) fn basis_ahead() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/basis-ahead", "The requested basis has not applied")
-        .with_kind(AnomalyKind::BasisAhead)
 }
 
 #[cfg(test)]

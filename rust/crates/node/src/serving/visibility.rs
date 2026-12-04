@@ -9,7 +9,7 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::ScopedTransact;
 use rtdb_types::{Anomaly, MemoryBudget, TableRef, rtdb_v1::LabelScope};
 
-use super::reads::{projected, source_cut};
+use rtdb_index_reader::{projected, source_cut, visible_to_labels};
 
 use super::*;
 
@@ -162,8 +162,8 @@ impl ServingScope {
                 let visibility = head.meta.definitions().definition_at(&write.table, batch.cut.system_time)
                     .filter(|table| !table.dropped).and_then(|table| table.visibility.as_ref());
                 let visible_before = before.point(&write.table, write.event.iid)?.iter()
-                    .filter(|event| visible(visibility, event, &self.labels)).cloned().collect::<Vec<_>>();
-                let written = if visible(visibility, &write.event, &self.labels) || is_erasure(&write.event) {
+                    .filter(|event| visible_to_labels(visibility, event, &self.labels)).cloned().collect::<Vec<_>>();
+                let written = if visible_to_labels(visibility, &write.event, &self.labels) || is_erasure(&write.event) {
                     write.event.clone()
                 } else {
                     StoredEvent { operation: StoredOperation::Delete, ..write.event.clone() }
@@ -215,11 +215,6 @@ async fn scoped_hold_publication(
 }
 
 /// A version is visible iff its table declares a label column and the label is in the read scope.
-pub(super) fn visible(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {
-    let StoredOperation::Put(cells) = &event.operation else { return false };
-    visibility.and_then(|visibility| visibility.label(cells)).is_some_and(|label| labels.read.contains(label))
-}
-
 fn is_erasure(event: &StoredEvent) -> bool {
     matches!(event.operation, StoredOperation::Erase | StoredOperation::Redacted)
 }
@@ -243,8 +238,8 @@ mod tests {
             operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))])),
         };
         let declared = Visibility { column: "label".into() };
-        assert!(!visible(None, &event(1), &labels));
-        assert!(visible(Some(&declared), &event(1), &labels));
-        assert!(!visible(Some(&declared), &event(2), &labels));
+        assert!(!visible_to_labels(None, &event(1), &labels));
+        assert!(visible_to_labels(Some(&declared), &event(1), &labels));
+        assert!(!visible_to_labels(Some(&declared), &event(2), &labels));
     }
 }

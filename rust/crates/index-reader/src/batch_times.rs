@@ -73,3 +73,16 @@ pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Ti
     }
     Ok(low)
 }
+
+/// The position of the batch that wrote a version at system time `time`: the first position whose batch time reaches
+/// it. [`batch_at`] answers the last position at `time`, which may be a record after the batch that wrote nothing.
+pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+    let current = head.cut();
+    let head = &with_batches(head).await?;
+    let (mut low, mut high) = (0, current.basis.position());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if resident_recorded_time(head, storage, middle).await?.is_some_and(|at| at >= time) { high = middle } else { low = middle + 1 }
+    }
+    Ok(low)
+}

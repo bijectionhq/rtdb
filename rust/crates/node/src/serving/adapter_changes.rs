@@ -95,7 +95,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
         match position {
             0 => Ok(Timestamp::MIN),
             position if position == seen => Ok(current.system_time),
-            position => super::reads::batch_time(head, storage, position).await,
+            position => rtdb_index_reader::batch_time(head, storage, position).await,
         }
     };
     let meta = &head.meta;
@@ -107,7 +107,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
     let after_time = match time(after).await {
         Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
         _ => {
-            let floor = super::reads::batch_at(head, storage, floor_time).await?.saturating_add(1);
+            let floor = rtdb_index_reader::batch_at(head, storage, floor_time).await?.saturating_add(1);
             let last_restore = match meta.lineage().restore_coverage(floor) {
                 RestoreCoverage::None => None,
                 RestoreCoverage::Last(mark) => Some(ExpiredRestore {
@@ -132,7 +132,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
     let keys = ranges.iter()
         .map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default() })
         .collect::<BTreeSet<_>>();
-    let set = super::reads::read(head, storage, &keys, current, ADAPTER_READ_BYTES).await?;
+    let set = rtdb_index_reader::read_with_limit(head, storage, &keys, current, ADAPTER_READ_BYTES).await?;
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
@@ -251,7 +251,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
 fn readable(head: &HeadState, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
     let visibility = head.meta.definitions().definition_at(table, event.system_from)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref());
-    super::visibility::visible(visibility, event, labels)
+    rtdb_index_reader::visible_to_labels(visibility, event, labels)
 }
 
 /// Whether `labels` read any put of the newest-first history before `time`, so that its end is theirs to see.
@@ -268,7 +268,7 @@ async fn position_at(
     head: &HeadState, storage: &Arc<BufferPool>, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
 ) -> Result<u64> {
     if let Some(position) = positions.get(&time) { return Ok(*position); }
-    let position = super::reads::batch_written_at(head, storage, time).await?;
+    let position = rtdb_index_reader::batch_written_at(head, storage, time).await?;
     positions.insert(time, position);
     Ok(position)
 }

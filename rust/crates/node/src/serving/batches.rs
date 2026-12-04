@@ -14,7 +14,6 @@ use rtdb_temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 
-use super::reads;
 
 /// The bytes the rows, batch times and identities of one change read may hold; a read past it refuses `Overloaded`.
 pub(crate) const CHANGE_READ_BYTES: u64 = 32 << 20;
@@ -65,8 +64,8 @@ pub(crate) async fn read(
     let window = Window {
         after,
         upper,
-        from: if after == 0 { Timestamp::MIN } else { reads::batch_time(head, storage, after).await? },
-        through: if upper == current.basis.position() { current.system_time } else { reads::batch_time(head, storage, upper).await? },
+        from: if after == 0 { Timestamp::MIN } else { rtdb_index_reader::batch_time(head, storage, after).await? },
+        through: if upper == current.basis.position() { current.system_time } else { rtdb_index_reader::batch_time(head, storage, upper).await? },
     };
     let tables = if tables.is_empty() {
         head.snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
@@ -78,7 +77,7 @@ pub(crate) async fn read(
     super::cut::require_erasures_masked(head, from, &scanned).await?;
     let snapshot = super::cut::read(head, current, &scanned).await?;
     let erased = snapshot.lineage_erasures();
-    let mut admission = reads::admission(CHANGE_READ_BYTES)?;
+    let mut admission = rtdb_index_reader::read_admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
@@ -120,7 +119,7 @@ pub(crate) async fn read(
         let position = match placements.get(&event.system_from) {
             Some(&position) => position,
             None => {
-                let position = reads::batch_written_at(head, storage, event.system_from).await?;
+                let position = rtdb_index_reader::batch_written_at(head, storage, event.system_from).await?;
                 placements.insert(event.system_from, position);
                 position
             }
@@ -151,7 +150,7 @@ async fn batch_cuts(
         .flat_map(|&position| [position, position.saturating_sub(1)])
         .map(|pos| ReadKey::BatchTime { pos })
         .collect::<BTreeSet<_>>();
-    let times = reads::read(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let times = rtdb_index_reader::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
     let database_id = head.cut().basis.database_id();
     let cut = |position: u64| -> Result<Cut> {
         Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
@@ -180,7 +179,7 @@ async fn identities(
         return Ok(ids);
     }
     let keys = unnamed.iter().map(|(table, iid)| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
-    let histories = reads::read(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let histories = rtdb_index_reader::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
     for (table, iid) in unnamed {
         if let Some(id) = histories.point(&table, iid)?.iter().find_map(id_of) {
             ids.insert((table, iid), id);
@@ -307,7 +306,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
-        use crate::serving::{ChangeSource, ServingScope, reads::projected};
+        use crate::serving::{ChangeSource, ServingScope};
+        use rtdb_index_reader::projected;
         use rtdb_session::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_index_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
@@ -331,7 +331,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
-        use crate::serving::reads::{projected, source_cut};
+        use rtdb_index_reader::{projected, source_cut};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_index_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
@@ -387,9 +387,9 @@ mod tests {
     #[tokio::test]
     async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
         let (head, storage) = head_without_the_later_docs_file().await;
-        assert_eq!(reads::batch_at(&head, &storage, Timestamp(20)).await.unwrap(), 4,
+        assert_eq!(rtdb_index_reader::batch_at(&head, &storage, Timestamp(20)).await.unwrap(), 4,
             "the catalog's publish records at 3 and 4 carry batch 2's time");
-        assert_eq!(reads::batch_written_at(&head, &storage, Timestamp(20)).await.unwrap(), 2);
-        assert_eq!(reads::batch_written_at(&head, &storage, Timestamp(10)).await.unwrap(), 1);
+        assert_eq!(rtdb_index_reader::batch_written_at(&head, &storage, Timestamp(20)).await.unwrap(), 2);
+        assert_eq!(rtdb_index_reader::batch_written_at(&head, &storage, Timestamp(10)).await.unwrap(), 1);
     }
 }
