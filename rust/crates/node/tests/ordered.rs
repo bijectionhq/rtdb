@@ -6,6 +6,7 @@ use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_node::*;
+use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

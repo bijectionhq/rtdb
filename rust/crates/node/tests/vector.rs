@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
