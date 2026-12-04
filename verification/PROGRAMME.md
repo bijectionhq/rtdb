@@ -316,7 +316,7 @@ An exclusive before-cutoff decision needs evidence bound to its own append or or
 An earlier append's upper endpoint bounds that earlier append.
 The recovery gate needs a replacement quorum with an upper endpoint below the previous lower endpoint, a refused carrying append and a crash between the original and its terminal.
 The current format floor declares the earlier witness and receipt layouts unreadable.
-The cutover gate still needs a prior-format root with a nonempty witness and a committed retry receipt, and a typed format refusal before a new effect can be ordered. [Decision and replay obligation](../rust/crates/db/src/signed_time.rs) · [Log envelope](../rust/crates/db/src/db_log.rs) · [Format floor](../rust/crates/format/src/format_floor.rs)
+The cutover gate still needs a prior-format root with a nonempty witness and a committed retry receipt, and a typed format refusal before a new effect can be ordered. [Decision and replay obligation](../rust/crates/log/src/signed_time.rs) · [Log envelope](../rust/crates/log/src/db_log.rs) · [Format floor](../rust/crates/format/src/format_floor.rs)
 
 **Start from:** `replication/src/{admission,admission_step,driver,appender}.rs`, `tx/src/{resolver,system_time}.rs`; Verus areas `replica_admission`, `system_time`.
 
@@ -569,7 +569,7 @@ The pin re-enables the successor-writer mirror tests and still needs a clean nat
 The head-register probe refuses a terminal `End`, and a fresh writer query refuses once its segment is fenced.
 The exact mirror fallback queries its seated segment and projects its position and masking watermark.
 The native gate needs a same-position `End` through the mirror and confirmed paths, including a mirror with only the seated fallback.
-The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/db_log.rs) · [Logkeeper adapter](../rust/crates/logkeeper/src/lib.rs)
+The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/log/src/db_log.rs) · [Logkeeper adapter](../rust/crates/logkeeper/src/lib.rs)
 Fresh Multi reads share a keeper round only while it is still unsent.
 The round must follow each participating invocation and return an unfenced quorum whose committed position covers the target.
 A writer confirms the result only when its own segment and applied head cover the returned cut.

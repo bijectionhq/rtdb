@@ -25,7 +25,7 @@ use rtdb_types::{
 
 use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase, no_writer};
 use crate::domain::{Retirement, record_retirement};
-use crate::db_log::next;
+use rtdb_log::db_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
 const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
@@ -365,7 +365,7 @@ impl MultiDatabase {
         }
         let seat = self.db_log.seat().ok_or_else(no_writer)?;
         let seal = seat.log.committed_seal(&seat.segment, self.state().head)
-            .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?;
+            .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_format::db_log::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
         bytes.try_into().map_err(|_| Anomaly::fault("rtdb/flush", "A batch seal is not a flush cut seal's size"))
@@ -478,7 +478,7 @@ impl MultiDatabase {
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
+            None => Arc::clone(&rtdb_log::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.chain_at(through).await?;
@@ -513,7 +513,7 @@ impl MultiDatabase {
     pub(super) async fn record_retirement(
         &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root_publish: &RootPublish,
     ) -> Result<bool> {
-        let root = crate::head::root(self.options.database, root_publish);
+        let root = rtdb_log::head::root(self.options.database, root_publish);
         let changes = since.changes_to(catalog).await?;
         let published = |names: BTreeSet<ObjectName>| names.into_iter()
             .map(|name| Ok(ObjectKey::new(published_object_key(name)?)?))
@@ -573,7 +573,7 @@ impl MultiDatabase {
             (Some(seal), Some(predecessor)) if through < seat.segment.genesis.base => rtdb_logkeeper::log::Checkpoint::committed_from(
                 predecessor.genesis.header(), through, seal.chain, digest, last_masking, seal),
             _ => seat.log.checkpoint(&seat.segment, through, digest, last_masking)
-                .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?,
+                .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?,
         };
         super::roots::put_root(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
@@ -749,7 +749,7 @@ impl MultiDatabase {
         };
         self.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        self.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { crate::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
+        self.db_log.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
         self.refresh().await
     }
 }
@@ -769,12 +769,12 @@ impl MultiDatabase {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(crate::head::database_id(self.options.database)), state.log_floor)
+                (chain_seed(rtdb_log::head::database_id(self.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };
         while from <= target {
-            let page = self.db_log.read(from).await.map_err(crate::db_log::db_log_error)?;
+            let page = self.db_log.read(from).await.map_err(rtdb_log::db_log::db_log_error)?;
             let start = from;
             for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= target) {
                 if lsn != from {

@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
 use super::{MultiDatabase, next, no_writer};
-use crate::SignedTime;
+use rtdb_log::SignedTime;
 
 /// What the Kernel authorizes: the exact effect record, at its position in this database id's log.
 #[derive(Clone, Copy, Debug)]
@@ -70,7 +70,7 @@ impl MultiDatabase {
         if decision_before > cutoff.before() {
             return Err(late());
         }
-        let signed = crate::signed_time::fresh(self.time_witnesses.as_ref()).await?;
+        let signed = rtdb_log::signed_time::fresh(self.time_witnesses.as_ref()).await?;
         if signed.lower >= decision_before {
             return Err(late());
         }
@@ -195,7 +195,7 @@ impl MultiDatabase {
         if !settled {
             return Err(late());
         }
-        let durable_by = SignedTime { upper: witnessed, ..crate::signed_time::fresh(self.time_witnesses.as_ref()).await? };
+        let durable_by = SignedTime { upper: witnessed, ..rtdb_log::signed_time::fresh(self.time_witnesses.as_ref()).await? };
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(terminal_at)?, &effect.key)?,
             admitted,

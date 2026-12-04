@@ -5,7 +5,7 @@ usage: stalerefs.py [--meta META] [--allow PATH] (--print | --write | --write-mo
 Scans the tracked files under SCOPES, except the dated records under ARCHIVE_ROOTS (the same roots
 verification/rtdb/check_retired_names.py treats as history), which cite the tree as it stood when they were written.
 A reference is stale when it does not resolve:
-  path     a token whose first segment is a top-level entry of the repository (`rust/crates/db/src/head.rs`,
+  path     a token whose first segment is a top-level entry of the repository (`rust/crates/log/src/head.rs`,
            `dev/doc/gc.allium`), or `crates/...` (read as `rust/crates/...`), or a `./` or `../` link resolved from
            the referring file; a `:line` or `#anchor` suffix is dropped, and tokens with glob or template characters
            are skipped

@@ -21,12 +21,12 @@ impl Witnesses {
 }
 
 #[async_trait::async_trait]
-impl crate::WitnessSource for Witnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<crate::SignedTime> {
+impl rtdb_log::WitnessSource for Witnesses {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
         let mut queued = self.0.lock().unwrap();
         let (lower, upper) = if queued.len() > 1 { queued.pop_front() } else { queued.front().copied() }
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))?;
-        Ok(crate::SignedTime { challenge, lower, upper })
+        Ok(rtdb_log::SignedTime { challenge, lower, upper })
     }
 }
 
@@ -344,11 +344,11 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     assert!(writer.witnessed.latest().is_some_and(|append| append.lo < 5_000));
 
     cell.logs.log().set_time(5_000);
-    let signed = crate::signed_time::fresh(writer.keepers.as_ref()).await.unwrap();
+    let signed = rtdb_log::signed_time::fresh(writer.keepers.as_ref()).await.unwrap();
     assert_eq!((signed.lower, signed.upper), (Timestamp(5_000), Timestamp(5_000)));
 
     let reader = cell.reader(DATABASE).await;
-    assert!(crate::signed_time::fresh(reader.keepers.as_ref()).await.is_err(), "an unseated database has no keepers to ask");
+    assert!(rtdb_log::signed_time::fresh(reader.keepers.as_ref()).await.is_err(), "an unseated database has no keepers to ask");
 }
 
 #[tokio::test]
@@ -408,7 +408,7 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     let mut second = cell.writer(DATABASE, 2).await;
     let after = second.transact(&put(3, 3, "after")).await.unwrap();
 
-    assert!(matches!(first.db_log.fresh_head().await.unwrap(), crate::db_log::FreshHead::Fenced));
+    assert!(matches!(first.db_log.fresh_head().await.unwrap(), rtdb_log::db_log::FreshHead::Fenced));
     assert!(first.db_log.head().await.is_err());
     assert!(first.last_masking().await.is_err());
     let log = std::sync::Arc::clone(&first.db_log.seat().unwrap().log);
@@ -745,7 +745,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
 
     parent.reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
-    let database_id: String = crate::head::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_log::head::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
         let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
         async move { store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
@@ -1515,7 +1515,7 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
     let log: Arc<dyn rtdb_logkeeper::log::Log> = Arc::new(cell.logs.handle(0));
-    let collector = cell.storage.clone().with_collection_witnesses(Arc::new(crate::KeeperWitness::new(log, rtdb_logkeeper::log::DbId(DATABASE))));
+    let collector = cell.storage.clone().with_collection_witnesses(Arc::new(rtdb_log::KeeperWitness::new(log, rtdb_logkeeper::log::DbId(DATABASE))));
     let held = root_objects(&cell, DATABASE).await;
     let committed = cell.committed(DATABASE).await;
 
@@ -1991,7 +1991,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     prefix.records.retain(|(lsn, _)| lsn.0 <= cut.through());
     assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.records.iter().fold(
-        rtdb_fold::digest::chain_seed(crate::head::database_id(DATABASE)),
+        rtdb_fold::digest::chain_seed(rtdb_log::head::database_id(DATABASE)),
         |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
     );
 
@@ -2548,7 +2548,7 @@ async fn a_disposed_database_ids_files_go_in_the_next_pass() {
 /// What is left under `db_id`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
 async fn database_id_objects(cell: &Cell, db_id: Uuid) -> Vec<rtdb_store::ObjectKey> {
-    let database_id: String = crate::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_log::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
     for prefix in [format!("roots/{}", db_id.simple()), format!("catalog/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()),
         format!("db/{db_id}")]
@@ -3224,11 +3224,11 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
 #[test]
 fn a_log_format_floor_above_this_node_redirects() {
     let above = u64::from(rtdb_format::FORMAT_VERSION) + 1;
-    let refusal = crate::FormatFloor::require(above).unwrap_err();
-    assert_eq!(crate::InstallRefusal::of(&refusal).map(crate::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
+    let refusal = rtdb_log::FormatFloor::require(above).unwrap_err();
+    assert_eq!(rtdb_log::InstallRefusal::of(&refusal).map(rtdb_log::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
     assert_eq!(refusal.context.get("format-floor"), Some(&above.into()));
-    assert!(crate::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
-    assert!(crate::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
+    assert!(rtdb_log::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
+    assert!(rtdb_log::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
 }
 
 #[tokio::test]
@@ -3684,7 +3684,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         crate::domain::register_roots(cell.store.as_ref(), db_id, epoch, vec![(root_publish.through.0, root_publish.root)], None, Vec::new())
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
-            name: rtdb_index::catalog::root_name(crate::head::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
+            name: rtdb_index::catalog::root_name(rtdb_log::head::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
             digest: root_publish.root,
         };
         let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
@@ -3796,7 +3796,7 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
 
     let book = FundingCommand::Book { predecessor, booking: [7; 16] };
     let refused = writer.transact_funded_serial(&funded(2), None, [3; 32], book, None).await.unwrap_err();
-    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::db_log::CELL_LIMITS_UNSET));
+    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, rtdb_log::db_log::CELL_LIMITS_UNSET));
     assert_eq!(writer.state().head, head, "nothing was appended without caps");
 }
 
@@ -3804,7 +3804,7 @@ const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_store::ObjectKey> {
-    let database_id: String = crate::head::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_log::head::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut objects = std::collections::BTreeSet::new();
     for prefix in [format!("catalog/{database_id}"), format!("db/{db}"), format!("roots/{}", db.simple()),
         format!("tags/{}", db.simple()), format!("collection/retired/{}", db.simple()), format!("lineage/{}", db.simple())]

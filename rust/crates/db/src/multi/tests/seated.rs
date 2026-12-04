@@ -70,7 +70,7 @@ async fn segment(handle: &MemoryLogHandle) -> SegmentRef {
 async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiDatabase, micros: u64) {
     let segment = segment(handle).await;
     let at = Lsn(handle.query(&segment).await.unwrap().target.0 + 1);
-    let mut entry = crate::db_log::Entry {
+    let mut entry = rtdb_log::db_log::Entry {
         epoch: Epoch(writer.head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
     };
     log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None).await.unwrap());
@@ -1536,7 +1536,7 @@ async fn an_expired_segment_refuses_a_write_without_withdrawing_its_writer() {
 
     faults.inject(LogCall::Append, LogError::Expired);
     let refused = writer.transact(&put(1, 1, "expired")).await.err().map(|error| (error.category, error.code));
-    assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, crate::db_log::SEGMENT_EXPIRED.into())));
+    assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, rtdb_log::db_log::SEGMENT_EXPIRED.into())));
     writer.transact(&put(1, 1, "retried")).await.expect("the writer kept its writer epoch");
     assert_eq!(visible_docs(&writer).await, 1);
 }

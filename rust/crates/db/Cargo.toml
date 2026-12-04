@@ -28,7 +28,6 @@ rtdb-query.workspace = true
 rtdb-replication.workspace = true
 rtdb-search.workspace = true
 rtdb-storage.workspace = true
-rtdb-temporal.workspace = true
 rtdb-store = { path = "../store" }
 rtdb-tx.workspace = true
 rtdb-trie.workspace = true
@@ -36,6 +35,7 @@ rtdb-types.workspace = true
 rtdb-lineage.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-logkeeper = { path = "../logkeeper" }
+rtdb-log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -47,7 +47,6 @@ rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_r
 rtdb-directory.workspace = true
 uuid.workspace = true
 zeroize = "1"
-zstd.workspace = true
 
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }

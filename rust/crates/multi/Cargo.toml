@@ -29,6 +29,7 @@ rtdb-db.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
 rtdb-lineage.workspace = true
+rtdb-log.workspace = true
 rtdb-logkeeper = { path = "../logkeeper" }
 rtdb-node = { workspace = true, features = ["multi"] }
 rtdb-pg-codec.workspace = true

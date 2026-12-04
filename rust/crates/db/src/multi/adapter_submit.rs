@@ -55,7 +55,7 @@ impl MultiDatabase {
         if lsn < state.log_floor || lsn > state.head {
             return Err(frame_unavailable());
         }
-        let page = self.db_log.read(lsn).await.map_err(crate::db_log::db_log_error)?;
+        let page = self.db_log.read(lsn).await.map_err(rtdb_log::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
         if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(lsn, &bytes).await?.record
             && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?

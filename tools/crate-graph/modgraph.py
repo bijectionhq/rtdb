@@ -36,8 +36,7 @@ SCENARIOS = {
         # the three startup-parameter constants move to rtdb-pg-codec
         cut=[('rtdb-multi-edge', 'rtdb-pgwire')]),
     'dissolve rtdb-db into new band crates (crate-graph.md §7)': dict(moves={
-        'w-log': ['rtdb-db::head', 'rtdb-db::db_log'],
-        'w-writer': ['rtdb-db::replay', 'rtdb-db::acknowledged', 'rtdb-db::signed_time', 'rtdb-db::domain::jobs',
+        'w-writer': ['rtdb-db::replay', 'rtdb-db::acknowledged', 'rtdb-db::domain::jobs',
                      'rtdb-db::domain::dispatch', 'rtdb-db::domain::lineage', 'rtdb-db::domain::lineage_secrets',
                      'rtdb-db::domain::tags', 'rtdb-db::domain::versioned', 'rtdb-db::domain::unrooted',
                      'rtdb-db::multi::pipeline', 'rtdb-db::multi::flush', 'rtdb-db::multi::fresh', 'rtdb-db::multi::seat',
@@ -54,7 +53,7 @@ SCENARIOS = {
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.
 SCENARIOS['dissolve rtdb-db into the existing band crates (crate-graph.md §7)'] = dict(moves={
-    {'w-log': 'rtdb-logkeeper', 'w-writer': 'rtdb-replication', 'w-erasure': 'rtdb-reclaim', 'w-cell': 'rtdb-multi',
+    {'w-writer': 'rtdb-replication', 'w-erasure': 'rtdb-reclaim', 'w-cell': 'rtdb-multi',
      'w-test': 'rtdb-simulation'}[k]: v
     for k, v in SCENARIOS['dissolve rtdb-db into new band crates (crate-graph.md §7)']['moves'].items()}, cut=[])
 

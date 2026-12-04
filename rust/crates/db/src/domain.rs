@@ -14,7 +14,9 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{MultiDatabase, MultiOptions, db_log::DbLog};
+use rtdb_log::db_log::DbLog;
+
+use crate::{MultiDatabase, MultiOptions};
 
 mod collection;
 pub(crate) mod custody_due;
@@ -108,10 +110,10 @@ pub struct DomainStorage {
     lease_clock: Arc<dyn LeaseClock>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
-    time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
+    time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The keepers' time collection judges pin expiry on, from a witness round of the node's own; `time_witnesses`
     /// judges it where this is not given.
-    collection_witnesses: Option<Arc<dyn crate::WitnessSource>>,
+    collection_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::multi::parent_roots::ParentRoots>,
 }
@@ -155,13 +157,13 @@ impl DomainStorage {
 
     /// Decides timed and funded writes on `witnesses` in place of each database's keeper-witnessed interval: for a
     /// simulation that drives time itself.
-    pub fn with_witnesses(self, time_witnesses: Arc<dyn crate::WitnessSource>) -> Self {
+    pub fn with_witnesses(self, time_witnesses: Arc<dyn rtdb_log::WitnessSource>) -> Self {
         Self { time_witnesses: Some(time_witnesses), ..self }
     }
 
     /// The same domain, whose collection judges each database's history pins on a fresh witness from `witnesses`
-    /// ([`crate::KeeperWitness`] over the node's log), so a parked database's expired pin lets its roots go unwoken.
-    pub fn with_collection_witnesses(self, witnesses: Arc<dyn crate::WitnessSource>) -> Self {
+    /// ([`rtdb_log::KeeperWitness`] over the node's log), so a parked database's expired pin lets its roots go unwoken.
+    pub fn with_collection_witnesses(self, witnesses: Arc<dyn rtdb_log::WitnessSource>) -> Self {
         Self { collection_witnesses: Some(witnesses), ..self }
     }
 
@@ -253,7 +255,7 @@ impl DomainStorage {
             format_gate: self.format_gate.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, crate::head::database_id(db_id)),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_log::head::database_id(db_id)),
             custody_keys: self.families.custody_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,

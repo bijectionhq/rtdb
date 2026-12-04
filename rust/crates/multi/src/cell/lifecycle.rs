@@ -462,7 +462,7 @@ impl CellLifecycle {
             }
             // The segment expired under the park, which appended nothing of the refused batch and released the
             // writer: seal onto a fresh segment of this node and park from there, once.
-            Err(error) if error.code == rtdb_db::SEGMENT_EXPIRED => {
+            Err(error) if error.code == rtdb_log::SEGMENT_EXPIRED => {
                 self.wake_locked(db, true).await?;
                 self.park_locked(db).await?;
             }
@@ -796,7 +796,7 @@ impl CellLifecycle {
                     // roll first, and once more from a fresh segment of this node if it expired under the fork.
                     self.reseal_locked(parent_db).await?;
                     match self.fork_root(parent_db, db, from, window).await {
-                        Err(error) if error.code == rtdb_db::SEGMENT_EXPIRED => {
+                        Err(error) if error.code == rtdb_log::SEGMENT_EXPIRED => {
                             self.drop_writer(parent_db).await;
                             self.wake_locked(parent_db, true).await?;
                             self.fork_root(parent_db, db, from, window).await?

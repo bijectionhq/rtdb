@@ -2,8 +2,8 @@
 # check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.
 clock	rust/crates/db/src/multi/store_hold.rs	clock	2
 clock	rust/crates/db/src/multi/timed_store.rs	clock	1
-clock	rust/crates/db/src/signed_time.rs	clock	1
 clock	rust/crates/directory/src/lib.rs	clock	1
+clock	rust/crates/log/src/signed_time.rs	clock	1
 clock	rust/crates/logkeeper/src/log/logkeeper.rs	clock	1
 clock	rust/crates/multi/src/agent.rs	clock	4
 clock	rust/crates/multi/src/agent/admission.rs	clock	4

@@ -26,7 +26,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, root_name};
 use rtdb_store::{ObjectKey, ObjectStore};
-use crate::db_log::Epoch;
+use rtdb_log::db_log::Epoch;
 use rtdb_storage::Error as StorageError;
 use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{KeyringId, ObjectRef, Pos, UnitSeal}};
 use uuid::Uuid;
@@ -300,7 +300,7 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
 }
 
 fn root_ref(db_id: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
-    ObjectRef { name: root_name(crate::head::database_id(db_id), Pos(through)), digest }
+    ObjectRef { name: root_name(rtdb_log::head::database_id(db_id), Pos(through)), digest }
 }
 
 /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
@@ -453,7 +453,7 @@ impl DomainStorage {
     /// the round fails: only the database's folded witness judges its pins then, which retires late, never early.
     async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
         let witnesses = self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref())?;
-        match crate::signed_time::fresh(witnesses.as_ref()).await {
+        match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
             Ok(witnessed) => Some(witnessed.lower),
             Err(error) => {
                 tracing::debug!(database = %db, code = %error.code, "No keeper witness for collection; pins are judged by the folded one");
@@ -871,7 +871,7 @@ impl DomainStorage {
     /// [`super::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
     async fn sweep_disposed(&self, family: &mut Family<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.store.as_ref();
-        let database_id: String = crate::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = rtdb_log::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             super::unrooted::manifest_prefix(db_id),
@@ -1054,7 +1054,7 @@ impl DomainStorage {
             return Ok((Vec::new(), unreadable));
         }
         let mut prefixes: BTreeSet<String> = members.iter().map(|member| {
-            let database_id: String = crate::head::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
+            let database_id: String = rtdb_log::head::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
             format!("{PAGES}/{database_id}")
         }).collect();
         prefixes.extend(accounted.iter().chain(&reach).filter_map(allocation_prefix));

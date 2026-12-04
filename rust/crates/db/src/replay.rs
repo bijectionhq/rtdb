@@ -11,14 +11,14 @@ use rtdb_index::{
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_logkeeper::{DbLogError, Lsn};
-use crate::db_log::Epoch;
+use rtdb_log::db_log::Epoch;
 use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::head::{Catalogs, ForkPin};
-use crate::db_log::{Entry, DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
+use rtdb_log::head::{Catalogs, ForkPin};
+use rtdb_log::db_log::{Entry, DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::store_hold::StoreHolds;
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
@@ -253,7 +253,7 @@ impl Committed {
         use crate::multi::roots::ColdRoot;
         match cold {
             ColdRoot::Empty { window, lost } => {
-                let mut head = crate::head::empty(database, catalogs);
+                let mut head = rtdb_log::head::empty(database, catalogs);
                 if let Some(lost) = lost {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
@@ -262,8 +262,8 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Root(root) => {
-                let object = crate::head::root(database, &root.root_publish);
-                let head = crate::head::open(object, &root.root_publish, catalogs).await?;
+                let object = rtdb_log::head::root(database, &root.root_publish);
+                let head = rtdb_log::head::open(object, &root.root_publish, catalogs).await?;
                 let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
                 let mut state = Self::over(head, catalogs, next(root.through)?, Some(root_published));
                 // As `open` folds the `RootPublish` it opened from.
@@ -276,7 +276,7 @@ impl Committed {
             }
             ColdRoot::Fork(fork) => {
                 let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
-                let mut head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
+                let mut head = rtdb_log::head::open_fork(database, fork.parent, pin, catalogs).await?;
                 if let crate::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
@@ -460,7 +460,7 @@ impl Committed {
             Record::RootPublish(root_publish) => Some(RootPublished {
                 at: decoded.at,
                 root_publish: root_publish.clone(),
-                root: crate::head::root(db_log.database, root_publish),
+                root: rtdb_log::head::root(db_log.database, root_publish),
             }),
             _ => None,
         });
@@ -480,11 +480,11 @@ impl Committed {
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
         let head = match (&root, forked) {
-            (Some(root), _) => crate::head::open(root.root, &root.root_publish, catalogs).await
+            (Some(root), _) => rtdb_log::head::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, Some((parent, pin))) => crate::head::open_fork(db_log.database, parent, pin, catalogs).await
+            (None, Some((parent, pin))) => rtdb_log::head::open_fork(db_log.database, parent, pin, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, None) => crate::head::empty(db_log.database, catalogs),
+            (None, None) => rtdb_log::head::empty(db_log.database, catalogs),
         };
         let mut state = Self::over(head, catalogs, floor, root);
         if let Some(root) = &state.root {
@@ -655,7 +655,7 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
-        if let Some(event) = crate::head::catalog_event(&entry.record) {
+        if let Some(event) = rtdb_log::head::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
@@ -680,7 +680,7 @@ impl Committed {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
-        for crate::FoldedWitness { through, witness } in &entry.witnessed {
+        for rtdb_log::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
             self.witnessed = Some(rtdb_logkeeper::log::TimeWitness { lo, ..witness.clone() });
@@ -708,7 +708,7 @@ impl Committed {
             Record::Forked { parent, at, root, cap } => {
                 let expected = ForkEdge {
                     predecessor: Cut {
-                        database_id: crate::head::database_id(*parent),
+                        database_id: rtdb_log::head::database_id(*parent),
                         through: Pos(*at),
                     },
                     evidence: *root,
@@ -728,7 +728,7 @@ impl Committed {
             }
             // Never skipped: a node below the floor stops here and redirects to a newer one.
             Record::FormatFloor { version } => {
-                crate::FormatFloor::require(*version)?;
+                rtdb_log::FormatFloor::require(*version)?;
                 let mut head = self.transactions.head().clone();
                 head.meta = Arc::new(head.meta.raise_format_floor(*version as u32));
                 self.transactions.rebase(head)?;

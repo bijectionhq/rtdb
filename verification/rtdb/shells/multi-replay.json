@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/head.rs"
+        "rust/crates/log/src/head.rs"
       ],
       "require": {
         "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install\\(.*?if head\\.catalog\\.top_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\.fold_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err"

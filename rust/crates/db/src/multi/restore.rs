@@ -14,7 +14,9 @@ use uuid::Uuid;
 use rtdb_logkeeper::log::{DbId, Digest32, Head, Log, Record as LogRecord, Versioned, chain_step, leaf_digest};
 
 use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly}};
-use crate::{db_log::next, replay::Committed};
+use rtdb_log::db_log::next;
+
+use crate::replay::Committed;
 
 /// What [`MultiDatabase::restore_to`] did: the time the database now reads as of, the root published through `at`
 /// that the restore started from, whose top-page digest is `root`, and the fork that keeps the head from before the
@@ -58,7 +60,7 @@ impl MultiDatabase {
             if let Some(kept) = &kept {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
-            let position = crate::head::batch_at(&point.head, &self.buffers, point.cap).await?;
+            let position = rtdb_log::head::batch_at(&point.head, &self.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
             self.append_control(writer_epoch, record).await?;
             self.register_roots(writer_epoch, None).await?;
@@ -145,7 +147,7 @@ impl MultiDatabase {
             }
             let at = next(through)?;
             let restore = rtdb_index::fold_meta::Restore {
-                position: crate::head::batch_at(&current, &self.buffers, time).await?,
+                position: rtdb_log::head::batch_at(&current, &self.buffers, time).await?,
                 cap: time,
                 at: state.coordinates.position(at)?,
                 through: parked.root_publish.through.0,
@@ -164,7 +166,7 @@ impl MultiDatabase {
             let chain = rtdb_fold::digest::chain_link(parked.root_publish.chain, rtdb_fold::digest::stored_frame_digest(&plaintext));
             let folded = LogRecord::masking(bytes::Bytes::from(plaintext));
             let restored_chain = chain_step(&log_chain, &folded);
-            let writer_epoch = super::WriterEpoch { epoch: crate::db_log::Epoch(head.version.0) };
+            let writer_epoch = super::WriterEpoch { epoch: rtdb_log::db_log::Epoch(head.version.0) };
             let root = self.cut_root(writer_epoch, at, chain, at).await?;
             let sealed = log.seal(db, head.version, root.next(restored_chain, vec![leaf_digest(&folded)])?).await.map_err(log_anomaly)?;
             let image = ColdImage::of_cold_head(&sealed.head)
@@ -200,7 +202,7 @@ impl MultiDatabase {
         if position == 0 {
             return Ok(None);
         }
-        crate::head::batch_time(self.state().transactions.head(), &self.buffers, position).await.map(Some)
+        rtdb_log::head::batch_time(self.state().transactions.head(), &self.buffers, position).await.map(Some)
     }
 
     /// The head's last restore, from its fold.

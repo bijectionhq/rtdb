@@ -51,7 +51,7 @@ pub trait JobService: Send + Sync {
 ///   reads (`MemberWorkers`).
 ///
 /// Its collection judges history pins on a fresh witness round of `own_log`, the node's log of its own pool
-/// (`rtdb_db::KeeperWitness`, as `DomainStorage::with_collection_witnesses`), so a parked database's expired pin lets its
+/// (`rtdb_log::KeeperWitness`, as `DomainStorage::with_collection_witnesses`), so a parked database's expired pin lets its
 /// roots go without waking it.
 pub fn writer_databases(
     storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
@@ -59,7 +59,7 @@ pub fn writer_databases(
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: Arc<dyn rtdb_logkeeper::log::Log>,
 ) -> Arc<dyn WriterDatabases> {
-    let witnesses = Arc::new(rtdb_db::KeeperWitness::new(own_log, rtdb_logkeeper::log::DbId(uuid::Uuid::nil())));
+    let witnesses = Arc::new(rtdb_log::KeeperWitness::new(own_log, rtdb_logkeeper::log::DbId(uuid::Uuid::nil())));
     let node = rtdb_directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(registers.clone(), pool.clone());
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node, Arc::clone(&workers));

@@ -19,11 +19,12 @@ use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{
-    db_log::{DbLog, Entry, Epoch, db_log_error, log_head_regressed, next, retained_charge},
+use rtdb_log::{
+    db_log::{DbLog, Entry, Epoch, QuorumHead, db_log_error, next, retained_charge},
     head::Catalogs,
-    replay::{Committed, LogCoordinates, ReplayError},
 };
+
+use crate::replay::{Committed, LogCoordinates, ReplayError};
 
 mod flush;
 mod format_gate;
@@ -123,23 +124,6 @@ pub struct ExactQuorumHeadProbe {
 impl ExactQuorumHeadProbe {
     pub async fn head(&self) -> Result<QuorumHead> {
         self.fresh.quorum_head().await
-    }
-}
-
-/// The log's linearizable head and the last masking record at or below it, from one probe.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuorumHead {
-    pub head: u64,
-    pub last_masking: u64,
-}
-
-impl QuorumHead {
-    /// Whether a head committed through `committed` reads every cut at or below it as this one does.
-    pub fn agrees_through(self, committed: u64) -> Result<bool> {
-        if self.head < committed {
-            return Err(log_head_regressed(Lsn(self.head), Lsn(committed)));
-        }
-        Ok(self.last_masking <= committed)
     }
 }
 
@@ -260,7 +244,7 @@ pub struct MultiOptions {
     pub buffer_budget: Arc<rtdb_storage::cache::CacheBudget>,
     /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
     /// time itself.
-    pub time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
+    pub time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
     /// This database's custody group keys, in the key home under its fork family's lineage.
@@ -405,11 +389,11 @@ pub struct MultiDatabase {
     /// One per database, so each observation covers the ones before it.
     decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
     /// The interval the keepers witnessed at this database's newest append, which its seat takes.
-    witnessed: Arc<crate::WitnessedTime>,
+    witnessed: Arc<rtdb_log::WitnessedTime>,
     /// Bound to the log each seating installs.
-    keepers: Arc<crate::signed_time::SeatedKeeperWitness>,
+    keepers: Arc<rtdb_log::signed_time::SeatedKeeperWitness>,
     /// What timed and funded writes are decided on: `keepers`, unless the options replace it.
-    time_witnesses: Arc<dyn crate::WitnessSource>,
+    time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
     row_custody: bool,
     /// The fold's newest custody revocation through which the key home was found to hold no key this database owes
     /// destroying: a memo of the fold, valid only while it equals the fold's own (`revocation_owed`).
@@ -471,9 +455,9 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
-        let witnessed = Arc::new(crate::WitnessedTime::default());
-        let keepers = Arc::new(crate::signed_time::SeatedKeeperWitness::default());
-        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn crate::WitnessSource>);
+        let witnessed = Arc::new(rtdb_log::WitnessedTime::default());
+        let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
+        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
         let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));
         Ok(Self {
             db_log,
@@ -748,7 +732,7 @@ impl MultiDatabase {
     pub fn head(&self) -> HeadState {
         let head = match &self.committed {
             Some(_) => self.durable_transactions().head().clone(),
-            None => crate::head::empty(self.options.database, &self.catalogs),
+            None => rtdb_log::head::empty(self.options.database, &self.catalogs),
         };
         self.masked(&head)
     }
@@ -1268,10 +1252,10 @@ impl MultiDatabase {
 
     /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower >= T`, a before-T one
     /// `upper < T`.
-    async fn keeper_time(&self) -> Result<crate::SignedTime> {
+    async fn keeper_time(&self) -> Result<rtdb_log::SignedTime> {
         let seat = self.db_log.seat().ok_or_else(no_writer)?;
-        let keepers = crate::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_logkeeper::log::DbId(self.db_log.database));
-        crate::signed_time::fresh(&keepers).await
+        let keepers = rtdb_log::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_logkeeper::log::DbId(self.db_log.database));
+        rtdb_log::signed_time::fresh(&keepers).await
     }
 }
 

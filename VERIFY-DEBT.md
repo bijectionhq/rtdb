@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(db): an owed custody key destroy is a record collection executes` (w5-custody, D1 and D3): not built; run `cargo check --locked -p rtdb-db --tests`, `cargo test --locked -p rtdb-db custody_due`, `cargo test --locked -p rtdb-db never_wakes_again`, `cargo test --locked -p rtdb-db still_owing_a_key_destroy` and `cargo test --locked -p rtdb-db revocation` for the changed destroy path.
 - `refactor(auth,node): the session types live in rtdb-auth, and node depends on auth` (cgmove): not built; run `cargo check --locked -p rtdb-auth -p rtdb-node -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-server -p rtdb-multi --tests` and `cargo test --locked -p rtdb-auth`.
 - `refactor(db): the log band owns Catalogs and ForkPin` (w2-db): run `cargo check --locked -p rtdb-db --tests` and `cargo test --locked -p rtdb-db head::tests`; nothing was compiled.
+- `refactor(db,log): one database's log moves into rtdb-log` (w2-db): run `cargo check --locked -p rtdb-log -p rtdb-db -p rtdb-multi --tests`, `cargo check --locked -p rtdb-node --features multi --tests`, `cargo test --locked -p rtdb-log`, and `cargo test --locked -p rtdb-db quorum_head`; nothing was compiled.
 
 ## Regressions
 

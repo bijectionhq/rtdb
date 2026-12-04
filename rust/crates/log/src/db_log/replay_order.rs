@@ -6,14 +6,14 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if head < u64::MAX { Some((head as int + 1) as u64) } else { None },
 ))]
-pub(crate) fn following(head: u64) -> Option<u64> {
+pub fn following(head: u64) -> Option<u64> {
     head.checked_add(1)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (position == next && current_epoch <= entry_epoch),
 ))]
-pub(crate) fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_epoch: u64) -> bool {
+pub fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_epoch: u64) -> bool {
     position == next && current_epoch <= entry_epoch
 }
 
@@ -21,11 +21,11 @@ pub(crate) fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_e
     out == (floor > 0 && floor <= position && position <= page_head
         && position <= target && position == expected),
 ))]
-pub(crate) fn admits_page_position(floor: u64, page_head: u64, target: u64, expected: u64, position: u64) -> bool {
+pub fn admits_page_position(floor: u64, page_head: u64, target: u64, expected: u64, position: u64) -> bool {
     floor > 0 && floor <= position && position <= page_head && position <= target && position == expected
 }
 
-pub(crate) enum PageProgress {
+pub enum PageProgress {
     Complete,
     Fetch(u64),
     Unavailable,
@@ -38,7 +38,7 @@ pub(crate) enum PageProgress {
         from as int == applied as int + 1 && requested_from < from <= target
     ),
 ))]
-pub(crate) fn after_page(requested_from: u64, applied: u64, target: u64) -> PageProgress {
+pub fn after_page(requested_from: u64, applied: u64, target: u64) -> PageProgress {
     if applied == target {
         return PageProgress::Complete;
     }
@@ -51,7 +51,7 @@ pub(crate) fn after_page(requested_from: u64, applied: u64, target: u64) -> Page
     PageProgress::Unavailable
 }
 
-pub(crate) enum TrimProgress {
+pub enum TrimProgress {
     RetainPrefix,
     Restart,
     Unavailable,
@@ -65,7 +65,7 @@ pub(crate) enum TrimProgress {
     (out is Restart) <==> (requested_from < floor <= target && !(out is RetainPrefix)),
     !(out is Unavailable) ==> requested_from < floor,
 ))]
-pub(crate) fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: u64) -> TrimProgress {
+pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: u64) -> TrimProgress {
     if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {
         TrimProgress::RetainPrefix
     } else if requested_from < floor && floor <= target {

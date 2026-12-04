@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
-use crate::db_log::Epoch;
+use rtdb_log::db_log::Epoch;
 use rtdb_logkeeper::{
     Lsn,
     log::{
@@ -15,7 +15,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
 
 use super::{MultiDatabase, WriterEpoch, roots::{ColdImage, ColdRoot}};
-use crate::{db_log::Seat, replay::Committed};
+use rtdb_log::db_log::Seat;
+
+use crate::replay::Committed;
 
 /// A `Hot` head this node's CAS installed: `segment` is the one this writer alone appends to.
 #[derive(Clone)]
@@ -216,7 +218,7 @@ impl MultiDatabase {
             witnessed: Arc::clone(&self.witnessed),
         });
         self.seat = Seating::Seated(WriterSeat { db: won.db, version: won.version, opened });
-        self.keepers.seat(crate::signed_time::KeeperWitness::new(Arc::clone(&won.log), won.db));
+        self.keepers.seat(rtdb_log::signed_time::KeeperWitness::new(Arc::clone(&won.log), won.db));
         if self.fresh.as_ref().is_none_or(|probe| probe.db() != won.db) {
             self.fresh = Some(super::FreshProbe::new(Arc::clone(&won.log), won.db));
         }

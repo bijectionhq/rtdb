@@ -27,7 +27,7 @@ PURE = ['rtdb-types', 'rtdb-text', 'rtdb-affinity', 'rtdb-temporal', 'rtdb-linea
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
 # clock for retries and backoff, and are not here.
 KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-store', 'rtdb-crypt', 'rtdb-index',
-          'rtdb-maintenance', 'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-reclaim', 'rtdb-multi']
+          'rtdb-maintenance', 'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-log', 'rtdb-reclaim', 'rtdb-multi']
 CLOCK = re.compile(r'\b(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
 EFFECTS = {
     'runtime': re.compile(r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'),

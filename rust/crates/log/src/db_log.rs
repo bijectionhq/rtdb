@@ -17,10 +17,10 @@ const PAGE_SIZE: usize = 128;
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
 mod record_frame;
-pub(crate) mod replay_order;
+pub mod replay_order;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
 
-pub(crate) fn retained_charge(payload_len: usize) -> u64 {
+pub fn retained_charge(payload_len: usize) -> u64 {
     payload_len.max(1) as u64
 }
 
@@ -29,8 +29,8 @@ pub(crate) fn retained_charge(payload_len: usize) -> u64 {
 pub struct Epoch(pub u64);
 
 #[derive(Clone)]
-pub(crate) struct DbLog {
-    pub(crate) database: Uuid,
+pub struct DbLog {
+    pub database: Uuid,
     tail: Arc<TailPoll>,
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
@@ -39,19 +39,19 @@ pub(crate) struct DbLog {
 /// A writer's segment, the only one its appends go to, and the fenced segments before it that hold the records above
 /// the root it opened from, oldest first.
 #[derive(Clone)]
-pub(crate) struct Seat {
-    pub(crate) log: Arc<dyn rtdb_logkeeper::log::Log>,
-    pub(crate) segment: rtdb_logkeeper::log::SegmentRef,
-    pub(crate) tail: Vec<rtdb_logkeeper::log::SegmentRef>,
+pub struct Seat {
+    pub log: Arc<dyn rtdb_logkeeper::log::Log>,
+    pub segment: rtdb_logkeeper::log::SegmentRef,
+    pub tail: Vec<rtdb_logkeeper::log::SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
-    pub(crate) epoch: Epoch,
+    pub epoch: Epoch,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
-    pub(crate) witnessed: Arc<crate::WitnessedTime>,
+    pub witnessed: Arc<crate::WitnessedTime>,
 }
 
 /// A fresh round's answer to a seated database (SPEC §5).
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum FreshHead {
+pub enum FreshHead {
     /// The round answered on the seat's own segment: `head` is its committed target.
     Held { head: Lsn, last_masking: Lsn, epoch: Epoch },
     /// The head names another segment, or is parked or ended: a successor fenced the seat's segment.
@@ -63,7 +63,7 @@ pub(crate) enum FreshHead {
 
 impl FreshHead {
     /// This answer, or `Unavailable` while the tail is moving: what a reader that needs a head makes of it.
-    pub(crate) fn committed(self) -> DbLogResult<Self> {
+    pub fn committed(self) -> DbLogResult<Self> {
         match self {
             Self::Uncommitted => Err(DbLogError::Unavailable),
             held_or_fenced => Ok(held_or_fenced),
@@ -71,7 +71,7 @@ impl FreshHead {
     }
 
     /// The head, while this database writes the head's segment at `epoch`; `Unavailable` while the tail is moving.
-    pub(crate) fn held_at(self, epoch: Epoch) -> DbLogResult<Option<Lsn>> {
+    pub fn held_at(self, epoch: Epoch) -> DbLogResult<Option<Lsn>> {
         match self {
             Self::Held { head, epoch: held, .. } if held == epoch => Ok(Some(head)),
             Self::Held { .. } | Self::Fenced => Ok(None),
@@ -105,30 +105,30 @@ impl Drop for Polling<'_> {
     }
 }
 
-pub(crate) struct Entry {
-    pub(crate) epoch: Epoch,
-    pub(crate) record: Record,
+pub struct Entry {
+    pub epoch: Epoch,
+    pub record: Record,
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
     /// decode, and set on encode to what the seat folded.
-    pub(crate) witnessed: Vec<crate::FoldedWitness>,
+    pub witnessed: Vec<crate::FoldedWitness>,
 }
 
 impl DbLog {
-    pub(crate) fn new(database: Uuid) -> Self {
+    pub fn new(database: Uuid) -> Self {
         Self { database, tail: Arc::default(), seat: None }
     }
 
     /// The number this log is traced and acknowledged under: its database id.
-    pub(crate) fn number(&self) -> u128 {
+    pub fn number(&self) -> u128 {
         self.database.as_u128()
     }
 
     /// This log with its appends going to `seat`'s segment.
-    pub(crate) fn seated(&self, seat: Seat) -> Self {
+    pub fn seated(&self, seat: Seat) -> Self {
         Self { seat: Some(seat), ..self.clone() }
     }
 
-    pub(crate) fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
+    pub fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
 
     /// The seat a page, an append or a drop goes through: a database with none reads only what storage holds.
     fn seated_on(&self) -> DbLogResult<&Seat> {
@@ -142,28 +142,28 @@ impl DbLog {
 
     /// How long a silent writer may go on acting before another node's fence is admitted: the cell's `q`, or 0 when
     /// the log names no limits.
-    pub(crate) fn quiet_micros(&self) -> u64 {
+    pub fn quiet_micros(&self) -> u64 {
         self.log_limits().map_or(0, |limits| limits.quiet_ms.saturating_mul(1000))
     }
 
     /// The largest record the log names for funded envelopes to fit under.
-    pub(crate) fn max_record_bytes(&self) -> Option<usize> {
+    pub fn max_record_bytes(&self) -> Option<usize> {
         self.log_limits().and_then(|limits| usize::try_from(limits.max_record_bytes).ok())
     }
 
     /// The retained bytes the log lets one database hold.
-    pub(crate) fn quota_bytes(&self) -> Option<u64> {
+    pub fn quota_bytes(&self) -> Option<u64> {
         self.log_limits().map(|limits| limits.quota_bytes)
     }
 
     /// The application log a timed Store append is checked against.
-    pub(crate) fn db_log(&self) -> Option<rtdb_logkeeper::LogId> {
+    pub fn db_log(&self) -> Option<rtdb_logkeeper::LogId> {
         self.log_limits().map(|limits| limits.db_log)
     }
 
     /// The cell's limits a funded write, a timed Store append or a key rotation is decided under. Each must be set:
     /// none runs without a record cap, a quota, the writer silence `q` and the application log.
-    pub(crate) fn cell_limits(&self) -> Result<CellLimits> {
+    pub fn cell_limits(&self) -> Result<CellLimits> {
         match (self.max_record_bytes(), self.quota_bytes(), self.db_log(), self.quiet_micros()) {
             (Some(max_record_bytes), Some(quota_bytes), Some(db_log), quiet_micros) if quiet_micros > 0 => {
                 Ok(CellLimits { max_record_bytes, quota_bytes, quiet_micros, db_log })
@@ -173,7 +173,7 @@ impl DbLog {
     }
 
     /// The head by the one reader rule, or `Fenced` once a successor holds the log.
-    pub(crate) async fn head(&self) -> DbLogResult<Lsn> {
+    pub async fn head(&self) -> DbLogResult<Lsn> {
         match self.fresh_head().await? {
             FreshHead::Held { head, .. } => Ok(head),
             FreshHead::Fenced => Err(log_error(rtdb_logkeeper::log::LogError::Fenced)),
@@ -183,7 +183,7 @@ impl DbLog {
 
     /// The head by the one reader rule: a `Log::fresh` round sent after this call began, answered by an all-unfenced
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
-    pub(crate) async fn fresh_head(&self) -> DbLogResult<FreshHead> {
+    pub async fn fresh_head(&self) -> DbLogResult<FreshHead> {
         use rtdb_logkeeper::log::{DbId, Fresh, LogError};
         let seat = self.seated_on()?;
         match seat.log.fresh(DbId(self.database)).await {
@@ -206,7 +206,7 @@ impl DbLog {
         }
     }
 
-    pub(crate) async fn read(&self, from: Lsn) -> DbLogResult<Page> {
+    pub async fn read(&self, from: Lsn) -> DbLogResult<Page> {
         self.page(from, PAGE_SIZE).await
     }
 
@@ -242,7 +242,7 @@ impl DbLog {
 
     /// Waits until `until` for a committed record after `applied`, sharing one
     /// log long poll among this log's concurrent waiters.
-    pub(crate) async fn wait_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
+    pub async fn wait_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
         let tail = &*self.tail;
         let mut found = tail.found.subscribe();
         // Only a poll that ends after this wait began counts.
@@ -282,7 +282,7 @@ impl DbLog {
 
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    pub(crate) async fn drop_covered(&mut self, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
+    pub async fn drop_covered(&mut self, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
         let seat = self.seated_on()?;
         let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
         let mut dropped = 0;
@@ -308,7 +308,7 @@ impl DbLog {
     /// same witness replay will.
     /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
     /// after folding the entry's witness, so the next entry carries the witness instead.
-    pub(crate) async fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
+    pub async fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
         let record = pack_record(&entry.record)?;
         entry.witnessed = match (&entry.record, &self.seat) {
             (Record::RootPublish(_), _) | (_, None) => Vec::new(),
@@ -318,25 +318,25 @@ impl DbLog {
         Ok(if masking(&entry.record, settled)? { DbLogRecord::masking(bytes) } else { DbLogRecord::plain(bytes) })
     }
 
-    pub(crate) async fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry> {
+    pub async fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry> {
         let (epoch, witnessed, record) = decode_entry(bytes)?;
         Ok(Entry { epoch: Epoch(epoch), record: unpack_record(record)?, witnessed })
     }
 
-    pub(crate) async fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
+    pub async fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
         Ok((self.decode(lsn, bytes).await?, retained_charge(bytes.len())))
     }
 
     /// The one append path: `append(records)`, each at its position, the first after the acknowledged head.
     /// A group is split only at the log's record and byte limits. An error may leave a committed prefix: the
     /// caller reads the head, then resends the identical remainder or withdraws.
-    pub(crate) async fn append(&self, records: Vec<(Lsn, DbLogRecord)>) -> DbLogResult<Lsn> {
+    pub async fn append(&self, records: Vec<(Lsn, DbLogRecord)>) -> DbLogResult<Lsn> {
         self.append_witnessed(records).await.map(|(head, _)| head)
     }
 
     /// As `append`, with the interval the keepers witnessed at it: across its groups, the least `lo` and the greatest
     /// `hi`, so `hi` bounds the instant the last of them was acknowledged.
-    pub(crate) async fn append_witnessed(
+    pub async fn append_witnessed(
         &self, records: Vec<(Lsn, DbLogRecord)>,
     ) -> DbLogResult<(Lsn, Option<rtdb_logkeeper::log::TimeWitness>)> {
         let mut witnessed: Option<rtdb_logkeeper::log::TimeWitness> = None;
@@ -385,7 +385,7 @@ impl DbLog {
 }
 
 /// A seated append's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
-pub(crate) fn log_error(error: rtdb_logkeeper::log::LogError) -> DbLogError {
+pub fn log_error(error: rtdb_logkeeper::log::LogError) -> DbLogError {
     use rtdb_logkeeper::log::LogError;
     match error {
         LogError::Fenced => DbLogError::Fenced,
@@ -517,7 +517,7 @@ fn unpack_record(bytes: &[u8]) -> Result<Record> {
 /// while no masking record lies between that head and the log's.
 /// A floor raise is not masking: it leaves the versions at a cut as they were, and only makes the cut refusable.
 /// A `Settle` is classified by `settled`, the effects it takes hold of, which only its writer knows.
-pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<bool> {
+pub fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<bool> {
     let settles = || settled.map(|effects| effects.iter().any(effect_masks)).ok_or_else(unclassified_settle);
     Ok(match record {
         Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
@@ -579,7 +579,7 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     }
 }
 
-pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
+pub fn next(lsn: Lsn) -> Result<Lsn> {
     replay_order::following(lsn.0)
         .map(Lsn)
         .ok_or_else(|| Anomaly::fault("rtdb/log-exhausted", "The log has no next position"))
@@ -591,33 +591,33 @@ pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
 /// refuses until an operator investigates.
 /// The cell's limits, all set: what a funded write or a timed Store append needs from its log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CellLimits {
-    pub(crate) max_record_bytes: usize,
-    pub(crate) quota_bytes: u64,
-    pub(crate) quiet_micros: u64,
-    pub(crate) db_log: rtdb_logkeeper::LogId,
+pub struct CellLimits {
+    pub max_record_bytes: usize,
+    pub quota_bytes: u64,
+    pub quiet_micros: u64,
+    pub db_log: rtdb_logkeeper::LogId,
 }
 
-pub(crate) const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
+pub const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
 
-pub(crate) fn cell_limits_unset() -> Anomaly {
+pub fn cell_limits_unset() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, CELL_LIMITS_UNSET,
         "The log names no cell limits (record cap, quota, writer silence and log); funded writes and timed Store appends wait for them")
 }
 
-pub(crate) fn log_regressed(detail: impl std::fmt::Display) -> Anomaly {
+pub fn log_regressed(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb/log-regressed", format!("The log regressed: {detail}"))
 }
 
 /// The log ends at `head`, below the `applied` position this process
 /// already replayed.
-pub(crate) fn log_head_regressed(head: Lsn, applied: Lsn) -> Anomaly {
+pub fn log_head_regressed(head: Lsn, applied: Lsn) -> Anomaly {
     log_regressed(format!("it ends at {} but this process applied through {}", head.0, applied.0))
 }
 
 /// The log holds a different record at `at` than the one this process
 /// applied there.
-pub(crate) fn log_record_regressed(at: Lsn) -> Anomaly {
+pub fn log_record_regressed(at: Lsn) -> Anomaly {
     log_regressed(format!("position {} holds a different record than the one this process applied", at.0))
 }
 
@@ -625,7 +625,7 @@ pub(crate) fn log_record_regressed(at: Lsn) -> Anomaly {
 /// at once, and a retry lands on the fresh segment.
 pub const SEGMENT_EXPIRED: &str = "rtdb/segment-expired";
 
-pub(crate) fn db_log_error(error: DbLogError) -> Anomaly {
+pub fn db_log_error(error: DbLogError) -> Anomaly {
     let (category, code) = match error {
         DbLogError::Fenced | DbLogError::Unauthorized => {
             (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
@@ -644,6 +644,23 @@ pub(crate) fn db_log_error(error: DbLogError) -> Anomaly {
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
     if matches!(error, DbLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
+}
+
+/// The log's linearizable head and the last masking record at or below it, from one probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuorumHead {
+    pub head: u64,
+    pub last_masking: u64,
+}
+
+impl QuorumHead {
+    /// Whether a head committed through `committed` reads every cut at or below it as this one does.
+    pub fn agrees_through(self, committed: u64) -> Result<bool> {
+        if self.head < committed {
+            return Err(log_head_regressed(Lsn(self.head), Lsn(committed)));
+        }
+        Ok(self.last_masking <= committed)
+    }
 }
 
 #[cfg(test)]
@@ -720,11 +737,11 @@ mod tests {
             .last()
             .unwrap_or(committed - 1);
         let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { tx_lsn: 11, seal: [0; rtdb_format::db_log::BATCH_SEAL_BYTES] }, root_publish()];
-        let head = crate::multi::QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
+        let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 
         let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: 3, at: 10, root: [1; 32], kept: None }];
-        let head = crate::multi::QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
+        let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
         assert!(!head.agrees_through(committed).unwrap());
     }
 

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
-use crate::db_log::Epoch;
+use rtdb_log::db_log::Epoch;
 use rtdb_logkeeper::{
     Lsn,
     log::{
@@ -23,7 +23,9 @@ use super::{
     roots::{ColdImage, ColdRoot, ForkCut, ForkRoot},
     seat::{checked_head, log_anomaly},
 };
-use crate::{DomainStorage, db_log::Seat, replay::Committed};
+use rtdb_log::db_log::Seat;
+
+use crate::{DomainStorage, replay::Committed};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;

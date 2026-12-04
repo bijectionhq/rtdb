@@ -42,7 +42,7 @@ struct Unfolded {
 impl WitnessedTime {
     /// Takes `witness` from the append its quorum acknowledged through `through`. The lower bound never falls: a keeper
     /// whose clock lags a later quorum's cannot take back an instant an earlier quorum already witnessed.
-    pub(crate) fn witnessed(&self, through: Lsn, witness: TimeWitness) {
+    pub fn witnessed(&self, through: Lsn, witness: TimeWitness) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let lo = state.latest.as_ref().map_or(witness.lo, |latest| latest.lo.max(witness.lo));
         state.latest = Some(TimeWitness { lo, ..witness.clone() });
@@ -50,19 +50,19 @@ impl WitnessedTime {
     }
 
     /// Whether a witness has waited at least `beta` unfolded, so the writer appends a `Beacon` to fold it.
-    pub(crate) fn beacon_due(&self, beta: std::time::Duration) -> bool {
+    pub fn beacon_due(&self, beta: std::time::Duration) -> bool {
         let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.first().is_some_and(|unfolded| unfolded.since.elapsed() >= beta)
     }
 
     /// The entries at `from..=through` committed: the witnesses one of them carried are folded.
-    pub(crate) fn committed(&self, from: Lsn, through: Lsn) {
+    pub fn committed(&self, from: Lsn, through: Lsn) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.retain(|unfolded| !unfolded.carried_at.is_some_and(|at| from <= at && at <= through));
     }
 
     /// Resumes from the newest interval replay found folded in the log, which no append of this writer has witnessed yet.
-    pub(crate) fn resume(&self, witness: Option<TimeWitness>) {
+    pub fn resume(&self, witness: Option<TimeWitness>) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.latest.is_none() {
             state.latest = witness;
@@ -70,7 +70,7 @@ impl WitnessedTime {
     }
 
     /// The witnesses an entry sealed at `at` folds: every one no committed entry carries yet.
-    pub(crate) fn unfolded(&self, at: Lsn) -> Vec<FoldedWitness> {
+    pub fn unfolded(&self, at: Lsn) -> Vec<FoldedWitness> {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.iter_mut().map(|unfolded| {
             unfolded.carried_at = Some(unfolded.carried_at.map_or(at, |carried| carried.min(at)));
@@ -108,10 +108,10 @@ impl WitnessSource for KeeperWitness {
 
 /// A database's [`KeeperWitness`], once it is seated on a log: before then it refuses every challenge.
 #[derive(Default)]
-pub(crate) struct SeatedKeeperWitness(std::sync::RwLock<Option<KeeperWitness>>);
+pub struct SeatedKeeperWitness(std::sync::RwLock<Option<KeeperWitness>>);
 
 impl SeatedKeeperWitness {
-    pub(crate) fn seat(&self, keepers: KeeperWitness) {
+    pub fn seat(&self, keepers: KeeperWitness) {
         *self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(keepers);
     }
 }
@@ -132,7 +132,7 @@ fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
 
 /// A witness over a freshly drawn challenge, so its interval was signed after this call began: a witness answering an
 /// older challenge could put the upper bound of a post-acknowledgement witness before the acknowledgement.
-pub(crate) async fn fresh(time_witnesses: &dyn WitnessSource) -> Result<SignedTime> {
+pub async fn fresh(time_witnesses: &dyn WitnessSource) -> Result<SignedTime> {
     let mut challenge = [0; 32];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
         .map_err(|_| Anomaly::fault("rtdb.clock/challenge", "Could not draw a witness challenge"))?;

@@ -106,7 +106,7 @@ pub struct MultiServing {
     writer_gate: Option<WriterWorkGate>,
     heads: view_cache::FreshViewCoalescer<Arc<HeadState>>,
     exact_mirror: rtdb_db::ExactQuorumMirror,
-    quorum_head: view_cache::FreshViewCoalescer<rtdb_db::QuorumHead>,
+    quorum_head: view_cache::FreshViewCoalescer<rtdb_log::QuorumHead>,
 }
 
 pub struct MultiFollower {

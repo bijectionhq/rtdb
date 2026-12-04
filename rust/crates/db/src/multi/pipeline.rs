@@ -6,7 +6,7 @@ use std::{
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use rtdb_logkeeper::{DbLogError, Lsn};
-use crate::db_log::Epoch;
+use rtdb_log::db_log::Epoch;
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
@@ -32,7 +32,7 @@ use tokio::{
 
 use crate::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
-use crate::db_log::retained_charge;
+use rtdb_log::db_log::retained_charge;
 
 use super::flush::UploadedCut;
 use super::{
@@ -1724,7 +1724,7 @@ impl MultiDatabase {
         if head < acknowledged {
             // The writer acknowledged commits the log no longer holds.
             self.withdraw_writer();
-            return Err(crate::db_log::log_head_regressed(head, acknowledged));
+            return Err(rtdb_log::db_log::log_head_regressed(head, acknowledged));
         }
         if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();

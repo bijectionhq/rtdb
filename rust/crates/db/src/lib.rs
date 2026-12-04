@@ -1,20 +1,13 @@
 mod acknowledged;
 mod domain;
-mod head;
-pub use head::{FormatFloor, InstallRefusal};
-pub(crate) mod db_log;
-pub use db_log::{Epoch, SEGMENT_EXPIRED};
 mod multi;
 mod replay;
-mod signed_time;
-
-pub use signed_time::{FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};
 
 pub use domain::{
     Audit, Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory, lineage_of,
 };
 pub use multi::{
-    AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, QuorumHead, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
+    AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
 pub use rtdb_logkeeper::LogId;
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkFrom, ForkPoint, RestorableRange, adopt_child, close_fork_edge};

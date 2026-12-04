@@ -183,7 +183,7 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
 
     let successor = cell.writer(DATABASE, 2).await;
-    assert_eq!(successor.role(), Role::Writer(crate::db_log::Epoch(handed.version + 1)),
+    assert_eq!(successor.role(), Role::Writer(rtdb_log::db_log::Epoch(handed.version + 1)),
         "the successor's seal over the version the handoff names installs the epoch after it");
     assert_ne!(handed.last_writer, [0; 32]);
     assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
@@ -223,7 +223,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let won = Won::failover(log, cell.store.as_ref(), DbId(DATABASE), sealed).await.unwrap();
     writer.open_writer(won).await.unwrap();
     assert!(!writer.handed_off());
-    assert_eq!(writer.role(), Role::Writer(crate::db_log::Epoch(handed.version + 1)));
+    assert_eq!(writer.role(), Role::Writer(rtdb_log::db_log::Epoch(handed.version + 1)));
 }
 
 #[tokio::test]

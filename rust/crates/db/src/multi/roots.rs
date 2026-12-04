@@ -656,9 +656,9 @@ impl super::MultiDatabase {
 
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
-        match self.db_log.fresh_head().await.and_then(crate::db_log::FreshHead::committed).map_err(crate::db_log::db_log_error)? {
-            crate::db_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
-            crate::db_log::FreshHead::Fenced | crate::db_log::FreshHead::Uncommitted => Err(super::no_writer()),
+        match self.db_log.fresh_head().await.and_then(rtdb_log::db_log::FreshHead::committed).map_err(rtdb_log::db_log::db_log_error)? {
+            rtdb_log::db_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
+            rtdb_log::db_log::FreshHead::Fenced | rtdb_log::db_log::FreshHead::Uncommitted => Err(super::no_writer()),
         }
     }
 }

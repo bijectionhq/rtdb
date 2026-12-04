@@ -38,7 +38,7 @@ impl MultiDatabase {
     /// answers `rtdb/log-unavailable`; to a park, before its fence, that is the tail moving, and it refuses as such.
     async fn tail_moving_or(&self, error: Anomaly) -> Anomaly {
         match self.db_log.fresh_head().await {
-            Ok(crate::db_log::FreshHead::Uncommitted) if error.code == "rtdb/log-unavailable" => tail_moving(),
+            Ok(rtdb_log::db_log::FreshHead::Uncommitted) if error.code == "rtdb/log-unavailable" => tail_moving(),
             _ => error,
         }
     }
@@ -112,7 +112,7 @@ impl MultiDatabase {
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.held().ok_or_else(no_writer)?;
-        let writer_epoch = WriterEpoch { epoch: crate::db_log::Epoch(writer.version.0) };
+        let writer_epoch = WriterEpoch { epoch: rtdb_log::db_log::Epoch(writer.version.0) };
         match seat.log.seal(writer.db, writer.version, parked.root.next(parked.chain, Vec::new())?).await {
             Ok(head) => {
                 self.seat = Seating::Unseated;
@@ -168,7 +168,7 @@ impl MultiDatabase {
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
+            None => Arc::clone(&rtdb_log::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.publications_under(writer_epoch).publication();

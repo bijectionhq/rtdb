@@ -15,7 +15,7 @@ MODULES = {
     # base
     'storage::io_region': 'base',
     # log
-    'db::head': 'log', 'db::db_log': 'log', 'storage::log': 'log',
+    'storage::log': 'log',
     **{f'kafka::{m}': 'log' for m in ('barrier', 'client', 'driver', 'sealed', 'tail', 'trim', 'topic_config', 'log_configuration')},
     # store
     'storage::reclaim::names': 'store', 'format::keys': 'store', 'format::generated': 'store',
@@ -45,7 +45,7 @@ MODULES = {
     'flight-sql::dst': 'test', 'logkeeper::testing': 'test', 'identity::fake': 'test', 'db::multi::log_cell': 'test',
     'db::multi::tests': 'test',
 }
-MULTI = {'rtdb-db', 'rtdb-multi', 'rtdb-directory', 'rtdb-identity', 'rtdb-logkeeper'}
+MULTI = {'rtdb-db', 'rtdb-log', 'rtdb-multi', 'rtdb-directory', 'rtdb-identity', 'rtdb-logkeeper'}
 CONCEPTS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'process', 'test', 'multi']
 
 
