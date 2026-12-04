@@ -260,7 +260,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-kafka-connect` | `rtdb-kafka` | `cut-wiring` | Inject Kafka transport into the source adapter at the root. |
 | normal | `rtdb-native-api` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts access to index and catalog state behind the cell-issued handle. |
 | normal | `rtdb-native-api` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction operations behind the cell-issued handle. |
-| normal | `rtdb-pgwire` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-query` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-query-operators` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-reclaim` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |

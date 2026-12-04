@@ -4,11 +4,11 @@ use rtdb_cell::delivery::DeliveryGrant;
 use rtdb_columnar::{MemoryBudget, OwnedBatch};
 use rtdb_plan::Schema;
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_sql::{DeferredStatementSyntax, PrepareOptions};
+use rtdb_sql::DeferredStatementSyntax;
 use rtdb_types::{Anomaly, PgType, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, NativeSession, NativeSessionBackend, PreparedSql, ResultSignaturePolicy, SharedPlans};
+use crate::{BoundSqlArguments, NativeSession, NativeSessionBackend, PreparedSql, ResultSignaturePolicy, SharedPlans, StatementOptions};
 
 /// A captured statement basis shared by preparation and execution.
 pub struct StatementRead(Arc<QueryContext>);
@@ -28,6 +28,18 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 }
 
 impl StatementRead {
+    pub fn reserve_rewrite(
+        original_bytes: usize, rewritten_bytes: usize, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Arc<rtdb_columnar::MemoryReservation>>> {
+        if rewritten_bytes <= original_bytes {
+            return Ok(None);
+        }
+        let too_large = || postgres_protocol("Prepared statement is too large");
+        let original = rtdb_sql::statement_syntax_estimate(original_bytes).ok_or_else(too_large)?;
+        let rewritten = rtdb_sql::statement_syntax_estimate(rewritten_bytes).ok_or_else(too_large)?;
+        memory.reserve(rewritten - original).map(Some)
+    }
+
     pub fn memory(&self) -> &Arc<MemoryBudget> {
         &self.0.memory
     }
@@ -39,21 +51,21 @@ impl StatementRead {
         PreparedSql::prepare_postgres_with_syntax_error(source, &self.0, search_path, oids, plans, syntax_error)
     }
 
-    pub fn prepare_postgres_statement(
+    pub(crate) fn prepare_postgres_statement(
         &self, syntax: DeferredStatementSyntax<'_>, search_path: Vec<String>, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
         PreparedSql::prepare_postgres_statement(syntax, &self.0, search_path, &[], plans)
     }
 
     pub fn prepare_postgres_copy(
-        &self, source: &str, mut options: PrepareOptions, oids: &[i32], plans: Option<&Arc<SharedPlans>>,
+        &self, source: &str, mut options: StatementOptions, oids: &[i32], plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
         for (index, &oid) in oids.iter().enumerate() {
             if let Some(ty) = PgType::from_oid(oid).and_then(PgType::logical_type) {
-                options.parameter_types.insert(index, ty.maybe());
+                options.0.parameter_types.insert(index, ty.maybe());
             }
         }
-        let query = PreparedSql::prepare_with_cache(source, &self.0, options, ResultSignaturePolicy::Dynamic, plans)?;
+        let query = options.prepare(source, &self.0, plans)?;
         if query.is_dml() {
             return Err(postgres_protocol("COPY TO requires a read query"));
         }

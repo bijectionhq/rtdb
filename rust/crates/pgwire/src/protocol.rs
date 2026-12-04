@@ -10,7 +10,8 @@ use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
 use rtdb_session::ControlArguments;
 use rtdb_session::BoundSqlArguments;
-use rtdb_sql::{AdmittedControl, BatchExecution, ContextualStatementDiagnostic, ExecutableSyntax, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, StatementKind};
+use rtdb_session::{AdmittedSqlControl, StatementOptions};
+use rtdb_session::statement_batch::{BatchCommand, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, PgType, Result, Value};
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_observe::storage_trace;
@@ -34,7 +35,7 @@ enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, rtdb_plan::C
 /// How a portal's query cursor is opened: rows for the extended and simple protocols, Arrow columns for COPY TO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opened { Rows, CopyOut }
-enum PreparedControl { Batch(ControlStatement), Extended(AdmittedControl) }
+enum PreparedControl { Batch(ControlStatement), Extended(AdmittedSqlControl) }
 impl PreparedControl {
     fn statement(&self) -> &ControlStatement {
         match self {
@@ -51,7 +52,7 @@ struct PreparedShape {
 enum PreparedBody {
     /// `command` is the upper-cased first word of `source`, which its command tags start with.
     Ordinary { source: String, command: String, kind: PreparedKind },
-    SqlPrepare(SqlPrepareSyntax),
+    SqlPrepare(StatementToPrepare),
 }
 struct Prepared { body: PreparedBody, oids: Vec<i32>, columns: Option<Arc<[Column]>>, _reservation: Arc<MemoryReservation> }
 impl Prepared {
@@ -292,7 +293,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         }
         writer.ready(status).await
     }
-    fn options(&self) -> rtdb_sql::PrepareOptions { rtdb_sql::PrepareOptions { search_path: search_path(self.session.state().parameter("search_path").unwrap_or("public")), ..Default::default() } }
+    fn options(&self) -> StatementOptions { StatementOptions::with_search_path(search_path(self.session.state().parameter("search_path").unwrap_or("public"))) }
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     async fn commit(&mut self, permit: Option<ReplaySubmissionPermit>) -> Result<()> {
@@ -594,13 +595,13 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
 
     async fn prepare_client_once(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
         Box::pin(async move {
-        let input = rtdb_sql::parse_extended_statement(original, self.node.memory())?;
-        let source = match input.statement {
+        let mut input = ExtendedParse::parse(original, self.node.memory())?;
+        let source = match input.take_statement() {
             ExtendedStatement::Empty => "",
             ExtendedStatement::Multiple => {
                 drop(input);
                 let memory = self.node.memory();
-                rtdb_sql::parse_statement_batch(original, memory)
+                StatementBatch::parse(original, memory, |_| false)
                     .map_err(|error| extended_syntax_error(original, original, error, memory))?;
                 return Err(protocol("A prepared statement must contain exactly one statement"));
             }
@@ -609,12 +610,12 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         };
         let source = replace_namespace_query(source, (source, ""));
         let mut options = self.options();
-        if let Some(settings) = settings { options.search_path = search_path(settings.search_path); }
+        if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
         let shape = if source.is_empty() {
             PreparedShape { kind: PreparedKind::Empty, columns: None, parameter_count: 0 }
         } else if legacy_keyword_probe(source) {
             keyword_shape()
-        } else if let Some(control) = rtdb_sql::parse_admitted_control_in(source, &options, self.node.memory())
+        } else if let Some(control) = options.parse_control(source, self.node.memory())
             .map_err(|error| extended_syntax_error(source, original, error, self.node.memory()))? {
             match control.statement() {
                 ControlStatement::CopyOut { query, format } => self.prepare_copy_out(query, *format, options, &oids, settings).await?,
@@ -622,8 +623,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             }
         } else {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
-            let _rewrite_syntax = admit_rewrite_syntax(original.len(), source.len(), context.memory())?;
-            let prepared = context.prepare_postgres(source, options.search_path, &oids, self.session.shared_plans(),
+            let _rewrite_syntax = StatementRead::reserve_rewrite(original.len(), source.len(), context.memory())?;
+            let prepared = context.prepare_postgres(source, options.into_search_path(), &oids, self.session.shared_plans(),
                 |error| extended_syntax_error(source, original, error, context.memory()))?;
             sql_shape(prepared, oids.len())
         };
@@ -631,16 +632,18 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         }).await
     }
 
-    async fn prepare_batch_command(&mut self, syntax: ExecutableSyntax<'_>, allocation: Arc<MemoryReservation>,
+    async fn prepare_batch_command(&mut self, command: BatchCommand<'_>,
         settings: Option<PreparationSettings<'_>>, executing: bool,
     ) -> Result<(Arc<Prepared>, Option<(StatementRead, CancellationToken)>)> {
-        let source = syntax.source();
+        let source = command.source();
         let mut options = self.options();
-        if let Some(settings) = settings { options.search_path = search_path(settings.search_path); }
+        if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
         let mut read = None;
-        let shape = match syntax {
-            ExecutableSyntax::FrontendResponse(_) => keyword_shape(),
-            ExecutableSyntax::Control(control) => match control.bind(&options)? {
+        let query = command.is_query();
+        let (statement, allocation) = command.bind(&options)?;
+        let shape = match statement {
+            BatchStatement::FrontendResponse => keyword_shape(),
+            BatchStatement::Control(control) => match control {
                 ControlStatement::CopyOut { query, format } if executing => {
                     if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
                     let token = self.token();
@@ -653,16 +656,16 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 ControlStatement::CopyOut { query, format } => self.prepare_copy_out(&query, format, options, &[], settings).await?,
                 control => control_shape(PreparedControl::Batch(control), 0)?,
             },
-            ExecutableSyntax::Sql(syntax) => {
+            BatchStatement::Sql(syntax) => {
                 let token = self.token();
-                let admitting = executing && syntax.kind() == StatementKind::Query && !self.session.state().is_read_write();
+                let admitting = executing && query && !self.session.state().is_read_write();
                 let _active = admitting.then(|| self.cancellations.enter(&token));
                 let context = if admitting {
                     self.session.open_statement_read(&token, true).await?
                 } else {
                     self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &token).await?
                 };
-                let shape = sql_shape(context.prepare_postgres_statement(syntax, options.search_path, self.session.shared_plans())?, 0);
+                let shape = sql_shape(syntax.prepare(&context, options, self.session.shared_plans())?, 0);
                 if admitting { read = Some((context, token)); }
                 shape
             }
@@ -672,14 +675,14 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 
     async fn prepare_copy_out(
-        &mut self, query: &str, format: rtdb_plan::CopyOutFormat, options: rtdb_sql::PrepareOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
+        &mut self, query: &str, format: rtdb_plan::CopyOutFormat, options: StatementOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
     ) -> Result<PreparedShape> {
         let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
         Self::copy_out_shape(query, format, options, oids, &context, self.session.shared_plans())
     }
 
     fn copy_out_shape(
-        query: &str, format: rtdb_plan::CopyOutFormat, options: rtdb_sql::PrepareOptions, oids: &[i32],
+        query: &str, format: rtdb_plan::CopyOutFormat, options: StatementOptions, oids: &[i32],
         context: &StatementRead, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
         let query = context.prepare_postgres_copy(query, options, oids, plans)?;
@@ -698,7 +701,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: source.into(), command, kind }, oids, columns, _reservation: reservation }))
     }
 
-    fn retain_sql_prepare(&self, syntax: SqlPrepareSyntax, oids: Vec<i32>) -> Result<Arc<Prepared>> {
+    fn retain_sql_prepare(&self, syntax: StatementToPrepare, oids: Vec<i32>) -> Result<Arc<Prepared>> {
         let bound = oids.capacity().checked_mul(std::mem::size_of::<i32>())
             .and_then(|bytes| bytes.checked_add(8192)).ok_or_else(|| protocol("Prepared statement is too large"))?;
         let reservation = self.node.memory().reserve(bound)?;
@@ -719,8 +722,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
 
     async fn restore_sql_prepare(&mut self, name: &str, source: &str, settings: PreparationSettings<'_>) -> Result<()> {
         let memory = Arc::clone(self.node.memory());
-        let parsed = rtdb_sql::parse_extended_statement(source, &memory)?;
-        let ExtendedStatement::Prepare(syntax) = parsed.statement else { return Err(protocol("The gateway's statement is not a PREPARE")); };
+        let mut parsed = ExtendedParse::parse(source, &memory)?;
+        let ExtendedStatement::Prepare(syntax) = parsed.take_statement() else { return Err(protocol("The gateway's statement is not a PREPARE")); };
         if syntax.name() != name { return Err(protocol("The gateway's PREPARE name does not match its definition")); }
         let _admission = self.session.admit_frontend_prepare(&[], &self.token()).await?;
         let prepared = self.prepare_sql_child(syntax.child(&memory)?, Some(settings)).await?;
@@ -921,7 +924,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 
     async fn execute_sql_prepare<W: AsyncWrite + Unpin>(
-        &mut self, syntax: &SqlPrepareSyntax, portal: &mut Portal, writer: &mut Writer<W>,
+        &mut self, syntax: &StatementToPrepare, portal: &mut Portal, writer: &mut Writer<W>,
     ) -> Result<()> {
         let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
         let _allocation = self.session.admit_frontend_prepare_arrow(args.as_ref(), &portal.cancellation).await?;
@@ -930,10 +933,10 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         self.install_sql_prepare(Cow::Borrowed(syntax.name()), syntax.source(), prepared, writer).await
     }
 
-    async fn prepare_sql_child(&mut self, child: SqlPrepareChild<'_>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
+    async fn prepare_sql_child(&mut self, child: PrepareChild<'_>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
         match child {
-            SqlPrepareChild::Prepare(child) => self.retain_sql_prepare(child, Vec::new()),
-            SqlPrepareChild::Command { syntax, allocation } => self.prepare_batch_command(syntax, allocation, settings, false).await.map(|(prepared, _)| prepared),
+            PrepareChild::Prepare(child) => self.retain_sql_prepare(child, Vec::new()),
+            PrepareChild::Command(command) => self.prepare_batch_command(command, settings, false).await.map(|(prepared, _)| prepared),
         }
     }
 
@@ -1050,22 +1053,19 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             (Cow::Owned([normalized.0, normalized.1].concat()), Some(allocation))
         };
         let parsed = if keyword == KeywordPrefix::LocaleDependent {
-            rtdb_sql::parse_statement_batch_with_frontend_response(&source, &memory, legacy_keyword_probe)
+            StatementBatch::parse(&source, &memory, legacy_keyword_probe)
         } else {
-            rtdb_sql::parse_statement_batch(&source, &memory)
+            StatementBatch::parse(&source, &memory, |_| false)
         };
         let mut batch = parsed.map_err(|error| SimpleQueryFailure::from_batch(error, &source, original, &memory))?;
-        let single_autocommit = batch.len() == 1 && self.session.state().status() == TransactionStatus::Idle;
+        let single_autocommit = batch.is_single() && self.session.state().status() == TransactionStatus::Idle;
         if !single_autocommit && permit.is_some_and(|permit| permit.mode == GatewayReplayMode::Replay) {
             return Err(replay_requires_autocommit().into());
         }
         while let Some(statement) = batch.next_for_execution() {
             let start_transaction = match &statement {
                 BatchExecution::Prepare(_) => true,
-                BatchExecution::Command { syntax, .. } => match syntax {
-                    ExecutableSyntax::Sql(_) | ExecutableSyntax::FrontendResponse(_) => true,
-                    ExecutableSyntax::Control(control) => control.starts_implicit_transaction(),
-                },
+                BatchExecution::Command(command) => command.starts_implicit_transaction(),
             };
             if start_transaction { self.begin_implicit(None)?; }
             let permit = if single_autocommit { permit.take() } else { None };
@@ -1079,8 +1079,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
 
     async fn run_simple_statement<W: AsyncWrite + Unpin>(&mut self, statement: BatchExecution<'_, '_>, commit_dml_before_reply: bool, permit: Option<GatewayReplayPermit>, writer: &mut Writer<W>) -> Result<()> {
         let replay = permit.is_some_and(|permit| permit.mode == GatewayReplayMode::Replay);
-        let (syntax, allocation) = match statement {
-            BatchExecution::Command { syntax, allocation } => (syntax, allocation),
+        let command = match statement {
+            BatchExecution::Command(command) => command,
             BatchExecution::Prepare(statement) => {
                 if replay { return Err(replay_requires_autocommit()); }
                 if self.session.state().status() == TransactionStatus::Failed {
@@ -1094,9 +1094,9 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 return self.install_sql_prepare(name.into(), source, prepared, writer).await;
             }
         };
-        let source = syntax.source();
-        let query = matches!(&syntax, ExecutableSyntax::Sql(sql) if sql.kind() == StatementKind::Query);
-        let (prepared, read) = match Box::pin(self.prepare_batch_command(syntax, allocation, None, true)).await {
+        let source = command.source();
+        let query = command.is_query();
+        let (prepared, read) = match Box::pin(self.prepare_batch_command(command, None, true)).await {
             // The batch's syntax is spent, so the query is prepared again from its text, on the newest root.
             Err(error) if query && restarts(&error) => (Box::pin(self.prepare_client(source, Vec::new(), None)).await?, None),
             prepared => prepared?,
@@ -1190,8 +1190,7 @@ fn extended_syntax_error(source: &str, original: &str, error: Anomaly, memory: &
         normalized_simple_text(original)
     };
     let replay = |source: &str| {
-        rtdb_sql::batch_syntax_diagnostic(source, &error, memory)
-            .and_then(|report| report.map(|report| report.with_sql_context(original)).transpose())
+        StatementDiagnostic::from_batch(source, original, &error, memory)
     };
     let report = if suffix.is_empty() {
         replay(body)
@@ -1207,7 +1206,7 @@ fn extended_syntax_error(source: &str, original: &str, error: Anomaly, memory: &
 
 enum SimpleQueryFailure {
     Ordinary(Anomaly),
-    Statement(ContextualStatementDiagnostic),
+    Statement(StatementDiagnostic),
 }
 
 impl From<Anomaly> for SimpleQueryFailure {
@@ -1216,8 +1215,7 @@ impl From<Anomaly> for SimpleQueryFailure {
 
 impl SimpleQueryFailure {
     fn from_batch(legacy: Anomaly, source: &str, original: &str, memory: &Arc<MemoryBudget>) -> Self {
-        let diagnostic = rtdb_sql::batch_syntax_diagnostic(source, &legacy, memory)
-            .and_then(|report| report.map(|report| report.with_sql_context(original)).transpose());
+        let diagnostic = StatementDiagnostic::from_batch(source, original, &legacy, memory);
         match diagnostic {
             Ok(Some(report)) => Self::Statement(report),
             Ok(None) => Self::Ordinary(legacy),
@@ -1368,14 +1366,6 @@ fn replace_namespace_query<'source>(source: &'source str, (body, suffix): (&str,
     } else {
         source
     }
-}
-
-fn admit_rewrite_syntax(original_bytes: usize, rewritten_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<MemoryReservation>>> {
-    if rewritten_bytes <= original_bytes { return Ok(None); }
-    let too_large = || protocol("Prepared statement is too large");
-    let original = rtdb_sql::statement_syntax_estimate(original_bytes).ok_or_else(too_large)?;
-    let rewritten = rtdb_sql::statement_syntax_estimate(rewritten_bytes).ok_or_else(too_large)?;
-    Ok(Some(memory.reserve(rewritten - original)?))
 }
 
 fn direct_cell(
@@ -1592,7 +1582,7 @@ impl std::io::Write for DataRowPayload<'_> {
 #[cfg(test)]
 mod tests {
     use rtdb_columnar::ArrowCell;
-    use rtdb_sql::BatchStatement;
+    use rtdb_sql::{BatchStatement, ExecutableSyntax};
     use super::*;
 
     #[test]
@@ -1985,7 +1975,7 @@ mod tests {
         let growth = 3328;
         let short = MemoryBudget::new(initial + growth - 1);
         let classification = short.reserve(initial).unwrap();
-        let error = admit_rewrite_syntax(original, rewritten, &short).unwrap_err();
+        let error = StatementRead::reserve_rewrite(original, rewritten, &short).unwrap_err();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(short.peak_bytes(), initial);
         assert_eq!(short.used_bytes(), initial);
@@ -1994,11 +1984,11 @@ mod tests {
 
         let exact = MemoryBudget::new(initial + growth);
         let classification = exact.reserve(initial).unwrap();
-        let extra = admit_rewrite_syntax(original, rewritten, &exact).unwrap().unwrap();
+        let extra = StatementRead::reserve_rewrite(original, rewritten, &exact).unwrap().unwrap();
         assert_eq!(extra.bytes(), growth);
         assert_eq!(exact.used_bytes(), rtdb_sql::statement_syntax_estimate(rewritten).unwrap());
         for padded in [rewritten, rewritten + 1] {
-            assert!(admit_rewrite_syntax(padded, rewritten, &exact).unwrap().is_none());
+            assert!(StatementRead::reserve_rewrite(padded, rewritten, &exact).unwrap().is_none());
         }
         drop(extra);
         assert_eq!(exact.used_bytes(), initial);
@@ -2331,7 +2321,7 @@ mod tests {
         let syntax_bytes = rtdb_sql::statement_syntax_estimate(rewritten.len()).unwrap();
 
         let scratch = MemoryBudget::new(32 << 20);
-        let mut options = frontend.options();
+        let mut options = rtdb_sql::PrepareOptions { search_path: frontend.options().into_search_path(), ..Default::default() };
         assert!(rtdb_sql::parse_admitted_control_in(rewritten, &options, &scratch).unwrap().is_none());
         let control_peak = scratch.peak_bytes();
         let token = frontend.token();
@@ -2467,7 +2457,7 @@ mod tests {
         let replacement = "SET TIME ZONE 'UTC'";
         let calibration = MemoryBudget::new(1 << 20);
         let classified = rtdb_sql::parse_extended_statement(replacement, &calibration).unwrap();
-        assert!(matches!(&classified.statement, ExtendedStatement::Ordinary(source) if *source == replacement));
+        assert!(matches!(&classified.statement, rtdb_sql::ExtendedStatement::Ordinary(source) if *source == replacement));
         let classification_bytes = calibration.used_bytes();
         drop(classified);
         assert_eq!(calibration.used_bytes(), 0);

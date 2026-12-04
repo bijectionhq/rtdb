@@ -15,7 +15,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, LogicalType, MemoryBudge
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]
-pub struct StatementOptions(PrepareOptions);
+pub struct StatementOptions(pub(crate) PrepareOptions);
 
 impl StatementOptions {
     pub fn with_search_path(search_path: Vec<String>) -> Self {
