@@ -1666,14 +1666,17 @@ rule NoCommitAfterASuspensionReceipt {
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
     -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.
-    -- Scoped reads check the epoch before dispatch and again before each batch is served, including retained reads and range batches.
-    -- Scoped changes pages and head confirmations check the epoch before selection and again before returning the result.
+    -- Scoped reads and changes check the epoch before dispatch and linearize at the final scope check after taking each batch or page's data snapshot.
+    -- Head confirmations check the epoch before selecting and before returning the result.
     -- Each check reads the suspension register because the `Suspending` compare-and-set can land independently of the writer seat.
     -- The writer checks head ownership locally while its current segment has a lease from a quorum-acknowledged append or witness beacon and it has seen no fence or foreign head.
-    -- It times the lease on its monotonic clock from the send, and the acknowledging keepers start their quiet windows on their own monotonic clocks upon receipt.
+    -- The writer measures monotonic elapsed time from local send time, and the acknowledging keepers start their quiet windows on their own monotonic clocks upon receipt.
     -- A successor's fence quorum intersects that acknowledgement quorum, so its fence needs at least one of those timers to reach `q`.
     -- At a rate error of at most `d = 1000 ppm` per clock, the fastest keeper's `q` takes at least `q * (1-d)/(1+d)` on the slowest writer.
-    -- The lease lasts strictly less than `q - ceil(2*d*q) - 1 ms`, rounding the drift margin up to a millisecond and allowing for the keepers' whole-millisecond timers.
+    -- The check requires local elapsed time plus the clock-rate drift margin and timer precision to be strictly below `q`, using `ceil(2*d*q)` and one millisecond respectively.
+    -- At the final scope check, which follows the snapshot, no fence by a successor of that writer's segment could have succeeded, bounded by the acknowledgement/fence quorum intersection, keeper receipt time, local send time, clock-rate drift margin and timer precision.
+    -- A frame whose final scope check passed may be encoded and handed off after a successor fence.
+    -- Handoff rechecks the delivery grant's custody and erasure bound.
     -- A voluntary fence invalidates the local check before it is sent, and a roll keeps the epoch but needs a new acknowledgement on the new segment.
     -- Once the lease expires or a fence or foreign head is seen, the scope check reads the current head from Logkeeper.
     -- Each loss request sets a deadline one quiet window after receipt of confirmed termination evidence on the node's monotonic clock.

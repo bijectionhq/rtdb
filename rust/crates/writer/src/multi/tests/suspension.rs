@@ -69,7 +69,9 @@ async fn a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expi
     assert_eq!(heads.load(Relaxed), before);
     assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 2);
 
-    tokio::time::advance(Duration::from_micros(writer.db_log.quiet_micros())).await;
+    let quiet_ms = writer.db_log.quiet_micros() / 1_000;
+    let rate_drift_ms = (quiet_ms * 2 * logkeeper_contract::WITNESS_DRIFT_PPM).div_ceil(1_000_000);
+    tokio::time::advance(Duration::from_millis(quiet_ms - rate_drift_ms - 1)).await;
     writer.require_scope(epoch.0).await.unwrap();
     assert_eq!(heads.load(Relaxed), before + 1);
     assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions + 3);

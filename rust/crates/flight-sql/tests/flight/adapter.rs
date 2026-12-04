@@ -657,10 +657,12 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
 
 mod writer_scope {
     use super::*;
+    use std::time::Duration;
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
     use rtdb_adapter_server::{NodeChanges, NodeRead};
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_session::node_runtime::NodeOptions;
+    use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
     use rtdb_store::directory::{Cell, Db, FileStore, Put, Registers, registers::{
@@ -675,17 +677,58 @@ mod writer_scope {
 
     #[derive(Debug, Default)]
     struct DelayedRead {
-        ready: Notify,
-        release: Notify,
+        ready: Arc<Notify>,
+        release: Arc<Notify>,
     }
 
     #[async_trait::async_trait]
     impl AdapterRoute<Database> for DelayedRead {
         async fn read(&self, call: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
-            let read = NodeRead.read(call, request).await?;
+            let mut read = NodeRead.read(call, request).await?;
+            let ready = self.ready.clone();
+            let release = self.release.clone();
+            read.chunks = read.chunks.then(move |chunk| {
+                let ready = ready.clone();
+                let release = release.clone();
+                async move {
+                    ready.notify_one();
+                    release.notified().await;
+                    chunk
+                }
+            }).boxed();
+            Ok(read)
+        }
+    }
+
+    #[derive(Debug, Default)]
+    struct DelayedGrant {
+        ready: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+
+    struct PausedDelivery {
+        grant: Arc<dyn AdapterReadDelivery>,
+        ready: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl AdapterReadDelivery for PausedDelivery {
+        async fn grant(&self, cancellation: &tokio_util::sync::CancellationToken) -> rtdb_types::Result<AdapterReadGrant> {
+            let grant = self.grant.grant(cancellation).await?;
             self.ready.notify_one();
             self.release.notified().await;
-            Ok(read)
+            Ok(grant)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl AdapterRoute<Database> for DelayedGrant {
+        async fn read(&self, call: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+            let read = NodeRead.read(call, request).await?;
+            Ok(AdapterRead { delivery: Arc::new(PausedDelivery {
+                grant: read.delivery, ready: self.ready.clone(), release: self.release.clone(),
+            }), chunks: read.chunks })
         }
     }
 
@@ -792,7 +835,7 @@ mod writer_scope {
             fence: cut, frame_digest: None, sealed: None,
         };
         let resumed = SuspensionRecord::Resumed {
-            resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut },
+            resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
             successor_epoch, retired_through: epoch,
         };
         assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), Put::Applied(_)));
@@ -805,9 +848,7 @@ mod writer_scope {
     }
 
     #[tokio::test]
-    async fn a_successor_fencing_after_the_scope_lease_expires_refuses_the_in_flight_read() {
-        use std::time::Duration;
-
+    async fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
@@ -827,11 +868,11 @@ mod writer_scope {
         let db = Db(DATABASE);
         let cut = TerminalCut { position: 0, time_micros: None };
         let suspension = Suspension {
-            scope: ServingScope { db, writer_epoch: epoch }, retry_key: vec![1; 16],
+            scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
             fence: cut, frame_digest: None, sealed: None,
         };
         let resumed = SuspensionRecord::Resumed {
-            resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut },
+            resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
             successor_epoch, retired_through: epoch,
         };
         assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), Put::Applied(_)));
@@ -839,6 +880,31 @@ mod writer_scope {
         let reply = read_outcome(pending.await.unwrap());
         let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
         assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
+        drop(successor);
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let delay = Arc::new(DelayedGrant::default());
+        let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
+        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+        writer.database().lock().await.writes().witness_beacon().await.unwrap();
+        let pending = tokio::spawn(async move {
+            scoped_exchange(&mut client, epoch, "rtdb.adapter.v1.read", read()).await
+        });
+        delay.ready.notified().await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
+        tokio::time::resume();
+        let successor = cell.writer(DATABASE, 2).await;
+        assert!(log.head().await.unwrap().version.0 > epoch);
+        assert!(writer.database().lock().await.require_scope(epoch).await.is_err());
+        delay.release.notify_one();
+        assert!(matches!(read_outcome(pending.await.unwrap()), read_reply::Outcome::Page(_)));
         drop(successor);
         running.stop().await;
     }
@@ -857,7 +923,7 @@ mod writer_scope {
         writer.database().lock().await.writes().witness_beacon().await.unwrap();
         let db = Db(DATABASE);
         let suspending = SuspensionRecord::Suspending {
-            scope: ServingScope { db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
+            scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
         };
         assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), Put::Applied(_)));
         delay.release.notify_one();

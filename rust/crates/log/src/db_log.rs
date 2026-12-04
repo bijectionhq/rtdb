@@ -163,8 +163,8 @@ impl Seat {
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::Stand> { self.writer.stand() }
 
-    pub fn has_head_lease(&self) -> bool {
-        self.log.limits.is_some_and(|limits| self.writer.has_head_lease(limits.quiet_ms))
+    pub fn has_head_lease(&self) -> Option<std::time::Instant> {
+        self.writer.has_head_lease(self.log.limits?.quiet_ms)
     }
 }
 

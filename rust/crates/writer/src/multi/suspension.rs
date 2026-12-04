@@ -42,7 +42,7 @@ impl MultiDatabase {
         self.seat_state.admission.require_unsuspended(&seat.log.db)
     }
 
-    /// Checks the scope at admission and again before delivery.
+    /// Checks the scope at admission and after taking a scoped read's snapshot.
     ///
     /// The suspension CAS is independent of the serving seat, so every check reads the register even while the
     /// segment's head lease is valid. Sample the lease after that read, which may have taken longer than the lease.
@@ -65,7 +65,7 @@ impl MultiDatabase {
             }
             None => self.seat_state.admission,
         };
-        if seat.has_head_lease() && self.authority().is_ok() {
+        if seat.has_head_lease().is_some() && self.authority().is_ok() {
             return admission.require_scope(&log.db, seat.epoch.0, writer_epoch);
         }
         let (recorded_epoch, owns_head) = seat.writer.observe_head(log).await.map_err(rtdb_log::log_error)?;

@@ -121,7 +121,7 @@ impl SeatStatus<'_> {
 
     /// The writer tick's head observation, needed only while the seat has no current lease.
     pub async fn observe_head(&self) -> Result<()> {
-        if let Some(seat) = self.database.db_log.seat().filter(|seat| !seat.has_head_lease()) {
+        if let Some(seat) = self.database.db_log.seat().filter(|seat| seat.has_head_lease().is_none()) {
             seat.writer.observe_head(&seat.log).await.map_err(log_anomaly)?;
         }
         Ok(())

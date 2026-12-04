@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use arrow_flight::FlightData;
 use futures::StreamExt;
@@ -10,7 +11,7 @@ use crate::protocol::{
     SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit,
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
-    read_exchange, read_refusal_frame, receipt_submit, select_changes, submit_exchange,
+    read_exchange, receipt_submit, select_changes, submit_exchange,
 };
 use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
@@ -777,7 +778,8 @@ impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
         }
         self.call.bound_scope().await?;
         let page = self.route.changes(&self.call, request, wait).await;
-        self.call.bound_scope().await?;
+        let snapshot = self.call.clock.runtime_now();
+        self.call.bound_scope_after_snapshot(snapshot).await?;
         page
     }
 
@@ -903,6 +905,12 @@ impl<D: AdapterAttachment> AdapterCall<D> {
             admission.check(self.database.database_id(), self.clock.now()).map_err(|error| refusal_of(&error))?;
         }
         Ok(())
+    }
+
+    async fn bound_scope_after_snapshot(&self, snapshot: Instant) -> Outcome<()> {
+        // The scope check can use a segment head lease. Its linearization point follows the captured data.
+        assert!(snapshot <= self.clock.runtime_now(), "the data snapshot precedes the final scope check");
+        self.bound_scope().await
     }
 
     fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn AdapterLifecycle> {
@@ -1092,10 +1100,11 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let bound = route.database_id(&admitted).ok_or_else(|| {
             call.error(Status::unavailable("The adapter attachment names no database"))
         })?;
-        let delivery = Arc::new(OnceLock::new());
+        // The protocol encoder consumes one checked page per frame. Its custody view goes to the same frame.
+        let delivery = Arc::new(Mutex::new(None));
         let published_delivery = delivery.clone();
-        let admitted = Arc::new(admitted);
-        let reading = Arc::clone(&admitted);
+        let scoped = admitted.writer_epoch.is_some();
+        let reading = Arc::new(admitted);
         let mut frames = read_exchange(
             bound,
             move |request| async move {
@@ -1107,8 +1116,20 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                         return Err(reason);
                     }
                 };
-                let _ = published_delivery.set(read.delivery);
-                Ok(read.chunks)
+                let view = read.delivery;
+                let chunks = read.chunks.then(move |chunk| {
+                    let reading = Arc::clone(&reading);
+                    let view = Arc::clone(&view);
+                    let published_delivery = Arc::clone(&published_delivery);
+                    async move {
+                        let snapshot = reading.clock.runtime_now();
+                        reading.bound_scope_after_snapshot(snapshot).await?;
+                        let page = chunk?;
+                        *published_delivery.lock().unwrap() = Some(view);
+                        Ok(page)
+                    }
+                });
+                Ok(Box::pin(chunks) as ReadStream)
             },
             first,
             requests,
@@ -1121,44 +1142,33 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let first = next_frame(call.as_ref(), &mut frames)
             .await?
             .ok_or_else(|| call.error(Status::internal("Missing adapter read reply")))?;
-        let delivery = delivery.get().cloned();
-        let (headers, cutoff, first_grant) = match &delivery {
+        let first_view = delivery.lock().unwrap().take();
+        let (headers, cutoff, first_grant) = match &first_view {
             Some(view) => {
-                match read_grant(call.as_ref(), view.as_ref()).await {
-                    Ok(grant) => {
-                        let (headers, cutoff) = call
-                            .delivery_headers(grant.transport(), true)
-                            .map_err(|error| call.error(error))?;
-                        (headers, cutoff, Ok(Some(grant)))
-                    }
-                    Err(error) if admitted.writer_epoch.is_some() => (call.response_metadata()?, None, Err(error)),
-                    Err(error) => return Err(error),
-                }
+                let grant = read_grant(call.as_ref(), view.as_ref()).await?;
+                let (headers, cutoff) = call
+                    .delivery_headers(grant.transport(), true)
+                    .map_err(|error| call.error(error))?;
+                (headers, cutoff, Some(grant))
             }
-            None => (call.response_metadata()?, None, Ok(None)),
+            None => (call.response_metadata()?, None, None),
         };
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             yield retain_frame(schema, call.memory(), 1)?;
-            if delivery.is_some() && let Err(reason) = admitted.bound_scope().await {
-                yield retain_frame(read_refusal_frame(bound, reason)?, call.memory(), 1)?;
-                return;
-            }
-            if delivery.is_some() || admitted.writer_epoch.is_none() {
+            if first_grant.is_some() || !scoped {
                 database.check(call.as_ref())?;
             }
-            if let Some(grant) = first_grant? {
+            if let Some(grant) = first_grant {
                 call.handoff(grant.into_transport(), cutoff)?;
             }
             yield retain_frame(first, call.memory(), 1)?;
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                let view = delivery.as_ref().ok_or_else(|| Status::internal("Adapter read continued after a refusal"))?;
-                let grant = read_grant(call.as_ref(), view.as_ref()).await;
-                if let Err(reason) = admitted.bound_scope().await {
-                    yield retain_frame(read_refusal_frame(bound, reason)?, call.memory(), 1)?;
-                    return;
+                let view = delivery.lock().unwrap().take();
+                if let Some(view) = view {
+                    let grant = read_grant(call.as_ref(), view.as_ref()).await?;
+                    database.check(call.as_ref())?;
+                    call.handoff(grant.into_transport(), cutoff)?;
                 }
-                database.check(call.as_ref())?;
-                call.handoff(grant?.into_transport(), cutoff)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1459,6 +1469,7 @@ fn retain_frame(
 
 #[cfg(test)]
 mod tests {
+    use crate::protocol::read_refusal_frame;
     use rtdb_types::adapter::Value;
 
     use super::*;

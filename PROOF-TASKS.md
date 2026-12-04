@@ -658,27 +658,26 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Scoped delivery under the segment head lease
 
-- status: blocked (delivery point for the head-lease guarantee)
-- question: Does the head-lease guarantee linearize at the final scope check, or must it hold when the response frame is handed off?
-  `SeatWriter::has_head_lease` returns a boolean and releases its guard.
-  A scoped read can pass `admitted.bound_scope()` in `adapter_read_exchange` just before the lease ends, then be delayed until a successor has fenced the segment before `call.handoff` and the frame yield.
-  `AdmittedChanges::changes` also returns after its scope check, before encoding and `unary_response` yields the frame.
-  Neither path carries a head-lease deadline to handoff, and the read's existing delivery grant checks a separate custody bound.
-  The sampled guard cannot prove the obligation at frame handoff without a source change or an explicit delivery linearization point.
-- fence obligation: Prove a read admitted locally under the lease cannot be delivered under that lease after a successor's fence of that writer's segment could have succeeded.
-  Prove delivery revalidates the scope and checks the current head remotely once the lease cannot exclude a fence.
-  Prove the bound from an intersecting acknowledgement and fence quorum, keeper receipt time, local send time, clock rate and timer precision.
+- status: open (proof)
+- answered: Scoped reads and changes linearize at the final scope check, after taking the data snapshot.
+  Encoding and frame handoff may follow a successor fence.
+  The delivery grant still checks its custody and erasure bound at handoff.
+- fence obligation: At the final scope check, which follows the snapshot, no fence by a successor of that writer's segment could have succeeded, bounded by the acknowledgement/fence quorum intersection, keeper receipt time, local send time, clock-rate drift margin and timer precision.
+  The check uses monotonic elapsed time from local send time and requires that elapsed time plus the clock-rate drift margin and timer precision is strictly below the quiet window.
+  Prove the final scope check reads the current head remotely once the lease cannot exclude a fence.
   Cover a delayed acknowledgement, a voluntary fence, a roll that preserves its epoch, and a declared loss that seals without a fence quorum.
   For a declared loss, prove that a deadline one quiet window after receipt of confirmed termination evidence outlasts the old segment's lease, that the request waits for the deadline before taking the database's turn, and that both parts of a one-call declaration use that deadline.
 - suspension obligation: A scoped read admitted before the `Suspending` CAS is refused when its delivery revalidation observes that CAS, even if its segment lease is still valid.
   Prove a seat's suspension admission cannot substitute for the register while the CAS can land independently of the seat.
-- source correspondence: In P35's serving obligation, find “Revalidate each scoped read batch, changes page and head confirmation before sending data or evidence.” and replace it with “Revalidate each scoped read batch, changes page and head confirmation before sending data or evidence. Read the suspension register at every scope check. Compare the epoch against the writer seat only under an unexpired lease on the same segment with no observed fence or head movement, otherwise read Logkeeper's current head.”
+- source correspondence: In P35's serving obligation, find “Revalidate each scoped read batch, changes page and head confirmation before sending data or evidence.” and replace it with “Revalidate each scoped read batch and changes page after taking its snapshot and each head confirmation before answering. Read the suspension register at every scope check. Compare the epoch against the writer seat only while local monotonic elapsed time from send plus the clock-rate drift margin and timer precision is strictly below the quiet window on the same segment, with no observed fence or head movement. Otherwise read Logkeeper's current head.”
+- mutation-controls: Place the final scope check before the snapshot and expect `a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read` to fail.
+  Ignore the clock-rate drift margin and timer precision and expect `a_head_lease_requires_an_acknowledged_record_on_the_current_segment` and `a_scoped_read_checks_suspension_but_skips_the_head_until_its_lease_expires` to fail at the conservative deadline.
 - shell mutation driver correspondence in `verification/rtdb/shell_gate.py`:
   In `test_roll_cannot_install_without_calling_reseal`, replace `match writer.reseal(checkpoint).await {` with `match crate::scoped_head::ROLLING_FROM.scope(from, writer.reseal(checkpoint)).await {`.
   In `test_roll_marks_unknown_fenced_and_equivocated_results_for_admission`, replace `Refusal::Fenced | Refusal::Equivocated { .. }` in `observed` with `Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. }`.
   In `test_roll_checks_the_fence_signal_after_draining`, replace `if stand.fence_seen.load(Ordering::Acquire) {` with `if stand.fence_seen() {`.
   In `test_a_lost_roll_cannot_keep_rolling_in_place`, replace `stand.fence_seen.store(true, Ordering::Release);` with `self.observed(Err(failed.error))` and use `Err(failed.error)` as the replacement mutation for that signal.
-- maps-to: `allium/rtdb-multi.allium` `NoCommitAfterASuspensionReceipt`, `rust/crates/log/src/seat_writer.rs` (`append_on`, `has_head_lease`, `observe_head`, `roll`, `withdraw`), `rust/crates/writer/src/multi/suspension.rs` (`require_scope`), `rust/crates/cell/src/lifecycle.rs` (`loss_deadline`, `prepare_loss_at`, `seal_loss_at`, `seal_lost_head`).
+- maps-to: `allium/rtdb-multi.allium` `NoCommitAfterASuspensionReceipt`, `rust/crates/log/src/seat_writer.rs` (`append_on`, `has_head_lease`, `observe_head`, `roll`, `withdraw`), `rust/crates/writer/src/multi/suspension.rs` (`require_scope`), `rust/crates/cell/src/lifecycle.rs` (`loss_deadline`, `prepare_loss_at`, `seal_loss_at`, `seal_lost_head`), `rust/crates/adapter-server/src/adapter.rs` (`adapter_read_exchange`, `AdmittedChanges::changes`).
 
 ## Catalog retirement fixtures after the table-drop cutover
 

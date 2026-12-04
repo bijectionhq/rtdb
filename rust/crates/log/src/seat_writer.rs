@@ -135,22 +135,25 @@ impl SeatWriter {
 
     pub fn segment(&self) -> SegmentRef { self.stand().segment.clone() }
 
-    /// Whether this segment can still exclude a successor's fence locally.
+    /// The quiet-window deadline if this segment still excludes a successor's fence locally.
     /// An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers at receipt.
     /// A successor's fence needs an intersecting quorum, so at least one keeper must have seen a full quiet window.
     /// The writer starts at send, before every such receipt, and keeps that time only once a quorum acknowledges.
     /// With rate error `d` on each clock, the fastest keeper's `q` can take `q * (1-d)/(1+d)` on the slowest writer.
-    /// Subtracting `ceil(2*d*q)` is conservative, and another millisecond covers the keepers' whole-ms counters.
-    pub fn has_head_lease(&self, quiet_ms: u64) -> bool {
-        let Ok(held) = self.held.try_read() else { return false };
-        let Some(writer) = held.as_ref() else { return false };
+    /// The check adds the clock-rate drift margin and timer precision to the writer's monotonic elapsed time from local
+    /// send time. It compares no clocks across machines.
+    pub fn has_head_lease(&self, quiet_ms: u64) -> Option<MonotonicInstant> {
+        let held = self.held.try_read().ok()?;
+        let writer = held.as_ref()?;
         let stand = self.stand();
-        if stand.fence_seen() { return false; }
-        let margin_ms = (u128::from(quiet_ms) * 2 * u128::from(CLOCK_RATE_DRIFT_PPM)).div_ceil(1_000_000) as u64;
-        let window = Duration::from_millis(quiet_ms.saturating_sub(margin_ms).saturating_sub(1));
-        let sent = *lock(&stand.acknowledged_send);
-        sent.and_then(|sent| (self.runtime_now)().checked_duration_since(sent))
-            .is_some_and(|elapsed| elapsed < window && !stand.fence_seen() && !writer.needs_reseal())
+        if stand.fence_seen() { return None; }
+        let rate_drift_ms = (u128::from(quiet_ms) * 2 * u128::from(CLOCK_RATE_DRIFT_PPM)).div_ceil(1_000_000) as u64;
+        let margin = Duration::from_millis(rate_drift_ms.saturating_add(1));
+        let sent = (*lock(&stand.acknowledged_send))?;
+        let elapsed = (self.runtime_now)().checked_duration_since(sent)?;
+        let quiet = Duration::from_millis(quiet_ms);
+        let deadline = sent.checked_add(quiet)?;
+        (elapsed.checked_add(margin)? < quiet && !stand.fence_seen() && !writer.needs_reseal()).then_some(deadline)
     }
 
     /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
@@ -390,7 +393,7 @@ mod tests {
         let (_, _, capability) = hot_writer().await;
         let writer = SeatWriter::new(Box::new(DelayedAck(capability)), Vec::new(), crate::test_runtime_now);
         writer.append(writer.segment().genesis.base, record()).await.unwrap();
-        assert!(!writer.has_head_lease(100));
+        assert!(writer.has_head_lease(100).is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -398,21 +401,25 @@ mod tests {
         let (_, log, capability) = hot_writer().await;
         let writer = SeatWriter::new(capability, Vec::new(), crate::test_runtime_now);
         let segment = writer.segment();
-        assert!(!writer.has_head_lease(100));
+        assert!(writer.has_head_lease(100).is_none());
 
+        let sent = crate::test_runtime_now();
         writer.append(segment.genesis.base, record()).await.unwrap();
-        assert!(writer.has_head_lease(100));
-        tokio::time::advance(Duration::from_millis(98)).await;
-        assert!(!writer.has_head_lease(100));
+        let deadline = sent + Duration::from_millis(100);
+        assert_eq!(writer.has_head_lease(100), Some(deadline));
+        tokio::time::advance(Duration::from_millis(97)).await;
+        assert_eq!(writer.has_head_lease(100), Some(deadline));
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(writer.has_head_lease(100).is_none());
 
         writer.roll(segment.id, None).await.unwrap();
         let segment = writer.segment();
-        assert!(!writer.has_head_lease(100));
+        assert!(writer.has_head_lease(100).is_none());
         writer.append(segment.genesis.base, record()).await.unwrap();
-        assert!(writer.has_head_lease(100));
+        assert!(writer.has_head_lease(100).is_some());
         Maintenance::fence(&log, &segment).await.unwrap();
         assert!(!writer.unfenced(&log).await);
-        assert!(!writer.has_head_lease(100));
+        assert!(writer.has_head_lease(100).is_none());
     }
 
     /// A capability whose reseal Logkeeper refuses before it sends any fence, handing it back.
