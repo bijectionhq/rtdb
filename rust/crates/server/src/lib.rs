@@ -14,5 +14,7 @@ pub mod peer_cache;
 #[cfg(feature = "multi")]
 pub mod multi;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
-pub use resources::{domain_segment_keys, open_backend_resources, open_backend_resources_with_keys, open_domain_key_service};
+#[cfg(feature = "multi")]
+pub use resources::domain_segment_keys;
+pub use resources::{open_backend_resources, open_backend_resources_with_keys, open_domain_key_service};
 pub use rtdb_metrics::logging;
