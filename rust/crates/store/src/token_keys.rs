@@ -5,24 +5,29 @@ use rtdb_crypt::tokens::{TokenKey, TokenKeys};
 
 use crate::DatabaseKeys;
 use bytes::Bytes;
-use rtdb_storage::{Error, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold};
+use rtdb_storage::{Error, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold, sealing::Passthrough};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, kernel::{DatabaseId, KeyName}};
 
 pub struct StoredTokenKeys {
     store: Arc<dyn ObjectStore>,
-    prefix: String,
+    database: String,
     domain: DatabaseId,
     hint: AtomicU64,
 }
 
 impl StoredTokenKeys {
-    /// Token key `n` is wrapped under generation `n` of `domain`, so destroying a data generation retires its tokens.
-    pub fn new(store: Arc<dyn ObjectStore>, prefix: String, domain: DatabaseId, initial_generation: u64) -> Self {
-        Self { store, prefix, domain, hint: AtomicU64::new(initial_generation) }
+    /// Token key `n` of `database` is wrapped under generation `n` of `domain`, so destroying a data generation retires
+    /// its tokens.
+    pub fn new(store: Arc<dyn ObjectStore>, database: String, domain: DatabaseId, initial_generation: u64) -> Self {
+        Self { store, database, domain, hint: AtomicU64::new(initial_generation) }
+    }
+
+    fn write(&self, number: u64) -> Result<Passthrough> {
+        Passthrough::wrapped_token_key(&format!("{}/keys/{number:016x}", self.database)).map_err(Into::into)
     }
 
     fn path(&self, number: u64) -> Result<ObjectKey> {
-        ObjectKey::new(format!("{}/keys/{number:016x}", self.prefix)).map_err(Into::into)
+        Ok(self.write(number)?.key().clone())
     }
 
     /// Authenticates the token key envelope version returned by the key store.
@@ -51,10 +56,7 @@ impl StoredTokenKeys {
             return Err(invalid_metadata());
         }
         let proposed = TokenKey::create(keys.service().as_ref(), keys.name(number)).await?;
-        let written = self
-            .store
-            .put(&self.path(number)?, proposed.encode().into())
-            .await;
+        let written = self.write(number)?.write(self.store.as_ref(), proposed.encode().into()).await;
         if let Some(installed) = self.get(number).await? {
             return Ok(installed);
         }

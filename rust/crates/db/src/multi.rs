@@ -419,7 +419,7 @@ impl MultiDatabase {
         let store = options.units.store();
         let buffers = Arc::new(rtdb_storage::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
         let token_keys = Arc::new(StoredTokenKeys::new(
-            Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), options.token_key_service.domain(), 1,
+            Arc::clone(&store), options.database.simple().to_string(), options.token_key_service.domain(), 1,
         ));
         let tokens = TokenAuthority::new(options.database, Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone())
             .with_custody_keys(Arc::clone(&options.custody_keys));
