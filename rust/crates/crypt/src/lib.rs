@@ -7,9 +7,7 @@ pub mod custody_provider;
 mod envelope;
 pub mod key_state;
 mod service;
-mod source;
 pub mod store_watch_drain;
-pub use source::SourceAdmissionKey;
 pub mod tokens;
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::DatabaseId};

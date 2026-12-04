@@ -593,9 +593,12 @@ impl DatabaseFactory {
                             domain: rtdb_storage::reclaim::names::legacy_database_id(database),
                             generation: tokens::DATA_GENERATION,
                         } });
-                    Some(crate::serving::NativeServingAuthority {
-                        database_id, checkpoints,
-                    })
+                    // Source admissions are sealed under a key service, never under a stored secret: without one, only
+                    // in-memory storage, whose admissions die with the node, serves.
+                    let admission = checkpoints.as_ref().map(|checkpoints| Arc::clone(&checkpoints.keys))
+                        .or_else(|| self.resources.key_service())
+                        .or_else(|| tokens::volatile(&configuration).then(|| Arc::new(rtdb_crypt::LocalKeyService::default()) as Arc<dyn rtdb_crypt::KeyService>));
+                    admission.map(|admission| crate::serving::NativeServingAuthority { database_id, checkpoints, admission })
                 }
                 authority => authority,
             };

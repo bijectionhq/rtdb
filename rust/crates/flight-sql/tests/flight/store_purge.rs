@@ -8,7 +8,7 @@ const DATABASE_ID: [u8; 16] = [51; 16];
 
 fn resources() -> FixtureResources {
     Box::new(|clock| Arc::new(fixture_resources(clock).with_native_serving_authority("xtdb",
-        NativeServingAuthority { database_id: DATABASE_ID, checkpoints: None })))
+        NativeServingAuthority { database_id: DATABASE_ID, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })))
 }
 
 fn request(database_id: [u8; 16]) -> Bytes {

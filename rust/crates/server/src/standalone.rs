@@ -136,9 +136,10 @@ impl Target {
                 NativeServingAuthority {
                     database_id: *self.id.as_bytes(),
                     checkpoints: Some(NativeCheckpointAuthority {
-                        keys,
+                        keys: Arc::clone(&keys),
                         generation: self.checkpoint_generation(),
                     }),
+                    admission: keys,
                 },
             )
     }

@@ -1329,7 +1329,7 @@ async fn with_native_serving_attached_a_flush_freezes_the_folds_attached_databas
     let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
     let (operation, _called, finish) = hold_catalog_effect(&mut fixture);
     let (_, _receipt, record) = queued_attach_readback(&mut fixture, &operation, SourcePosition(0)).await;
-    let serving = fixture.driver.attach_native_serving(fixture.handle.clone(), NativeServingAuthority { database_id: [7; 16], checkpoints: None })
+    let serving = fixture.driver.attach_native_serving(fixture.handle.clone(), NativeServingAuthority { database_id: [7; 16], checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })
         .await.unwrap();
     finish.send(Ok(())).unwrap();
     tokio::time::timeout(Duration::from_secs(5), fixture.driver.consume(record)).await.unwrap().unwrap();

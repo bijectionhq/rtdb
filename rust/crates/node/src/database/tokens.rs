@@ -23,6 +23,11 @@ enum Custody {
     Missing,
 }
 
+/// Whether `config` keeps nothing past the node: no storage, or in-memory storage.
+pub(crate) fn volatile(config: &DatabaseConfig) -> bool {
+    matches!(&config.storage, None | Some(database_config::Storage::InMemoryStorage(_)))
+}
+
 pub(crate) struct DatabaseTokens {
     store: Arc<dyn ObjectStore>,
     prefix: String,
@@ -50,10 +55,7 @@ impl DatabaseTokens {
         keys: Option<Arc<dyn KeyService>>,
         driver_database_id: Option<Uuid>,
     ) -> Self {
-        let volatile = matches!(
-            &config.storage,
-            None | Some(database_config::Storage::InMemoryStorage(_))
-        );
+        let volatile = volatile(config);
         let custody = match keys {
             Some(keys) => Custody::Configured(keys),
             None if volatile => Custody::Volatile,

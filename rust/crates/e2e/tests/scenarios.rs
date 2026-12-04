@@ -552,11 +552,15 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         ["~rtdb-v1/", "roots/", "lineage/", "unrooted/", "family/", "disposed/", "collection/", "tags/"].iter().any(|prefix| key.starts_with(prefix))
             || key.strip_prefix("db/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("roots/"))
     };
+    // A secret at rest is wrapped by the key service: a key-named or `~rtdb-v1/` object of exactly an AES-256 key's
+    // 32 bytes is one stored raw.
+    let raw_secret = |key: &str, bytes: &[u8]| bytes.len() == 32 && (key.contains("key") || key.starts_with("~rtdb-v1/"));
     let mut stray = Vec::new();
     let mut units = 0;
     for object in raw.list(None).await.unwrap() {
         let bytes = raw.get(&object.key).await.unwrap();
         assert!(!contains(&bytes, b"zebracorn"), "{} holds a written value in plaintext", object.key);
+        assert!(!raw_secret(object.key.as_str(), &bytes), "{} holds a raw secret", object.key);
         let sealed = rtdb_storage::sealing::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)
             && rtdb_storage::sealing::unit::UnitHeader::parse(&object.key, &bytes).is_ok();
         if sealed {

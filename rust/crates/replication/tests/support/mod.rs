@@ -204,7 +204,7 @@ impl Harness {
         let (handle, mut driver) = ReplicationDriver::new_with_clock(config, logs, recovered, progress, Arc::clone(&resolve),
             Arc::new(NoEffects), CancellationToken::new(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).unwrap();
         let serving = if serving {
-            let authority = NativeServingAuthority { database_id: DATABASE_ID, checkpoints: None };
+            let authority = NativeServingAuthority { database_id: DATABASE_ID, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) };
             Some(driver.attach_native_serving(handle.clone(), authority).await.unwrap())
         } else { None };
         let task = tokio::spawn(driver.run());

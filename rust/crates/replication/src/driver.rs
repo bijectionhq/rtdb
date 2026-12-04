@@ -658,12 +658,10 @@ impl ReplicationDriver {
     }
 
     pub async fn attach_native_serving(&mut self, replication: ReplicationHandle, authority: NativeServingAuthority) -> Result<NativeServingHandle> {
-        if let Some(keys) = &authority.checkpoints {
-            keys.keys.create(keys.generation).await?;
-        }
-        let store = Arc::clone(self.resolve.storage.object_store());
+        let admission = authority.source_admission();
+        admission.keys.create(admission.generation).await?;
         let head = self.partition.value().head()?;
-        let (mut serving, view) = NativeServing::open(authority.clone(), store, head, Arc::clone(&self.resolve.memory));
+        let (mut serving, view) = NativeServing::open(authority.clone(), head, Arc::clone(&self.resolve.memory));
         let source_authority = Arc::clone(&serving.source_authority);
         let source_replies = Arc::clone(&serving.source_replies);
         if !self.config.external_source && self.resolve.decision_clock.as_ref().is_some_and(|clock| clock.supports_funded_offers()) {

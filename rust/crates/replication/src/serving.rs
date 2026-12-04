@@ -6,7 +6,7 @@ use rtdb_crypt::{DataKey, KeyService, ServiceGeneration, tokens::VerifiedClaims}
 use rtdb_format::{envelope::{SourceBody, SourceMessage}, log::proto};
 use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}, fold_meta::RestoreMark};
 use rtdb_query::{prefetch, projected_basis};
-use rtdb_storage::{ObjectStore, cache::BufferPool};
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, Cut, Decision, Erasure, FoldMeta, Frame, FundingInput, GROUPED_COUNT_CONSTRAINT, HeadState, LINEARIZABLE,
     Lookup, RELATIVE_VALID_TIME, ROW_CUSTODY, ReadKey, ReadSet, Receipt, Resolved, ScopedTransact, TIMED_TRANSACT,
@@ -83,7 +83,13 @@ pub(crate) enum ReceiptLookup {
 pub struct NativeServingAuthority {
     pub database_id: [u8; 16],
     pub checkpoints: Option<NativeCheckpointAuthority>,
+    /// The key service that seals source admissions where no checkpoint generation is configured, so no admission
+    /// secret is ever stored.
+    pub admission: Arc<dyn KeyService>,
 }
+
+/// The generation of the database's own domain that source admissions are sealed under without a checkpoint one.
+const SOURCE_ADMISSION_GENERATION: u64 = 1;
 
 /// The domain-scoped generation an `RootPublish` names and the service that holds it.
 #[derive(Clone)]
@@ -93,6 +99,18 @@ pub struct NativeCheckpointAuthority {
 }
 
 impl NativeServingAuthority {
+    /// The generation source admissions are sealed under: the checkpoints', or else [`SOURCE_ADMISSION_GENERATION`] of
+    /// the database's own domain in `admission`.
+    pub(crate) fn source_admission(&self) -> NativeCheckpointAuthority {
+        self.checkpoints.clone().unwrap_or_else(|| NativeCheckpointAuthority {
+            keys: Arc::clone(&self.admission),
+            generation: ServiceGeneration {
+                domain: rtdb_storage::reclaim::names::legacy_database_id(uuid::Uuid::from_bytes(self.database_id)),
+                generation: SOURCE_ADMISSION_GENERATION,
+            },
+        })
+    }
+
     pub async fn check_checkpoint_generation(&self, generation: u64) -> Result<()> {
         let checkpoints = self.checkpoints.as_ref().ok_or_else(unavailable)?;
         let name = ServiceGeneration {
@@ -367,15 +385,11 @@ impl NativeServing {
         Cow::Borrowed(NATIVE_WRITE_FEATURES)
     }
 
-    pub(crate) fn open(authority: NativeServingAuthority, store: Arc<dyn ObjectStore>, head: HeadState, memory: Arc<MemoryBudget>) -> (Self, watch::Receiver<NativeServingView>) {
+    pub(crate) fn open(authority: NativeServingAuthority, head: HeadState, memory: Arc<MemoryBudget>) -> (Self, watch::Receiver<NativeServingView>) {
         let floor = head.cut().basis;
         let key_generation = authority.checkpoints.as_ref().map(|keys| keys.generation.generation);
         let (view, receiver) = watch::channel(NativeServingView { head: head.clone(), batches: Arc::default(), floor, key_generation });
-        let mut source_authority = SourceAuthority::new(store, authority.database_id);
-        if let Some(keys) = &authority.checkpoints {
-            source_authority = source_authority.with_generation(keys.clone(), Arc::clone(&memory));
-        }
-        let source_authority = Arc::new(source_authority);
+        let source_authority = Arc::new(SourceAuthority::new(authority.database_id, authority.source_admission(), Arc::clone(&memory)));
         (Self {
             funded_record_limit: None,
             authority, fold: TransactState::new(head, memory), pipeline: None,
@@ -825,6 +839,7 @@ mod tests {
                 keys: Arc::clone(&keys),
                 generation,
             }),
+            admission: Arc::clone(&keys),
         };
         let missing = authority.check_checkpoint_generation(1).await.unwrap_err();
         assert_eq!(missing.code, "rtdb.crypt/unknown-generation");

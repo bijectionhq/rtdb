@@ -8,7 +8,7 @@ async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail(
 
     let database_id = [54; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let running = Running::start_with_clocked_resources(
         Some("secret"), FlightConfig { store_only: true, ..Default::default() },
         &[], None, Default::default(), Some(resources),
@@ -68,7 +68,7 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
 
     let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let running = Running::start_with_clocked_resources(
         Some("secret"), FlightConfig { store_only: true, ..Default::default() },
         &[], None, Default::default(), Some(resources),
@@ -904,7 +904,7 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
     const DENIAL: &str = "x-rtdb-store-access-denial-bin";
     let database_id = [54; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("catalog", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("catalog", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let running = Running::start_with_clocked_resources(
         None, FlightConfig::default(), &["catalog"], None, Default::default(), Some(resources),
     ).await;
@@ -961,7 +961,7 @@ async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_succ
 
     let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let running = Running::start_with_clocked_resources(
         None, FlightConfig::default(), &["xtdb"], None, Default::default(), Some(resources),
     ).await;
@@ -1030,7 +1030,7 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     const READ: &str = "rtdb.store.v1.Read";
     let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1363,7 +1363,7 @@ async fn linked_store() -> (Running, Client, [u8; 16]) {
 
     let database_id = [51; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1540,7 +1540,7 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
 
     let database_id = [52; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1590,7 +1590,7 @@ async fn a_store_range_read_returns_its_keys_in_key_order_whatever_their_iids() 
 
     let database_id = [54; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1633,7 +1633,7 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
 
     let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -3452,7 +3452,7 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
 #[tokio::test]
 async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", rtdb_node::serving::NativeServingAuthority { database_id: [32; 16], checkpoints: None },
+        "xtdb", rtdb_node::serving::NativeServingAuthority { database_id: [32; 16], checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) },
     );
     let running = Running::start_with_resources(
         None, FlightConfig::default(), &[], None, Default::default(), Some(Arc::new(resources)),
@@ -3597,7 +3597,7 @@ async fn native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overla
     use tokio_util::sync::CancellationToken;
 
     let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", rtdb_node::serving::NativeServingAuthority { database_id: [33; 16], checkpoints: None },
+        "xtdb", rtdb_node::serving::NativeServingAuthority { database_id: [33; 16], checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) },
     );
     let options = NodeOptions { file_size_target: 1, automatic_artefacts: false, ..Default::default() };
     let running = Running::start_with_resources(
@@ -3723,7 +3723,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
 
     let database_id = [29; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) })));
     let running = Running::start_with_clocked_resources(
         None, FlightConfig::default(), &[], None, Default::default(), Some(resources),
     ).await;
@@ -4198,7 +4198,7 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
         "xtdb", NativeServingAuthority { database_id, checkpoints: Some(rtdb_replication::NativeCheckpointAuthority {
             keys: Arc::clone(&keys), generation: successor,
-        }) },
+        }), admission: Arc::clone(&keys) },
     );
     let running = Running::start_with_resources(
         None, FlightConfig::default(), &[], None, Default::default(), Some(Arc::new(resources)),
@@ -4288,7 +4288,7 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
         ..Default::default()
     };
     let resources = || Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", NativeServingAuthority { database_id, checkpoints: None },
+        "xtdb", NativeServingAuthority { database_id, checkpoints: None, admission: Arc::new(rtdb_crypt::LocalKeyService::default()) },
     ));
     let mut evidence_query = input("SELECT 42 AS n");
     evidence_query.custody_release_evidence = true;
