@@ -99,6 +99,9 @@ pub struct DomainStorage {
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
     time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
+    /// The keepers' time collection judges pin expiry on, from a witness round of the node's own; `time_witnesses`
+    /// judges it where this is not given.
+    collection_witnesses: Option<Arc<dyn crate::WitnessSource>>,
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::multi::parent_roots::ParentRoots>,
 }
@@ -128,7 +131,7 @@ impl DomainStorage {
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, obligation_sink: None, format_gate: None,
-            time_witnesses: None, parent_roots,
+            time_witnesses: None, collection_witnesses: None, parent_roots,
         })
     }
 
@@ -136,6 +139,12 @@ impl DomainStorage {
     /// simulation that drives time itself.
     pub fn with_witnesses(self, time_witnesses: Arc<dyn crate::WitnessSource>) -> Self {
         Self { time_witnesses: Some(time_witnesses), ..self }
+    }
+
+    /// The same domain, whose collection judges each database's history pins on a fresh witness from `witnesses`
+    /// ([`crate::KeeperWitness`] over the node's log), so a parked database's expired pin lets its roots go unwoken.
+    pub fn with_collection_witnesses(self, witnesses: Arc<dyn crate::WitnessSource>) -> Self {
+        Self { collection_witnesses: Some(witnesses), ..self }
     }
 
 

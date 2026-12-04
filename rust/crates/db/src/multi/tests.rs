@@ -1378,6 +1378,25 @@ async fn an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no
 }
 
 #[tokio::test]
+async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pins_roots_on_a_parked_database() {
+    let cell = Cell::new();
+    let (_, expires) = parked_with_a_pin(&cell).await;
+    let log: Arc<dyn rtdb_logkeeper::log::Log> = Arc::new(cell.logs.handle(0));
+    let collector = cell.storage.clone().with_collection_witnesses(Arc::new(crate::KeeperWitness::new(log, rtdb_logkeeper::log::DbId(DATABASE))));
+    let held = root_objects(&cell, DATABASE).await;
+    let committed = cell.committed(DATABASE).await;
+
+    cell.logs.log().set_time(expires.0 - 1);
+    collector.collect_db(DATABASE).await.unwrap();
+    assert_eq!(root_objects(&cell, DATABASE).await.len(), held.len(), "the keepers have not passed the expiry");
+
+    cell.logs.log().set_time(expires.0);
+    collector.collect_db(DATABASE).await.unwrap();
+    assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "the log's witness past the expiry lets the pin's roots go");
+    assert_eq!(cell.committed(DATABASE).await, committed, "nothing was written to the log");
+}
+
+#[tokio::test]
 async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     use rtdb_index::catalog::{Limits, UnpublishedBudget};
     use rtdb_query::{CountRange, ReadKey};

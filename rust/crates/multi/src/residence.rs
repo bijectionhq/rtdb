@@ -26,20 +26,27 @@ use crate::worker::JobService;
 /// - raise a log's format floor only once every node of its ring neighbourhood and every worker of the pool reads it
 ///   (`format_gate::PoolFormatGate`, as `DomainStorage::with_format_gate`), from the same worker list job dispatch
 ///   reads (`MemberWorkers`).
+///
+/// Its collection judges history pins on a fresh witness round of `own_log`, the node's log of its own pool
+/// (`rtdb_db::KeeperWitness`, as `DomainStorage::with_collection_witnesses`), so a parked database's expired pin lets its
+/// roots go without waking it.
 #[allow(clippy::too_many_arguments)]
 pub async fn residences(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>,
     registers: &Registers, pool: &Pool, cache: Option<&Arc<DiskCache>>,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
+    own_log: Result<Arc<dyn rtdb_logkeeper::log::Log>>,
 ) -> Result<Arc<dyn Residences>> {
+    let witnesses = Arc::new(rtdb_db::KeeperWitness::new(own_log?, rtdb_logkeeper::log::DbId(uuid::Uuid::nil())));
     let node = rtdb_directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(registers.clone(), pool.clone());
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node, Arc::clone(&workers));
     let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache)
         .await?
         .with_obligation_sink(obligation_sink)
-        .with_format_gate(gate);
+        .with_format_gate(gate)
+        .with_collection_witnesses(witnesses);
     let storage = match parent_roots {
         Some(roots) => storage.with_parent_roots(roots),
         None => storage,

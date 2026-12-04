@@ -97,7 +97,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let residences = match crate::residence::residences(
         &storage_configuration, &settings.identity, &settings.memory, &settings.registers, &pool,
-        server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>, settings.logs.parent_roots(),
+        server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>, settings.logs.parent_roots(), settings.logs.of(&pool),
     ).await {
         Ok(residences) => residences,
         Err(error) => {

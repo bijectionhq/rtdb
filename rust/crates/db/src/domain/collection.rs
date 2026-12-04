@@ -451,7 +451,7 @@ impl DomainStorage {
     /// judges whether `db`'s history pins have expired without waking it. `None` where no witness source is wired or
     /// the round fails: only the database's folded witness judges its pins then, which retires late, never early.
     async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
-        let witnesses = self.time_witnesses.as_ref()?;
+        let witnesses = self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref())?;
         match crate::signed_time::fresh(witnesses.as_ref()).await {
             Ok(witnessed) => Some(witnessed.lower),
             Err(error) => {
