@@ -252,19 +252,20 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
 // 2. Stop two of S1's keepers so no quorum can fence S1.
 // 3. `declare_lost("orders", evidence)` with the keeper ids, terminated instances, statement and `confirmed: true`.
 //    D's head becomes `End { lost: true, successor: Some((POOL, D2)), basis: Lost { durable, evidence }, end }` at
-//    v=3, `end > durable.through`: the history between them is reported lost.
+//    v=3, `end = durable.through` (Logkeeper's ruling 5: with no quorum, nothing past the durable point is known), so
+//    everything acknowledged above it is reported lost.
 // 4. D2 is created at v=1 as `Cold` at `durable` (`Checkpoint(durable)`, or `Empty` for the birth root).
 // 5. A session wakes D2 (v=2, new K_S `keys/e2e/seg/<D2's segment>`) and reads the durable state only (here empty).
 // 6. `keys/e2e/seg/<S1>` survives: no checkpoint covers E(S1), so S1 is not dropped.
 // Must NOT happen: D written after step 3; D2 serving any write above `durable`; the End CAS skipping a version.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on the writer's flush cut (WP3/db): no flush ever publishes a root for a served database, so a declaration's successor refuses rtdb/fork-unrooted (A database forks once it has a root of its own)"]
 async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_reports_the_writes_above_it_lost() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let db = node.create("orders").await.unwrap();
     node.put(db, &[(1, "acknowledged, then lost")]).await.unwrap();
     let durable = node.storage().newest_root(db.0).await.unwrap().expect("a database has its birth root").through;
+    let Head::Hot { segment: s1, .. } = head(&node, db).await else { panic!("the write woke it") };
 
     let lost: Vec<_> = segment_members(node.lifecycle().log(), db).await.unwrap().into_iter().take(2).collect();
     for keeper in &lost {
@@ -281,12 +282,20 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
         Outcome::Created { db } => db,
         other => panic!("the declaration answered {other:?}"),
     };
-    let Head::End { end, successor: named, lost: true, .. } = head(&node, db).await else { panic!("the lost database ended") };
+    let (Head::End { end, successor: named, lost: true, .. }, version) = node.head_version(db).await.unwrap() else {
+        panic!("the lost database ended")
+    };
+    assert_eq!(version, HeadVersion(3), "the End is one CAS past the Hot head");
     assert_eq!(named.map(|(_, successor)| successor.0), Some(successor.0), "the lost End names its successor");
-    assert!(end > durable, "the End reports the history above the durable root ({durable:?}) as lost through {end:?}");
+    assert_eq!(end, durable, "the End ends at the durable root: every acknowledged write above it is reported lost");
 
     let served = node.session(successor).await.unwrap();
-    assert_eq!(served.docs(None).await.unwrap(), docs(&[]), "the successor starts at the durable root, its birth root");
+    match served.docs(None).await {
+        Ok(rows) => assert_eq!(rows, docs(&[]), "the successor starts at the durable root, its birth root"),
+        Err(error) => assert!(error.message.as_deref().is_some_and(|message| message.contains("Table not found: docs")),
+            "the successor starts at its birth root, which has no `docs`: {error:?}"),
+    }
+    assert!(matches!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Present(_)), "no checkpoint covers S1, so its K_S survives");
     node.kill().await;
 }
 
