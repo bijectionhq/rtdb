@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(search): group the covered owned corpus query` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib held_corpus::tests`. The placed node’s `an_owned_corpus_reads_a_published_format` integration cases are currently ignored.
 - `refactor(search): group the recorded search source` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib accelerate`, `cargo test --locked -p rtdb-node --features search --test search the_arrow_tree_resolves_and_reuses_winning_rows`.
 - `refactor(search): use the tree specification for remote search files` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib file::`.
 - `refactor(search): use the partition rank value for projected rows` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib nearest::tests`.

@@ -643,7 +643,8 @@ pub async fn owned_corpus(
     let partition = [(relation.clone(), path.clone())];
     let analyzer = crate::owned_search_analyzer(Arc::clone(&context), owner, &partition).await?;
     let query = Query::analyzed(analyzer, text);
-    let covered = covered_owned_corpus(context, owner, relation, path, &query, None, false, |_| false)
+    let request = OwnedCorpusQuery { owner, relation, path, query: &query, valid_at: None };
+    let covered = covered_owned_corpus(context, request, false, |_| false)
         .await
         .map_err(OwnedArtefactError::into_anomaly)?;
     Ok(rtdb_text::Corpus {
@@ -668,11 +669,19 @@ struct VisibleRuns {
     _charge: Arc<MemoryReservation>,
 }
 
+struct OwnedCorpusQuery<'a> {
+    owner: &'a str,
+    relation: &'a OwnedRelation,
+    path: &'a OwnedRelation,
+    query: &'a Query,
+    valid_at: Option<Timestamp>,
+}
+
 async fn covered_owned_corpus(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation, query: &Query,
-    valid_at: Option<Timestamp>, retain_runs: bool,
+    context: Arc<QueryContext>, request: OwnedCorpusQuery<'_>, retain_runs: bool,
     is_shadowed: impl Fn(EntityIdRef<'_>) -> bool,
 ) -> OwnedArtefactResult<CoveredCorpus> {
+    let OwnedCorpusQuery { owner, relation, path, query, valid_at } = request;
     let definition = crate::definitions::owned_definition(Arc::clone(&context), owner, relation, path).await?
         .ok_or_else(|| Anomaly::incorrect("rtdb.owned/search-path", "Owned relation has no declared clear-text search path with this name"))?;
     let database = context.catalog.default_database();
@@ -925,7 +934,8 @@ async fn prepare_owned_artefacts<'a>(
     let mut frequencies = vec![0; query.terms().len()];
     let mut covered = Vec::with_capacity(partitions.len());
     for (partition, (relation, path)) in partitions.iter().enumerate() {
-        let part = covered_owned_corpus(Arc::clone(context), owner, relation, path, query, valid_at, true,
+        let request = OwnedCorpusQuery { owner, relation, path, query, valid_at };
+        let part = covered_owned_corpus(Arc::clone(context), request, true,
             |id| overlay.is_some_and(|corpus| corpus.contains_shadow_key(partition, id))).await?;
         documents += part.documents;
         tokens += part.tokens;
