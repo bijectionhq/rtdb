@@ -16,7 +16,7 @@ CONFIGS = [
     ('rtdb-server --features multi', ['-p', 'rtdb-server', '--features', 'multi']),
     ('rtdb-multi (the multi binary)', ['-p', 'rtdb-multi']),
     ('rtdb-node default', ['-p', 'rtdb-node']),
-    ('rtdb-node --features multi', ['-p', 'rtdb-node', '--features', 'multi']),
+    ('rtdb-node --features dst', ['-p', 'rtdb-node', '--features', 'dst']),
     ('rtdb-node --features testing', ['-p', 'rtdb-node', '--features', 'testing']),
     ('rtdb-multi --features dst', ['-p', 'rtdb-multi', '--features', 'dst']),
     ('rtdb-flight-sql default', ['-p', 'rtdb-flight-sql']),
@@ -26,7 +26,7 @@ CONFIGS = [
 DELTAS = [
     ('features over the default workspace build', 'workspace default', 'workspace all features'),
     ('rtdb-server multi', 'rtdb-server default', 'rtdb-server --features multi'),
-    ('rtdb-node multi', 'rtdb-node default', 'rtdb-node --features multi'),
+    ('rtdb-node dst', 'rtdb-node default', 'rtdb-node --features dst'),
     ('rtdb-node testing', 'rtdb-node default', 'rtdb-node --features testing'),
     ('rtdb-flight-sql dst', 'rtdb-flight-sql default', 'rtdb-flight-sql --features dst'),
     ('rtdb-multi dst', 'rtdb-multi (the multi binary)', 'rtdb-multi --features dst'),
