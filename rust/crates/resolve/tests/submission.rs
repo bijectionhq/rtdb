@@ -252,16 +252,18 @@ fn separate_puts_of_heterogeneous_documents_mark_absent_union_columns_nullable()
 #[test]
 fn replay_submission_wire_checks_presence_before_resolving() {
     use rtdb_format::{envelope::SourceBody, log::proto::IdempotencyGuard};
+    use rtdb_tx::{replay_submission::ReplaySubmission, source::SourceGuard};
     use rtdb_types::Timestamp;
 
     let memory = MemoryBudget::new(1 << 24);
     let key = "00112233445566778899aabbccddeeff/0";
     let replay = ReplaySubmission::admit(key, Timestamp(0), Timestamp(1)).unwrap();
-    let transaction = SourceTransaction::new(
+    let mut transaction = SourceTransaction::new(
         vec![TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }],
         SubmitOptions::default(),
         &memory,
-    ).unwrap().with_replay_submission(replay);
+    ).unwrap();
+    transaction.guard = Some(SourceGuard::Replay(replay));
     let encoded = transaction.encode().unwrap();
     let Some(SourceMessage::Protobuf(SourceBody::Tx(tx))) = SourceMessage::decode(encoded.as_slice()).unwrap() else {
         panic!("expected structured source transaction");

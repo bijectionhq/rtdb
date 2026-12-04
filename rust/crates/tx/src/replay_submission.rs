@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey, TxId};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey};
 
 use crate::idempotency_window::{ReplayWindow, replay_window};
 
@@ -39,16 +39,6 @@ pub fn duplicate_replay(original: TransactionKey) -> Anomaly {
     Anomaly::incorrect(DUPLICATE_REPLAY, "The replay command already committed")
         .with_context("original-tx-id", original.tx_id.0.into())
         .with_context("original-system-time-micros", original.system_time.0.into())
-}
-
-pub fn private_replay_original(error: &Anomaly) -> Result<Option<TransactionKey>> {
-    if error.code != DUPLICATE_REPLAY { return Ok(None); }
-    let original_field = |name| error.context.get(name).and_then(serde_json::Value::as_i64)
-        .ok_or_else(|| Anomaly::fault("rtdb.tx/private-replay-outcome", "Stored private replay outcome has no original transaction key"));
-    Ok(Some(TransactionKey {
-        tx_id: TxId(original_field("original-tx-id")?),
-        system_time: Timestamp(original_field("original-system-time-micros")?),
-    }))
 }
 
 fn invalid_key() -> Anomaly {

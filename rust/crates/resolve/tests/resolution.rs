@@ -8,7 +8,7 @@ use rtdb_query::QueryOptions;
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_resolve::{ResolveContext, SqlResolve, TransactionAuthorization, installed_receipt_time, prepare_submission};
 use rtdb_tx::*;
-use rtdb_tx::source::SourceTransaction;
+use rtdb_tx::source::{SourceGuard, SourceTransaction};
 use rtdb_tx::resolved_tx::ResolvedTx;
 use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterPublication, WriterResult};
 use rtdb_types::{Anomaly, Interval, Result, SourcePosition, TableRef, Timestamp, Value};
@@ -241,12 +241,14 @@ async fn sql_source_replay_validates_an_unreached_uri_before_evaluation() {
 #[tokio::test]
 async fn the_typed_replay_guard_returns_the_original_without_reapplying_effects() {
     use rtdb_format::envelope::SourceMessage;
+    use rtdb_tx::replay_submission::ReplaySubmission;
 
     let context = context();
     let key = "00112233445566778899aabbccddeeff/0";
     let permit = ReplaySubmission::admit(key, Timestamp(100), Timestamp(400)).unwrap();
-    let encoded = request(vec![put(&context, 7, 0, i64::MAX)], &context)
-        .with_replay_submission(permit).encode().unwrap();
+    let mut source = request(vec![put(&context, 7, 0, i64::MAX)], &context);
+    source.guard = Some(SourceGuard::Replay(permit));
+    let encoded = source.encode().unwrap();
     let command = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
@@ -260,7 +262,10 @@ async fn the_typed_replay_guard_returns_the_original_without_reapplying_effects(
     assert!(first.result().committed());
     assert!(first.writes().tables().contains_key(&table()));
     let duplicate = resolve(1).await;
-    assert_eq!(private_replay_original(duplicate.result().error().unwrap()).unwrap(), Some(first.result().tx_key()));
+    let error = duplicate.result().error().unwrap();
+    assert_eq!(error.code, "rtdb.tx/private-replay-duplicate");
+    assert_eq!(error.context["original-tx-id"], first.result().tx_key().tx_id.0);
+    assert_eq!(error.context["original-system-time-micros"], first.result().tx_key().system_time.0);
     assert_eq!(duplicate.writes().tables().keys().collect::<Vec<_>>(), [&TableRef::new("xt", "txs")]);
 }
 

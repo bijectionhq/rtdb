@@ -13,9 +13,10 @@ use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{Sou
 use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, Value};
 use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
-use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, ReplaySubmission, RetainedBytes, SqlArguments, SubmitOptions, TxOp, UserMetadata};
+use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, RetainedBytes, SqlArguments, SubmitOptions, TxOp, UserMetadata};
 use crate::bounded_retry::BOUNDED_RETRY_METADATA_KEY;
 pub use crate::bounded_retry::BoundedRetry;
+use crate::replay_submission::ReplaySubmission;
 use crate::values::{DecodedDocumentLayout, contains_fixed_size_list};
 use crate::values::arguments::{canonical_float_field, compatible_float_cell, float_field};
 
@@ -106,11 +107,6 @@ impl SourceTransaction {
 
     pub fn with_idempotency_guard(mut self, submitted_at: Timestamp, after_bootstrap: bool) -> Self {
         self.guard = Some(SourceGuard::Application(IdempotencyGuard { submitted_at, after_bootstrap }));
-        self
-    }
-
-    pub fn with_replay_submission(mut self, replay: ReplaySubmission) -> Self {
-        self.guard = Some(SourceGuard::Replay(replay));
         self
     }
 
@@ -2238,11 +2234,13 @@ mod tests {
         let seed = crate::issue_placed_attempt(PlacedAttemptScope::new("history", 7).unwrap());
         let cases = |op: TxOp| {
             let new = |metadata| request(op.clone(), metadata);
+            let mut replay = new(None);
+            replay.guard = Some(SourceGuard::Replay(ReplaySubmission::admit(&format!("{nonce}/0"), Timestamp(1), Timestamp(2)).unwrap()));
             [
                 new(Some(key.clone())),
                 new(Some(bounded.clone())),
                 new(None).with_idempotency_guard(Timestamp(1), false),
-                new(None).with_replay_submission(ReplaySubmission::admit(&format!("{nonce}/0"), Timestamp(1), Timestamp(2)).unwrap()),
+                replay,
                 new(None).with_placed_seed(Some(seed)),
             ]
         };
