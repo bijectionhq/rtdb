@@ -232,7 +232,7 @@ async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostCloc
     let options = IngressOptions {
         k: arguments.number("k", defaults.k)?,
         maximum_connections: arguments.number("max-connections", defaults.maximum_connections)?,
-        maximum_connections_per_database: arguments.number("max-connections-per-database", defaults.maximum_connections_per_database)?,
+        maximum_connections_per_pool: arguments.number("max-connections-per-pool", defaults.maximum_connections_per_pool)?,
         shutdown_grace: seconds(arguments, "shutdown-grace", defaults.shutdown_grace)?,
         node_client_port: arguments.number("node-client-port", defaults.node_client_port)?,
         ..defaults

@@ -1,31 +1,17 @@
 #![cfg(feature = "hosted")]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use rtdb_cell::edge::Edge;
-use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, UNKNOWN_DATABASE, read_client_hello, serve};
+use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_store::directory::{Cell, Db, FileStore, NodeId, Pool, Registers};
 use rtdb_store::directory::registers::member::{MemberRecord, MemberRole};
 use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_store::directory::registers::route::{RouteRecord, Tier};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
-
-fn hello(host: &str) -> Vec<u8> {
-    use tokio_rustls::rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
-
-    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
-    let config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
-        .with_root_certificates(RootCertStore::empty()).with_no_client_auth();
-    let mut connection = ClientConnection::new(Arc::new(config), ServerName::try_from(host.to_owned()).unwrap()).unwrap();
-    let mut bytes = Vec::new();
-    connection.write_tls(&mut bytes).unwrap();
-    bytes
-}
 
 struct Cluster { registers: Registers, cell: Cell, db: Db }
 
@@ -33,7 +19,6 @@ impl Cluster {
     async fn new() -> Self {
         let cluster = Self { registers: Registers::new(Arc::new(FileStore::in_memory())), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
         cluster.bind("pool-a").await;
-        cluster.registers.routes().put_route(&cluster.cell, "orders", None, &RouteRecord::new(Pool::new("pool-a"), Tier::default())).await.unwrap();
         cluster
     }
 
@@ -48,11 +33,6 @@ impl Cluster {
         self.registers.members().advertise_member(&pool, &NodeId::new(&node), &record).await.unwrap();
     }
 
-    async fn move_route(&self, to: &str) {
-        let route = self.registers.routes().route(&self.cell, "orders").await.unwrap().unwrap();
-        self.registers.routes().put_route(&self.cell, "orders", Some(&route.tag), &RouteRecord::new(Pool::new(to), Tier::default())).await.unwrap();
-    }
-
     fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = Edge::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, &TestHostClock);
@@ -61,71 +41,60 @@ impl Cluster {
 }
 
 #[tokio::test]
-async fn a_name_resolves_through_its_route_and_ranked_members() {
-    let cluster = Cluster::new().await;
-    let ingress = cluster.ingress(NODE_CLIENT_PORT);
-    let resolved = ingress.resolve("orders").await.unwrap();
-    assert_eq!((resolved.pool, resolved.db), (Pool::new("pool-a"), cluster.db));
-    assert_eq!(resolved.candidates.len(), 1);
-    assert_eq!(resolved.candidates[0].key.node.as_str(), "pool-a-node");
-    assert_eq!(ingress.resolve("missing").await.unwrap_err().code, UNKNOWN_DATABASE);
-}
+async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
+    use tokio_rustls::{TlsAcceptor, TlsConnector, rustls::{
+        ClientConfig, RootCertStore, ServerConfig,
+        pki_types::{PrivatePkcs8KeyDer, ServerName},
+    }};
 
-/// A node that refuses its first connection, as a node the database moved away from does, and answers `accepted`
-/// to the rest. It records the bytes each connection opened with.
-async fn node(listener: TcpListener, hellos: Arc<parking_lot::Mutex<Vec<Vec<u8>>>>, accepted: Arc<AtomicUsize>) {
-    let connections = AtomicUsize::new(0);
-    loop {
-        let Ok((mut stream, _)) = listener.accept().await else { return };
-        let (hello, _) = read_client_hello(&mut stream).await.unwrap();
-        hellos.lock().push(hello);
-        if connections.fetch_add(1, Ordering::SeqCst) == 0 {
-            drop(stream);
-            continue;
-        }
-        accepted.fetch_add(1, Ordering::SeqCst);
-        stream.write_all(b"accepted").await.unwrap();
-    }
-}
-
-#[tokio::test]
-async fn a_stale_route_closes_the_client_which_reconnects_to_the_new_route() {
     let cluster = Cluster::new().await;
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (hellos, accepted) = (Arc::new(parking_lot::Mutex::new(Vec::new())), Arc::new(AtomicUsize::new(0)));
-    tokio::spawn(node(listener, Arc::clone(&hellos), Arc::clone(&accepted)));
-    let ingress = cluster.ingress(port);
-    assert_eq!(ingress.resolve("orders").await.unwrap().pool, Pool::new("pool-a"), "the route is cached");
+    let host = "pool-a.cell-a.example.com";
+    let key_pair = rcgen::KeyPair::generate().unwrap();
+    let cert = rcgen::CertificateParams::new(vec![host.to_owned(), "orders.cell-a.example.com".to_owned()])
+        .unwrap().self_signed(&key_pair).unwrap();
+    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let mut tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
+        .with_no_client_auth().with_single_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key_pair.serialize_der()).into()).unwrap();
+    tls.alpn_protocols = vec![b"h2".to_vec()];
+    let mut roots = RootCertStore::empty();
+    roots.add(cert.der().clone()).unwrap();
+    let mut tls_client = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(roots).with_no_client_auth();
+    tls_client.alpn_protocols = vec![b"h2".to_vec()];
+    let connector = TlsConnector::from(Arc::new(tls_client));
+
+    let node = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ingress = cluster.ingress(node.local_addr().unwrap().port());
+    let node = tokio::spawn(async move {
+        let (tcp, _) = node.accept().await.unwrap();
+        let mut connection = TlsAcceptor::from(Arc::new(tls)).accept(tcp).await.unwrap();
+        assert_eq!(connection.get_ref().1.server_name(), Some(host));
+        let mut input = [0; 7];
+        connection.read_exact(&mut input).await.unwrap();
+        assert_eq!(&input, b"request");
+        connection.write_all(b"response").await.unwrap();
+        connection.shutdown().await.unwrap();
+    });
 
     let edge = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let edge_address = edge.local_addr().unwrap();
     let cancellation = CancellationToken::new();
-    tokio::spawn(serve(edge, Arc::clone(&ingress), cancellation.clone()));
-    let bytes = hello("orders.cell-a.example.com");
+    let serving = tokio::spawn(serve(edge, ingress, cancellation.clone()));
+    let rejected = connector.connect(ServerName::try_from("orders.cell-a.example.com").unwrap(),
+        TcpStream::connect(edge_address).await.unwrap()).await;
+    assert!(rejected.is_err());
 
-    // The database moved to pool-b: pool-a's node refuses, and the edge closes the client having sent it nothing.
-    cluster.bind("pool-b").await;
-    cluster.move_route("pool-b").await;
-    let mut client = TcpStream::connect(edge_address).await.unwrap();
-    client.write_all(&bytes).await.unwrap();
-    let mut answer = Vec::new();
-    client.read_to_end(&mut answer).await.unwrap();
-    assert!(answer.is_empty(), "a refused connection carries no node bytes");
-    assert_eq!(accepted.load(Ordering::SeqCst), 0);
+    let mut connection = connector.connect(ServerName::try_from(host).unwrap(),
+        TcpStream::connect(edge_address).await.unwrap()).await.unwrap();
+    assert_eq!(connection.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
+    connection.write_all(b"request").await.unwrap();
+    let mut reply = [0; 8];
+    connection.read_exact(&mut reply).await.unwrap();
+    assert_eq!(&reply, b"response");
 
-    // The refusal dropped the cached route, though its time to live has not passed.
-    assert_eq!(ingress.resolve("orders").await.unwrap().pool, Pool::new("pool-b"));
-
-    // The client reconnects, and its unchanged ClientHello reaches the node that serves the name now.
-    let mut client = TcpStream::connect(edge_address).await.unwrap();
-    client.write_all(&bytes).await.unwrap();
-    let mut answer = [0; 8];
-    client.read_exact(&mut answer).await.unwrap();
-    assert_eq!(&answer, b"accepted");
-    assert_eq!(accepted.load(Ordering::SeqCst), 1);
-    assert_eq!(*hellos.lock(), vec![bytes.clone(), bytes]);
+    node.await.unwrap();
     cancellation.cancel();
+    serving.await.unwrap().unwrap();
 }
 
 #[tokio::test]

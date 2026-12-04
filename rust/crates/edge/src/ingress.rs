@@ -1,20 +1,5 @@
-//! The edge (IDEAL §9): a stateless layer-4 splice from a client to the node that serves the database its TLS SNI
-//! names.
-//!
-//! The edge reads the client's TLS ClientHello without terminating it, takes the database name from the SNI's first
-//! label, resolves it through the cached `route/<cell>/<name>`, `name/<pool>/<name>` and the bounded `rank` over
-//! `member/<pool>/`, and opens TCP to the ranked node's client port. It replays the ClientHello bytes it buffered and
-//! splices both ways. It holds no certificate, no client TLS key and no pgwire or Flight SQL state, and decides
-//! nothing: the node terminates the client's TLS (`front`) and refuses a name it does not serve by closing before it
-//! answers.
-//!
-//! A node that closes without sending a byte refused the connection, and the edge still holds every byte the client
-//! sent, so it offers them to the next ranked candidate; after `k` refusals it forgets the route and closes the
-//! client, which reconnects. Once a node has answered, the edge only copies bytes: when the database later moves, the
-//! node ends the connection and the client reconnects through the edge (T9).
-//!
-//! pgwire clients connect with direct TLS (`sslnegotiation=direct`, ALPN `postgresql`); Flight SQL clients with ALPN
-//! `h2`. A client that opens with pgwire's `SSLRequest` is closed, because answering it would mean speaking pgwire.
+//! Layer-4 pool ingress. The edge buffers the TLS ClientHello, selects a pool by SNI and offers the unchanged
+//! bytes to ranked members. The answering node owns TLS and request routing for the rest of the connection.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -28,9 +13,8 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use rtdb_cell::edge::{Edge, Resolved};
+use rtdb_cell::edge::Edge;
 
-pub const UNKNOWN_DATABASE: &str = "rtdb.multi/unknown-database";
 pub const NO_NODE: &str = "rtdb.multi/no-node";
 
 /// The port a node accepts client TLS on (`front`), on the host its member record advertises.
@@ -50,13 +34,13 @@ pub struct IngressOptions {
     pub k: usize,
     /// How long a client may take to send its whole ClientHello.
     pub hello_within: Duration,
-    /// How long a node may take to answer the ClientHello: a parked database wakes inside it.
+    /// How long a node may take to answer the ClientHello.
     pub node_within: Duration,
     /// How long established splices may finish after the listener stops.
     pub shutdown_grace: Duration,
     pub maximum_connections: usize,
-    pub maximum_connections_per_database: usize,
-    /// How long the edge reuses a route and a ranked ring: a stale one costs a refusal and a reconnect (T9).
+    pub maximum_connections_per_pool: usize,
+    /// How long the edge reuses a pool’s ranked candidates.
     pub route_ttl: Duration,
     /// The port of every node's client listener.
     pub node_client_port: u16,
@@ -70,7 +54,7 @@ impl Default for IngressOptions {
             node_within: Duration::from_secs(10),
             shutdown_grace: Duration::ZERO,
             maximum_connections: 4096,
-            maximum_connections_per_database: 256,
+            maximum_connections_per_pool: 4096,
             route_ttl: Duration::from_secs(2),
             node_client_port: NODE_CLIENT_PORT,
         }
@@ -81,54 +65,42 @@ pub struct Ingress {
     edge: Edge,
     options: IngressOptions,
     connections: Arc<Semaphore>,
-    per_database: Mutex<BTreeMap<String, usize>>,
+    per_pool: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Ingress {
     pub fn new(edge: Edge, options: IngressOptions) -> Result<Arc<Self>> {
-        if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_database == 0 || options.k == 0 {
+        if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
             return Err(Anomaly::incorrect("rtdb.multi/ingress-limits", "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
             edge,
-            connections: Arc::new(Semaphore::new(options.maximum_connections)), per_database: Mutex::default(),
+            connections: Arc::new(Semaphore::new(options.maximum_connections)), per_pool: Mutex::default(),
             options,
         }))
     }
 
-    /// The pool, database and ranked candidates `name` resolves to, from the cache within `route_ttl`.
-    pub async fn resolve(&self, name: &str) -> Result<Resolved> {
-        self.edge.resolve(name).await.map_err(|error| match error.category {
-            AnomalyCategory::NotFound => unknown(name),
-            _ => error,
-        })
-    }
-
-    /// One client connection: read its ClientHello, resolve the name, and splice it onto the first candidate that
-    /// answers.
     async fn splice(self: &Arc<Self>, mut client: TcpStream) -> Result<()> {
         let (hello, server_name) = tokio::time::timeout(self.options.hello_within, read_client_hello(&mut client)).await
             .map_err(|_| hello_timeout())??;
-        let name = server_name.as_deref().and_then(sni_name)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "The client must name the database by SNI"))?;
-        let _connection = self.admit_database(&name)
-            .ok_or_else(|| Anomaly::overloaded_with(OverloadCause::Connections, "This database has reached its connection limit"))?;
-        let resolved = self.resolve(&name).await?;
-        let Some((mut node, first)) = self.offer(&resolved, &hello).await else {
-            self.edge.forget(&name);
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node serves {name} now")));
+        let pool = server_name.as_deref().and_then(sni_pool)
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "The client must name the pool by SNI"))?;
+        let _connection = self.admit_pool(&pool)
+            .ok_or_else(|| Anomaly::overloaded_with(OverloadCause::Connections, "This pool has reached its connection limit"))?;
+        let candidates = self.edge.pool_candidates(&pool).await?;
+        let Some((mut node, first)) = self.offer(&candidates, &hello).await else {
+            self.edge.forget_pool(&pool);
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node serves pool {pool} now")));
         };
         client.write_all(&first).await.map_err(io)?;
         tokio::io::copy_bidirectional(&mut client, &mut node).await.map_err(io)?;
         Ok(())
     }
 
-    /// Offers `hello` to at most `k` ranked candidates, best first; the first that answers leads the cached ring.
-    async fn offer(&self, resolved: &Resolved, hello: &[u8]) -> Option<(TcpStream, Vec<u8>)> {
-        for (node, addr) in resolved.client_candidates().take(self.options.k) {
+    async fn offer(&self, candidates: &[String], hello: &[u8]) -> Option<(TcpStream, Vec<u8>)> {
+        for addr in candidates.iter().take(self.options.k) {
             let Some(addr) = client_address(addr, self.options.node_client_port) else { continue };
             if let Some(answered) = self.offer_to(&addr, hello).await {
-                self.edge.lead(resolved, node);
                 return Some(answered);
             }
         }
@@ -151,20 +123,20 @@ impl Ingress {
         tokio::time::timeout(self.options.node_within, attempt).await.ok().flatten()
     }
 
-    fn admit_database(self: &Arc<Self>, name: &str) -> Option<DatabaseConnection> {
-        let mut counts = self.per_database.lock();
+    fn admit_pool(self: &Arc<Self>, name: &str) -> Option<PoolConnection> {
+        let mut counts = self.per_pool.lock();
         let count = counts.entry(name.to_owned()).or_default();
-        if *count >= self.options.maximum_connections_per_database { return None; }
+        if *count >= self.options.maximum_connections_per_pool { return None; }
         *count += 1;
-        Some(DatabaseConnection { ingress: Arc::clone(self), name: name.to_owned() })
+        Some(PoolConnection { ingress: Arc::clone(self), name: name.to_owned() })
     }
 }
 
-struct DatabaseConnection { ingress: Arc<Ingress>, name: String }
+struct PoolConnection { ingress: Arc<Ingress>, name: String }
 
-impl Drop for DatabaseConnection {
+impl Drop for PoolConnection {
     fn drop(&mut self) {
-        let mut counts = self.ingress.per_database.lock();
+        let mut counts = self.ingress.per_pool.lock();
         if let Some(count) = counts.get_mut(&self.name) {
             *count -= 1;
             if *count == 0 { counts.remove(&self.name); }
@@ -204,9 +176,10 @@ pub async fn serve(listener: TcpListener, ingress: Arc<Ingress>, cancellation: C
     Ok(())
 }
 
-/// The database name an SNI host names: its first DNS label.
-pub fn sni_name(host: &str) -> Option<String> {
-    host.split('.').next().filter(|label| !label.is_empty()).map(str::to_ascii_lowercase)
+/// The first DNS label of the pool hostname.
+pub fn sni_pool(host: &str) -> Option<String> {
+    let label = host.split('.').next()?.to_ascii_lowercase();
+    rtdb_identity::valid_name(&label).then_some(label)
 }
 
 /// `addr`'s host at the nodes' client port.
@@ -316,7 +289,6 @@ pub async fn read_client_hello(client: &mut (impl AsyncRead + Unpin)) -> Result<
 }
 
 fn not_tls() -> Anomaly { Anomaly::incorrect("rtdb.multi/client-hello", "The client did not open with a TLS ClientHello") }
-fn unknown(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_DATABASE, format!("No database is named {name}")) }
 fn hello_timeout() -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/hello-timeout", "The client did not send its ClientHello in time") }
 fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/ingress-io", error.to_string()) }
 

@@ -36,7 +36,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT] [--local]\n\
        rtdb-multi ingress --cell CELL --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
-                  [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
+                  [--k N] [--max-connections N] [--max-connections-per-pool N] [--shutdown-grace SECONDS]\n\
        rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
@@ -62,7 +62,7 @@ The control process also serves the adapter's lifecycle actions for nodes, each 
 create places its database in that pool, and an operator's in --lifecycle-pool (without one, refused), at\n\
 --lifecycle-tier (free or standard, default standard).\n\
 A node terminates client TLS on --client-port (default 6432, on the IP of --peer) with the cell's client certificate\n\
-(--tls-certificate, --tls-private-key: a SAN per database name or a wildcard for the cell). The edge (`ingress`) holds\n\
+(--tls-certificate, --tls-private-key: a SAN per pool hostname or a wildcard for the cell). The edge (`ingress`) holds\n\
 no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to a node's --client-port\n\
 (--node-client-port). pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n\
 A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
@@ -319,7 +319,7 @@ impl Arguments {
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port", "local"],
             "ingress" => &[
                 "cell", "registers", "listen", "flight-listen", "node-client-port", "k", "max-connections",
-                "max-connections-per-database", "shutdown-grace",
+                "max-connections-per-pool", "shutdown-grace",
             ],
             "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier", "local", "ready-file", "parent-stdin"],
             "admin" => &["control", "request"],

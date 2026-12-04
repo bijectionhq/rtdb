@@ -19,8 +19,5 @@ tokio-rustls = "=0.26.6"
 tokio-util.workspace = true
 tracing.workspace = true
 
-[dev-dependencies]
-uuid.workspace = true
-
 [lints]
 workspace = true

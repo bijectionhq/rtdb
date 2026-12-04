@@ -33,7 +33,7 @@ variable "multi" {
       this module renders.
     - `ingress`: the public NLB's subnets and client CIDRs. Ingress is a layer-4 splice and holds no TLS key.
     - `client_tls`: the certificate and key every node presents to clients, as Secrets Manager selectors holding
-      PEM: a SAN per database name, or a wildcard `*.<cell hostname>` for the cell.
+      PEM: a SAN per pool hostname, or a wildcard `*.<cell hostname>` for the cell.
   EOT
   type = object({
     cell = string

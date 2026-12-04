@@ -194,7 +194,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     })?;
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, tls: settings.client_tls, listeners });
+    let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, pool: pool.as_str().to_owned(), tls: settings.client_tls, listeners });
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs> });
     tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
@@ -230,7 +230,7 @@ impl RunningNode {
 pub struct IngressSettings {
     pub clock: &'static dyn rtdb_types::HostClock,
     pub cell: rtdb_store::directory::Cell,
-    /// The registers the edge resolves names over: `route/`, `name/`, `member/`, by IAM read grants.
+    /// The edge ranks pool nodes through the member registers.
     pub registers: rtdb_store::directory::Registers,
     /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
     pub listeners: Vec<TcpListener>,
@@ -239,8 +239,8 @@ pub struct IngressSettings {
 
 /// Runs the edge until cancelled. It holds no certificate: it never terminates TLS or dials a peer.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let routes = Edge::new(settings.registers, settings.cell, settings.options.route_ttl, None, settings.clock);
-    let ingress = Ingress::new(routes, settings.options)?;
+    let edge = Edge::new(settings.registers, settings.cell, settings.options.route_ttl, None, settings.clock);
+    let ingress = Ingress::new(edge, settings.options)?;
     let mut served = JoinSet::new();
     for listener in settings.listeners {
         served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));

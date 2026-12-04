@@ -32,12 +32,6 @@ pub struct Resolved {
     pub candidates: Vec<Candidate>,
 }
 
-impl Resolved {
-    pub fn client_candidates(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.candidates.iter().map(|candidate| (candidate.key.node.as_str(), candidate.record.addr.as_str()))
-    }
-}
-
 /// Where a request goes next, after a node answered it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Next {
@@ -63,6 +57,7 @@ pub struct Edge {
     format: Option<FormatVersion>,
     routes: Mutex<HashMap<String, Cached<Pool>>>,
     rings: Mutex<Rings>,
+    pool_rings: Mutex<HashMap<Pool, Cached<Vec<Candidate>>>>,
 }
 
 /// Each database's ring of candidate writers, as last read.
@@ -70,7 +65,7 @@ type Rings = HashMap<(Pool, Db), Cached<Vec<Candidate>>>;
 
 impl Edge {
     pub fn new(registers: Registers, cell: Cell, ttl: Duration, format: Option<FormatVersion>, clock: &'static dyn rtdb_types::HostClock) -> Self {
-        Self { registers, cell, ttl, format, clock, routes: Mutex::default(), rings: Mutex::default() }
+        Self { registers, cell, ttl, format, clock, routes: Mutex::default(), rings: Mutex::default(), pool_rings: Mutex::default() }
     }
 
     fn fresh<T: Clone>(&self, cached: Option<&Cached<T>>, now: Millis) -> Option<T> {
@@ -115,16 +110,24 @@ impl Edge {
 
     pub fn forget(&self, name: &str) { self.routes.lock().remove(name); }
 
-    /// Puts `node` first in the cached ring of `db`, after a node redirected a request to it.
-    pub fn lead(&self, resolved: &Resolved, node: &str) {
-        let mut rings = self.rings.lock();
-        if let Some(ring) = rings.get_mut(&(resolved.pool.clone(), resolved.db))
-            && let Some(at) = ring.value.iter().position(|candidate| candidate.key.node.as_str() == node)
-        {
-            let candidate = ring.value.remove(at);
-            ring.value.insert(0, candidate);
-        }
+    pub async fn pool_candidates(&self, name: &str) -> Result<Vec<String>> {
+        let pool = Pool::new(name);
+        let now = self.clock.unix_millis();
+        let cached = self.fresh(self.pool_rings.lock().get(&pool), now);
+        let ranked = match cached {
+            Some(ranked) => ranked,
+            None => {
+                let ranked = rank::rank(&self.registers, &pool, name, K, now, self.format).await?;
+                if !ranked.is_empty() {
+                    self.pool_rings.lock().insert(pool, Cached { value: ranked.clone(), at: now });
+                }
+                ranked
+            }
+        };
+        Ok(ranked.into_iter().map(|candidate| candidate.record.addr).collect())
     }
+
+    pub fn forget_pool(&self, name: &str) { self.pool_rings.lock().remove(&Pool::new(name)); }
 
     /// The member whose writer key is `writer`, through its writer alias: two reads, never a listing of the pool.
     pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {

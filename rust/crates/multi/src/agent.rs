@@ -199,7 +199,7 @@ impl Tenancies {
     fn next_due(&self) -> Option<Instant> { self.deadlines.next() }
 }
 
-/// Keeps a database in use while a splice or call runs on it.
+/// Keeps a database in use until an admitted operation releases it.
 pub struct InUse { agent: Weak<Agent>, db_id: LineageDbId, version: u64 }
 
 impl Drop for InUse {
@@ -214,7 +214,7 @@ impl Drop for InUse {
             None => return,
         };
         agent.visit_soon(self.db_id);
-        // After an append error: a splice or call that ends on a writer whose segment a member fenced, or whose member
+        // After an append error: an operation that ends on a writer whose segment a member fenced, or whose member
         // was lost, reseals now rather than at the next tick.
         if serving.database().try_lock().is_ok_and(|database| database.seat_status().needs_reseal())
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
@@ -387,7 +387,7 @@ impl Agent {
         })
     }
 
-    /// Marks the database `db_id` in use for a splice or call, if this node writes it.
+    /// Marks the database `db_id` in use for an operation, if this node writes it.
     /// A database storage's adapter handoff withdrew ([`handed_off`]) is not held: the request goes on to activation,
     /// which redirects it.
     pub fn use_holding(&self, db_id: LineageDbId) -> Option<(InUse, u64)> {
@@ -892,10 +892,6 @@ impl Agent {
 impl Holdings for Agent {
     async fn database(&self, name: &str) -> Result<Option<LineageDbId>> {
         self.cell().serving_database(name).await
-    }
-
-    fn hold(&self, db_id: LineageDbId) -> Option<Box<dyn Send>> {
-        self.use_holding(db_id).map(|(in_use, _)| Box::new(in_use) as Box<dyn Send>)
     }
 
     async fn wake(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_verdict(db_id).await }

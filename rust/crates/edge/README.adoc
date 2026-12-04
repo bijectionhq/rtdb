@@ -1,4 +1,6 @@
 = rtdb-edge
 
-Routes ingress and peer traffic to the selected cell member.
+Selects a pool by SNI and splices the client TLS connection to a member of that pool.
+The node presents the pool certificate and terminates TLS.
+The edge also serves the authenticated node-to-node relay.
 Its band is `edge`.

@@ -600,12 +600,13 @@ contract HostedMulti {
         -- Signed terminal evidence authorizes the caller to clear only the matching pin.
 
     @invariant EdgeIsALayer4Splice
-        -- The edge reads a client's TLS ClientHello without terminating it and resolves the database its SNI's first label names through the cached `route/<cell>/<name>`, `name/<pool>/<name>` and `rank` over `member/<pool>/`, each cache reused for a bounded time.
-        -- It opens TCP to a ranked node's client port, sends the ClientHello bytes it buffered, and splices both directions; it holds no certificate and parses no pgwire or Flight SQL.
-        -- The node terminates the client's TLS with a certificate for the database's name, and serves only a database its own pool binds and it writes or wakes; otherwise it closes before it answers.
-        -- A node that closes before answering has seen only the ClientHello, so the edge offers the same bytes to the next ranked node; after `k` refusals it forgets the route and closes the client, which reconnects.
-        -- Once a node has answered, the edge only copies bytes: a database that moves ends its clients' connections, and they reconnect through the edge.
-        -- A client that opens with pgwire's `SSLRequest` is closed: pgwire clients connect with direct TLS.
+        -- The edge reads a client's TLS ClientHello and selects the pool in the first DNS label of its SNI.
+        -- The edge applies a pool connection limit and ranks the pool's members through the member register.
+        -- The edge opens TCP to a candidate's client port, sends the buffered ClientHello bytes and splices both directions.
+        -- The node terminates client TLS with a certificate for the pool hostname.
+        -- A node that closes before answering has seen only the ClientHello, so the edge offers the same bytes to the next candidate.
+        -- After k refusals the edge forgets the pool's candidates and closes the client connection.
+        -- Flight carries each database name in request metadata, and pgwire carries it in a direct-TLS startup message.
 
     @invariant CertificatesNameWhoNotWhat
         -- A process certificate names exactly `{node, cell, pool}` and never a role or a database; the issuer takes the cell and pool from the caller's task role and the node from its task id.

@@ -53,7 +53,7 @@ The services run the `rtdb-multi` image, built with the `aws` feature (link:../.
 The edge is a stateless layer-4 splice (IDEAL §9).
 It reads the SNI of each client's TLS ClientHello without terminating it, and splices the TCP stream to port 6432 of a node that serves the database the SNI's first label names.
 It holds no certificate and no TLS key, and never parses pgwire or Flight SQL.
-Each node terminates client TLS itself, with the certificate and key in `multi.client_tls`: a SAN per database name, or a wildcard for the cell's hostname.
+Each node terminates client TLS itself, with the certificate and key in `multi.client_tls`: a SAN per pool hostname, or a wildcard for the cell's hostname.
 A node that does not serve the database closes the connection before it answers, and the edge tries the next ranked node or closes the client, which reconnects.
 When a database moves, its node ends the client's connection, and the client reconnects.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`, libpq 17 or later); a client that opens with an `SSLRequest` is refused.

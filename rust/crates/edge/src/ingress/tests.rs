@@ -44,21 +44,21 @@ fn records(body: &[u8], split: usize) -> Vec<u8> {
 fn hello(host: &str) -> Vec<u8> { records(&hello_body(Some(host)), 1 << 14) }
 
 #[test]
-fn the_sni_of_a_client_hello_names_the_database() {
-    let bytes = hello("orders.cell-a.example.com");
-    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("orders.cell-a.example.com".into()) });
-    assert_eq!(sni_name("Orders.cell-a.example.com").as_deref(), Some("orders"));
+fn the_sni_of_a_client_hello_names_the_pool() {
+    let bytes = hello("primary.cell-a.example.com");
+    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()) });
+    assert_eq!(sni_pool("Primary.cell-a.example.com").as_deref(), Some("primary"));
     assert_eq!(parse_client_hello(&records(&hello_body(None), 1 << 14)).unwrap(), Hello::Complete { server_name: None });
 }
 
 #[test]
 fn a_client_hello_split_across_reads_and_records_is_reassembled() {
-    let bytes = hello("orders.cell-a.example.com");
+    let bytes = hello("primary.cell-a.example.com");
     for cut in [0, 3, 5, 9, bytes.len() - 1] {
         assert_eq!(parse_client_hello(&bytes[..cut]).unwrap(), Hello::Partial, "{cut}");
     }
-    let split = records(&hello_body(Some("orders.cell-a.example.com")), 7);
-    assert_eq!(parse_client_hello(&split).unwrap(), Hello::Complete { server_name: Some("orders.cell-a.example.com".into()) });
+    let split = records(&hello_body(Some("primary.cell-a.example.com")), 7);
+    assert_eq!(parse_client_hello(&split).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()) });
 }
 
 #[test]
@@ -70,9 +70,9 @@ fn bytes_that_are_not_a_client_hello_are_refused() {
     // A handshake message other than a ClientHello.
     assert!(parse_client_hello(&[22, 3, 3, 0, 4, 2, 0, 0, 0]).is_err());
     // A host name with bytes no DNS name has.
-    assert!(parse_client_hello(&hello("orders/../x")).is_err());
+    assert!(parse_client_hello(&hello("primary/../x")).is_err());
     // A body shorter than its declared extensions.
-    let mut body = hello_body(Some("orders"));
+    let mut body = hello_body(Some("primary"));
     body.truncate(body.len() - 2);
     assert!(parse_client_hello(&records(&body, 1 << 14)).is_err());
 }
@@ -83,10 +83,10 @@ fn a_real_client_hello_names_its_server() {
     let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .with_root_certificates(RootCertStore::empty()).with_no_client_auth();
-    let mut connection = ClientConnection::new(Arc::new(config), ServerName::try_from("orders.cell-a.example.com").unwrap()).unwrap();
+    let mut connection = ClientConnection::new(Arc::new(config), ServerName::try_from("primary.cell-a.example.com").unwrap()).unwrap();
     let mut bytes = Vec::new();
     connection.write_tls(&mut bytes).unwrap();
-    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("orders.cell-a.example.com".into()) });
+    assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()) });
 }
 
 #[test]

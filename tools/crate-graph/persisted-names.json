@@ -385,7 +385,6 @@
    "rtdb.multi/terminal-successor-unrecorded",
    "rtdb.multi/timer",
    "rtdb.multi/transaction-attachment",
-   "rtdb.multi/unknown-database",
    "rtdb.multi/unknown-name",
    "rtdb.multi/unplanned",
    "rtdb.multi/vector-partition",
