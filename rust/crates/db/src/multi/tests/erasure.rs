@@ -1277,3 +1277,47 @@ async fn a_whole_table_read_of_binary_ids_finds_the_table_written_and_refuses_a_
     assert!(matches!(&receipt.outcome, rtdb_tx::transact::Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"),
         "a table holding binary ids is not read as empty: {receipt:?}");
 }
+
+#[tokio::test]
+async fn an_adapter_erases_recorded_selection_holds_no_id_and_its_retry_echoes_its_own_unmatched_keys() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_ids(1, &[EntityId::String("alice@example.com".into()), EntityId::String("carol@example.com".into())])).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    let keys = vec![
+        crate::EraseKey::Id(EntityId::String("alice@example.com".into())),
+        crate::EraseKey::Bytes(b"bob@example.com".to_vec()),
+    ];
+
+    let erased = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
+    assert_eq!((erased.resolved, erased.unmatched.clone()), (1, vec![keys[1].clone()]));
+    let record = crate::domain::erase_ledger::selection(cell.units().as_ref(), "test", DATABASE, &[9; 16]).await.unwrap()
+        .expect("the selection is recorded");
+    for id in [&b"alice@example.com"[..], b"bob@example.com", b"carol@example.com"] {
+        assert!(!record.windows(id.len()).any(|window| window == id), "the record holds no id: {}", String::from_utf8_lossy(id));
+    }
+    assert_eq!(writer.erase_rows(keys_erase(9, keys)).await.unwrap(), erased, "a retry echoes its own unmatched key");
+}
+
+#[tokio::test]
+async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_is_disposed() {
+    use rtdb_storage::sealing::unit_store::UnitStore;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_ids(1, &[EntityId::String("alice@example.com".into())])).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("alice@example.com".into()))])).await.unwrap();
+    let record = crate::domain::erase_ledger::selection_key("test", DATABASE, &[9; 16]).unwrap();
+    let copy = Arc::new(rtdb_store::MemoryStore::default());
+    copy.put(&record, cell.store.get(&record).await.unwrap()).await.unwrap();
+    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_store::ObjectStore>,
+        Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))));
+    assert!(opened().get(&record).await.is_ok(), "the copy opens while the database lives");
+    drop(writer);
+
+    cell.storage.dispose(DATABASE).await.unwrap();
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert!(opened().get(&record).await.is_err(), "the disposal punctured the record with the erase ledger");
+}

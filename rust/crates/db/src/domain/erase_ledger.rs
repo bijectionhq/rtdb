@@ -131,7 +131,7 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
 }
 
 /// Where `issuer` records what the erase request under `key` resolved to, beside its selector claim.
-fn selection_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
+pub(crate) fn selection_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
     Ok(ObjectKey::new(format!("{}/{}", selections(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
 }

@@ -11,9 +11,10 @@
 //! The digest of each request's selector is recorded create-only under its key before the erase is, so a retry or a
 //! racing request naming another predicate, or keys, under that key is refused as a conflict rather than answered
 //! with the receipt.
-//! What the selector resolved to is recorded create-only beside it before the erase transacts: the ids it names and
-//! the keys that named nothing. A retry erases and answers from that record, so it reports what the first attempt
-//! resolved; one that resolved nothing transacts no erase at all.
+//! What the selector resolved to is recorded create-only beside it before the erase transacts, by keyed iid alone,
+//! since an id is often the very value erased: the iids it names and those of the keys that named nothing. A retry
+//! erases and answers from that record, so it reports what the first attempt resolved, echoing its own unmatched keys
+//! where they derive the recorded iids; one that resolved nothing transacts no erase at all.
 
 use std::collections::BTreeSet;
 
@@ -22,7 +23,7 @@ use rtdb_index::{catalog::{Limits, UnpublishedBudget}, fold_meta::EraseBy, store
 use rtdb_query::ReadKey;
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, Iid, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
     UNKNOWN_TABLE, rtdb_v1::Basis,
 };
 
@@ -71,11 +72,12 @@ pub struct ErasedRows {
     pub unmatched: Vec<EraseKey>,
 }
 
-/// What an erase request's selector resolved to, recorded under its key before the erase transacts.
+/// What an erase request's selector resolved to, recorded under its key before the erase transacts: keyed iids and
+/// the cut it resolved at, never an id.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Selection {
-    ids: Vec<EntityId>,
-    unmatched: Vec<EraseKey>,
+    resolved: BTreeSet<Iid>,
+    unmatched: BTreeSet<Iid>,
     basis: Basis,
     system_time: Timestamp,
 }
@@ -106,43 +108,65 @@ impl MultiDatabase {
         }
         self.require_erase_backlog().await?;
         self.record_selector(&key, &table, &selector).await?;
-        let selection = match self.recorded_selection(&key).await? {
-            Some(selection) => selection,
+        let iids = head.snapshot.lineage_keys().table(&table);
+        let requested: Vec<EraseKey> = match &selector {
+            EraseSelector::Keys(keys) => keys.clone(),
+            EraseSelector::Predicate(_) => Vec::new(),
+        };
+        let (selection, ids) = match self.recorded_selection(&key).await? {
+            Some(selection) => (selection, None),
             None => {
                 let cut = head.cut();
                 let (ids, unmatched) = match selector {
                     EraseSelector::Keys(keys) => self.ids_of(&table, keys).await?,
                     EraseSelector::Predicate(ranges) => (self.keys_in(&table, ranges).await?, Vec::new()),
                 };
-                let selection = Selection { ids, unmatched, basis: cut.basis, system_time: cut.system_time };
-                self.record_selection(&key, &selection).await?
+                let selection = Selection {
+                    resolved: ids.iter().map(|id| iids.of(id)).collect(),
+                    unmatched: unmatched.iter().map(|key| key_iid(&iids, key)).collect(),
+                    basis: cut.basis,
+                    system_time: cut.system_time,
+                };
+                let recorded = self.record_selection(&key, &selection).await?;
+                (recorded.clone(), (recorded == selection).then_some(ids))
             }
         };
-        if selection.ids.is_empty() {
+        let unmatched: Vec<EraseKey> = requested.into_iter().filter(|key| selection.unmatched.contains(&key_iid(&iids, key))).collect();
+        let echoed: BTreeSet<Iid> = unmatched.iter().map(|key| key_iid(&iids, key)).collect();
+        if echoed != selection.unmatched {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "The key belongs to an erase of other rows"));
+        }
+        let resolved = selection.resolved.len() as u64;
+        if resolved == 0 {
             return Ok(ErasedRows {
-                basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved: 0,
-                unmatched: selection.unmatched,
+                basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
             });
         }
         let receipt = match self.recorded_receipt(&key).await? {
             Some(receipt) => receipt,
-            None => self.transact(&Transact {
-                key,
-                require: vec![],
-                window: Window::default(),
-                guards: vec![],
-                ops: vec![Op::Erase { table, ids: selection.ids.clone(), permit_digest: Some(permit_digest) }],
-                otherwise: vec![],
-                requires: vec![],
-                custody_request_digest: None,
-                request_memory: None,
-            }).await?,
+            None => {
+                let ids = match ids {
+                    Some(ids) => ids,
+                    None => self.ids_at(&table, &selection.resolved).await?,
+                };
+                self.transact(&Transact {
+                    key,
+                    require: vec![],
+                    window: Window::default(),
+                    guards: vec![],
+                    ops: vec![Op::Erase { table, ids, permit_digest: Some(permit_digest) }],
+                    otherwise: vec![],
+                    requires: vec![],
+                    custody_request_digest: None,
+                    request_memory: None,
+                }).await?
+            }
         };
-        self.erased(receipt, selection)
+        self.erased(receipt, resolved, unmatched)
     }
 
     /// What a recorded erase's receipt reports to the adapter, with what its selector resolved to.
-    fn erased(&self, receipt: rtdb_tx::transact::Receipt, selection: Selection) -> Result<ErasedRows> {
+    fn erased(&self, receipt: rtdb_tx::transact::Receipt, resolved: u64, unmatched: Vec<EraseKey>) -> Result<ErasedRows> {
         match receipt.outcome {
             Outcome::Then => {}
             Outcome::Refused { error } => return Err(error),
@@ -153,8 +177,7 @@ impl MultiDatabase {
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
         Ok(ErasedRows {
-            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved: selection.ids.len() as u64,
-            unmatched: selection.unmatched,
+            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched,
         })
     }
 }
@@ -272,6 +295,17 @@ impl MultiDatabase {
         Ok((ids.into_iter().collect(), unmatched))
     }
 
+    /// The ids of the entities `iids` name in `table`, read from the rows they were put with: a retry recovers what its
+    /// first attempt resolved without the record holding an id.
+    async fn ids_at(&self, table: &TableRef, iids: &BTreeSet<Iid>) -> Result<Vec<EntityId>> {
+        let head = self.head();
+        let reads: BTreeSet<ReadKey> = iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
+        let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
+            .admit(0, 0)?;
+        let read = rtdb_query::prefetch(&head, &self.buffers, &reads, head.cut(), &mut admission).await?;
+        iids.iter().map(|iid| entity_id(read.point(table, *iid)?)).collect()
+    }
+
     /// The entity keys `ranges` hold at the latest cut: each key whose `_id` lies in a range and whose newest version
     /// visible at the cut's system time is a put.
     async fn keys_in(&self, table: &TableRef, ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>) -> Result<Vec<EntityId>> {
@@ -301,6 +335,14 @@ fn entity_id(events: &[rtdb_format::data::StoredEvent]) -> Result<EntityId> {
         StoredOperation::Put(cells) => cells.get("_id").map(rtdb_types::Value::owned_entity_id),
         _ => None,
     }).ok_or_else(|| Anomaly::fault("rtdb/erase-selector", "A range read an entity with no put naming its id"))?
+}
+
+/// The keyed iid `key` is recorded by where it names nothing: a key's as the binary id it spells.
+fn key_iid(iids: &rtdb_types::TableIids, key: &EraseKey) -> Iid {
+    match key {
+        EraseKey::Bytes(bytes) => iids.of(&EntityId::Binary(bytes.clone())),
+        EraseKey::Id(id) => iids.of(id),
+    }
 }
 
 /// Whether an entity's newest-first `events` show a put at `at`.

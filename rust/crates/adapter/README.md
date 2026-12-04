@@ -55,6 +55,7 @@ A key or a byte range over a table holding an integer, uuid or keyword id refuse
 The reply carries `resolved`, the number of entities the selector resolved to, and `unmatched`, the keys and ids that named no entity, which are not erased.
 An erase that resolves no entity commits nothing: its cut is the one it resolved at and its `erase_by` that cut's time.
 An identical retry under the same principal-scoped retry key returns the original cut, `erase_by`, `resolved` and `unmatched`.
+RTDB records what an erase resolved to by keyed iid alone, never an id, since an id is often the value erased: a retry's `unmatched` echoes the retry's own keys whose iids the record holds.
 The permit digest is stored in the erase record for audit and is not judged.
 The table must have been declared erasable; otherwise the erase refuses `NotErasable`, and an undefined table refuses `UnknownTable`.
 `ISSUER_AND_DESCENDANTS` erases in the issuing database and, through erasure notices, in every database forked from it.
