@@ -46,9 +46,10 @@ pub enum DbLogError {
     /// Served data failed verification.
     Corrupted,
     /// Definite, and never retried: the keepers refused an append whose seal equivocates with one of this writer's key
-    /// they hold (Logkeeper's `SegRefusal::Equivocated`), so another process holds the writer key, and the segment must
-    /// be resealed.
-    Equivocated,
+    /// they hold (Logkeeper's `SegRefusal::Equivocated`), so a writer bug or another process signing with the segment's key
+    /// signed it, and the segment must be resealed. `held` is the keeper's seal and `sent` the writer's, as far as the
+    /// log reports them.
+    Equivocated { held: Option<logkeeper_contract::BatchSeal>, sent: Option<logkeeper_contract::BatchSeal> },
 }
 
 impl fmt::Display for DbLogError {
@@ -481,7 +482,8 @@ pub fn log_error(error: Refusal) -> DbLogError {
 /// is re-sent.
 pub fn write_error(error: WriteError) -> DbLogError {
     match error {
-        WriteError::Definite(Refusal::Corrupted) => DbLogError::Equivocated,
+        // Logkeeper's client folds `Equivocated { held }` into `Corrupted` and reports neither seal.
+        WriteError::Definite(Refusal::Corrupted) => DbLogError::Equivocated { held: None, sent: None },
         WriteError::Definite(refusal) => log_error(refusal),
         WriteError::Unknown(_) => DbLogError::Unavailable,
     }
@@ -648,7 +650,7 @@ pub fn db_log_error(error: DbLogError) -> Anomaly {
         DbLogError::NotFound => (AnomalyCategory::NotFound, "rtdb/unknown-database"),
         DbLogError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/log-unavailable"),
         DbLogError::Corrupted => (AnomalyCategory::Fault, "rtdb/log-corrupted"),
-        DbLogError::Equivocated => (AnomalyCategory::Fault, WRITER_EQUIVOCATED),
+        DbLogError::Equivocated { .. } => (AnomalyCategory::Fault, WRITER_EQUIVOCATED),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
     if matches!(error, DbLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }

@@ -1706,12 +1706,10 @@ impl Writes<'_> {
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        if let AttemptError::DbLog(DbLogError::Equivocated) = error {
-            let anomaly = super::db_log_error(DbLogError::Equivocated);
-            tracing::error!(database = %self.database.options.database, code = %anomaly.code,
-                "The keepers refused this writer's append as equivocation: another process holds its writer key");
+        if let AttemptError::DbLog(DbLogError::Equivocated { held, sent }) = error {
+            let incident = WriterEquivocation { database: self.database.options.database, held, sent };
             self.withdraw_writer();
-            return anomaly;
+            return incident.raise();
         }
         let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired));
         let anomaly = match error {
@@ -2476,5 +2474,33 @@ mod waiting_tests {
             offer(&mut waiting, record(2, None), None);
         }
         assert!(waiting.offer(DerivedClass::Compaction, Box::new(Derived { record: *record(2, None), planned: rtdb_maintenance::jobs::LedgerMark::default() }), oneshot::channel().0).is_err());
+    }
+}
+
+/// An append the keepers refused as equivocation: the writer's seal and one they hold of the same key cannot lie on one
+/// history, so a writer bug or a second process signing with the segment's key signed one of them, which signals key
+/// compromise. Paged, counted in `rtdb_writer_equivocated_total`, and never retried: the writer is withdrawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WriterEquivocation {
+    pub(crate) database: uuid::Uuid,
+    /// The keeper's seal, `SegRefusal::Equivocated { held }`, where the log reports it.
+    pub(crate) held: Option<logkeeper_contract::BatchSeal>,
+    /// The seal the writer sent, where the log reports it.
+    pub(crate) sent: Option<logkeeper_contract::BatchSeal>,
+}
+
+impl WriterEquivocation {
+    /// Counts and logs the incident with both seals, and answers the anomaly the refused write fails with.
+    pub(crate) fn raise(&self) -> Anomaly {
+        rtdb_maintenance::gc::writer_incidents::record_writer_equivocated();
+        let seal = |seal: &Option<logkeeper_contract::BatchSeal>| seal.map(|seal| {
+            let mut bytes = Vec::new();
+            seal.put(&mut bytes);
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        });
+        tracing::error!(target: "rtdb::incident", database = %self.database, code = rtdb_log::WRITER_EQUIVOCATED,
+            held = ?seal(&self.held), sent = ?seal(&self.sent),
+            "The keepers refused this writer's append as equivocation: a writer bug or a second process signing with the segment's key");
+        Anomaly::fault(rtdb_log::WRITER_EQUIVOCATED, format!("Writer equivocation incident: {self:?}"))
     }
 }

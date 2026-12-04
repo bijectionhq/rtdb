@@ -7,9 +7,9 @@ use rtdb_metrics::{MetricRegistration, Registry, step::{Counter, ObservedCounter
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ExecutionObserver, ExecutionTimer};
 use rtdb_index::artefact::refusals;
 use rtdb_types::{Anomaly, Result, TableRef};
-use crate::{CollectionObserver, gc::erasure_incidents, storage_requests};
+use crate::{CollectionObserver, gc::{erasure_incidents, writer_incidents}, storage_requests};
 
-struct Counters { collection_errors: Counter, ledger_lists: ObservedCounter, erasure_incidents: [ObservedCounter; erasure_incidents::COUNTERS.len()], ordered_rebuild_refusals: ObservedCounter }
+struct Counters { collection_errors: Counter, ledger_lists: ObservedCounter, erasure_incidents: [ObservedCounter; erasure_incidents::COUNTERS.len()], ordered_rebuild_refusals: ObservedCounter, writer_equivocations: ObservedCounter }
 
 /// The collector's meters: `rtdb.gc.error`, the erase-ledger list requests, the erasure incident counters and the refused ordered-index rebuilds, published through the node's metric registry.
 /// Trie deletes go to the registry's `xtdb.gc.tries.delete.timer`.
@@ -18,17 +18,17 @@ impl CollectionMetrics {
     /// Keep the returned guard for as long as the counters should be published.
     pub fn publish(registry: &Arc<Registry>) -> Result<(Arc<Self>, MetricRegistration)> {
         let now = wall_time_millis();
-        let counters = Counters { collection_errors: Counter::new(now), ledger_lists: ObservedCounter::new(now), erasure_incidents: [ObservedCounter::new(now); erasure_incidents::COUNTERS.len()], ordered_rebuild_refusals: ObservedCounter::new(now) };
+        let counters = Counters { collection_errors: Counter::new(now), ledger_lists: ObservedCounter::new(now), erasure_incidents: [ObservedCounter::new(now); erasure_incidents::COUNTERS.len()], ordered_rebuild_refusals: ObservedCounter::new(now), writer_equivocations: ObservedCounter::new(now) };
         let metrics = Arc::new(Self { registry: Arc::downgrade(registry), memory: Arc::clone(registry.memory()), counters: Mutex::new(counters) });
         let registration = registry.register_provider(metrics.clone())?;
         Ok((metrics, registration))
     }
     fn rows(&self, step: bool) -> Result<CatalogRows<CatalogMetric>> {
-        let reservation = self.memory.reserve((3 + erasure_incidents::COUNTERS.len()) * 2048)?;
+        let reservation = self.memory.reserve((4 + erasure_incidents::COUNTERS.len()) * 2048)?;
         let now = wall_time_millis();
         let mut counters = self.counters.lock();
         let counter = |name: &str, count: f64| CatalogMetric::Counter { name: name.into(), tags: BTreeMap::new(), count };
-        let mut rows = Vec::with_capacity(3 + erasure_incidents::COUNTERS.len());
+        let mut rows = Vec::with_capacity(4 + erasure_incidents::COUNTERS.len());
         rows.push(counter("rtdb.gc.error", counters.collection_errors.value(now, step)));
         counters.ledger_lists.observe(storage_requests::ledger_lists());
         rows.push(counter(storage_requests::LEDGER_LISTS_TOTAL, counters.ledger_lists.value(now, step)));
@@ -38,6 +38,8 @@ impl CollectionMetrics {
         }
         counters.ordered_rebuild_refusals.observe(refusals::ordered_index_rebuild_refused());
         rows.push(counter(refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL, counters.ordered_rebuild_refusals.value(now, step)));
+        counters.writer_equivocations.observe(writer_incidents::writer_equivocated());
+        rows.push(counter(writer_incidents::WRITER_EQUIVOCATED_TOTAL, counters.writer_equivocations.value(now, step)));
         Ok(CatalogRows::new(rows, reservation))
     }
 }
@@ -50,6 +52,7 @@ impl CatalogMetrics for CollectionMetrics {
         counters.ledger_lists.poll(now_ms, closing);
         for counter in &mut counters.erasure_incidents { counter.poll(now_ms, closing); }
         counters.ordered_rebuild_refusals.poll(now_ms, closing);
+        counters.writer_equivocations.poll(now_ms, closing);
     }
     async fn sample_step(&self) -> Result<CatalogRows<CatalogMetric>> { self.rows(true) }
 }

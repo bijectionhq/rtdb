@@ -1624,3 +1624,27 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
     resealed.writes().transact(&put(1, 1, "after the reseal")).await.unwrap();
     assert_eq!(visible_docs(&resealed).await, 1);
 }
+
+/// An append the keepers refuse as equivocation is a paged incident: it fails `rtdb/writer-equivocated`, counts in
+/// `rtdb_writer_equivocated_total`, withdraws the writer, and is never sent again.
+#[tokio::test]
+async fn an_append_refused_as_equivocation_raises_the_incident_withdraws_the_writer_and_is_never_retried() {
+    use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_, cold) = born(&cell, &log).await;
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), None, &scope(), DATABASE);
+    let mut writer = wake(&cell, &faulty, cold).await;
+    writer.writes().transact(&put(1, 1, "before")).await.unwrap();
+    let before = writer_equivocated();
+
+    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Corrupted));
+    let refused = writer.writes().transact(&put(2, 2, "equivocated")).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::WRITER_EQUIVOCATED);
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("held") && message.contains("sent")),
+        "the incident names both seals: {refused:?}");
+    assert!(writer_equivocated() > before, "the incident is counted");
+    assert!(writer.write_state.writer.is_none(), "the writer is withdrawn rather than recovered in place");
+    assert!(writer.writes().transact(&put(2, 2, "equivocated")).await.is_err(), "a withdrawn writer sends nothing again");
+}
