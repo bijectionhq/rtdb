@@ -416,7 +416,7 @@ fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64, bool)> {
 fn files_at<'s>(snapshot: &'s Snapshot, at_head: bool, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
     snapshot.trie_entries(table).into_iter().filter(|trie| {
         (!at_head || trie.key.level() == 0 || trie.key.recency().is_none() || trie.fork_cap.is_some())
-            && iid.is_none_or(|iid| crate::page_reader::path_contains(trie.key.part(), iid))
+            && iid.is_none_or(|iid| rtdb_query_scan::path_contains(trie.key.part(), iid))
     }).collect()
 }
 

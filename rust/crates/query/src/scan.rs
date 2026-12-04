@@ -24,9 +24,9 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream::FuturesOrdered};
 #[cfg(test)]
 use futures::future::BoxFuture;
-use rtdb_columnar::{BufferIdentity, IidView, MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::{BufferIdentity, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_columnar::arrow_flow;
-use rtdb_format::{data::{EventBatch, PutText}, ipc::PageProjection, metadata::MetadataNode};
+use rtdb_format::{data::{EventBatch, PutText}, metadata::MetadataNode};
 use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
@@ -34,9 +34,9 @@ use rtdb_index_inventory::{CatalogTrie, TrieState};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::{LiveTable, LocatedRows};
 use rtdb_index_live::{IndexBatch, RowSource};
-use rtdb_index_reader::{MAX_IID_DEPTH, PageReader, file_iid_range, path_range, point_cancelled};
+use rtdb_query_scan::{MAX_IID_DEPTH, file_iid_range, path_range, point_cancelled};
 #[cfg(test)]
-use rtdb_index_reader::{arrow_footer_length, read_point_directory};
+use rtdb_index_reader::{PageReader, arrow_footer_length, read_point_directory};
 #[cfg(test)]
 use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
@@ -59,74 +59,6 @@ const SCAN_BATCH_PAGES: usize = 4;
 struct ScanReadAhead {
     next_index: usize,
     batch: RangeReadBatch,
-}
-
-/// Visits pages up to the row limit and returns the number of rows visited.
-/// `None` means the next page exceeded the limit after any earlier pages were visited.
-#[doc(hidden)]
-pub async fn visit_trie_iids(
-    context: &crate::QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie,
-    limit: usize, mut visit: impl FnMut(Iid) -> Result<()>,
-) -> Result<Option<usize>> {
-    context.check_cancelled()?;
-    let source = context.catalog.database(&context.catalog.default_database)?.source_for(&storage);
-    let mut file = PageReader::new(&storage, trie.data_key(slug)?);
-    let memory = &context.memory;
-    let pages = file.open(memory).await?.layout.decoder.page_count();
-    let mut rows = 0;
-    for page in 0..pages {
-        context.check_cancelled()?;
-        if let Some(held) = source.cached_page(file.view_key(), page) {
-            file.storage().record_batch_requested();
-            let batch = held.batch.view();
-            if batch.len() > limit - rows { return Ok(None); }
-            visit_iids(context, batch.iids()?, &mut visit)?;
-            rows += batch.len();
-        } else {
-            let opened = file.opened().expect("the data file is open");
-            let decoder = &opened.layout.decoder;
-            let metadata = file.read_range(opened.whole(), decoder.page_metadata_range(page)?, memory).await?;
-            let page_rows = decoder.page_rows(page, metadata.as_slice())?;
-            if page_rows > limit - rows { return Ok(None); }
-
-            context.check_cancelled()?;
-            let (batch, _charged) = file.decode_spatial_page(page, memory, PageProjection::Iid, Some(metadata.as_slice())).await?;
-            let column = batch.column_by_name("_iid").ok_or_else(|| invalid("page-iid", "Arrow page has no IID field"))?;
-            let iids = IidView::new(column.as_ref())?;
-            if iids.len() != page_rows {
-                return Err(invalid("page-rows", "Arrow IID count differs from the admitted page row count"));
-            }
-            visit_iids(context, iids, &mut visit)?;
-            rows += page_rows;
-        }
-    }
-    Ok(Some(rows))
-}
-
-/// Counts rows from persisted IPC message metadata, stopping above the requested limit.
-#[doc(hidden)]
-pub async fn trie_row_count_up_to(
-    context: &crate::QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
-) -> Result<Option<usize>> {
-    context.check_cancelled()?;
-    let mut file = PageReader::new(&storage, trie.data_key(slug)?);
-    let pages = file.open(&context.memory).await?.layout.decoder.page_count();
-    let mut rows = 0usize;
-    for page in 0..pages {
-        context.check_cancelled()?;
-        let page_rows = file.page_rows(page, &context.memory).await?;
-        if page_rows > limit - rows { return Ok(None); }
-        rows += page_rows;
-    }
-    Ok(Some(rows))
-}
-
-fn visit_iids(context: &crate::QueryContext, iids: IidView<'_>, visit: &mut impl FnMut(Iid) -> Result<()>) -> Result<()> {
-    for row in 0..iids.len() {
-        context.check_cancelled_at(row)?;
-        visit(iids.get(row)?)?;
-    }
-    Ok(())
 }
 
 /// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
@@ -2648,6 +2580,20 @@ mod tests {
     mod recency;
 
     use rtdb_store::ObjectStore as _;
+
+    async fn visit_trie_iids(
+        context: &QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie,
+        limit: usize, visit: impl FnMut(Iid) -> Result<()>,
+    ) -> Result<Option<usize>> {
+        rtdb_index_reader::visit_trie_iids(&storage, slug, trie, limit, &context.memory, || context.check_cancelled(), visit).await
+    }
+
+    async fn trie_row_count_up_to(
+        context: &QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
+    ) -> Result<Option<usize>> {
+        rtdb_index_reader::trie_row_count_up_to(&storage, slug, trie, limit, &context.memory, || context.check_cancelled()).await
+    }
+
     #[test]
     fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
         use rtdb_format::IidPrefixRange;

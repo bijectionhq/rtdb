@@ -27,7 +27,6 @@ mod sort;
 mod window;
 mod scan;
 #[doc(hidden)]
-pub use scan::{trie_row_count_up_to, visit_trie_iids};
 mod fragment;
 mod columnar;
 mod cosine;

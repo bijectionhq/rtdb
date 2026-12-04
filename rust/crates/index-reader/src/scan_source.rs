@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_storage::cache::{BufferPool, Cached, View};
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::data::EventBatch;
+use rtdb_columnar::{IidView, MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_format::{data::EventBatch, ipc::PageProjection};
 use crate::page_reader::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_live::IndexBatch;
@@ -239,4 +239,72 @@ async fn decode_point_page(
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}
+
+/// Visits pages up to the row limit and returns the number of rows visited.
+/// `None` means the next page exceeded the limit after any earlier pages were visited.
+#[doc(hidden)]
+pub async fn visit_trie_iids(
+    storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
+    memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>, mut visit: impl FnMut(Iid) -> Result<()>,
+) -> Result<Option<usize>> {
+    check_cancelled()?;
+    let source = IndexScanSource { storage: Arc::clone(storage) };
+    let mut file = PageReader::new(storage, trie.data_key(slug)?);
+    let pages = file.open(memory).await?.layout.decoder.page_count();
+    let mut rows = 0;
+    for page in 0..pages {
+        check_cancelled()?;
+        if let Some(held) = source.cached_page(file.view_key(), page) {
+            file.storage().record_batch_requested();
+            let batch = held.batch.view();
+            if batch.len() > limit - rows { return Ok(None); }
+            visit_iids(&check_cancelled, batch.iids()?, &mut visit)?;
+            rows += batch.len();
+        } else {
+            let opened = file.opened().expect("the data file is open");
+            let decoder = &opened.layout.decoder;
+            let metadata = file.read_range(opened.whole(), decoder.page_metadata_range(page)?, memory).await?;
+            let page_rows = decoder.page_rows(page, metadata.as_slice())?;
+            if page_rows > limit - rows { return Ok(None); }
+
+            check_cancelled()?;
+            let (batch, _charged) = file.decode_spatial_page(page, memory, PageProjection::Iid, Some(metadata.as_slice())).await?;
+            let column = batch.column_by_name("_iid").ok_or_else(|| invalid("page-iid", "Arrow page has no IID field"))?;
+            let iids = IidView::new(column.as_ref())?;
+            if iids.len() != page_rows {
+                return Err(invalid("page-rows", "Arrow IID count differs from the admitted page row count"));
+            }
+            visit_iids(&check_cancelled, iids, &mut visit)?;
+            rows += page_rows;
+        }
+    }
+    Ok(Some(rows))
+}
+
+/// Counts rows from persisted IPC message metadata, stopping above the requested limit.
+#[doc(hidden)]
+pub async fn trie_row_count_up_to(
+    storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
+    memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
+) -> Result<Option<usize>> {
+    check_cancelled()?;
+    let mut file = PageReader::new(storage, trie.data_key(slug)?);
+    let pages = file.open(memory).await?.layout.decoder.page_count();
+    let mut rows = 0usize;
+    for page in 0..pages {
+        check_cancelled()?;
+        let page_rows = file.page_rows(page, memory).await?;
+        if page_rows > limit - rows { return Ok(None); }
+        rows += page_rows;
+    }
+    Ok(Some(rows))
+}
+
+fn visit_iids(check_cancelled: &impl Fn() -> Result<()>, iids: IidView<'_>, visit: &mut impl FnMut(Iid) -> Result<()>) -> Result<()> {
+    for row in 0..iids.len() {
+        if row % 1024 == 0 { check_cancelled()?; }
+        visit(iids.get(row)?)?;
+    }
+    Ok(())
 }

@@ -12,6 +12,6 @@ pub use page_reader::*;
 pub use read_set::*;
 
 mod scan_source;
-pub use scan_source::open_source;
+pub use scan_source::{open_source, trie_row_count_up_to, visit_trie_iids};
 
 mod range_scan;

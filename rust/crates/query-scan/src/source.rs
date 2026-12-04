@@ -160,6 +160,8 @@ pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()
     Ok(())
 }
 
-fn invalid(code: &str, message: &str) -> rtdb_types::Anomaly {
+pub(super) fn invalid(code: &str, message: &str) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
 }
+
+pub fn point_cancelled() -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Primary point read cancelled") }
