@@ -4924,6 +4924,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-cell"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "parking_lot",
+ "rtdb-affinity",
+ "rtdb-db",
+ "rtdb-directory",
+ "rtdb-identity",
+ "rtdb-lineage",
+ "rtdb-log",
+ "rtdb-logkeeper",
+ "rtdb-node",
+ "rtdb-storage",
+ "rtdb-types",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-columnar"
 version = "0.1.0"
 dependencies = [
@@ -5114,6 +5140,7 @@ dependencies = [
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
+ "rtdb-cell",
  "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-db",
@@ -5131,6 +5158,25 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-edge"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "parking_lot",
+ "rtdb-cell",
+ "rtdb-directory",
+ "rtdb-identity",
+ "rtdb-logkeeper",
+ "rtdb-pg-codec",
+ "rtdb-types",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "tokio-util",
+ "tracing",
  "uuid",
 ]
 
@@ -5573,18 +5619,18 @@ dependencies = [
  "parking_lot",
  "prost",
  "rtdb-adapter",
- "rtdb-affinity",
  "rtdb-auth",
+ "rtdb-cell",
  "rtdb-columnar",
  "rtdb-db",
  "rtdb-directory",
+ "rtdb-edge",
  "rtdb-flight-sql",
  "rtdb-identity",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-logkeeper",
  "rtdb-node",
- "rtdb-pg-codec",
  "rtdb-server",
  "rtdb-storage",
  "rtdb-types",

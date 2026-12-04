@@ -29,7 +29,7 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::cell::edge::{Edge, Resolved};
+use rtdb_cell::edge::{Edge, Resolved};
 
 pub const UNKNOWN_DATABASE: &str = "rtdb.multi/unknown-database";
 pub const NO_NODE: &str = "rtdb.multi/no-node";

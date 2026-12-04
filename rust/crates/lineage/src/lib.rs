@@ -3,7 +3,7 @@
 //!
 //! The name lifecycle that lived here (the intent states and the idempotent step plan over the P4 name item) is gone:
 //! every lifecycle event is now one seal on the database's head register plus create-only and CAS writes on the
-//! registers around it (IDEAL draft 4, SPEC r4 §3.3), which `rtdb_multi::cell::lifecycle` runs.
+//! registers around it (IDEAL draft 4, SPEC r4 §3.3), which `rtdb_cell::lifecycle` runs.
 
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

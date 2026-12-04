@@ -15,8 +15,8 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::{NodeId, Pool, Registers, now_ms, records_format_gate};
 
-use crate::cell::rank::{K, Neighbourhood};
-use crate::cell::seam::Fut;
+use crate::rank::{K, Neighbourhood};
+use crate::seam::Fut;
 use crate::databases::MemberWorkers;
 
 /// How long one read of the neighbourhood answers the gate.

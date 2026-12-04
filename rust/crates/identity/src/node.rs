@@ -66,7 +66,7 @@ struct Inner {
 }
 
 /// The certificate chain and private key of one process, which the keepers' transport presents
-/// (`rtdb_multi::cell::LogkeeperLogs::connect`).
+/// (`rtdb_cell::LogkeeperLogs::connect`).
 #[derive(Clone)]
 pub struct NodeIdentity {
     inner: Arc<Inner>,

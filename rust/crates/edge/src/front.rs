@@ -24,7 +24,7 @@ use tokio_rustls::rustls::{ServerConfig, server::Acceptor};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::peer::{LineageDbId, Verdict, catalog_name};
+use rtdb_cell::peer::{LineageDbId, Verdict, catalog_name};
 
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
 pub const PGWIRE_ALPN: &[u8] = b"postgresql";

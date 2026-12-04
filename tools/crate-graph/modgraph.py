@@ -21,20 +21,12 @@ import collections, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
-BIG = ['rtdb-db', 'rtdb-node', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-storage', 'rtdb-index', 'rtdb-replication',
+BIG = ['rtdb-db', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-storage', 'rtdb-index', 'rtdb-replication',
        'rtdb-server', 'rtdb-flight-sql']
 DEPTH2 = {'rtdb-db': ('multi', 'domain')}
 
 # Each scenario: {target crate: [module prefixes 'crate::a::b' or 'crate::<bin:name>']}, plus crate edges assumed cut.
 SCENARIOS = {
-    'fix 2: split rtdb-multi into cell, edge and process (crate-graph.md §4)': dict(
-        moves={
-            'rtdb-multi-edge': ['rtdb-multi::front', 'rtdb-multi::ingress', 'rtdb-multi::relay'],
-            'rtdb-multi-process': ['rtdb-multi::process', 'rtdb-multi::worker', 'rtdb-multi::agent', 'rtdb-multi::control',
-                                   'rtdb-multi::handoff', 'rtdb-multi::lifecycle_api', 'rtdb-multi::<bin:rtdb-multi>'],
-        },
-        # the three startup-parameter constants move to rtdb-pg-codec
-        cut=[('rtdb-multi-edge', 'rtdb-pgwire')]),
     'dissolve rtdb-db into new band crates (crate-graph.md §7)': dict(moves={
         'w-writer': ['rtdb-db::replay', 'rtdb-db::acknowledged', 'rtdb-db::domain::jobs',
                      'rtdb-db::domain::dispatch', 'rtdb-db::domain::lineage', 'rtdb-db::domain::lineage_secrets',
@@ -53,7 +45,7 @@ SCENARIOS = {
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.
 SCENARIOS['dissolve rtdb-db into the existing band crates (crate-graph.md §7)'] = dict(moves={
-    {'w-writer': 'rtdb-replication', 'w-erasure': 'rtdb-reclaim', 'w-cell': 'rtdb-multi',
+    {'w-writer': 'rtdb-replication', 'w-erasure': 'rtdb-reclaim', 'w-cell': 'rtdb-cell',
      'w-test': 'rtdb-simulation'}[k]: v
     for k, v in SCENARIOS['dissolve rtdb-db into new band crates (crate-graph.md §7)']['moves'].items()}, cut=[])
 

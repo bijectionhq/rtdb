@@ -13,12 +13,12 @@ use rtdb_directory::{Cell, Db, LossRecord, LossStage, NameRecord, NamedRecord, P
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{Head, Log, WriterKey};
 
-use super::{FakeStorage, Node, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
-use crate::cell::edge::Control;
-use crate::cell::seam::Fut;
-use crate::cell::wire::{self, Act, Acted, Answered, LossStep};
+use rtdb_cell::testing::{self, FakeStorage, Node, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
+use rtdb_cell::edge::Control;
+use rtdb_cell::seam::Fut;
+use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
 use crate::lifecycle_api::{self, Acts, Caller, LifecycleApi, LifecycleOptions, LossClaim, RETRY_FOR};
-use crate::peer::NodeRef;
+use rtdb_cell::peer::NodeRef;
 
 /// The control process's acts, run on one node of the pool. `fail_after_acting` answers `Unavailable` after that many
 /// acts ran, as a control process that crashed before recording does; `seal_fault` injects a [`SealFault`] into each
@@ -123,7 +123,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     let created = backend.create(create("orders", 1)).await.expect("create");
     let orders = db_of(&created.database_id);
     // Parked on a root of its own: a database forks once it has one.
-    super::parked_checkpoint(&local.node, orders).await;
+    testing::parked_checkpoint(&local.node, orders).await;
     assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
     assert_eq!(registers.named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
     assert_eq!(registers.route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.tier, Tier::Standard, "born at the API's tier");
@@ -209,7 +209,7 @@ async fn a_fork_receipt_carries_the_parent_cut_time_on_every_retry() {
     let registers = registers();
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
-    super::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    testing::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
     let fork = |key: u8, name: &str| proto::ForkRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7, ..Default::default()
     };
@@ -230,7 +230,7 @@ async fn a_fork_decision_outlives_its_retry_timer_and_replays_without_acting() {
     let registers = registers();
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
-    super::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    testing::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
     let fork = |key: u8, name: &str, mode: proto::LifecycleMode| proto::ForkRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7, mode: mode.into(),
     };
@@ -243,7 +243,7 @@ async fn a_fork_decision_outlives_its_retry_timer_and_replays_without_acting() {
     assert_eq!(api.bind("alice").fork(fork(2, "elsewhere", replay)).await, Err(Reason::KeyConflict(Empty {})), "a different decision");
     assert_eq!(api.bind("bob").fork(fork(2, "copy", replay)).await, Err(Reason::NoDecision(Empty {})), "keys are per principal");
 
-    let later = now_ms() + crate::cell::lifecycle::millis(RETRY_FOR) + 1;
+    let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     assert_eq!(api.expire_due(later).await.unwrap(), 2, "the create's timer and the fork's");
     assert_eq!(api.bind("alice").fork(fork(2, "copy", replay)).await, Ok(forked.clone()), "the decision outlives its timer");
     assert_eq!(api.bind("alice").fork(fork(2, "copy", order)).await, Ok(forked), "an ordered retry answers it too");
@@ -263,7 +263,7 @@ async fn a_fork_decision_lives_until_its_child_is_dropped() {
     let registers = registers();
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
-    super::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    testing::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
     let fork = |mode: proto::LifecycleMode| proto::ForkRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "copy".into(), at: 7, mode: mode.into(),
     };
@@ -286,7 +286,7 @@ async fn retry_records_expire_by_their_timer() {
     let id = RetryId::new("alice", &retry_key(1));
     assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_some());
     assert_eq!(api.expire_due(now_ms()).await.unwrap(), 0, "not due yet");
-    let later = now_ms() + crate::cell::lifecycle::millis(RETRY_FOR) + 1;
+    let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
     assert_eq!(api.expire_due(later).await.unwrap(), 1);
     assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_none());
     // The key is free again: another request under it acts.
@@ -321,7 +321,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
     assert_eq!(db_of(&answer.database_id), created);
 
     // Redirect{writer} is Redirect to the writer's member.
-    let api = scripted(&registers, Answered::Redirect { writer: crate::cell::edge::writer_digest(key(2)) });
+    let api = scripted(&registers, Answered::Redirect { writer: rtdb_cell::edge::writer_digest(key(2)) });
     assert_eq!(api.bind("a").drop_database(drop_request(db, 2)).await,
         Err(Reason::Redirect(Redirect { node: Some("w".into()), addr: Some("w:7000".into()) })));
 
@@ -376,7 +376,7 @@ async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_
     // The name is dropped and rebound to D′ outside the API.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
     let rebound = match local.node.lifecycle.create("orders", rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
-        crate::cell::lifecycle::Outcome::Created { db } => db,
+        rtdb_cell::lifecycle::Outcome::Created { db } => db,
         other => panic!("create answered {other:?}"),
     };
     let id = Bytes::copy_from_slice(old.0.as_bytes());
@@ -422,7 +422,7 @@ fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault
 /// claim names either way.
 async fn awake_then_silenced(shared: &MemoryLog, x: &Node, db: Db, keepers_lost: bool) -> LossClaim {
     parked_checkpoint(x, db).await;
-    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), crate::cell::lifecycle::Outcome::Writing { db });
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), rtdb_cell::lifecycle::Outcome::Writing { db });
     let Head::Hot { genesis, .. } = head(&x.log, db).await.head else { panic!("awake") };
     shared.silence(key(1));
     if keepers_lost { shared.lose_quorum(genesis.id()); }
@@ -468,7 +468,7 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
 
     local.fault(SealFault::None);
     let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
-    assert_eq!(retried, crate::cell::lifecycle::Outcome::Created { db: pending.successor }, "the same successor, not another");
+    assert_eq!(retried, rtdb_cell::lifecycle::Outcome::Created { db: pending.successor }, "the same successor, not another");
     let decided = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
     assert_eq!(decided, LossRecord { stage: LossStage::Decided, ..pending });
     assert_eq!(registers.named(&cell, pending.successor).await.unwrap().unwrap().value.succeeds, Some(db));
@@ -488,7 +488,7 @@ async fn a_loss_retried_after_a_crash_before_its_seal_resumes_the_same_successor
 
     local.fault(SealFault::None);
     let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
-    assert_eq!(retried, crate::cell::lifecycle::Outcome::Created { db: pending.successor });
+    assert_eq!(retried, rtdb_cell::lifecycle::Outcome::Created { db: pending.successor });
     assert_eq!(*storage.successors.lock(), vec![pending.successor], "one D′, prepared once");
     assert_eq!(registers.named(&cell, db).await.unwrap().unwrap().value.loss,
         Some(LossRecord { stage: LossStage::Decided, ..pending }), "the same birth cut");
@@ -507,8 +507,8 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
     kinds.sort();
     assert_eq!(kinds, ["Dispose", "ForkEdge"], "only its disposal and edge timers are left");
-    let runner = super::runner_of(registers, storage, &pool("p"), &local.node, "o");
-    super::fire_disposals(registers, &runner, &pool("p"), *successor).await;
+    let runner = testing::runner_of(registers, storage, &pool("p"), &local.node, "o");
+    testing::fire_disposals(registers, &runner, &pool("p"), *successor).await;
     assert_eq!(*storage.disposed.lock(), vec![*successor], "D′ is disposed");
 }
 
@@ -519,7 +519,7 @@ async fn a_loss_refused_not_lost_disposes_of_its_prepared_successor() {
     let db = created_n(&api).await;
     let claim = awake_then_silenced(&shared, &x, db, false).await;
     let refused = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
-    assert_eq!(refused.code, crate::cell::lifecycle::NOT_LOST);
+    assert_eq!(refused.code, rtdb_cell::lifecycle::NOT_LOST);
     assert_successor_disposed(&registers, &storage, &local, db).await;
 }
 
@@ -530,7 +530,7 @@ async fn a_loss_whose_successor_ended_first_disposes_of_it() {
     let db = created_n(&api).await;
     let claim = awake_then_silenced(&shared, &x, db, true).await;
     let refused = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
-    assert_eq!(refused.code, crate::cell::lifecycle::LOSS_SUCCESSOR_ENDED);
+    assert_eq!(refused.code, rtdb_cell::lifecycle::LOSS_SUCCESSOR_ENDED);
     assert!(matches!(head(&local.node.log, db).await.head, Head::Hot { .. }), "nothing sealed");
     assert_successor_disposed(&registers, &storage, &local, db).await;
 }
@@ -603,10 +603,10 @@ async fn an_admin_drop_deletes_the_kept_decision_even_after_a_drop_that_stopped_
     let cell = Cell::new("c");
     let (_, id) = forked_child(&api, &local).await;
     assert_eq!(lifecycle_api::drop_named(&registers, &cell, local.as_ref(), &pool("p"), "copy").await.expect("drop"),
-        crate::cell::lifecycle::Outcome::Done);
+        rtdb_cell::lifecycle::Outcome::Done);
     assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "the admin drop deletes the child's decision");
 
-    let registers = super::registers();
+    let registers = testing::registers();
     let (api, local) = self::local(&registers);
     let (_, id) = forked_child(&api, &local).await;
     local.node.lifecycle.drop_name("copy").await.expect("a drop that stopped before deleting the decision");

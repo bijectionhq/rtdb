@@ -26,16 +26,23 @@
 //! The registers and timers are inert (T9): every act re-reads the head it depends on, so a stale route, ring or timer
 //! costs a redirect or a wasted wake, never safety.
 
+#![recursion_limit = "256"]
+
+pub mod admin;
+pub mod databases;
 pub mod edge;
+pub mod format_gate;
 pub mod fresh;
 pub mod lifecycle;
+pub mod peer;
 pub mod rank;
 pub mod seam;
+#[cfg(any(test, feature = "test-util"))]
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub mod testing;
 pub mod timers;
 pub mod wire;
-
-#[cfg(test)]
-mod tests;
+pub mod zone_peers;
 
 use std::{sync::Arc, time::Duration};
 

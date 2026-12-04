@@ -134,7 +134,7 @@ impl CellLifecycle {
     }
 
     /// `db`'s turn on this node: no seal, park, reseal or wake of `db` here runs until the guard drops.
-    pub(crate) async fn hold_turn(&self, db: Db) -> tokio::sync::OwnedMutexGuard<()> { self.turn(db).lock_owned().await }
+    pub async fn hold_turn(&self, db: Db) -> tokio::sync::OwnedMutexGuard<()> { self.turn(db).lock_owned().await }
 
     fn turn(&self, db: Db) -> Arc<tokio::sync::Mutex<()>> {
         let mut turns = self.turns.lock();
@@ -1296,7 +1296,7 @@ fn ended(sealed: std::result::Result<Versioned, LogError>) -> Result<()> {
     }
 }
 
-pub(crate) fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_millis()).unwrap_or(i64::MAX) }
+pub fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_millis()).unwrap_or(i64::MAX) }
 
 /// The code of a seal whose root and the recovered end disagree (`TailBeyondRoot`, `RootBeyondTail`): not a user error,
 /// but a park to retry through storage, which folds the recovered tail into a new root and seals again.
@@ -1310,11 +1310,11 @@ pub(crate) fn fence_refused() -> Anomaly {
 
 /// [`rtdb_db::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
 /// storage, checks it the same way.
-pub(crate) fn checked(log: &dyn Log, db: DbId, head: &Head) -> Result<()> {
+pub fn checked(log: &dyn Log, db: DbId, head: &Head) -> Result<()> {
     rtdb_db::checked_head(log, db, head)
 }
 
-pub(crate) fn log_error(error: LogError) -> Anomaly {
+pub fn log_error(error: LogError) -> Anomaly {
     if let LogError::InvalidFence | LogError::InvalidBasis = &error {
         return fence_refused();
     }
@@ -1378,7 +1378,7 @@ pub fn create_window(tier: Tier, asked: Option<Duration>) -> Result<Duration> {
 /// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
 pub const LOSS_UNDECLARED: &str = "rtdb.multi/loss-undeclared";
 
-pub(crate) fn loss_undeclared(db: Db) -> Anomaly {
+pub fn loss_undeclared(db: Db) -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Unavailable, LOSS_UNDECLARED,
         format!("{db} succeeds a declared loss; it serves only once its parent's End names it as a lost successor"),

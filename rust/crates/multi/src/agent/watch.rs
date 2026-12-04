@@ -16,7 +16,7 @@ use rtdb_identity::Standing;
 use tokio_util::sync::CancellationToken;
 
 use super::Agent;
-use crate::peer::LineageDbId;
+use rtdb_cell::peer::LineageDbId;
 
 impl Agent {
     pub(crate) async fn run_idle(self: Arc<Self>, cancellation: CancellationToken) {

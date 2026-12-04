@@ -31,7 +31,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 | §5.5 to §5.6 move, drain, park | `Agent::{hand_off, drain, park}`, `agent/watch.rs` (watchdog, idle, certificate standing) |
 | §5.7 to §5.13 name lifecycle | `rtdb-lineage` (pure `plan`) and `multi/src/application/lifecycle.rs` (driven on a pool node) |
 | OD-SP10 RT reconciler | `multi/src/reconcile.rs` (`deadlines` and `drill` classes) |
-| Peer requests | `multi/src/peer.rs`: mTLS with node certificates, role-checked per request |
+| Peer requests | `cell/src/peer.rs`: mTLS with node certificates, role-checked per request |
 
 ### The integration pass
 
@@ -234,7 +234,7 @@ P6's issuer is deployable code:
 
 ### The zone peer cache and placement identity
 
-Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache miss before the provider. Its port, `rtdb_storage::peer_cache::ZonePeers`, is implemented here, in `multi/src/zone_peers.rs`.
+Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache miss before the provider. Its port, `rtdb_storage::peer_cache::ZonePeers`, is implemented here, in `cell/src/zone_peers.rs`.
 
 - **Roster.** `RosterPeers` reads two P4 sets: `member#<pool>#*` for this process's pool (its nodes and workers), and `worker#<domain>#*` for the storage domain's workers.
   It keeps the members in this process's zone that are `Serving` and advertise `peer_cache`. It reuses the list for 5 s, like `RosterWorkers`, and filters `expires_at` by its own clock on every call.
@@ -273,7 +273,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 
    A restart that keeps its NVMe cache therefore keeps its place in writer placement, collection, and the peer cache.
    On the current Fargate services, task storage does not survive a task replacement, so every lifetime is new there. The persisted id pays off on hosts that keep the cache directory.
-   Not done: `RosterWorkers` (job dispatch, `multi/src/databases.rs`) still ranks workers by node id. It should rank by `rank_id` too, but that file was being edited in parallel.
+   Not done: `RosterWorkers` (job dispatch, `cell/src/databases.rs`) still ranks workers by node id. It should rank by `rank_id` too, but that file was being edited in parallel.
 3. **`read_fanout` and demand-driven `k_d`.** SPEC P1 puts `read_fanout` in genesis `config`, changed by a writer-committed `Config` record. Boundary 4 §2.7 wants `k_d` to grow with measured read demand.
    **Proposed owner: the writer.** It is the only process that may commit `Config`, and it is always in the reader set (gap 1).
    Ingress spreads reads over the `k` readers least-loaded first, so the writer sees about `1/k` of the demand. Its own read rate times the current `read_fanout` estimates the total without any reader reporting to it.
@@ -353,7 +353,7 @@ writes no seal of its own.
 in production. Every put sends `If-None-Match: *` or `If-Match`. `SlowDown`/503 answers `Overloaded`, so callers
 queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PREFIX`.
 
-**The cell module** (`multi/src/cell/`).
+**The cell module** (`cell/src/`).
 - `lifecycle.rs`: create, wake and failover, park, planned move, drop, pool move, fork, restore and declared loss,
   each as its SPEC r4 §3.3 table, with the timer that covers a decision created before the decision's CAS. The
   `awake` timer is created before every wake's CAS.

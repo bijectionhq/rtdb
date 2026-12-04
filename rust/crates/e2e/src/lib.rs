@@ -27,11 +27,11 @@ use logkeeper_contract::segment_keys::SegmentKey as ContractSegmentKey;
 use rtdb_logkeeper::log::{BoxFuture, CellId, Checkpoint, DbId, Head, HeadVersion, KeeperId, Log, LogLimits, LogResult, Lsn, PoolId, SegmentId, SegmentRef, WriterKey};
 use rtdb_multi::agent::admission::AdmissionOptions;
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts};
-use rtdb_multi::cell::Logs;
-use rtdb_multi::cell::lifecycle::{CellLifecycle, Outcome};
-use rtdb_multi::format_gate::PoolFormatGate;
-use rtdb_multi::peer::{LineageDbId, Verdict, catalog_name};
-use rtdb_multi::databases::{MemberWorkers, WriterDatabases};
+use rtdb_cell::Logs;
+use rtdb_cell::lifecycle::{CellLifecycle, Outcome};
+use rtdb_cell::format_gate::PoolFormatGate;
+use rtdb_cell::peer::{LineageDbId, Verdict, catalog_name};
+use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
 use rtdb_server::config::NodeConfiguration;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_storage::MemoryStore;
@@ -458,7 +458,7 @@ impl RawKeeper {
 }
 
 /// One node's log tier as the agent's [`Logs`], sharing its root cache with the node's databases as
-/// `rtdb_multi::cell::LogkeeperLogs` does.
+/// `rtdb_cell::LogkeeperLogs` does.
 struct TierLogs {
     tier: LogTier,
     parent_roots: Arc<rtdb_db::ParentRoots>,
@@ -478,7 +478,7 @@ impl Logs for TierLogs {
 }
 
 /// Logkeeper's head registers, `head/<pool>/<hh>/<db>`, beside the directory's own registers on the cell's registers
-/// store, as `rtdb_multi::cell::LogkeeperLogs` keeps them.
+/// store, as `rtdb_cell::LogkeeperLogs` keeps them.
 struct HeadRegisters {
     store: Arc<dyn ConditionalStore>,
     cases: Arc<std::sync::Mutex<HeadCases>>,
@@ -549,7 +549,7 @@ impl RegisterStore for HeadRegisters {
     }
 }
 
-/// The node's databases over its own opening of the storage domain, as `rtdb_multi::databases::writer_databases` builds them.
+/// The node's databases over its own opening of the storage domain, as `rtdb_cell::databases::writer_databases` builds them.
 struct DomainDatabases {
     storage: DomainStorage,
     workers: Arc<MemberWorkers>,

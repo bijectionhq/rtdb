@@ -9,8 +9,8 @@ use rtdb_flight_sql::{AdapterHandoffHook, HandedOff};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::cell::rank;
-use crate::peer::{Answer, Dialer, LineageDbId, Request, Verdict};
+use rtdb_cell::rank;
+use rtdb_cell::peer::{Answer, Dialer, LineageDbId, Request, Verdict};
 
 const SEAL_WITHIN: Duration = Duration::from_secs(30);
 
@@ -27,7 +27,7 @@ impl HandToSuccessor {
     pub fn new(identity: &NodeIdentity, registers: Registers) -> Result<Self> {
         Ok(Self {
             registers,
-            pool: crate::peer::own_pool(&identity.scope())?,
+            pool: rtdb_cell::peer::own_pool(&identity.scope())?,
             member: MemberNode::new(identity.node().to_string()),
             dialer: Dialer::new(identity.clone(), SEAL_WITHIN)?,
         })
@@ -75,8 +75,8 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::cell::edge::writer_digest;
-    use crate::peer::{Handler, Transport, write_frame};
+    use rtdb_cell::edge::writer_digest;
+    use rtdb_cell::peer::{Handler, Transport, write_frame};
 
     #[derive(Default)]
     struct Recorded(Mutex<Vec<Request>>);
@@ -117,7 +117,7 @@ mod tests {
         advertise(&registers, &successor, addr).await;
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
+        tokio::spawn(rtdb_cell::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
         let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers).unwrap());

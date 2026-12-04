@@ -1033,12 +1033,12 @@ rule DisposeNativeApplication {
 -- A stale hint costs a failed genesis, never safety; a failed read keeps the hints last read.
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
--- See: multi/src/cell.rs (LogkeeperLogs, HeadRegisters), logkeeper/src/log/logkeeper.rs
+-- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters), logkeeper/src/log/logkeeper.rs
 
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.
     -- A node whose two differ would never recognise a head it won, so it refuses to start with `rtdb.multi/writer-key-mismatch`.
-    -- See: multi/src/cell.rs (LogkeeperLogs::connect)
+    -- See: cell/src/lib.rs (LogkeeperLogs::connect)
     when: NodeStarted(node)
 
     requires: node.keeper_transport.key_digest = node.certificate.spki_digest
@@ -1078,7 +1078,7 @@ rule FreshReadAnswersByOneRule {
     -- A writer's self-seal is hygiene and never a second reader rule.
     -- Concurrent fresh reads of one database on one node share rounds: a read joins the round not yet sent, or sends one when none is in flight, and never joins a round already in flight.
     -- A round runs outside the writer's command queue and its database lock, so reads waiting on one round never queue behind each other.
-    -- See: db/src/multi/fresh.rs (FreshProbe), db/src/multi/pipeline.rs (confirm_read), multi/src/cell/fresh.rs (FreshProbes)
+    -- See: db/src/multi/fresh.rs (FreshProbe), db/src/multi/pipeline.rs (confirm_read), cell/src/fresh.rs (FreshProbes)
     when: FreshReadInvoked(read, database)
 
     ensures: AnsweredFromRoundSentAfter(read, database)
@@ -1104,7 +1104,7 @@ rule RankReadsBoundedRecords {
     -- A stale alias, one whose member record names another key or node, finds nothing, which costs a redirect, never safety.
     -- The timer runner reads its own ring neighbourhood once per pass, the k nodes counter-clockwise of it and the k − 1 clockwise, and decides from it alone which prefixes it ranks first for, exactly as rank would.
     -- The pool format gate is the one reader of every member, and one listing answers it on a node for a bounded interval.
-    -- See: multi/src/cell/rank.rs (Neighbourhood), directory/src/registers.rs (member_by_writer, member_by_node), multi/src/format_gate.rs
+    -- See: cell/src/rank.rs (Neighbourhood), directory/src/registers.rs (member_by_writer, member_by_node), cell/src/format_gate.rs
     when: MemberLookup(node, pool)
 
     ensures: ReadsAtMostBoundedRecords(node, pool)
@@ -1148,7 +1148,7 @@ rule ForkOnHead {
 rule ForkEdgeClosesFromTheManifest {
     -- A fork edge closes, once the child's own pin or its abort settled the fork, by an edit of the parent's lineage manifest alone, followed by a collection of the parent.
     -- No writer of the parent takes part, so a parked parent stays parked and its `fork_edge` timer wakes nothing.
-    -- See: db/src/multi/fork.rs (close_fork_edge), multi/src/cell/timers.rs (LocalRequests::close_fork_edge)
+    -- See: db/src/multi/fork.rs (close_fork_edge), cell/src/timers.rs (LocalRequests::close_fork_edge)
     when: ForkEdgeSettled(parent, child)
 
     ensures:

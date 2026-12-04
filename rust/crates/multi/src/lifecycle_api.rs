@@ -62,11 +62,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::cell::edge::Control;
-use crate::cell::lifecycle::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window, millis};
-use crate::cell::seam::Fut;
-use crate::cell::wire::{Act, Acted, LossStep};
-use crate::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
+use rtdb_cell::edge::Control;
+use rtdb_cell::lifecycle::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window, millis};
+use rtdb_cell::seam::Fut;
+use rtdb_cell::wire::{Act, Acted, LossStep};
+use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
 pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
@@ -1022,3 +1022,6 @@ mod tests {
         assert!(decided(&Err(gone(GoneCause::Dropped))));
     }
 }
+
+#[cfg(test)]
+mod cell_tests;

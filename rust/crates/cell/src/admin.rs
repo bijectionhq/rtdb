@@ -4,7 +4,7 @@
 use rtdb_directory::{Db, Pool, Tier};
 use serde::{Deserialize, Serialize};
 
-use crate::cell::seam::RestorePoints;
+use crate::seam::RestorePoints;
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,7 +87,7 @@ pub enum Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cell::seam::{ReadableFloor, RestorableRange};
+    use crate::seam::{ReadableFloor, RestorableRange};
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {

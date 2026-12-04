@@ -33,19 +33,16 @@ MODULES = {
     'db::multi::erase_ledger': 'erasure', 'index::footprint': 'erasure', 'index::lineage_erasures': 'erasure',
     'maintenance::erase_mask': 'erasure', 'tx::resolver::footprint_grant*': 'erasure', 'kafka::erasure': 'erasure',
     # cell
-    'multi': 'cell', 'db::multi::due': 'cell',
-    # edge
-    'multi::front': 'edge', 'multi::ingress': 'edge', 'multi::relay': 'edge',
+    'db::multi::due': 'cell',
     # serve
     'kafka::connect': 'serve', 'kafka::tls': 'serve', 'kafka::config': 'serve',
     # process
-    **{f'multi::{m}': 'process' for m in ('process', 'worker', 'agent', 'control', 'handoff', 'lifecycle_api', '<bin:rtdb-multi>')},
     'node::backends': 'process', 'node::kafka_connect': 'process', 'node::postgres': 'process',
     # test
     'flight-sql::dst': 'test', 'logkeeper::testing': 'test', 'identity::fake': 'test', 'db::multi::log_cell': 'test',
-    'db::multi::tests': 'test',
+    'db::multi::tests': 'test', 'cell::testing': 'test',
 }
-MULTI = {'rtdb-db', 'rtdb-log', 'rtdb-multi', 'rtdb-directory', 'rtdb-identity', 'rtdb-logkeeper'}
+MULTI = {'rtdb-db', 'rtdb-log', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge', 'rtdb-directory', 'rtdb-identity', 'rtdb-logkeeper'}
 CONCEPTS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'process', 'test', 'multi']
 
 

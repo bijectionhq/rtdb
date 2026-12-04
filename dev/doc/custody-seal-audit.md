@@ -25,33 +25,33 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
 
 #### 1. Writer seat handover (wake, failover, planned move)
 
-- One atomic decision: the head-register CAS that installs `Hot{writer}` (`db/src/multi/seat.rs:20-33`, `multi/src/cell/lifecycle.rs:299`).
+- One atomic decision: the head-register CAS that installs `Hot{writer}` (`db/src/multi/seat.rs:20-33`, `cell/src/lifecycle.rs:299`).
 - Durable before acting: yes, the new writer opens from the `Won` the CAS returned, and `Won::failover` walks fenced predecessors checking each fence certificate (`db/src/multi/seat.rs:42-80`).
 - Fence against two writers: the segment fence (keepers refuse appends to a fenced segment) plus the writer epoch the CAS assigns; a planned move fences its own segment first (`db/src/multi/park.rs:97-108`).
 - A stale writer can still run object-store side effects that are not log appends: key destruction and revocation records in `db/src/multi/reclaim.rs:108-158` check only the local `authority()` (`db/src/multi.rs:1246-1255`).
   This is safe because each such effect is derived from the committed fold and is monotone (a destroyed key stays destroyed, a revocation is never undone).
-- Erasures and key destruction reach the new writer: `adopt_writer` re-arms every obligation the fold owes on each wake (`multi/src/cell/lifecycle.rs:379-393`).
+- Erasures and key destruction reach the new writer: `adopt_writer` re-arms every obligation the fold owes on each wake (`cell/src/lifecycle.rs:379-393`).
 - Crash: every reclaim pass recomputes from the folded state (`db/src/multi/reclaim.rs:1-4`); `custody_settled` is an in-memory memo that resets to "owed" on restart.
 
 #### 2. Park
 
 - One atomic decision: the `Cold` seal (`db/src/multi/park.rs:112-130`).
-- Durable before acting: the owed timers are armed before the seal (`multi/src/cell/lifecycle.rs:481-485`), so the parked database's obligations exist before nothing runs for it.
+- Durable before acting: the owed timers are armed before the seal (`cell/src/lifecycle.rs:481-485`), so the parked database's obligations exist before nothing runs for it.
 - Fence: the writer fences its own segment before the seal and refuses `rtdb/park-tail-moving` if the fence recovered past the root (`db/src/multi/park.rs:78-84`).
 - Crash between arm and seal leaves the head `Hot` with extra timers, which settle against the head they find; deterministic.
 
 #### 3. Pool move A to B
 
-- One atomic decision: `End{successor: B}` in A's register (`multi/src/cell/lifecycle.rs:666-698`), checked by B before `adopt` (`:701-718`).
+- One atomic decision: `End{successor: B}` in A's register (`cell/src/lifecycle.rs:666-698`), checked by B before `adopt` (`:701-718`).
 - Fence: A's head is `End`, so every A node answers `Elsewhere`; B's adopt is idempotent on `Exists`.
-- Obligations do not follow: the park inside `move_db_out` arms the owed timers in A's registers, and A's `Sweep` on an `End` head with a successor goes to `backstop_disposal`, which returns without acting and the marker is cleared (`multi/src/cell/timers.rs:344-353`, `:398-399`).
-  B re-arms only when a writer next wakes there (`multi/src/cell/lifecycle.rs:379-393`).
+- Obligations do not follow: the park inside `move_db_out` arms the owed timers in A's registers, and A's `Sweep` on an `End` head with a successor goes to `backstop_disposal`, which returns without acting and the marker is cleared (`cell/src/timers.rs:344-353`, `:398-399`).
+  B re-arms only when a writer next wakes there (`cell/src/lifecycle.rs:379-393`).
   See defect D2.
 
 #### 4. Fork
 
 - One atomic decision: the parent's `Fork` record in its own log, which folds a pin on the child's basis root (`ForkPinsReleased`), then the child's `Cold{ForkRoot}` head created by `adopt_child`.
-- Durable before acting: the `Fork` and `ForkEdge` timers are armed before the child head exists (pattern in `multi/src/cell/lifecycle.rs:1087-1094`), and the birth root is put before `Log::adopt` (`multi/src/agent.rs:910-918`).
+- Durable before acting: the `Fork` and `ForkEdge` timers are armed before the child head exists (pattern in `cell/src/lifecycle.rs:1087-1094`), and the birth root is put before `Log::adopt` (`multi/src/agent.rs:910-918`).
 - Fence: the child is a distinct database id with its own head; the parent and child never write the same log.
   They share custody group keys under `lineage/<lineage>/custody/<origin>/<group>` (`CustodyKeysInTheKeyHome`), and the vault lets only the origin destroy one (`crypt/src/custody.rs:66-68`, `db/src/multi/reclaim.rs:146`).
 - Erasures reach the child by descent; revocations reach it through the parent's revocation records and a `Revoke` due item armed on every descendant (`db/src/multi/reclaim.rs:108-137`, walk in `db/src/domain/lineage.rs:216-231`), and the child revokes in its own fold (`db/src/multi/reclaim.rs:71-86`).
@@ -67,11 +67,11 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
 
 #### 6. Declared loss
 
-- One atomic decision: `seal(End{successor: D′, lost})`, the CAS Logkeeper refuses `NotLost` when a quorum fence lands (`multi/src/cell/lifecycle.rs:1008-1025`).
-- Durable before acting: `D′` is created as a `DeclaredLoss` fork held from service, its `Fork` and `ForkEdge` timers armed first (`multi/src/cell/lifecycle.rs:1087-1100`); the name moves only after the seal.
+- One atomic decision: `seal(End{successor: D′, lost})`, the CAS Logkeeper refuses `NotLost` when a quorum fence lands (`cell/src/lifecycle.rs:1008-1025`).
+- Durable before acting: `D′` is created as a `DeclaredLoss` fork held from service, its `Fork` and `ForkEdge` timers armed first (`cell/src/lifecycle.rs:1087-1100`); the name moves only after the seal.
 - Fence: the lost writer cannot append without a quorum; a refused seal disposes of `D′` like an abandoned fork.
 - `D′` folds `succeeds_loss` (`db/src/replay.rs:315-319`) but nothing in custody reads it: `CustodyVault::owns` is "origin equals my own id" (`crypt/src/custody.rs:58-68`) and `custody_erase_by` filters on the same (`index/src/fold_meta/custody.rs:265-270`).
-  A `Sweep` owed by `D` on an `End{lost}` head is dropped by `backstop_disposal` (`multi/src/cell/timers.rs:398-399`).
+  A `Sweep` owed by `D` on an `End{lost}` head is dropped by `backstop_disposal` (`cell/src/timers.rs:398-399`).
   See defect D1.
 
 #### 7. Custody placement (reserve, activate, derived)
@@ -108,14 +108,14 @@ Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`)
 
 1. **D1, high: a group whose origin is lost or ended before its key destroy lands is never crypto-erased within a bound.**
    `D′` succeeds `D` but `CustodyVault::owns` and `custody_erase_by` key on the fold's own database id (`crypt/src/custody.rs:66-68`, `index/src/fold_meta/custody.rs:265-270`), so a group `D` created, revoked in `D`'s acknowledged suffix or by `D′` through `revoke_inherited`, keeps its key until the whole family is disposed (`db/src/domain/lineage_secrets.rs:98-103`).
-   `D`'s own owed `Sweep` is dropped on its `End{lost}` head (`multi/src/cell/timers.rs:344-353`, `:398-399`).
+   `D`'s own owed `Sweep` is dropped on its `End{lost}` head (`cell/src/timers.rs:344-353`, `:398-399`).
    The fold still hides the rows, so no read leaks; the obligation that fails is the legal bound on key material.
    Fix: let the declared successor of a lost origin own that origin's groups (`with_origins` maps the lost id to `D′`), and give `custody_erase_by` the same rule.
 2. **D2, medium-high: a pool move drops owed `Sweep` items (revoked-key destroy, Store closure scan) until the next wake in the destination pool.**
-   The obligations are armed in A's registers by the park inside `move_db_out` (`multi/src/cell/lifecycle.rs:681-686`), A's `Sweep` on `End{successor}` does nothing (`multi/src/cell/timers.rs:351-352`, `:398-399`), and `adopt_moved` arms nothing in B (`multi/src/cell/lifecycle.rs:701-718`).
+   The obligations are armed in A's registers by the park inside `move_db_out` (`cell/src/lifecycle.rs:681-686`), A's `Sweep` on `End{successor}` does nothing (`cell/src/timers.rs:351-352`, `:398-399`), and `adopt_moved` arms nothing in B (`cell/src/lifecycle.rs:701-718`).
    Fix: `adopt_moved` re-arms the obligations the `End`'s root owes in B, or the `Sweep` on an `End{successor}` forwards to the successor pool.
 3. **D3, medium: a drop disposes without settling an owed key destroy.**
-   `end` parks and seals `End` (`multi/src/cell/lifecycle.rs:609-650`); the `Sweep` then goes to disposal, and the disposal pass (`db/src/domain/collection.rs:763`) destroys no custody key.
+   `end` parks and seals `End` (`cell/src/lifecycle.rs:609-650`); the `Sweep` then goes to disposal, and the disposal pass (`db/src/domain/collection.rs:763`) destroys no custody key.
    If a descendant still reads the family, the lineage key stays too, so a group the dropped origin revoked keeps its key for as long as any family member lives.
    Fix: the drop runs a reclaim pass under the turn before the `End` seal, or disposal destroys every revoked group the ended origin owns.
 4. **D4, medium: a capped fork and a restore keep custody placements made after their cut, and the fold still lets them be activated.**

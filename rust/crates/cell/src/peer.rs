@@ -106,7 +106,7 @@ pub enum Request {
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
     /// The control process: one lifecycle act on this node's pool (`cell::wire`).
-    Act(crate::cell::wire::Act),
+    Act(crate::wire::Act),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
     /// A node (vouching for the principal its Flight server authenticated) or an operator: one adapter lifecycle
@@ -151,7 +151,7 @@ pub enum Verdict {
 pub enum Answer {
     Verdict(Verdict),
     Done,
-    Acted(crate::cell::wire::Acted),
+    Acted(crate::wire::Acted),
     Admin(crate::admin::Reply),
     /// The lifecycle request's reply (`CreateReply`, ...), its protobuf in hex.
     Lifecycle(String),

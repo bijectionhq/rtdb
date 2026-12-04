@@ -22,11 +22,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::agent::{Agent, AgentOptions, AgentParts};
-use crate::front::{Front, Holdings, Listeners};
-use crate::ingress::{Ingress, IngressOptions};
-use crate::peer::advertised;
-use crate::relay::{NodeActs, NodeHandler};
-use crate::zone_peers;
+use rtdb_edge::front::{Front, Holdings, Listeners};
+use rtdb_edge::ingress::{Ingress, IngressOptions};
+use rtdb_cell::peer::advertised;
+use rtdb_edge::relay::{NodeActs, NodeHandler};
+use rtdb_cell::zone_peers;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
@@ -36,7 +36,7 @@ pub struct NodeSettings {
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
     pub registers: rtdb_directory::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
-    pub logs: Arc<dyn crate::cell::Logs>,
+    pub logs: Arc<dyn rtdb_cell::Logs>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -99,12 +99,12 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     )).await?;
     // The writers' databases are built once the node is open. Their commit-time obligations become `due/` timers
     // before the commit is acknowledged (`cell::timers::TimerSink`).
-    let pool = crate::peer::own_pool(&settings.identity.scope())?;
+    let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
         let own_log = settings.logs.of(&pool)?;
         let storage = rtdb_server::multi::domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache()).await?;
-        Ok::<_, Anomaly>(crate::databases::writer_databases(
+        Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_db::ObligationSink>, settings.logs.parent_roots(), own_log,
         ))
@@ -146,9 +146,9 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, registers: settings.registers.clone(), tls: settings.client_tls, listeners });
-    tasks.spawn(crate::front::serve(client, front, cancellation.clone()));
+    tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, registers: settings.registers });
-    tasks.spawn(crate::peer::serve(peer, settings.identity, Arc::new(rtdb_identity::SystemClock), handler, cancellation.clone()));
+    tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(rtdb_identity::SystemClock), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, client_address, cancellation, tasks })
 }
 
@@ -192,7 +192,7 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
     let ingress = Ingress::new(settings.registers, settings.cell, settings.options)?;
     let mut served = JoinSet::new();
     for listener in settings.listeners {
-        served.spawn(crate::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
+        served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
     }
     let mut failure = None;
     while let Some(result) = served.join_next().await {
@@ -224,7 +224,7 @@ pub struct PeerCache<'a> {
 /// the member record's `peer_cache`.
 pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
     if !peer.settings.enabled { return Ok(None); }
-    let pool = crate::peer::own_pool(&peer.identity.scope())?;
+    let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
     let admitted = || admit_pool(peer.identity.scope());
     let peers = zone_peers::RosterPeers::new(peer.registers, pool, peer.zone);
     peers.refresh().await;

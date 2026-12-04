@@ -1,0 +1,28 @@
+[package]
+name = "rtdb-edge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "RTDB edge: the SNI splice, the node's client front and its peer relay"
+
+[dependencies]
+rtdb-cell.workspace = true
+rtdb-directory.workspace = true
+rtdb-identity.workspace = true
+rtdb-logkeeper = { path = "../logkeeper" }
+rtdb-pg-codec.workspace = true
+rtdb-types.workspace = true
+async-trait.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+tokio-rustls = "=0.26.6"
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
+
+[lints]
+workspace = true

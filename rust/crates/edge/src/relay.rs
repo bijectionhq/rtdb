@@ -9,9 +9,9 @@ use rtdb_identity::Certified;
 use rtdb_logkeeper::log::{HeadVersion, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::cell::edge::writer_digest;
-use crate::cell::lifecycle::CellLifecycle;
-use crate::peer::{self, Answer, Handler, LineageDbId, Request, Transport, Verdict};
+use rtdb_cell::edge::writer_digest;
+use rtdb_cell::lifecycle::CellLifecycle;
+use rtdb_cell::peer::{self, Answer, Handler, LineageDbId, Request, Transport, Verdict};
 
 /// What the node's end of the peer protocol asks of the node: its pool's handovers, its drain and the cell's acts.
 #[async_trait::async_trait]
@@ -81,7 +81,7 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             // The act runs on this node's own pool; a request for another pool's database answers `Elsewhere`.
-            Request::Act(act) => match crate::cell::wire::run(self.node.cell(), act).await {
+            Request::Act(act) => match rtdb_cell::wire::run(self.node.cell(), act).await {
                 Ok(acted) => Answer::Acted(acted),
                 Err(error) => Answer::refused(&error),
             },

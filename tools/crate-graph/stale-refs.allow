@@ -56,6 +56,7 @@ dev/doc/rtdb-recovery-properties.md	../../rust/crates/logkeeper/src/client/conne
 dev/doc/rtdb-recovery-properties.md	../../rust/crates/logkeeper/src/client/ensemble.rs
 dev/doc/rtdb-recovery-properties.md	../../rust/crates/logkeeper/src/client/recovery.rs
 dev/doc/rtdb-recovery-properties.md	../../rust/crates/logkeeper/src/client/writer.rs
+dev/doc/rtdb-recovery-properties.md	../../rust/crates/multi/src/admin.rs
 dev/doc/rtdb-recovery-properties.md	../../rust/crates/multi/src/deployment.rs
 dev/doc/rtdb-recovery-properties.md	../../rust/crates/multi/src/logs.rs
 dev/doc/rtdb-recovery-properties.md	../../rust/crates/multi/src/session.rs
@@ -135,6 +136,7 @@ verification/redesign/authority-boundaries.md	../../rust/crates/multi/src/logs.r
 verification/redesign/installed-journal-bypass.md	../../rust/crates/directory/src/contract.rs
 verification/redesign/installed-journal-bypass.md	../../rust/crates/directory/src/dynamo.rs
 verification/redesign/installed-journal-bypass.md	../../rust/crates/directory/src/dynamo/streams.rs
+verification/redesign/installed-journal-bypass.md	../../rust/crates/multi/src/admin.rs
 verification/redesign/installed-journal-bypass.md	../../rust/crates/multi/src/archive.rs
 verification/redesign/installed-journal-bypass.md	../../rust/crates/multi/src/archive/stage.rs
 verification/redesign/installed-journal-bypass.md	../../rust/crates/multi/src/capability.rs

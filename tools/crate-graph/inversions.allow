@@ -3,7 +3,9 @@
 # so a move that removes an inversion deletes its line in the same commit, and the list only shrinks.
 # The fix that removes each is in dev/doc/crate-graph.md §4.
 rtdb-azure rtdb-format  # band: store -> fold
+rtdb-cell rtdb-node  # band: cell -> serve
 rtdb-crypt rtdb-reclaim  # band: keys -> erasure
+rtdb-edge rtdb-pg-codec  # band: edge -> serve
 rtdb-gcs rtdb-format  # band: store -> fold
 rtdb-kafka rtdb-crypt  # band: log -> keys
 rtdb-kafka rtdb-expr  # band: log -> fold
@@ -23,12 +25,6 @@ rtdb-metrics rtdb-kafka  # band: base -> log
 rtdb-metrics rtdb-maintenance  # band: base -> writer
 rtdb-metrics rtdb-pg-source  # band: base -> serve
 rtdb-metrics rtdb-storage  # band: base -> store
-rtdb-multi rtdb-adapter  # band: cell -> serve
-rtdb-multi rtdb-auth  # band: cell -> serve
-rtdb-multi rtdb-flight-sql  # band: cell -> serve
-rtdb-multi rtdb-node  # band: cell -> serve
-rtdb-multi rtdb-pg-codec  # band: cell -> serve
-rtdb-multi rtdb-server  # band: cell -> process
 rtdb-s3 rtdb-format  # band: store -> fold
 rtdb-search rtdb-maintenance  # band: fold -> writer
 rtdb-spatial rtdb-maintenance  # band: fold -> writer

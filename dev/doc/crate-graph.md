@@ -121,7 +121,7 @@ This is the whole-crate mapping that `ideal.py` measures; §7 refines it to modu
 | writer | 71,029 | `maintenance.0`, `tx.1`, `replication.2`, `db.3` |
 | erasure | 4,661 | `reclaim.0` |
 | cell | 8,386 | `multi.0` |
-| edge | 0 | (lives inside `rtdb-multi`: `front`, `ingress`, `relay`) |
+| edge | 0 | (lived inside `rtdb-multi` when measured; now `rtdb-edge`) |
 | serve | 62,460 | `adapter.0`, `auth.0`, `pg-codec.0`, `pg-source.0`, `node.1`, `flight-sql.2`, `pgwire.2` |
 | process | 10,654 | `server.0`, `config.1`, `ffi.1`, `filesystem-observer.1`, `identity-issuer.1` |
 | test | 6,708 | `conformance`, `e2e`, `simulation` |
@@ -187,7 +187,7 @@ Each names the §13 module it moves code into.
 | # | Fix | §13 target | Class | Edges removed | Effect (graph only, §5) |
 |---|---|---|---|---|---|
 | 1 | Delete the 5 unused normal edges (`fold → reclaim`, `pgwire → expr`, `replication → store`, `e2e → lineage`, `flight-sql → db` replaced by a `rtdb-db?/dst` feature forward), move the 3 test-only edges (`server → maintenance`, `server → query`, `pg-source → index`) to `[dev-dependencies]`, drop the unused dev edge `multi → plan`, and delete the dead modules and orphan files of §6.9 | none (hygiene) | Free | 9 | Depth unchanged; `fold → reclaim` is the one inversion it clears |
-| 2 | Split `rtdb-multi`: `cell`, `databases`, `peer`, `zone_peers`, `format_gate` and the lifecycle decisions stay as the §13 `cell` crate; `front`, `ingress` and `relay` become the §13 `edge` crate; `process`, `worker`, `agent`, `control`, `handoff`, `lifecycle_api` and `main.rs` move to a process crate beside `rtdb-server`. The three `pgwire` startup-parameter constants move to `rtdb-pg-codec` so `edge` can read them | cell, edge, process | Equivalence | 6 | `multi` depth 16 → 10, closure 44 → 27 crates (with the other moves) |
+| 2 | **Landed.** `rtdb-multi` split into `rtdb-cell` (`cell`'s lifecycle, `admin`, `databases`, `peer`, `zone_peers`, `format_gate`), `rtdb-edge` (`front`, `ingress`, `relay`) and `rtdb-multi` as the process crate (`process`, `worker`, `agent`, `control`, `handoff`, `lifecycle_api`, `main.rs`); the three startup-parameter constants live in `rtdb-pg-codec` | cell, edge, process | Equivalence | 6 | The cell's only remaining inversion is `rtdb-cell → rtdb-node` for `NOT_HELD` |
 | 3 | Move `storage::reclaim` (3.6k lines, all but `names`) into `rtdb-reclaim`; keep `reclaim::names` in the store. Delete `crypt::key_table` (dead) and take `CondemnedKey` and `ErasureProfile` from `rtdb-reclaim` into `rtdb-crypt`'s caller or into `keys` | erasure (store keeps names) | Equivalence | 3 | Clears every store → erasure and keys → erasure edge; `crypt` depth 2 → 1 |
 | 4 | Move `IoRegion` (`storage::io_region`, 437 lines, 14 consumers) into a base crate (`rtdb-types` or a new I/O primitive crate) | base | Equivalence | 1 | `java-date` depth 5 → 1 and pulls 17k lines instead of 82k; `expr` drops two levels off the critical path |
 | 5 | Move `SessionIdentity`, `DatabaseAccess` and the `serving` types `auth` uses down into `rtdb-auth` (or a session-types module `node` and `auth` both read), and take `TransactionAuthorization` the same way, so `node` depends on `auth` | serve (auth under node); edge admission per IDEAL §9 later | Equivalence | 2 | `auth` depth 13 → 3, closure 38 → 4, pulled lines 455k → 29k; `pgwire` and `flight-sql` stop sitting on `node` through `auth` |
@@ -457,10 +457,10 @@ Module-level targets for every crate that must split; a crate not listed moves w
 | fold | `fold` (less `cover` → dead), `trie`, `format` (less the store and keys parts), `index` (less `footprint`, `lineage_erasures`), `plan`, `expr`, `sql`, `xtql`, `query`, `search`, `vector`, `spatial`, `maintenance::{artefact, input}`, `node::ordered_index`, `types::{owned_world, owned_schema, owned_changes, fixed_range}`, `storage::{cow_pages, pack, read_tiers, publication_batch}` (fix 12), admission (fix 11) |
 | writer | `tx`, `replication`, `maintenance` (less the artefact contract and `erase_mask`), `db::{replay, acknowledged, domain::{jobs, dispatch, lineage, lineage_secrets, tags, versioned, unrooted}, multi::{pipeline, flush, fresh, seat, timed_store, park, roots, parent_roots, fork, restore, backup, store_floor, store_hold, format_gate, funded, obligations, obligation_sink, replay_protection, adapter_submit}}`, `store::objects`, `types::{placed_attempt, assertion}` |
 | erasure | `reclaim`, `storage::reclaim` (less `names`), `db::domain::{erasure, erase_ledger, collection}`, `db::multi::{adapter_erase, reclaim}`, `index::{footprint, lineage_erasures}`, `maintenance::erase_mask`, `tx::resolver::footprint_grant*` |
-| cell | `multi::{cell, databases, peer, zone_peers, format_gate}`, `directory`'s route, name, member and due records, `db::multi::due` (timers), `identity-issuer` (as the cell's issuance function) |
-| edge | `multi::{front, ingress, relay}` |
-| serve | `node` (less `ordered_index` and backend wiring), `auth`, `pgwire`, `flight-sql` (less `dst`), `pg-codec` (plus the three startup constants), `adapter`, `pg-source`, `kafka::connect` |
-| process | `server`, `config`, `ffi`, `filesystem-observer`, `multi::{process, worker, agent, control, handoff, lifecycle_api, main}`, `node::{backends, kafka_connect, postgres}` |
+| cell | `rtdb-cell` (landed: the lifecycle, `admin`, `databases`, `peer`, `zone_peers`, `format_gate`), `directory`'s route, name, member and due records, `db::multi::due` (timers), `identity-issuer` (as the cell's issuance function) |
+| edge | `rtdb-edge` (landed: `front`, `ingress`, `relay`) |
+| serve | `node` (less `ordered_index` and backend wiring), `auth`, `pgwire`, `flight-sql` (less `dst`), `pg-codec` (with the three startup constants, landed), `adapter`, `pg-source`, `kafka::connect` |
+| process | `server`, `config`, `ffi`, `filesystem-observer`, `multi` (landed: `process`, `worker`, `agent`, `control`, `handoff`, `lifecycle_api`, `main`), `node::{backends, kafka_connect, postgres}` |
 | test | `conformance`, `e2e`, `simulation`, `flight-sql::dst`, `logkeeper::testing`, `identity::fake`, `db::multi::{log_cell, tests}` |
 
 Open questions this mapping leaves for Phase 3:
@@ -515,8 +515,11 @@ Every crate has one large component except `rtdb-multi` (three small ones) and `
 Its `whatif` mode moves module prefixes into new or existing crates, rebuilds the crate graph from the references themselves, and reports every crate cycle with the module references that close it.
 The scenarios are data in `SCENARIOS`.
 Today's crate graph, rebuilt from references, has no cycle.
-- Fix 2, the `rtdb-multi` split, closes a three-crate cycle: the cell's `peer` names `control`'s `Request` and `Reply` and `lifecycle_api`'s `LifecycleCall`, `databases` names `agent`'s `WriterDatabases` and `worker`'s `JobService`, and the edge's `front` and `relay` name `agent`'s `Agent` and `InUse`.
-  Those six references move with the split or the split does not hold.
+- Fix 2, the `rtdb-multi` split, closed a three-crate cycle through six references, and each was broken before the code moved.
+  The admin API's `Request` and `Reply` moved from `control` into the cell's `admin`, and `LifecycleCall` with its `Verb` from `lifecycle_api` into `peer`.
+  `WriterDatabases` and `JobService` moved into `databases`, beside their implementations, and `databases` takes the `DomainStorage` the process opens.
+  `advertised` moved into `peer`, and `zone_peers::join`, which wires the server's peer cache, into `process`.
+  The edge's `front` and `relay` ask the node through `front::Holdings` and `relay::NodeActs`, which `Agent` implements.
 - Dissolving `rtdb-db` into new crates per §7 leaves a six-crate cycle through what stays in `rtdb-db` (the `multi` and `domain` parents, with 92 references into `w-writer` and `w-erasure`), `w-writer → w-erasure` (23, `domain::jobs` and `multi::flush` on `erase_ledger`), `w-log → w-writer` (8, `db_log` on `signed_time`) and `w-test → w-writer` (15).
   The log edge is gone: `signed_time` moved down with `head` and `db_log` into `rtdb-log`, and `head`'s `Catalogs` reads successors through `FollowedSuccessors`, a trait the log crate owns and the erasure band implements.
 - Dissolving it into the existing band crates (`logkeeper`, `replication`, `reclaim`, `multi`, `simulation`) closes a 31-crate cycle, because those crates already sit below what `rtdb-db` depends on.

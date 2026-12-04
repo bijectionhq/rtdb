@@ -16,7 +16,7 @@ use rtdb_types::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::databases::JobService;
+use rtdb_cell::databases::JobService;
 
 pub struct WorkerSettings {
     pub identity: NodeIdentity,
@@ -35,7 +35,7 @@ pub struct WorkerSettings {
 /// Runs a worker until cancelled, then withdraws its member record.
 pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
     let WorkerSettings { identity, registers, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
-    let pool = crate::peer::own_pool(&identity.scope())?;
+    let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let node = NodeId::new(identity.node().to_string());
     // A worker has no writer key: no head ever names it.
     let record = move |draining| MemberRecord {

@@ -2,7 +2,7 @@
 //! the certificate's expiry standing, all through the head register.
 //!
 //! Authority is only the head register's: this node writes a database once its own CAS installed `Hot{segment, me}`
-//! ([`crate::cell::lifecycle::CellLifecycle`]), and its writer appends only to that segment (storage's
+//! ([`rtdb_cell::lifecycle::CellLifecycle`]), and its writer appends only to that segment (storage's
 //! `MultiDatabase::open_writer(Won)`). There is no acquire or give-up step, no lease, no read fence and no serving watchdog:
 //! a writer that goes silent is fenced by the keepers and sealed over by another node after `q` (S1), and a fresh read
 //! anywhere answers by the one reader rule, through the node's shared rounds (`cell::fresh`).
@@ -34,18 +34,18 @@ use tokio::sync::watch::Receiver;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
-use crate::cell::edge::writer_digest;
-use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, log_error, loss_undeclared};
-use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
-use crate::cell::wire::parse_writer;
-use crate::cell::timers::{LocalRequests, Runner, TimerSink};
+use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
+use rtdb_cell::edge::writer_digest;
+use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, log_error, loss_undeclared};
+use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
+use rtdb_cell::wire::parse_writer;
+use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
-use crate::cell::fresh::FreshProbes;
-use crate::cell::{Logs, rank};
-use crate::front::Holdings;
-use crate::relay::NodeActs;
-use crate::peer::{Answer, Dialer, LineageDbId, NodeRef, Request, Verdict, catalog_name};
+use rtdb_cell::fresh::FreshProbes;
+use rtdb_cell::{Logs, rank};
+use rtdb_edge::front::Holdings;
+use rtdb_edge::relay::NodeActs;
+use rtdb_cell::peer::{Answer, Dialer, LineageDbId, NodeRef, Request, Verdict, catalog_name};
 
 /// The install refusal for a record or page format this binary cannot read. Never a poison.
 pub const FORMAT_UNSUPPORTED: &str = "rtdb.fold/format-unsupported";
@@ -185,7 +185,7 @@ impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts { identity, registers, logs, databases, node, addr, standing, options } = parts;
         let node_id = identity.node().to_string();
-        let pool = crate::peer::own_pool(&identity.scope())?;
+        let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
         let writer_key = WriterKey(identity.key().digest());
         let member = MemberNode::new(node_id.clone());
         let jobs = Arc::new(JobDispatcher::new(
@@ -792,12 +792,12 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn durable(&self, db: Db) -> Fut<'_, Option<crate::cell::seam::Durable>> {
+    fn durable(&self, db: Db) -> Fut<'_, Option<rtdb_cell::seam::Durable>> {
         Box::pin(async move {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
             let store = buffers.object_store();
-            Ok(rtdb_db::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| crate::cell::seam::Durable { point, root }))
+            Ok(rtdb_db::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| rtdb_cell::seam::Durable { point, root }))
         })
     }
 

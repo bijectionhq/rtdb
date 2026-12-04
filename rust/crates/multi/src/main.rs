@@ -17,12 +17,12 @@ use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemC
 use rtdb_logkeeper::LogId;
 use rtdb_logkeeper::log::LogLimits;
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
-use rtdb_multi::cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
-use rtdb_multi::ingress::IngressOptions;
-use rtdb_multi::peer::{Answer, Dialer, Request, parse_db_id};
+use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
+use rtdb_edge::ingress::IngressOptions;
+use rtdb_cell::peer::{Answer, Dialer, Request, parse_db_id};
 use rtdb_multi::process::{self, IngressSettings, NodeSettings};
 use rtdb_multi::worker::{WorkerSettings, run_worker};
-use rtdb_multi::zone_peers;
+use rtdb_cell::zone_peers;
 use rtdb_server::config::{DiskCacheSettings, NodeConfiguration};
 use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -213,7 +213,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     let peer = arguments.address("peer")?;
     let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
-    let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_multi::ingress::NODE_CLIENT_PORT)?);
+    let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
     let local_registers = ready.map(|_| registers.clone());
     let running = process::start_node(NodeSettings {
         identity, registers, logs, standing, configuration,
@@ -284,7 +284,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     }
     let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
     let listening = listener.local_addr().map_err(io)?;
-    let addr = rtdb_multi::peer::advertised(listening, arguments.optional("advertise-host"))?;
+    let addr = rtdb_cell::peer::advertised(listening, arguments.optional("advertise-host"))?;
     let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
     // The worker's disk cache: its jobs read their inputs through it, its lifetime orders the worker in `rank`, and the
     // zone's peers read it over mTLS.
@@ -292,7 +292,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
         Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?),
         None => None,
     };
-    let jobs = rtdb_multi::databases::jobs(rtdb_server::multi::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref()).await?);
+    let jobs = rtdb_cell::databases::jobs(rtdb_server::multi::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref()).await?);
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
     let mut peer_tasks = tokio::task::JoinSet::new();

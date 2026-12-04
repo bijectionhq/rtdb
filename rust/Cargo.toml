@@ -64,6 +64,8 @@ logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev
 logkeeper-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "8b0f5fa7663be1453e8a0abe80d9fe95a71b5685" }
 keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "8b0f5fa7663be1453e8a0abe80d9fe95a71b5685" }
 rtdb-multi = { path = "crates/multi" }
+rtdb-cell = { path = "crates/cell" }
+rtdb-edge = { path = "crates/edge" }
 rtdb-text = { path = "crates/text" }
 rtdb-search = { path = "crates/search" }
 rtdb-spatial = { path = "crates/spatial" }
