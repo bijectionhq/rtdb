@@ -226,7 +226,7 @@ impl TransactState {
     /// head must be at exactly the applied cut: only its representation may change.
     pub fn rebase(&mut self, head: HeadState) -> Result<()> {
         if head_cut(&head) != self.cut() { return Err(invalid_record()); }
-        self.head = head;
+        self.head = head.keeping_successors_of(&self.head);
         Ok(())
     }
 

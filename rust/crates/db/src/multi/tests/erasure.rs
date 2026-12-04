@@ -970,3 +970,17 @@ async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
     let mut follower = cell.reader(DATABASE).await;
     assert_eq!(follower.tx_status(&[2; 16]).await.unwrap().erasure, receipt.erasure);
 }
+
+#[tokio::test]
+async fn a_writers_head_follows_successors_across_its_own_flushes_and_roots() {
+    use rtdb_index::catalog::Successors as _;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    assert!(!writer.head().catalog.successors().none_apply(), "the opened head follows successors");
+    for key in 1..=3u8 {
+        writer.transact(&put(key, i64::from(key), "stepped")).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        assert!(!writer.head().catalog.successors().none_apply(), "the head after root {key} still follows successors");
+    }
+}

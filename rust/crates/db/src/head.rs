@@ -33,8 +33,8 @@ pub(crate) fn database_id(database: Uuid) -> DatabaseId {
 
 /// The head of a database no flush has published yet.
 pub(crate) fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
-    HeadState::empty(database_id(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits), &catalogs.store,
-        Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone())
+    catalogs.following(HeadState::empty(database_id(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits),
+        &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone()))
 }
 
 /// Why a published root could not be installed, for the caller to act on: a deterministic refusal quarantines the

@@ -622,6 +622,9 @@ impl BoundedCatalog {
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
     pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
 
+    /// The successors [`BoundedCatalog::tries`] follows.
+    pub fn successors(&self) -> &Arc<dyn super::Successors> { &self.successors }
+
     /// The object key of the sketch page this image names for the table `oid`, if it names one.
     pub fn sketch_page_key(&self, oid: u32) -> Result<Option<ObjectKey>> {
         self.sketches.get(&oid).and_then(SketchImage::page).map(|page| self.store.key(page)).transpose()
