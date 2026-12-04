@@ -9,6 +9,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - Clippy `-D warnings` fails outside multi and e2e: crypt `aad.rs:7`, `aad.rs:10`, `key_table.rs:135`, `receiver_clock.rs:132`, `tokens.rs:526`; fold `history.rs:143`; plan `expr.rs:515` (`never_loop`, deny by default); plain warnings in format, index, storage, maintenance, tls and trie (reported by logkeeper-04).
 - Joint M4 e2e ×5 and the full `verification/run.py` sweep, at the final SHA pair.
+- Fix 11 slice 5: when `tx/src/resolver.rs` moves into `rtdb-resolve`, `verification/run.py`'s mutation target path (the `smooth(log_time)` line, now in `Resolving::db_op`) must follow it in the same commit, or the mutation run silently targets a missing file.
 - Bijection-side changes since 6fd9daa92fb (CC-RV-37, CC-RV-40) were reviewed from source only.
 - (f) in-writer roll: when (f) lands after API-v1, the `drop_writer` + `wake_locked` in `CellLifecycle::fork_as` (dfeed9e3b8) is replaced by the in-writer roll, so a fork no longer disrupts the parent's in-flight appends; `an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost` must stay green across that change.
 

@@ -2,6 +2,21 @@
 title: SQL Transactions
 ---
 
+<details>
+<summary>Changelog (last updated v2.next)</summary>
+
+v2.next: which error a transaction failing for two reasons reports
+
+: A transaction that fails for more than one reason reports the first check it fails, in this order.
+
+  - A fault in the transaction's snapshot basis is reported before a cancellation or a strict-predecessor refusal.
+  - An interactive transaction that was cancelled reports the cancellation before any refusal from its preflight checks.
+
+  Previously the cancellation and strict-predecessor checks ran before the basis check, and an interactive transaction's preflight ran before its cancellation check.
+  No transaction that succeeded before fails now, and there are no upgrade steps.
+
+</details>
+
 For examples on how to submit SQL transactions in each client library, see the [individual driver documentation](/drivers).
 
 ## ID types
