@@ -5231,7 +5231,6 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
- "rtdb-unit-store",
  "rtdb-writer",
  "tokio",
  "tokio-postgres",
@@ -5290,7 +5289,6 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
- "rtdb-unit-store",
  "rtdb-writer",
  "serde",
  "serde_json",
@@ -5601,7 +5599,6 @@ dependencies = [
  "rtdb-tls",
  "rtdb-tx",
  "rtdb-types",
- "rtdb-unit-store",
  "rtdb-writer",
  "rtdb-xtql",
  "serde",
@@ -6906,7 +6903,6 @@ dependencies = [
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-types",
- "rtdb-unit-store",
  "serde",
  "serde_json",
  "tempfile",
@@ -7144,27 +7140,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-unit-store"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "keyhome",
- "libc",
- "parking_lot",
- "ring",
- "rtdb-columnar",
- "rtdb-keys",
- "rtdb-storage",
- "rtdb-store",
- "rtdb-testkit",
- "rtdb-types",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "rtdb-validation-json"
 version = "1.0.151"
 dependencies = [
@@ -7289,7 +7264,6 @@ dependencies = [
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",
- "rtdb-unit-store",
  "rustls 0.23.46",
  "serde",
  "serde_json",

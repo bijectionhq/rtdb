@@ -5,6 +5,8 @@ pub mod cache_metrics;
 pub mod disk_cache;
 pub mod peer_cache;
 pub mod read_tiers;
+pub mod plaintext_cache;
+pub mod unit_store;
 
 pub mod allocation;
 pub mod spill;

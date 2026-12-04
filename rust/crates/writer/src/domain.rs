@@ -11,7 +11,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_store::directory::Registers;
 use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool};
-use rtdb_unit_store::UnitStore;
+use rtdb_storage::unit_store::UnitStore;
 use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
@@ -62,7 +62,7 @@ pub struct DomainOptions {
     /// zone's peers it consults; `None` reads every object from the provider.
     pub read_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
     /// The node's plaintext cache (DEC-E6), which the domain's units are kept in once opened; `None` opens every read.
-    pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
+    pub plaintext_cache: Option<Arc<rtdb_storage::plaintext_cache::PlaintextCache>>,
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,

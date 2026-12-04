@@ -13,7 +13,7 @@
 
 use rtdb_store::ObjectStore as _;
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
-use rtdb_storage::{ReservedReads, upload_tags::UploadTag};
+use crate::{ReservedReads, upload_tags::UploadTag};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -29,8 +29,8 @@ use rtdb_keys::{
 use rtdb_store::{ExpectedObject, ObjectRead, Precondition, StoredObject, digest_mismatch, sha256};
 use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_keys::{KeyFamily, UnitName, view::PageView};
-use rtdb_storage::{ObjectStore, SealedPages, StoredUnit};
-use rtdb_storage::read_tiers::ReadTiers;
+use crate::{ObjectStore, SealedPages, StoredUnit};
+use crate::read_tiers::ReadTiers;
 
 /// A unit sealed under a publication keyring leased for it, ready to store. Only a [`Sealer`] builds one, and
 /// [`UnitStore`] writes a unit's family to its inner store from nothing else.
@@ -552,7 +552,7 @@ impl UnitStore {
     /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
     /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
-    /// size; without it, in one request of at most [`rtdb_storage::peer_cache::MAX_PEER_RANGE_BYTES`].
+    /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
     async fn read_sealed(
         &self,
         key: &ObjectKey,
@@ -716,7 +716,7 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::ledger::{CasOutcome, Ledger};
+    use crate::ledger::{CasOutcome, Ledger};
     use rtdb_testkit::keyrings::ManualClock;
 
     const LINEAGE: LineageId = LineageId([6; 16]);
@@ -1031,7 +1031,7 @@ mod tests {
         let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/e/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
-        let pool = rtdb_storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
         assert!(!pool.holds(&unit) && pool.admit(1).is_none(), "the pool keeps neither the bytes nor a decoded view");
 
@@ -1046,7 +1046,7 @@ mod tests {
         let (raw, store, _clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/f/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
-        let pool = rtdb_storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
+        let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20);
         assert_eq!(pool.read_object(&unit, ObjectRead::Whole).await.unwrap().as_slice(), b"forgettable");
 
         puncture(&store, &raw, &unit).await;

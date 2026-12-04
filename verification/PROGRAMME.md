@@ -522,7 +522,7 @@ A late puncture raises a typed erasure incident and increments `rtdb_erasure_pun
 The release receipt needs a cold held view's first provider open before the deadline and a late-disclosure refusal after the keyring lease, including a keyring change made on another node. [Historical cold held view and late disclosure preview](rtdb/evidence/W7-cold-hold-controls.md)
 Unit opens can use a cached keyring for at most 30 seconds on the boot-time clock.
 The local plaintext cache expires an entry at the end of the keyring lease that opened it.
-The inventory needs timed evidence for remote cache reads, resident plaintext and process-key-readable spill while a node is idle. [Keyring leases](../rust/crates/keys/src/keyrings.rs) · [Plaintext cache](../rust/crates/unit-store/src/plaintext_cache.rs)
+The inventory needs timed evidence for remote cache reads, resident plaintext and process-key-readable spill while a node is idle. [Keyring leases](../rust/crates/keys/src/keyrings.rs) · [Plaintext cache](../rust/crates/storage/src/plaintext_cache.rs)
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
 A punctured unit key surfaces as the `rtdb/unit-unreadable` storage fault, with SQLSTATE `XX000` or Flight SQL `Internal` when the read law cannot account for the lost rows. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/native-api/src/error.rs)
 The scan omits versions covered by an erasure at the admitted cut.

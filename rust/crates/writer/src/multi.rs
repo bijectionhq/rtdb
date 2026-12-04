@@ -168,7 +168,7 @@ pub struct MultiOptions {
     pub erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight,
     /// The domain's units confined to the database's fork family, which every read the database makes goes through
     /// and a writer seals its publications under.
-    pub units: rtdb_unit_store::LineageStore,
+    pub units: rtdb_storage::unit_store::LineageStore,
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.

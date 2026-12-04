@@ -35,7 +35,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_types::store::Error as StorageError;
 use rtdb_storage::sealing::Passthrough;
-use rtdb_unit_store::UnitStore;
+use rtdb_storage::unit_store::UnitStore;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;

@@ -31,7 +31,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `page-patch` | 204 | keys | page-preserving redaction and rebuilt summaries | erasure |
 | `storage` | 5,618 | keys | object store composition, I/O admission, and storage capabilities | keys |
 | `store-remote` | 1,316 | keys | shared remote object transport and conditional publication | storage (keys band) |
-| `unit-store` | 1,131 | keys | opens and publishes sealed units over the object store | keys |
+| `unit-store` | 1,131 | keys | opens and publishes sealed units over the object store | storage (keys band) |
 | `fold` | 2,048 | fold | pure fold decisions | fold |
 | `index` | 2,989 | fold | catalog, fold meta, live index, snapshots | fold |
 | `index-artefact` | 230 | fold | artefact job and staged-file contracts | fold |

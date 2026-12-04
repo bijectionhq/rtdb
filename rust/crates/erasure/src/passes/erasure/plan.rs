@@ -14,7 +14,7 @@ use rtdb_fold::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Re
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_storage::cache::BufferPool;
-use rtdb_unit_store::UnitStore;
+use rtdb_storage::unit_store::UnitStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::{ObjectRef, Pos}};
 use tokio_util::sync::CancellationToken;

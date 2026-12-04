@@ -229,7 +229,7 @@ The format and trie codecs sit in the foundation band and supply the Arrow and t
 `rtdb-keys` owns the passive cipher and unit codec, the leased keyring reader and the publication keyring being assigned.
 The latter monitors assignment while the one publication acquires and renews its keyring.
 `rtdb-types` supplies the passive page and chunk descriptors, and `rtdb-columnar` locates them in Arrow IPC.
-`rtdb-unit-store` is the passive keys-band adapter for unit reads and writes through an object store.
+`rtdb-storage::unit_store` is the passive keys-band adapter for unit reads and writes through an object store.
 Its plaintext cache retains opened bytes and their charges under the read owner.
 
 ### Cache adapters

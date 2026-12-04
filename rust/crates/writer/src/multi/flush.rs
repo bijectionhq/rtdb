@@ -21,7 +21,7 @@ use rtdb_index::catalog::roots::write_root;
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_storage::upload_tags::UploadTag;
-use rtdb_unit_store::LineageStore;
+use rtdb_storage::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use rtdb_types::{

@@ -8,7 +8,7 @@ use rtdb_index_pages::NoSuccessors;
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_storage::ObjectStore;
-use rtdb_unit_store::UnitStore;
+use rtdb_storage::unit_store::UnitStore;
 use rtdb_keys::view::PageView;
 use rtdb_keys::keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, kernel::{KeyringId, UnitSeal}};

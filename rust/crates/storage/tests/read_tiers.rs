@@ -16,7 +16,7 @@ use rtdb_store::{ObjectRead, StoredObject, ExpectedObject, sha256};
 use rtdb_types::store::Error;
 use rtdb_storage::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}};
 use rtdb_testkit::keyrings::ManualClock;
-use rtdb_unit_store::UnitStore;
+use rtdb_storage::unit_store::UnitStore;
 use rtdb_keys::{keyrings::UnitKeyrings, unit::UnitHeader};
 
 const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);

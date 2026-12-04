@@ -116,7 +116,7 @@ impl rtdb_store::ObjectStore for CachedStore {
             }
         }
     }
-    /// The read tiers' cached provider: [`rtdb_unit_store::UnitStore`] checks what a sealed read returns
+    /// The read tiers' cached provider: [`crate::unit_store::UnitStore`] checks what a sealed read returns
     /// against the catalog digest and drops a copy that does not match.
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
         match read {

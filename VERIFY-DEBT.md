@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(storage): own authenticated unit I/O` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-storage --lib unit_store; cargo check --locked -p rtdb-erasure -p rtdb-host -p rtdb-writer --all-features --tests.
+
 - `refactor(erasure): consolidate footprint locators` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-erasure --lib footprint && cargo test --locked -p rtdb-writer --lib a_sketch_page_is_found_through_its_locator && cargo test --locked -p rtdb-writer --lib the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds_none`.
 - `refactor(storage): own shared remote object transport` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-storage --features remote --test remote_lifetime; cargo check --locked -p rtdb-azure -p rtdb-gcs -p rtdb-s3 -p rtdb-reclaim --all-features --tests.
 - `refactor(session): session owns native connections and SQL controls` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib control::tests`, `cargo test --locked -p rtdb-session --lib requires_exactly_the_original_create_only_terminal`, `cargo test --locked -p rtdb-node --test control`, and `cargo check --locked -p rtdb-node -p rtdb-pgwire -p rtdb-flight-sql -p rtdb-ffi -p rtdb-conformance --all-features --tests`.

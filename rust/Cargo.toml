@@ -35,7 +35,6 @@ rtdb-store-fs = { path = "crates/store-fs" }
 rtdb-storage = { path = "crates/storage" }
 rtdb-crypt = { path = "crates/crypt" }
 rtdb-keys = { path = "crates/keys" }
-rtdb-unit-store = { path = "crates/unit-store" }
 rtdb-identity = { path = "crates/identity" }
 rtdb-index = { path = "crates/index" }
 rtdb-index-reader = { path = "crates/index-reader" }

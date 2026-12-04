@@ -201,7 +201,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the family alone reads the erased files");
-    let copies = rtdb_unit_store::UnitStore::new(backup, Arc::clone(&cell.keyrings));
+    let copies = rtdb_storage::unit_store::UnitStore::new(backup, Arc::clone(&cell.keyrings));
     let mut refused = 0;
     for name in objects {
         if let Err(error) = copies.read_object(&rtdb_types::store::ObjectKey::new(name).unwrap(), ObjectRead::Whole).await {
@@ -943,7 +943,7 @@ fn stored(object: &rtdb_format::log::proto::publication::PhysicalObject) -> Stor
 
 /// Of each page of `object`, whether it still opens to a reader of the raw store.
 async fn opening_pages(cell: &Cell, object: &Stored) -> Vec<bool> {
-    let units = rtdb_unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
+    let units = rtdb_storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
     let header = units.header_of(&object.key).await.unwrap();
     let mut opens = Vec::new();
     for page in 0..object.pages {
@@ -977,7 +977,7 @@ async fn one_row_of_many_erased() -> (Cell, MultiDatabase, Stored) {
 }
 
 /// The plaintext of each page of the unit `key` names, read through `units`.
-async fn page_bytes(units: &rtdb_unit_store::UnitStore, key: &rtdb_types::store::ObjectKey) -> Vec<bytes::Bytes> {
+async fn page_bytes(units: &rtdb_storage::unit_store::UnitStore, key: &rtdb_types::store::ObjectKey) -> Vec<bytes::Bytes> {
     let header = units.header_of(key).await.unwrap();
     let mut pages = Vec::new();
     for page in 0..header.page_count() {
@@ -999,7 +999,7 @@ async fn followed_file(reader: &MultiDatabase) -> (Arc<rtdb_format::log::proto::
 #[tokio::test]
 async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte_identical() {
     let (cell, writer, data) = one_row_of_many_erased().await;
-    let units = rtdb_unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
+    let units = rtdb_storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
     let before = page_bytes(&units, &data.key).await;
     let position = rtdb_index_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1622,7 +1622,7 @@ async fn an_adapter_erases_recorded_selection_holds_no_id_and_its_retry_echoes_i
 
 #[tokio::test]
 async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_is_disposed() {
-    use rtdb_unit_store::UnitStore;
+    use rtdb_storage::unit_store::UnitStore;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2118,7 +2118,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     let overlay = followed.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.clone())
         .expect("the issuer reads the file holding both rows through a patch");
     let [page] = &overlay.pages[..] else { panic!("both rows are on one page: {overlay:?}") };
-    let units = rtdb_unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
+    let units = rtdb_storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
     let key = rtdb_types::store::ObjectKey::new(page.patch.clone().unwrap()).unwrap();
     let header = units.header_of(&key).await.unwrap();
     let patch = Stored { key, seal: header.seal, pages: header.page_count() };
