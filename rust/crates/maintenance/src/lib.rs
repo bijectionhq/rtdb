@@ -10,7 +10,6 @@ mod merge;
 mod publication;
 #[cfg(test)]
 mod rewrite;
-pub mod storage_requests;
 
 pub use artefact::{ArtefactDriver, ArtefactHandle};
 pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};

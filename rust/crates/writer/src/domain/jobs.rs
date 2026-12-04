@@ -123,14 +123,14 @@ impl DomainStorage {
 
     /// The erase ledgers of `db_id`'s lineage chain as they stand now.
     async fn ledger_mark(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<LedgerMark> {
-        super::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &self.lineage_chain(db_id, catalog).await?).await
+        rtdb_index::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &self.lineage_chain(db_id, catalog).await?).await
     }
 
     /// Whether some erase ledger of `db_id`'s lineage chain through `ancestors` holds an entry newer than `planned`, so
     /// that a job planned against `planned` may carry versions that entry erases into a new object.
     pub(crate) async fn ledger_overtaken(&self, db_id: Uuid, ancestors: Vec<Uuid>, planned: &LedgerMark) -> Result<bool> {
         let chain = self.chain_of(db_id, ancestors).await?;
-        super::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
+        rtdb_index::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
     }
 
     /// Every erase of `db_id`'s lineage chain through `ledger`, as the scoped erases of each table a merge drops by
@@ -139,7 +139,7 @@ impl DomainStorage {
         -> Result<Vec<ScopedErase>>
     {
         let chain = self.lineage_chain(db_id, catalog).await?;
-        let erased = super::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes).await?;
+        let erased = rtdb_index::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes).await?;
         Ok(erased.by_mark(table).into_iter().map(|(mark, iids)| ScopedErase { t_e: mark.time, ordinal: mark.ordinal, iids: Arc::new(iids) }).collect())
     }
 
@@ -161,8 +161,8 @@ impl DomainStorage {
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
     pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_index_mask::LineageErasures>> {
         let chain = self.lineage_chain(db_id, catalog).await?;
-        let mark = super::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let erased = super::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
+        let mark = rtdb_index::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let erased = rtdb_index::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
         Ok(Arc::new(erased))
     }
 }
@@ -205,9 +205,9 @@ impl DomainStorage {
     }
 
     /// The erases `db_id`'s erasure rewrites of `catalog` mask, from its erase ledger and those of the ancestors it records.
-    pub(crate) fn erasures(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<super::erase_ledger::LedgerErasures> {
+    pub(crate) fn erasures(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<rtdb_index::erase_ledger::LedgerErasures> {
         let ancestors = catalog.fold_meta()?.map(|meta| meta.lineage().ancestors().to_vec()).unwrap_or_default();
-        Ok(super::erase_ledger::LedgerErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), database: db_id, ancestors })
+        Ok(rtdb_index::erase_ledger::LedgerErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), database: db_id, ancestors })
     }
 
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.

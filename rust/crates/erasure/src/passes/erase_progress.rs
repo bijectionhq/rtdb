@@ -12,7 +12,7 @@ use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::erasure_writer::domain::erase_ledger;
+use rtdb_index::erase_ledger;
 
 /// Every prefix `issuer`'s ledger and the progress recorded beside it live under in `domain`, which its disposal sweeps
 /// once no descendant reads it.

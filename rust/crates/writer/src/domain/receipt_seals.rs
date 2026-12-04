@@ -28,7 +28,7 @@ fn seal_key(domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result
 
 /// Keeps `seal` through `sealing`, create-only: a racing attempt's record stands.
 pub(crate) async fn record_seal(sealing: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8], seal: Bytes) -> Result<()> {
-    match super::erase_ledger::put_unit(sealing, seal_key(domain, database, time, key)?, seal).await {
+    match rtdb_index::erase_ledger::put_unit(sealing, seal_key(domain, database, time, key)?, seal).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }

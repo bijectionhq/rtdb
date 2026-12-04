@@ -25,7 +25,7 @@ use rtdb_index::catalog::Successors;
 
 pub mod custody_due;
 mod dispatch;
-pub mod erase_ledger;
+use rtdb_index::erase_ledger;
 mod jobs;
 pub mod receipt_seals;
 pub mod tags;

@@ -5719,6 +5719,7 @@ dependencies = [
  "rtdb-base",
  "rtdb-columnar",
  "rtdb-crypt",
+ "rtdb-directory",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-artefact",
@@ -5738,6 +5739,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
+ "tracing",
  "uuid",
 ]
 

@@ -40,7 +40,7 @@ use self::patch::{PatchKind, read_metadata_patch};
 use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
 use super::{collector::Collector, erase_progress};
-use crate::erasure_writer::domain::erase_ledger;
+use rtdb_index::erase_ledger;
 
 /// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
 const SUCCESSOR_CHAIN: usize = 64;

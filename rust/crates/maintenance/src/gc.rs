@@ -10,6 +10,7 @@ pub trait CollectionObserver: Send + Sync {
 /// Process-wide counts of writer incidents.
 pub mod writer_incidents {
     use std::sync::atomic::{AtomicU64, Ordering};
+    use rtdb_index::erase_ledger::{PREDICATE_SPENT_TOTAL, predicate_spent};
 
     /// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
     pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
@@ -30,6 +31,7 @@ pub mod writer_incidents {
 
 pub mod erasure_incidents {
     use std::sync::atomic::{AtomicU64, Ordering};
+    use rtdb_index::erase_ledger::{PREDICATE_SPENT_TOTAL, predicate_spent};
 
     /// Erase jobs whose punctures landed after `erase_by − L_KEY`.
     pub const PUNCTURE_LATE_TOTAL: &str = "rtdb_erasure_puncture_late_total";
@@ -57,8 +59,6 @@ pub mod erasure_incidents {
     pub const DROP_UNREADABLE_LATE_TOTAL: &str = "rtdb_erasure_drop_unreadable_late_total";
     /// Segments of a suspended database still unread, so still undropped, within the margin of an open erase's deadline.
     pub const SUSPENDED_SEGMENT_UNREAD_TOTAL: &str = "rtdb_erasure_suspended_segment_unread_total";
-    /// Reads refused because they had to resolve a predicate whose key was destroyed before their chain resolved it.
-    pub const PREDICATE_SPENT_TOTAL: &str = "rtdb_erasure_predicate_spent_total";
 
     /// Landings of an erase job's punctures that no keeper witness could judge against `erase_by − L_KEY` when they
     /// landed; a later pass that gets a witness judges them.
@@ -74,7 +74,6 @@ pub mod erasure_incidents {
     static DISPOSAL_AWAITS_DESTROY: AtomicU64 = AtomicU64::new(0);
     static PASS_CONTENDED: AtomicU64 = AtomicU64::new(0);
     static PASS_FAILED_NEAR_DEADLINE: AtomicU64 = AtomicU64::new(0);
-    static PREDICATE_SPENT: AtomicU64 = AtomicU64::new(0);
     static DROP_UNREADABLE_LATE: AtomicU64 = AtomicU64::new(0);
     static SUSPENDED_SEGMENT_UNREAD: AtomicU64 = AtomicU64::new(0);
 
@@ -118,8 +117,6 @@ pub mod erasure_incidents {
     pub fn record_pass_contended() { PASS_CONTENDED.fetch_add(1, Ordering::Relaxed); }
     pub fn pass_failed_near_deadline() -> u64 { PASS_FAILED_NEAR_DEADLINE.load(Ordering::Relaxed) }
     pub fn record_pass_failed_near_deadline() { PASS_FAILED_NEAR_DEADLINE.fetch_add(1, Ordering::Relaxed); }
-    pub fn predicate_spent() -> u64 { PREDICATE_SPENT.load(Ordering::Relaxed) }
-    pub fn record_predicate_spent() { PREDICATE_SPENT.fetch_add(1, Ordering::Relaxed); }
     pub fn drop_unreadable_late() -> u64 { DROP_UNREADABLE_LATE.load(Ordering::Relaxed) }
     pub fn record_drop_unreadable_late() { DROP_UNREADABLE_LATE.fetch_add(1, Ordering::Relaxed); }
 }

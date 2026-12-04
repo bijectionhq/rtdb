@@ -244,14 +244,14 @@ impl<'a> Reclamation<'a> {
 
     async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<crate::erasure_writer::domain::custody_due::OwedDestroy>> {
         let store = self.storage.store().as_ref();
-        let mut masked = std::collections::BTreeMap::<Uuid, crate::erasure_writer::domain::erase_ledger::MaskedThrough>::new();
+        let mut masked = std::collections::BTreeMap::<Uuid, rtdb_index::erase_ledger::MaskedThrough>::new();
         let mut discharged = Vec::new();
         for owed in crate::erasure_writer::domain::custody_due::owed(store, lineage).await? {
             let origin = owed.destroy.origin;
             let through = match masked.get(&origin) {
                 Some(through) => *through,
                 None => *masked.entry(origin).or_insert(
-                    crate::erasure_writer::domain::erase_ledger::MaskedThrough::of(self.storage.collection_masking_marks(), store, self.storage.domain_name(), origin).await?),
+                    rtdb_index::erase_ledger::MaskedThrough::of(self.storage.collection_masking_marks(), store, self.storage.domain_name(), origin).await?),
             };
             if !through.covers(origin, owed.revocation) { continue; }
             self.storage.destroy_custody(&owed, &through).await?;

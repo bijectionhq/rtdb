@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): own erase ledgers and masking reads` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index --lib erase_ledger, cargo test --locked -p rtdb-writer --lib a_descendant_reads_an_ancestors_new_erase, cargo test --locked -p rtdb-writer --lib an_idle_childs_obligations_list_no_revocation and cargo check --locked -p rtdb-erasure -p rtdb-maintenance --tests.
+
 - `refactor(fold): own predicate erase resolution values` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index-mask --lib erase_predicate and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
 
 - `refactor(fold): own the erase ledger read contract` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-index-mask -p rtdb-maintenance -p rtdb-writer --tests.

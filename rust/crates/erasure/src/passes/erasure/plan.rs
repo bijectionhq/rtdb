@@ -1,3 +1,4 @@
+use rtdb_index::erase_ledger;
 use rtdb_index::placed_roots::{ColdRoot, newest_cold};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -12,7 +13,7 @@ use uuid::Uuid;
 
 use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key, within_margin};
 use crate::erasure_writer::{
-    domain::{self, DomainStorage, erase_ledger},
+    domain::{self, DomainStorage},
 };
 use super::super::{collection, erase_progress};
 

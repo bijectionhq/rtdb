@@ -135,7 +135,7 @@ struct VerifiedExactState {
     /// The newest entry of each erase ledger of the lineage chain `head` masks; `None` before the first read of them.
     ledgers: Option<rtdb_index_mask::LedgerMark>,
     /// The newest revocation record of each ancestor `head` masks; `None` before the first read of them.
-    revocations: Option<crate::domain::erase_ledger::RevocationMark>,
+    revocations: Option<rtdb_index::erase_ledger::RevocationMark>,
 }
 
 /// Passive snapshot returned by `ExactQuorumMirror::probe`.
@@ -145,7 +145,7 @@ pub struct ExactMirrorView {
     pub committed_head: u64,
     pub probe: ExactQuorumHeadProbe,
     ledgers: Option<rtdb_index_mask::LedgerMark>,
-    revocations: Option<crate::domain::erase_ledger::RevocationMark>,
+    revocations: Option<rtdb_index::erase_ledger::RevocationMark>,
     listing: LedgerListing,
 }
 
@@ -155,7 +155,7 @@ pub struct ExactMirrorView {
 struct LedgerListing {
     store: Arc<dyn ObjectStore>,
     domain: String,
-    marks: Option<crate::domain::erase_ledger::MaskingMarks>,
+    marks: Option<rtdb_index::erase_ledger::MaskingMarks>,
     database: Uuid,
 }
 
@@ -170,7 +170,7 @@ impl ExactMirrorView {
         if let Some(marks) = marks {
             return Ok(!revocations.marked_past(marks, *database, mark).await?);
         }
-        Ok(!crate::domain::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?
+        Ok(!rtdb_index::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?
             && !revocations.overtaken(store.as_ref(), domain).await?)
     }
 }
@@ -251,7 +251,7 @@ pub struct MultiOptions {
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
     /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
-    /// [`erase_ledger::SUBJECT_BYTES`](crate::domain::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
+    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_index::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
     /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
     /// erases, bring it back under.
     pub erase_ledger_bytes: u64,
@@ -399,7 +399,7 @@ pub struct MultiDatabase {
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
-    ledger_reads: crate::domain::erase_ledger::LedgerReads,
+    ledger_reads: rtdb_index::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
     store_reads: store_hold::StoreReads,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
@@ -455,7 +455,7 @@ impl MultiDatabase {
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
-            ledger_reads: crate::domain::erase_ledger::LedgerReads::default(),
+            ledger_reads: rtdb_index::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,

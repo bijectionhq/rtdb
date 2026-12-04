@@ -3472,11 +3472,9 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
 #[tokio::test]
 async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_due_item_refreshes_its_ledgers() {
     use crate::ObligationReason;
-    use crate::domain::erase_ledger::LEDGER_LISTS;
-
-    let lists = || LEDGER_LISTS.with(std::cell::Cell::get);
     let group = [5; 16];
-    let (_cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let lists = || cell.ledger_lists();
     let due = Arc::new(DueItems::default());
     parent.options.obligation_sink = Some(due.clone());
     child.erasure().obligations().await.unwrap();
@@ -4668,7 +4666,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     let again = crate::erasure_test::adapter_erase::erase_rows(&mut writer, adapter_erase(11, IssuerAndDescendants)).await.expect("the same erase under a new key commits");
     assert!(again.erase_by >= again.system_time);
     assert_eq!(visible_adapter_rows(&writer).await, 0);
-    let ledger = crate::domain::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
+    let ledger = rtdb_index::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
         .await.unwrap();
     assert!(ledger.len() <= 2, "one entry per committed erase, and the refused attempt adds none: {ledger:?}");
     writer.erasure_work().refresh_ledgers().await.unwrap();

@@ -21,7 +21,8 @@ use super::super::erase_progress;
 #[cfg(test)]
 use super::plan::family;
 #[cfg(test)]
-use crate::erasure_writer::domain::{self, erase_ledger};
+use crate::erasure_writer::domain;
+use rtdb_index::erase_ledger;
 
 /// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
 /// retained root is walked as its database reads it, through its successors, and every file of an erased table it

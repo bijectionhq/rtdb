@@ -1319,7 +1319,7 @@ rule ReplayOverAnEraseResurrectsNothing {
     -- Each erase ledger entry records its issuer's source cursor, and the fold keeps the furthest cursor any binding of the source read, which a rebind never lowers and a fork child inherits.
     -- A row below that furthest cursor is a replay: ingest drops a replayed put that an erase of the lineage chain removed, by keyed iid or by its predicate, when the row lies below that erase's recorded cursor, and keeps every other.
     -- A rebind at an explicit cursor sets where reading starts, never whether the filter applies.
-    -- See: writer/src/multi/ingest.rs (SourceIngest::lineage_erases), writer/src/domain/erase_ledger.rs (Entry::source_cursor)
+    -- See: writer/src/multi/ingest.rs (SourceIngest::lineage_erases), index/src/erase_ledger.rs (Entry::source_cursor)
     when: SourceBatchRead(database, batch)
 
     requires: BatchReplaysBelowFurthestCursor(database, batch)

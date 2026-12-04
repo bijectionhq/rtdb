@@ -47,11 +47,17 @@ impl rtdb_log::WitnessSource for Witnesses {
 pub struct Marks {
     inner: rtdb_directory::FileStore,
     pub failing: std::sync::atomic::AtomicBool,
+    pub reads: std::sync::atomic::AtomicU64,
 }
 
 #[async_trait::async_trait]
 impl rtdb_directory::ConditionalStore for Marks {
-    async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_directory::Tag)>> { self.inner.get(key).await }
+    async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_directory::Tag)>> {
+        if key.starts_with("masking-mark/") {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+        }
+        self.inner.get(key).await
+    }
     async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_directory::Expect) -> Result<rtdb_directory::Put> {
         if self.failing.load(Ordering::SeqCst) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/marks", "The directory is unavailable"));
@@ -81,6 +87,13 @@ fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
 }
 
 impl Cell {
+    pub fn ledger_lists(&self) -> u64 {
+        [DATABASE, CHILD].into_iter().map(|issuer| {
+            let [entries, revocations, ..] = rtdb_index::erase_ledger::prefixes(self.storage.domain_name(), issuer);
+            self.store.list_count(&entries) + self.store.list_count(&revocations)
+        }).sum()
+    }
+
     /// The cell's store as a node reads it: its units opened under their keyrings.
     pub fn units(&self) -> Arc<dyn rtdb_storage::ObjectStore> {
         Arc::new(rtdb_storage::sealing::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
@@ -150,7 +163,7 @@ impl Cell {
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
         };
-        let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default() });
+        let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default(), reads: Default::default() });
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::erasure_test::collection::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
             .with_masking_marks(rtdb_directory::Registers::new(marks.clone()))

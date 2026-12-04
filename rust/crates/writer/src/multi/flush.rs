@@ -236,7 +236,7 @@ impl FlushWriter<'_> {
         match reply {
             JobReply::Built(record) => {
                 let decision = match self.publish_derived(record, request.ledger.clone()).await {
-                    Err(error) if error.code == crate::domain::erase_ledger::OVERTAKEN => return Ok(None),
+                    Err(error) if error.code == rtdb_index::erase_ledger::OVERTAKEN => return Ok(None),
                     decided => decided?,
                 };
                 // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
@@ -460,10 +460,10 @@ impl FlushWriter<'_> {
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
-            for erase in crate::domain::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
+            for erase in rtdb_index::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
                 self.database.writes().append_control(writer_epoch, Record::Punctured { issuer, erase }).await?;
                 let publication = self.database.flush_read().publications().publication();
-                crate::domain::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
+                rtdb_index::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
                 publication.keys.publish().await?;
             }
         }
@@ -572,7 +572,7 @@ impl FlushWriter<'_> {
             let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
-                return Err(crate::domain::erase_ledger::overtaken_refusal());
+                return Err(rtdb_index::erase_ledger::overtaken_refusal());
             }
             self.database.writes().append_group(writer_epoch, vec![Record::Publish(record)]).await?;
             self.database.erasure_work().masked_under(&planned);

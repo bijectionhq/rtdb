@@ -1,4 +1,4 @@
-//! The writer's side of the erase ledger (`domain::erase_ledger`): the entry each erase owes is written before the
+//! The writer's side of the erase ledger (`rtdb_index::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
 use rtdb_directory::registers::masking_mark::MaskingMark;
@@ -15,7 +15,7 @@ impl ErasureView<'_> {
         let Some(basis) = self.database.state().transactions.pending_erasure() else { return Ok(()) };
         // A timed erase's receipt follows its record by one position.
         let pending = [basis.position(), basis.position().saturating_sub(1)];
-        let written = crate::domain::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, self.database.options.database).await?;
+        let written = rtdb_index::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, self.database.options.database).await?;
         if written.iter().any(|at| pending.contains(at)) { return Ok(()); }
         if self.database.state().transactions.owed_notice().is_none_or(|owed| !pending.contains(&owed.at().0)) {
             return Err(Anomaly::fault("rtdb.multi/erase-ledger", "The pending erase owes no ledger entry in the replayed fold"));
@@ -38,7 +38,7 @@ impl ErasureView<'_> {
         let predicate = match self.database.state().transactions.pending_erasure_key() {
             Some(key) => {
                 let request = rtdb_index_mask::erase_predicate::request_digest(key);
-                crate::domain::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
+                rtdb_index::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
             }
             None => None,
         };
@@ -46,7 +46,7 @@ impl ErasureView<'_> {
             .chain(rtdb_crypt::lineage::descendants(store, database).await?).collect();
         let source_cursor = self.database.state().transactions.head().meta.source().cursor().cloned();
         let publication = self.database.flush_read().publications().publication();
-        crate::domain::erase_ledger::write(
+        rtdb_index::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,
             predicate, source_cursor, self.database.options.erase_inflight,
         ).await?;

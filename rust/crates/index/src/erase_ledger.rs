@@ -7,14 +7,14 @@
 //! What the erase job records of its own progress beside the ledger is `erase_progress`'s.
 
 use rtdb_storage::ObjectRead;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use bytes::Bytes;
 use rtdb_directory::{Db, Registers};
 use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_storage::{UnitName, sealing::keyrings::{L_KEY, LeaseClock}};
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_index::erase_inflight::EraseInflight;
+use crate::erase_inflight::EraseInflight;
 use rtdb_index_meta::SourceCursor;
 use rtdb_index_mask::{LineageErasures, ErasedSubjects};
 use rtdb_index_mask::LedgerMark;
@@ -25,17 +25,26 @@ use uuid::Uuid;
 
 use rtdb_index_mask::erase_predicate::{PredicateErase, ReadResolve, Resolutions, Resolver};
 
+/// Reads refused because they had to resolve a predicate whose key was destroyed before their chain resolved it.
+pub const PREDICATE_SPENT_TOTAL: &str = "rtdb_erasure_predicate_spent_total";
+
+static PREDICATE_SPENT: AtomicU64 = AtomicU64::new(0);
+static LEDGER_LISTS: AtomicU64 = AtomicU64::new(0);
+
+pub fn predicate_spent() -> u64 { PREDICATE_SPENT.load(Ordering::Relaxed) }
+fn record_predicate_spent() { PREDICATE_SPENT.fetch_add(1, Ordering::Relaxed); }
+
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
-pub(crate) const LEDGER_PAGE_SUBJECTS: usize = 4096;
+pub const LEDGER_PAGE_SUBJECTS: usize = 4096;
 
 /// What one erased iid costs a database's read of its chain's ledgers: the iid, its mark and the map's node share.
 pub const SUBJECT_BYTES: u64 = 64;
 
 /// The code a writer refuses a job's output with once a ledger of its chain holds an entry newer than the job was
 /// planned against.
-pub(crate) const OVERTAKEN: &str = "rtdb/publish-ledger-overtaken";
+pub const OVERTAKEN: &str = "rtdb/publish-ledger-overtaken";
 
-pub(crate) fn overtaken_refusal() -> Anomaly {
+pub fn overtaken_refusal() -> Anomaly {
     Anomaly::new(rtdb_types::AnomalyCategory::Conflict, OVERTAKEN,
         "An erase ledger of the lineage chain holds an entry newer than the job was planned against; it is planned again")
 }
@@ -55,19 +64,19 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
 /// removed no row of the issuer names its table with no pages.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {
-    pub(crate) tables: Vec<(TableRef, u32)>,
+    pub tables: Vec<(TableRef, u32)>,
     pub t_e: Timestamp,
     pub erase_by: Timestamp,
-    pub(crate) scope: Vec<[u8; 16]>,
+    pub scope: Vec<[u8; 16]>,
     /// For an erase by predicate, the digest of the request's key, which names its sealed predicate.
     pub predicate: Option<[u8; 32]>,
     /// The issuer's external source cursor at the erase: an ingest that reads a row below it again drops the row the
     /// erase matched, so a replay resurrects nothing the erase removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) source_cursor: Option<SourceCursor>,
+    pub source_cursor: Option<SourceCursor>,
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
-    pub(crate) inflight_micros: u64,
+    pub inflight_micros: u64,
 }
 
 impl Entry {
@@ -116,29 +125,15 @@ fn revocation_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey
     Ok(ObjectKey::new(format!("{}/{position:016x}", revocations(domain, issuer)))?)
 }
 
-#[cfg(test)]
-thread_local! {
-    /// The LISTs of an erase ledger's entries or revocation records on this thread, which a current-thread test counts
-    /// as its own.
-    pub(crate) static LEDGER_LISTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The masking marks read on this thread.
-    pub(crate) static MARK_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn counted(counter: &'static std::thread::LocalKey<std::cell::Cell<u64>>) {
-    counter.with(|count| count.set(count.get() + 1));
-}
-
 /// Passive: one read's re-read of its ancestors' masking past the marks its lineage erasures were read under. Each
 /// call reads every ancestor's mark once afresh and re-reads only the ledgers whose mark moved.
-pub(crate) struct AncestorRemask {
-    pub(crate) store: Arc<dyn ObjectStore>,
-    pub(crate) marks: MaskingMarks,
-    pub(crate) own: Uuid,
-    pub(crate) ledgers: LedgerMark,
-    pub(crate) revocations: RevocationMark,
-    pub(crate) limit: u64,
+pub struct AncestorRemask {
+    pub store: Arc<dyn ObjectStore>,
+    pub marks: MaskingMarks,
+    pub own: Uuid,
+    pub ledgers: LedgerMark,
+    pub revocations: RevocationMark,
+    pub limit: u64,
 }
 
 #[async_trait::async_trait]
@@ -181,7 +176,7 @@ impl rtdb_index_mask::Remask for AncestorRemask {
 
 /// How a refresh reads an ancestor's masking mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AncestorMarks {
+pub enum AncestorMarks {
     /// As this node read it within [`L_KEY`]: a read's, a flush cut's or the mirror's.
     Leased,
     /// Afresh: a flush cut's and a root's, so no object written holds a version an acknowledged erase hides, and a pass a
@@ -198,7 +193,7 @@ pub struct MaskedThrough {
 }
 
 impl MaskedThrough {
-    pub(crate) fn origin(&self) -> Uuid { self.origin }
+    pub fn origin(&self) -> Uuid { self.origin }
 
     /// Whether a reader that meets a key `origin`'s revocation at `position` destroyed finds the revocation explaining it.
     pub fn covers(&self, origin: Uuid, position: u64) -> bool {
@@ -228,12 +223,12 @@ pub struct MaskingMarks {
 }
 
 impl MaskingMarks {
-    pub(crate) fn new(registers: Registers, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
+    pub fn new(registers: Registers, domain: String, clock: Arc<dyn LeaseClock>) -> Self {
         Self { registers, domain, clock, held: Arc::default() }
     }
 
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
-    pub(crate) async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
+    pub async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
         let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&db).copied();
         match held.filter(|(_, until)| self.clock.now() < *until) {
             Some((mark, _)) => Ok(mark),
@@ -242,7 +237,7 @@ impl MaskingMarks {
     }
 
     /// `db`'s mark read afresh, which the leases of this node's later reads start from.
-    pub(crate) async fn fresh(&self, db: Uuid) -> Result<MaskingMark> {
+    pub async fn fresh(&self, db: Uuid) -> Result<MaskingMark> {
         let started = self.clock.now();
         let mark = self.read(db).await?;
         self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(db, (mark, started + L_KEY));
@@ -250,19 +245,18 @@ impl MaskingMarks {
     }
 
     /// `db`'s mark; a database whose mark was never written reads as having masked nothing.
-    pub(crate) async fn read(&self, db: Uuid) -> Result<MaskingMark> {
-        #[cfg(test)]
-        counted(&MARK_READS);
+    pub async fn read(&self, db: Uuid) -> Result<MaskingMark> {
+
         Ok(self.registers.masking_marks().masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
-    pub(crate) async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
+    pub async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
         self.registers.masking_marks().advance_masking_mark(&self.domain, Db(db), to).await
     }
 
     /// Advances `db`'s mark to the newest entry and record its ledgers hold, for a writer that may have stopped between
     /// writing one and advancing the mark.
-    pub(crate) async fn repair(&self, store: &dyn ObjectStore, db: Uuid) -> Result<()> {
+    pub async fn repair(&self, store: &dyn ObjectStore, db: Uuid) -> Result<()> {
         let erase = listed(store, &self.domain, db).await?.last().copied();
         let revocation = revocations_listed(store, &self.domain, db).await?.last().copied();
         self.advance(db, MaskingMark { erase, revocation }).await
@@ -270,10 +264,9 @@ impl MaskingMarks {
 }
 
 /// The positions of `issuer`'s revocation records in `domain`, ascending.
-pub(crate) async fn revocations_listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
-    rtdb_maintenance::storage_requests::record_ledger_list();
-    #[cfg(test)]
-    counted(&LEDGER_LISTS);
+pub async fn revocations_listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+    LEDGER_LISTS.fetch_add(1, Ordering::Relaxed);
+
     let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(revocations(domain, issuer))?)).await?.into_iter()
         .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
         .collect();
@@ -283,7 +276,7 @@ pub(crate) async fn revocations_listed(store: &dyn ObjectStore, domain: &str, is
 
 /// Records, through `sealing`, that `issuer`'s record at `position` revoked `groups`; create-only, so a retry, or a
 /// racing writer's record of the same fold, stands.
-pub(crate) async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, groups: Vec<[u8; 16]>) -> Result<()> {
+pub async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, groups: Vec<[u8; 16]>) -> Result<()> {
     let mut bytes = Vec::new();
     ciborium::into_writer(&Revocation { groups }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, revocation_key(domain, issuer, position)?, Bytes::from(bytes)).await {
@@ -315,13 +308,13 @@ pub async fn record_punctured(store: &dyn ObjectStore, domain: &str, issuer: Uui
 }
 
 /// Records that `database`'s log carries a `Punctured` for `issuer`'s erase at `position`; create-only.
-pub(crate) async fn record_logged_puncture(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid) -> Result<()> {
+pub async fn record_logged_puncture(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid) -> Result<()> {
     put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.simple()))?).await
 }
 
 /// The positions of `issuer`'s erases whose swap punctured and whose `Punctured` `database`'s log does not yet carry:
 /// one listing of the issuer's puncture records.
-pub(crate) async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<Vec<u64>> {
+pub async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<Vec<u64>> {
     let prefix = punctured_prefix(domain, issuer);
     let (mut punctured, mut logged) = (BTreeSet::new(), BTreeSet::new());
     for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
@@ -354,12 +347,13 @@ fn predicates(domain: &str, issuer: Uuid) -> String {
 
 /// Where `issuer` records the sealed predicate of its erase request whose key digests to `request`.
 fn predicate_key(domain: &str, issuer: Uuid, request: [u8; 32]) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/{}", predicates(domain, issuer), super::tags::hex(&request)))?)
+    let digest: String = request.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(ObjectKey::new(format!("{}/{digest}", predicates(domain, issuer)))?)
 }
 
 /// Records, through `sealing`, the predicate of `issuer`'s erase request `request` sealed under its predicate key;
 /// create-only, so a retry's sealing of the same predicate leaves the first standing.
-pub(crate) async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32], sealed: Bytes) -> Result<()> {
+pub async fn record_predicate(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, request: [u8; 32], sealed: Bytes) -> Result<()> {
     match put_unit(sealing, predicate_key(domain, issuer, request)?, sealed).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
@@ -442,7 +436,7 @@ fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
 }
 
 /// Pages live outside the entry directory, so that a listing of it names only entries.
-pub(crate) fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<ObjectKey> {
+pub fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("data/{domain}/erase-ledger/pages/{}/{position:016x}/{table:08x}.{page:08x}", issuer.simple()))?)
 }
 
@@ -452,9 +446,8 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 
 /// The positions of `issuer`'s entries in `domain`, ascending.
 pub async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
-    rtdb_maintenance::storage_requests::record_ledger_list();
-    #[cfg(test)]
-    counted(&LEDGER_LISTS);
+    LEDGER_LISTS.fetch_add(1, Ordering::Relaxed);
+
     let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(entries(domain, issuer))?)).await?.into_iter()
         .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
         .collect();
@@ -468,7 +461,7 @@ pub async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position
 }
 
 /// `issuer`'s entry at `position`, where it is written yet.
-pub(crate) async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
+pub async fn written_entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
     match store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await {
         Ok(bytes) => ciborium::from_reader(bytes.as_ref()).map(Some).map_err(corrupt),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
@@ -522,7 +515,7 @@ pub fn predicate_table(entry: &Entry) -> Result<&TableRef> {
 /// `erased` names each subject with its erase's event ordinal; a subject erased twice in the transaction keeps the
 /// later.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn write(
+pub async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], scoped: &[TableRef], scope: &[Uuid], predicate: Option<[u8; 32]>,
     source_cursor: Option<SourceCursor>, inflight: EraseInflight,
@@ -556,7 +549,7 @@ pub(crate) async fn write(
 /// newest entry so that a refresh re-reads only a ledger that gained one, and bounded by `erase_ledger_bytes`. Its
 /// database owns it and nobody waits on it.
 #[derive(Debug, Default)]
-pub(crate) struct LedgerReads {
+pub struct LedgerReads {
     ledgers: BTreeMap<Uuid, (Option<u64>, LineageErasures)>,
     /// Each ancestor's custody revocations, by its newest record: groups its rows of every fork read as absent.
     revocations: BTreeMap<Uuid, (Option<u64>, BTreeSet<[u8; 16]>)>,
@@ -565,23 +558,23 @@ pub(crate) struct LedgerReads {
 
 impl LedgerReads {
     /// The erases of the chain as of the last refresh.
-    pub(crate) fn current(&self) -> Arc<LineageErasures> {
+    pub fn current(&self) -> Arc<LineageErasures> {
         self.current.clone().unwrap_or_else(LineageErasures::none)
     }
 
     /// The newest entry of each ledger of the chain as of the last refresh.
-    pub(crate) fn mark(&self) -> LedgerMark {
+    pub fn mark(&self) -> LedgerMark {
         LedgerMark(self.ledgers.iter().map(|(db, (newest, _))| (*db.as_bytes(), *newest)).collect())
     }
 
     /// [`Self::mark`], once the ledgers have been read at all.
-    pub(crate) fn read_mark(&self) -> Option<LedgerMark> {
+    pub fn read_mark(&self) -> Option<LedgerMark> {
         self.current.as_ref().map(|_| self.mark())
     }
 
     /// The newest revocation record of each ancestor of the chain as of the last refresh, once the ledgers have been
     /// read at all: a head masked under it has every ancestor revocation up to there.
-    pub(crate) fn revocation_mark(&self) -> Option<RevocationMark> {
+    pub fn revocation_mark(&self) -> Option<RevocationMark> {
         self.current.as_ref().map(|_| RevocationMark(self.revocations.iter().map(|(db, (newest, _))| (*db, *newest)).collect()))
     }
 
@@ -595,7 +588,7 @@ impl LedgerReads {
     /// mark read afresh, each other database's as `ancestors` says.
     /// With `resolver`, an ancestor's predicate erase this database has to resolve is resolved at its head, and
     /// recorded where the resolver is its writer.
-    pub(crate) async fn refresh(
+    pub async fn refresh(
         &mut self, store: &dyn ObjectStore, domain: &str, own: Uuid, chain: &[Uuid], limit: u64, marks: Option<&MaskingMarks>,
         ancestors: AncestorMarks, resolver: Option<&dyn PredicateResolver>,
     ) -> Result<Arc<LineageErasures>> {
@@ -672,7 +665,7 @@ impl LedgerReads {
 /// Passive: how one database resolves an ancestor's erase by predicate at its own head (rtdb-multi
 /// `PredicateEraseReachesDescendants`).
 #[async_trait::async_trait]
-pub(crate) trait PredicateResolver: Send + Sync {
+pub trait PredicateResolver: Send + Sync {
     /// Whether this is the database's writer, the one resolver of it whose resolution is recorded.
     fn writer(&self) -> bool;
 
@@ -702,8 +695,8 @@ async fn resolve_predicate(
     let sealed = sealed_predicate(store, domain, issuer, request).await?
         .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
     let Some(predicate) = resolver.open(issuer, request, &sealed).await? else {
-        rtdb_maintenance::gc::erasure_incidents::record_predicate_spent();
-        tracing::error!(metric = rtdb_maintenance::gc::erasure_incidents::PREDICATE_SPENT_TOTAL, reader = %own, %issuer, position,
+        record_predicate_spent();
+        tracing::error!(metric = PREDICATE_SPENT_TOTAL, reader = %own, %issuer, position,
             "A read had to resolve a predicate whose key was destroyed before its chain resolved it, and was refused");
         return Err(Anomaly::fault(PREDICATE_SPENT,
             format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")));
@@ -723,7 +716,7 @@ pub const PREDICATE_SPENT: &str = "rtdb.multi/erase-predicate-spent";
 /// The newest custody revocation record of each ancestor of a chain, apart from [`LedgerMark`], which marks erase
 /// entries for the jobs planned against them.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct RevocationMark(Vec<(Uuid, Option<u64>)>);
+pub struct RevocationMark(Vec<(Uuid, Option<u64>)>);
 
 impl RevocationMark {
     /// The newest revocation record of `db` this mark records.
@@ -733,7 +726,7 @@ impl RevocationMark {
 
     /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it, or past the
     /// revocation record `self` records of it: `own`'s mark read afresh, each other's as leased.
-    pub(crate) async fn marked_past(&self, marks: &MaskingMarks, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {
+    pub async fn marked_past(&self, marks: &MaskingMarks, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {
         for (db, newest) in &ledgers.0 {
             let db = Uuid::from_bytes(*db);
             let mark = if db == own { marks.read(db).await? } else { marks.leased(db).await? };
@@ -744,7 +737,7 @@ impl RevocationMark {
     }
 
     /// Whether some ancestor this mark names holds a revocation record newer than the mark records.
-    pub(crate) async fn overtaken(&self, store: &dyn ObjectStore, domain: &str) -> Result<bool> {
+    pub async fn overtaken(&self, store: &dyn ObjectStore, domain: &str) -> Result<bool> {
         for (db, newest) in &self.0 {
             if revocations_listed(store, domain, *db).await?.last().copied() > *newest { return Ok(true); }
         }
@@ -753,7 +746,7 @@ impl RevocationMark {
 }
 
 /// The newest entry of each ledger of `chain` now.
-pub(crate) async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {
+pub async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {
     let mut mark = Vec::with_capacity(chain.len());
     for db in chain {
         mark.push((*db.as_bytes(), listed(store, domain, *db).await?.last().copied()));
@@ -763,7 +756,7 @@ pub(crate) async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) 
 }
 
 /// Whether some ledger of `chain` holds an entry newer than `mark` records.
-pub(crate) async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark) -> Result<bool> {
+pub async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark) -> Result<bool> {
     for db in chain {
         let newest = listed(store, domain, *db).await?.last().copied();
         if newest > mark.newest(*db.as_bytes()) { return Ok(true); }
@@ -773,7 +766,7 @@ pub(crate) async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uu
 
 /// The erases of every ledger of `chain`, read whole: what a job built against them applies.
 /// Refuses `Overloaded{erase}` once they cost more than `limit` bytes.
-pub(crate) async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark, limit: u64) -> Result<LineageErasures> {
+pub async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark, limit: u64) -> Result<LineageErasures> {
     let mut erased = LineageErasures::default();
     for (index, db) in chain.iter().enumerate() {
         let through = mark.newest(*db.as_bytes());
@@ -793,11 +786,11 @@ pub(crate) async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain:
 
 /// The ordered erase source of one database: its own entries, then each ancestor's through the position its history
 /// is this database's, read in place.
-pub(crate) struct LedgerErasures {
-    pub(crate) store: Arc<dyn ObjectStore>,
-    pub(crate) domain: String,
-    pub(crate) database: Uuid,
-    pub(crate) ancestors: Vec<rtdb_lineage::Ancestor>,
+pub struct LedgerErasures {
+    pub store: Arc<dyn ObjectStore>,
+    pub domain: String,
+    pub database: Uuid,
+    pub ancestors: Vec<rtdb_lineage::Ancestor>,
 }
 
 impl LedgerErasures {

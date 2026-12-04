@@ -174,13 +174,13 @@ impl ErasureView<'_> {
         }
         if by_position.is_empty() { return Ok(()); }
         let domain = &self.database.options.domain;
-        let listed = crate::domain::erase_ledger::revocations_listed(self.database.store.as_ref(), domain, self.database.options.database).await?;
+        let listed = rtdb_index::erase_ledger::revocations_listed(self.database.store.as_ref(), domain, self.database.options.database).await?;
         let newest = by_position.keys().next_back().copied().max(listed.last().copied());
         by_position.retain(|position, _| !listed.contains(position));
         if !by_position.is_empty() {
             let publication = self.database.flush_read().publications().publication();
             for (position, groups) in by_position {
-                crate::domain::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.database.options.database, position, groups).await?;
+                rtdb_index::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.database.options.database, position, groups).await?;
             }
             publication.keys.publish().await?;
         }

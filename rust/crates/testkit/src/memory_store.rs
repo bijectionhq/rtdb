@@ -14,6 +14,13 @@ use rtdb_types::kernel::Settled;
 pub struct MemoryStore {
     objects: RwLock<BTreeMap<ObjectKey, Bytes>>,
     reclamation: OnceLock<Ledger>,
+    lists: RwLock<BTreeMap<ObjectKey, u64>>,
+}
+
+impl MemoryStore {
+    pub fn list_count(&self, prefix: &str) -> u64 {
+        self.lists.read().get(&ObjectKey::new(prefix).expect("a valid list prefix")).copied().unwrap_or_default()
+    }
 }
 
 #[async_trait]
@@ -75,6 +82,9 @@ impl ObjectStore for MemoryStore {
     async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+        if let Some(directory) = directory {
+            *self.lists.write().entry(directory.clone()).or_default() += 1;
+        }
         Ok(self.objects.read().iter()
             .filter(|(key, _)| directory.is_none_or(|directory| key.is_under(directory)))
             .map(|(key, value)| StoredObject { key: key.clone(), size: value.len() as u64 }).collect())
