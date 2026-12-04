@@ -1105,3 +1105,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(scan): delegate retained point page reads` (codex-split-query2): Run `cargo check --locked -p rtdb-index-reader -p rtdb-query --tests`, `cargo test --locked -p rtdb-query --lib primary_point`, and `cargo test --locked -p rtdb-query --test scan`.
 
 - `refactor(columnar): own funded Arrow result emission` (codex-split-query2): Run `cargo test --locked -p rtdb-query-columnar --lib result`, `cargo test --locked -p rtdb-query --lib cursor::tests`, and `cargo test --locked -p rtdb-query --test operators`.
+
+- `refactor(join): own bound join comparisons with batch keys` (codex-split-query2): Run `cargo test --locked -p rtdb-query-set-keys --lib theta` and `cargo test --locked -p rtdb-query --test join_keys`.
