@@ -7,7 +7,7 @@ use rtdb_index::PartitionState;
 use rtdb_query::QueryOptions;
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_tx::*;
-use rtdb_tx::writer::{TransactionWriter, WriterPublication, WriterResult};
+use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterPublication, WriterResult};
 use rtdb_types::{Anomaly, Interval, Result, SourcePosition, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -145,7 +145,7 @@ async fn supplied_time_hint_is_clamped_before_stepping_past_the_predecessor() {
     struct Commit;
     #[async_trait::async_trait]
     impl TransactionWriter for Commit {
-        async fn write(&mut self, _: &mut OpenTransaction<'_>) -> Result<WriterResult> { Ok(WriterResult::Committed { user_metadata: None }) }
+        async fn write(&mut self, _: &mut dyn WriteTransaction) -> Result<WriterResult> { Ok(WriterResult::Committed { user_metadata: None }) }
     }
 
     let context = context();
@@ -267,7 +267,7 @@ async fn external_writer_query_admits_sql_and_reads_its_own_staged_rows() {
 
     #[async_trait::async_trait]
     impl TransactionWriter for ReadBackWriter {
-        async fn write(&mut self, transaction: &mut OpenTransaction<'_>) -> Result<WriterResult> {
+        async fn write(&mut self, transaction: &mut dyn WriteTransaction) -> Result<WriterResult> {
             let baseline = self.0.used_bytes();
             let malformed = format!("SELECT '{}'; SELECT @", "é".repeat(64));
             let syntax = rtdb_sql::statement_syntax_estimate(malformed.len()).unwrap();
@@ -1365,7 +1365,7 @@ async fn external_event_writer_cannot_erase_private_replay_markers() {
 
     #[async_trait::async_trait]
     impl TransactionWriter for ExternalWriter {
-        async fn write(&mut self, transaction: &mut OpenTransaction<'_>) -> Result<WriterResult> {
+        async fn write(&mut self, transaction: &mut dyn WriteTransaction) -> Result<WriterResult> {
             let error = transaction.append(TableRef::new("xt", "rtdb_replay_keys"), rtdb_format::data::StoredEvent { position: None,
                 origin: None,
                 commit_position: 0,
@@ -1988,7 +1988,7 @@ struct ExternalCommit;
 
 #[async_trait::async_trait]
 impl TransactionWriter for ExternalCommit {
-    async fn write(&mut self, _: &mut OpenTransaction<'_>) -> Result<WriterResult> {
+    async fn write(&mut self, _: &mut dyn WriteTransaction) -> Result<WriterResult> {
         Ok(WriterResult::Committed { user_metadata: None })
     }
 }

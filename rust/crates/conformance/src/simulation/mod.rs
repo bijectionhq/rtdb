@@ -10,8 +10,8 @@ use rtdb_format::{data::{StoredEvent, StoredOperation}, envelope::{ReplicaBody, 
 use rtdb_index::{PartitionState, catalog::pages::read::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_replication::{DatabaseEffects, ExternalReceipt, PartitionLogs, ProgressMonitor, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, TermFence, Verdict};
 use rtdb_storage::{MemoryStore, cache::BufferPool, log::{Log, LogOffset, MemoryLog}, object_store::ReadReservation};
-use rtdb_tx::{OpenTransaction, ResolveContext, TransactionAuthorization};
-use rtdb_tx::writer::{TransactionWriter, WriterResult};
+use rtdb_tx::{ResolveContext, TransactionAuthorization};
+use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterResult};
 use rtdb_types::{Anomaly, EntityId, Interval, ReplicaPosition, SourcePosition, StorageEpoch, TableRef, Term, Timestamp, TransactionKey, TxId, Value};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
@@ -48,7 +48,7 @@ struct AuthoredWriter {
 
 #[async_trait]
 impl TransactionWriter for AuthoredWriter {
-    async fn write(&mut self, tx: &mut OpenTransaction<'_>) -> rtdb_types::Result<WriterResult> {
+    async fn write(&mut self, tx: &mut dyn WriteTransaction) -> rtdb_types::Result<WriterResult> {
         let actual = tx.tx_key();
         if self.observed.set(actual).is_err() || actual.system_time != self.time {
             return Err(Anomaly::fault("rtdb.conformance/writer-key", format!("Native writer assigned {actual:?}, expected time {:?}", self.time)));

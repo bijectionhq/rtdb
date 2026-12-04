@@ -26,7 +26,7 @@ use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, Res
 use crate::source_failure::{self, SourceFailure};
 use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
-use crate::writer::{TransactionWriter, WriterPublication, WriterResult};
+use crate::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
 use crate::{
     ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp,
     UserMetadata,
@@ -1154,6 +1154,39 @@ pub struct OpenTransaction<'a> {
     /// The resolver's kept plans, where this transaction may reuse and keep them.
     plans: Option<Arc<mutation_plans::MutationPlans>>,
 }
+#[async_trait]
+impl WriteTransaction for OpenTransaction<'_> {
+    fn tx_key(&self) -> TransactionKey {
+        OpenTransaction::tx_key(self)
+    }
+
+    fn iids(&self, table: &TableRef) -> rtdb_types::TableIids {
+        OpenTransaction::iids(self, table)
+    }
+
+    fn append(&mut self, table: TableRef, event: StoredEvent) -> Result<()> {
+        OpenTransaction::append(self, table, event)
+    }
+
+    async fn execute_sql(&mut self, sql: &str, arguments: Option<&[Value]>) -> Result<()> {
+        OpenTransaction::execute_sql(self, sql, arguments).await
+    }
+
+    async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<Box<dyn WriteQueryCursor>> {
+        let cursor = OpenTransaction::open_query(self, sql, arguments).await?;
+        Ok(Box::new(TransactionQueryCursor(cursor)))
+    }
+}
+
+struct TransactionQueryCursor(QueryCursor);
+
+#[async_trait]
+impl WriteQueryCursor for TransactionQueryCursor {
+    async fn next_batch(&mut self) -> Result<Option<OwnedBatch>> {
+        self.0.next_batch().await
+    }
+}
+
 impl<'a> OpenTransaction<'a> {
     fn new(base: Snapshot, key: TransactionKey, options: &'a SubmitOptions, context: &'a ResolveContext) -> Result<Self> {
         let buffer = TransactionBuffer::new(base, key, Arc::clone(&context.memory))?;
@@ -5833,12 +5866,12 @@ mod tests {
     struct CapturingWriter {
         store: Arc<rtdb_storage::LocalStore>,
         proposed_floor: rtdb_types::CatalogCut,
-        cursor: Option<QueryCursor>,
+        cursor: Option<Box<dyn WriteQueryCursor>>,
     }
 
     #[async_trait]
     impl TransactionWriter for CapturingWriter {
-        async fn write(&mut self, tx: &mut OpenTransaction<'_>) -> Result<WriterResult> {
+        async fn write(&mut self, tx: &mut dyn WriteTransaction) -> Result<WriterResult> {
             use rtdb_storage::catalog_authority::CatalogAuthority;
 
             assert!(self.store.advance_catalog_floor(self.proposed_floor).await?,
