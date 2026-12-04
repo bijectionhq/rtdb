@@ -12,9 +12,9 @@ use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
 use keyhome::LineageSecrets as KeyHomeSecrets;
-use rtdb_store::Error as StorageError;
+use rtdb_types::store::Error as StorageError;
 use rtdb_storage::sealing::Passthrough;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
 use uuid::Uuid;

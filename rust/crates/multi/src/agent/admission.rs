@@ -507,7 +507,7 @@ mod tests {
         let store = rtdb_testkit::memory_store::MemoryStore::default();
         let (founder, child, grandchild, stranger) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
         for (db, parent) in [(founder, founder), (child, founder), (grandchild, child), (stranger, stranger)] {
-            store.put(&rtdb_store::ObjectKey::new(format!("family/{}", db.simple())).unwrap(), Bytes::copy_from_slice(parent.as_bytes())).await.unwrap();
+            store.put(&rtdb_types::store::ObjectKey::new(format!("family/{}", db.simple())).unwrap(), Bytes::copy_from_slice(parent.as_bytes())).await.unwrap();
         }
         let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() }, rtdb_node::process_clock());
         assert_eq!(admission.family(&store, grandchild).await, Lineage(founder));

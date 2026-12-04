@@ -3,7 +3,9 @@ use std::path::Path;
 use async_trait::async_trait;
 use bytes::Bytes;
 
-use crate::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject, digest_mismatch, wrong_size};
+use rtdb_types::store::{Error, ObjectKey, Result};
+
+use crate::{ObjectObservation, ObjectRead, ObservedRead, Precondition, StoredObject, digest_mismatch, wrong_size};
 
 /// The byte operations a store performs on its caller's task.
 #[async_trait]

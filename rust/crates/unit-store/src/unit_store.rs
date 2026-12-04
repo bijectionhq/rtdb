@@ -26,7 +26,8 @@ use rtdb_keys::{
     keyrings::{ObjectErasure, PublicationKeys, UnitKeyrings},
     unit::{self, FIXED_BYTES, UnitHeader},
 };
-use rtdb_store::{Error, ExpectedObject, ObjectKey, ObjectRead, Precondition, Result, StoredObject, digest_mismatch, sha256};
+use rtdb_store::{ExpectedObject, ObjectRead, Precondition, StoredObject, digest_mismatch, sha256};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_keys::{KeyFamily, UnitName, view::PageView};
 use rtdb_storage::{ObjectStore, SealedPages, StoredUnit};
 use rtdb_cache::read_tiers::ReadTiers;

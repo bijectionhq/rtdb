@@ -7,7 +7,8 @@ use futures::StreamExt;
 use parking_lot::Mutex;
 use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_store::{Error, ExpectedObject, FrameRange, ObjectKey, ObjectRead, Result, StoredObject};
+use rtdb_store::{ExpectedObject, FrameRange, ObjectRead, StoredObject};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::ObjectStore;
 use rtdb_cache::{cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::ReservedReads;
@@ -43,8 +44,8 @@ impl ObjectStore for CountingStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]

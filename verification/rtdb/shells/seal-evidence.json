@@ -56,7 +56,7 @@
       ],
       "require": {
         "the last expired hour ends no later than the expiry cut": "u64::try_from\\(expired_before\\.0\\.div_euclid\\(HOUR_MICROS\\)\\)\\.ok\\(\\)\\?\\.checked_sub\\(1\\)",
-        "an exact submit seal is create only and preserves a racing winner": "let name = rtdb_keys::UnitName::new\\(seal_key\\(domain, database, time, key\\)\\?\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, seal\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "an exact submit seal is create only and preserves a racing winner": "let name = rtdb_keys::UnitName::new\\(seal_key\\(domain, database, time, key\\)\\?\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, seal\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -64,7 +64,7 @@
         "rust/crates/erasure/src/passes/erase_progress.rs"
       ],
       "require": {
-        "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {

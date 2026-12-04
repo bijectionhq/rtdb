@@ -6,7 +6,8 @@
 use bytes::Bytes;
 use uuid::Uuid;
 
-use rtdb_store::{Error, ObjectKey, Precondition, Result};
+use rtdb_store::Precondition;
+use rtdb_types::store::{Error, ObjectKey, Result};
 use crate::ObjectStore;
 
 /// The roots whose objects are revisions of a replaceable value.

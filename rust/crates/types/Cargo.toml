@@ -11,6 +11,7 @@ default = ["arrow"]
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
 
 [dependencies]
+thiserror.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true

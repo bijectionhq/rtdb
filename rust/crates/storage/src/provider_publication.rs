@@ -5,7 +5,7 @@
 use async_trait::async_trait;
 use rtdb_types::{PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace};
 
-use rtdb_store::{ObjectKey, Result};
+use rtdb_types::store::{ObjectKey, Result};
 use crate::ObjectStore;
 
 #[async_trait]

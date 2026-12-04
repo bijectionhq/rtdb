@@ -13,7 +13,8 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_keys::UnitName;
 use rtdb_storage::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit,
     durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
-use rtdb_store::{Error, ObjectKey, ObjectRead, Precondition, Result, StoredObject, read_expecting, wrong_size};
+use rtdb_store::{ObjectRead, Precondition, StoredObject, read_expecting, wrong_size};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_store::ObjectStore as _;
 use rtdb_types::{HostClock, kernel::Settled};
 

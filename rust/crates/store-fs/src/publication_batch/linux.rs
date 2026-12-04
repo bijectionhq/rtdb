@@ -1,7 +1,7 @@
 use std::{fs::File, path::Path, thread};
 
 use rtdb_storage::{AppleSync, sync_file};
-use rtdb_store::{Error, Result};
+use rtdb_types::store::{Error, Result};
 
 use super::{Directory, StagedObject};
 
@@ -61,7 +61,7 @@ mod tests {
     use std::{fs::File, io::Write, path::Path};
 
     use rtdb_storage::AppleSync;
-    use rtdb_store::Error;
+    use rtdb_types::store::Error;
 
     use super::sync_descriptors;
 

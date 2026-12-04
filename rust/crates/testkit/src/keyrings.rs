@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use keyhome::{BootClock, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
-use rtdb_store::{Error, Result};
+use rtdb_types::store::{Error, Result};
 use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
 
 /// Keyrings in a key home held in memory under a KMS held in memory, for tests.

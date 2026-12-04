@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_keys::UnitName;
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, ObjectRef}};
@@ -232,7 +232,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
             Ok((SketchImage::Held { page, bytes }, hlls))
         }
-        Err(rtdb_store::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
+        Err(rtdb_types::store::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
         Err(error) => Err(error.into()),
     }
 }

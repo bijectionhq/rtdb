@@ -11,7 +11,8 @@ use super::{DiskCache, Geometry, MAX_FETCH_BYTES, cache_closed};
 use super::fetch::{Completion, Fetch};
 use super::index::{Index, ReadSource};
 use super::writer::Command;
-use rtdb_store::{Error, FrameRange, ObjectKey, Result};
+use rtdb_store::FrameRange;
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::{IoClass, IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
 
 #[derive(Default)]

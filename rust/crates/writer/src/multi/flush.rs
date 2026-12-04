@@ -18,7 +18,7 @@ use rtdb_index_meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_index::catalog::roots::write_root;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_storage::upload_tags::UploadTag;
 use rtdb_unit_store::LineageStore;

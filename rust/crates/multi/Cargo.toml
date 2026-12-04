@@ -29,7 +29,6 @@ all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object
 rtdb-unit-store = { workspace = true, optional = true }
 rtdb-cache.workspace = true
 rtdb-keys = { workspace = true, optional = true }
-rtdb-store.workspace = true
 logkeeper-contract = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
 prost = { workspace = true, optional = true }
@@ -105,6 +104,7 @@ libc = "0.2"
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-store.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-testkit.workspace = true

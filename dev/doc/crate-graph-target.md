@@ -195,7 +195,8 @@ The host reads the sealing store’s retry counters into its metrics registry.
 
 ### Store contract values
 
-`rtdb-store` owns the passive `ObjectStore` byte port, object names, preconditions, read requests, provider observations, digests and storage errors in the store band.
+`rtdb-store` owns the passive `ObjectStore` byte port, preconditions, read requests, provider observations and digests in the store band.
+The byte port and keys use the foundation’s validated object names and typed storage failures.
 `rtdb-storage` composes that byte port with reservations, catalog custody, sealed unit writes and retirement in the keys band.
 The values are passive and shared by object-store callers and implementations.
 

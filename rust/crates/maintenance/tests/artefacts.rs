@@ -16,7 +16,7 @@ use rtdb_maintenance::ArtefactDriver;
 use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};
 use rtdb_index::{artefact::available_artefact_jobs, artefact::retired_artefacts, artefact::stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{DatabaseId, Pos}};

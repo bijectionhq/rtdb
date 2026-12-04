@@ -7,7 +7,7 @@ use object_store::{
     client::{HttpClient, HttpConnector, HttpRequest, HttpRequestBody, HttpResponse},
     path::Path,
 };
-use rtdb_store::{ObjectKey, Error, Result};
+use rtdb_types::store::{ObjectKey, Error, Result};
 use rtdb_store_remote::ExactAllocationDeletion;
 use serde::Deserialize;
 use url::Url;

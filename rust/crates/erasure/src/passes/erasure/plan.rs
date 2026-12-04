@@ -11,7 +11,7 @@ use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_pages::BoundedCatalog;
 use rtdb_index_footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_index_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::BufferPool;
 use rtdb_unit_store::UnitStore;

@@ -2,7 +2,7 @@ use rtdb_store::ObjectRead;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_store::{Error, ObjectKey};
+use rtdb_types::store::{Error, ObjectKey};
 use rtdb_storage::publication_log::PublicationLog;
 
 use super::{ByteStream, ProvideErrorMetadata, Result, VersionedInventory, strong_entity_tag, unavailable, valid_object_version};
@@ -369,12 +369,12 @@ impl StagingUploads {
 
 #[async_trait::async_trait]
 impl PublicationLog for StagingWriter {
-    async fn admit(&self, key: &ObjectKey, attempt: Uuid, upload: &str) -> rtdb_store::Result<()> {
+    async fn admit(&self, key: &ObjectKey, attempt: Uuid, upload: &str) -> rtdb_types::store::Result<()> {
         self.scope.admit(self.owner, Upload { key: key.to_string(), attempt, id: upload.to_owned() }).await
             .map_err(|error| Error::Closed(error.to_string()))
     }
 
-    async fn settle(&self, key: &ObjectKey, attempt: Uuid, upload: &str, _: bool) -> rtdb_store::Result<()> {
+    async fn settle(&self, key: &ObjectKey, attempt: Uuid, upload: &str, _: bool) -> rtdb_types::store::Result<()> {
         self.scope.clear(&Upload { key: key.to_string(), attempt, id: upload.to_owned() }).await
             .map_err(|error| Error::Closed(error.to_string()))
     }

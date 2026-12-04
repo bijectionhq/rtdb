@@ -22,7 +22,7 @@ use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::{TableSlug, published_object_key};
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_pages::Successors;
-use rtdb_store::{ObjectKey, SUCCESSOR_MOVED};
+use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_storage::ObjectStore;
 use rtdb_unit_store::UnitStore;
 use rtdb_keys::view::{PageView, PatchPage};
@@ -143,10 +143,10 @@ impl LineageSuccessors {
 
     /// `found`, a leased read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
     /// collected root meets the puncture first; the object's absence is what lets that read restart.
-    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_store::Result<T>) -> Result<T> {
+    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_types::store::Result<T>) -> Result<T> {
         match found {
-            Err(punctured @ rtdb_store::Error::KeyPunctured { .. }) => match self.store.head(object).await {
-                Err(missing @ rtdb_store::Error::MissingObject(_)) => Err(missing.into()),
+            Err(punctured @ rtdb_types::store::Error::KeyPunctured { .. }) => match self.store.head(object).await {
+                Err(missing @ rtdb_types::store::Error::MissingObject(_)) => Err(missing.into()),
                 _ => Err(punctured.into()),
             },
             found => Ok(found?),
@@ -283,7 +283,7 @@ pub(crate) async fn with_successors(store: &dyn ObjectStore, units: &UnitStore, 
         if !rtdb_keys::is_unit(&key) { continue; }
         let header = match units.header_of(&key).await {
             Ok(header) => header,
-            Err(rtdb_store::Error::MissingObject(_)) => continue,
+            Err(rtdb_types::store::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
         for (_, successor) in units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await? {

@@ -5,7 +5,7 @@
 
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use crate::ObjectStore;
 use rtdb_types::{Result, Timestamp};
 use uuid::Uuid;
@@ -30,7 +30,7 @@ fn seal_key(domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result
 pub async fn record_seal(sealing: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8], seal: Bytes) -> Result<()> {
     let name = rtdb_keys::UnitName::new(seal_key(domain, database, time, key)?)?;
     match sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, seal).await {
-        Ok(_) | Err(rtdb_store::Error::ConflictingObject(_)) => Ok(()),
+        Ok(_) | Err(rtdb_types::store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -39,7 +39,7 @@ pub async fn record_seal(sealing: &dyn ObjectStore, domain: &str, database: Uuid
 pub async fn seal(store: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result<Option<Bytes>> {
     match store.read_object(&seal_key(domain, database, time, key)?, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(rtdb_store::Error::MissingObject(_)) => Ok(None),
+        Err(rtdb_types::store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

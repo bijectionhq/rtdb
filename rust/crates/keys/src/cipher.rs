@@ -2,7 +2,7 @@
 //! Each sealed value is a nonce, the ciphertext and the tag, bound to an associated name so a value cannot be passed off as another's.
 //! A log payload's nonce is random; an object's is derived from its name and contents, so the same object sealed twice is the same bytes, and put-if-absent takes a second upload of it, by a deposed writer and its successor say, as the first.
 
-use rtdb_store::Error;
+use rtdb_types::store::Error;
 use bytes::Bytes;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, Tag, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -33,7 +33,7 @@ impl Cipher {
         })
     }
 
-    pub fn seal(&self, associated: &str, plaintext: &[u8]) -> rtdb_store::Result<Bytes> {
+    pub fn seal(&self, associated: &str, plaintext: &[u8]) -> rtdb_types::store::Result<Bytes> {
         self.seal_prefixed(associated, &[], plaintext)
     }
 
@@ -43,7 +43,7 @@ impl Cipher {
         associated: &str,
         prefix: &[u8],
         plaintext: &[u8],
-    ) -> rtdb_store::Result<Bytes> {
+    ) -> rtdb_types::store::Result<Bytes> {
         let mut nonce = [0u8; NONCE_LEN];
         SystemRandom::new()
             .fill(&mut nonce)
@@ -52,7 +52,7 @@ impl Cipher {
     }
 
     /// Seals with a nonce derived from `associated` and `plaintext`: the same pair always seals to the same bytes, and two different ones never share a nonce.
-    pub fn seal_deterministic(&self, associated: &str, plaintext: &[u8]) -> rtdb_store::Result<Bytes> {
+    pub fn seal_deterministic(&self, associated: &str, plaintext: &[u8]) -> rtdb_types::store::Result<Bytes> {
         self.seal_deterministic_prefixed(associated, &[], plaintext)
     }
 
@@ -62,7 +62,7 @@ impl Cipher {
         associated: &str,
         prefix: &[u8],
         plaintext: &[u8],
-    ) -> rtdb_store::Result<Bytes> {
+    ) -> rtdb_types::store::Result<Bytes> {
         self.seal_with(
             self.deterministic_nonce(associated, plaintext),
             associated,
@@ -87,7 +87,7 @@ impl Cipher {
         associated: &str,
         prefix: &[u8],
         plaintext: &[u8],
-    ) -> rtdb_store::Result<Bytes> {
+    ) -> rtdb_types::store::Result<Bytes> {
         let mut sealed = Vec::with_capacity(prefix.len() + plaintext.len() + SEALED_OVERHEAD);
         sealed.extend_from_slice(prefix);
         self.append_sealed(nonce, associated, plaintext, &mut sealed)?;
@@ -99,7 +99,7 @@ impl Cipher {
         associated: &str,
         plaintext: &[u8],
         sealed: &mut Vec<u8>,
-    ) -> rtdb_store::Result<()> {
+    ) -> rtdb_types::store::Result<()> {
         self.append_sealed(
             self.deterministic_nonce(associated, plaintext),
             associated,
@@ -114,7 +114,7 @@ impl Cipher {
         associated: &str,
         plaintext: &[u8],
         sealed: &mut Vec<u8>,
-    ) -> rtdb_store::Result<()> {
+    ) -> rtdb_types::store::Result<()> {
         let start = sealed.len();
         sealed.extend_from_slice(&nonce);
         sealed.extend_from_slice(plaintext);
@@ -130,7 +130,7 @@ impl Cipher {
         Ok(())
     }
 
-    pub fn open(&self, associated: &str, sealed: &[u8]) -> rtdb_store::Result<Bytes> {
+    pub fn open(&self, associated: &str, sealed: &[u8]) -> rtdb_types::store::Result<Bytes> {
         let mut out = Vec::with_capacity(sealed.len().saturating_sub(SEALED_OVERHEAD));
         self.append_opened(associated, sealed, &mut out)?;
         Ok(out.into())
@@ -141,7 +141,7 @@ impl Cipher {
         associated: &str,
         sealed: &[u8],
         out: &mut Vec<u8>,
-    ) -> rtdb_store::Result<()> {
+    ) -> rtdb_types::store::Result<()> {
         if sealed.len() < SEALED_OVERHEAD {
             return Err(Error::Task(format!("{associated}: too short to be sealed")));
         }

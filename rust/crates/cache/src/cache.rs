@@ -1,7 +1,8 @@
 use rtdb_storage::object_store::reserve_read;
 use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
-use rtdb_store::{Error, FrameRange, ObjectKey, Result};
+use rtdb_store::FrameRange;
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ObjectReadAllocation, ScanRange, ScanRead}};
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;

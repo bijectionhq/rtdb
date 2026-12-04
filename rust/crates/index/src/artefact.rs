@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::TableRef;
 
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactView, SnapshotSource};

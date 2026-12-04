@@ -8,7 +8,7 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_ipc::{Block, MetadataVersion, convert::fb_to_schema, reader::{FileDecoder, read_footer_length}, writer::FileWriter};
 use arrow_schema::{DataType as T, Field, FieldRef, Fields, Schema, SchemaRef};
 use futures::{StreamExt, TryStreamExt};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_cache::cache::BufferPool;
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};

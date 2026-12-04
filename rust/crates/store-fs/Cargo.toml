@@ -18,7 +18,6 @@ parking_lot.workspace = true
 ring = "0.17"
 rtdb-columnar.workspace = true
 rtdb-keys.workspace = true
-rtdb-metrics.workspace = true
 rtdb-storage.workspace = true
 rtdb-store.workspace = true
 rtdb-types.workspace = true
@@ -33,6 +32,7 @@ uuid.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+rtdb-metrics.workspace = true
 rtdb-cache.workspace = true
 rtdb-testkit.workspace = true
 

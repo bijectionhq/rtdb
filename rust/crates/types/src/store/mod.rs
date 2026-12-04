@@ -1,0 +1,7 @@
+//! Validated object names and typed storage failures shared by the byte port and keys.
+
+mod error;
+mod key;
+
+pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
+pub use key::{KEY_HOME_PREFIX, ObjectKey};

@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_keys::UnitName;
-use rtdb_store::{Error, ExpectedObject, ObjectKey, Result};
+use rtdb_store::ExpectedObject;
+use rtdb_types::store::{Error, ObjectKey, Result};
 
 use crate::{AppleSync, ReservedReads, ledger::StoreLedgerRevision};
 

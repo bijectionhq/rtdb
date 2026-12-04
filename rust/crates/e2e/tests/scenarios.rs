@@ -24,7 +24,7 @@ use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};
 use rtdb_cell::peer::Verdict;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {

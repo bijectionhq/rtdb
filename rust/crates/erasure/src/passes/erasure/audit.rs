@@ -7,7 +7,7 @@ use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_pages::NoSuccessors;
 use rtdb_index_io::SearchAudit;
 use rtdb_index_mask::ErasedSubjects;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::BufferPool;
 use rtdb_types::{MemoryBudget, Result, TableRef, kernel::UnitSeal};
@@ -298,7 +298,7 @@ impl<'a> ErasureAudit<'a> {
                     if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
                     match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,
-                        Err(rtdb_store::Error::KeyPunctured { .. }) => {}
+                        Err(rtdb_types::store::Error::KeyPunctured { .. }) => {}
                         Err(error) => return Err(error.into()),
                     }
                 }
@@ -373,7 +373,7 @@ impl<'a> ErasureAudit<'a> {
     async fn opens(&self, object: &ObjectKey) -> Result<bool> {
         match self.storage.store().read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(true),
-            Err(rtdb_store::Error::KeyPunctured { .. }) => Ok(false),
+            Err(rtdb_types::store::Error::KeyPunctured { .. }) => Ok(false),
             Err(error) => Err(error.into()),
         }
     }

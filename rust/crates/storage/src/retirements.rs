@@ -16,9 +16,9 @@ use rtdb_store::ObjectRead;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use rtdb_store::Error as StorageError;
+use rtdb_types::store::Error as StorageError;
 use crate::sealing::Passthrough;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use crate::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

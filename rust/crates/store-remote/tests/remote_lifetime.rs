@@ -7,7 +7,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream::BoxStream};
 use object_store::{CopyOptions, GetOptions, GetResult, GetResultPayload, ListResult, MultipartUpload, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload, PutResult, UploadPart, memory::InMemory, path::Path};
 use rtdb_types::MemoryBudget;
-use rtdb_store::{Error, ObjectKey};
+use rtdb_types::store::{Error, ObjectKey};
 use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, publication_log::PublicationLog};
 use rtdb_store_remote::{PublicationResult, PublicationUploads, RemoteStore};
 use tokio::sync::Semaphore;
@@ -166,13 +166,13 @@ impl ProviderStore for ControlledStore {
 
 #[async_trait]
 impl PublicationUploads for ControlledStore {
-    async fn reserve(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_store::Result<String> {
+    async fn reserve(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_types::store::Result<String> {
         let upload = format!("upload-{attempt}");
         assert!(self.uploads.lock().unwrap().insert(upload.clone(), (path.clone(), attempt)).is_none());
         Ok(upload)
     }
 
-    async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> rtdb_store::Result<PublicationResult> {
+    async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> rtdb_types::store::Result<PublicationResult> {
         let (owner, attempt) = self.uploads.lock().unwrap().get(upload).unwrap().clone();
         assert_eq!(owner, *path);
         let mut options = PutOptions { mode: object_store::PutMode::Create, ..Default::default() };
@@ -187,7 +187,7 @@ impl PublicationUploads for ControlledStore {
         }
     }
 
-    async fn abort(&self, path: &Path, upload: &str) -> rtdb_store::Result<()> {
+    async fn abort(&self, path: &Path, upload: &str) -> rtdb_types::store::Result<()> {
         let aborts = self.observed.publication_aborts.fetch_add(1, Ordering::SeqCst);
         if self.hooks.fail_first_publication_abort && aborts == 0 {
             return Err(Error::Remote { key: path.to_string(), message: "provider did not confirm abort".into() });
@@ -254,12 +254,12 @@ struct PublicationInventory {
 
 #[async_trait]
 impl PublicationLog for PublicationInventory {
-    async fn admit(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str) -> rtdb_store::Result<()> {
+    async fn admit(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str) -> rtdb_types::store::Result<()> {
         assert!(self.pending.lock().unwrap().insert(attempt, (key.clone(), upload.to_owned())).is_none());
         Ok(())
     }
 
-    async fn settle(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str, submitted: bool) -> rtdb_store::Result<()> {
+    async fn settle(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str, submitted: bool) -> rtdb_types::store::Result<()> {
         assert!(submitted);
         assert_eq!(self.pending.lock().unwrap().remove(&attempt), Some((key.clone(), upload.to_owned())));
         Ok(())
@@ -443,7 +443,7 @@ struct PublicationGate {
 
 #[async_trait]
 impl PublicationLog for PublicationGate {
-    async fn admit(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str) -> rtdb_store::Result<()> {
+    async fn admit(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str) -> rtdb_types::store::Result<()> {
         self.admission.enter().await;
         if self.refused {
             return Err(Error::Task("directory refused the publication".into()));
@@ -451,7 +451,7 @@ impl PublicationLog for PublicationGate {
         Ok(())
     }
 
-    async fn settle(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str, submitted: bool) -> rtdb_store::Result<()> {
+    async fn settle(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str, submitted: bool) -> rtdb_types::store::Result<()> {
         assert_eq!(submitted, !self.refused);
         self.settlements.fetch_add(1, Ordering::SeqCst);
         Ok(())

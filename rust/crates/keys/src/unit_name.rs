@@ -1,4 +1,4 @@
-use rtdb_store::{Error, ObjectKey, Result};
+use rtdb_types::store::{Error, ObjectKey, Result};
 
 use crate::view::PageView;
 

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_store::{ObjectKey, Result};
+use rtdb_types::store::{ObjectKey, Result};
 
 /// The storage-region owner records an empty provider upload before bytes
 /// may be submitted. The identity is retained until completion or abort.

@@ -813,7 +813,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
 /// byte, then JSON.
 async fn lineage_manifest(objects: &crate::memory_store::MemoryStore, db: Db) -> serde_json::Value {
     use rtdb_storage::ObjectStore;
-    let prefix = rtdb_store::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
+    let prefix = rtdb_types::store::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
     let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))
         .expect("a lineage manifest");
     serde_json::from_slice(&objects.read_object(&newest, ObjectRead::Fresh).await.unwrap()[1..]).expect("a lineage manifest body")

@@ -15,7 +15,7 @@ use rtdb_types::{
 };
 use uuid::Uuid;
 
-use rtdb_store::{Error, Result};
+use rtdb_types::store::{Error, Result};
 use rtdb_storage::{IoRegion, ObjectStore, allocation::ObjectAllocator, io_region::RootReadAuthority, ledger::CasOutcome};
 
 use super::{

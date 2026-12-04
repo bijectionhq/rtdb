@@ -6,7 +6,8 @@ use std::path::Path;
 
 use bytes::Bytes;
 
-use rtdb_store::{Error, Result, file_sha256, sha256};
+use rtdb_store::{file_sha256, sha256};
+use rtdb_types::store::{Error, Result};
 use crate::{ObjectStore, StoredUnit};
 use rtdb_keys::UnitName;
 

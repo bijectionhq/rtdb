@@ -9,7 +9,7 @@ use rtdb_index::PartitionValue;
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::StagedDerived;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;

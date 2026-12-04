@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 use rtdb_types::object_keys::{ArtefactOwner, TrieKey};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_inventory::TrieCatalog;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::{MemoryBudget, MemoryReservation, Result, TableRef, TemporalBounds};
 
 use crate::{KIND, SearchDefinition, file::{self, PACKED_FORMAT_VERSION, Section, TREE_FORMAT_VERSION, TreeLocator}};

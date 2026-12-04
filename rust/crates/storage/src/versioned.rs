@@ -2,7 +2,8 @@
 //! creating the next revision is the compare-and-swap.
 
 use bytes::Bytes;
-use rtdb_store::{Error as StorageError, ObjectKey, ObjectRead};
+use rtdb_store::ObjectRead;
+use rtdb_types::store::{Error as StorageError, ObjectKey};
 use crate::{ObjectStore, sealing::{Passthrough, Register}};
 use rtdb_types::{Anomaly, Result};
 

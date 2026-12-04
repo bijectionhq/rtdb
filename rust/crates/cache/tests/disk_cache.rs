@@ -5,7 +5,8 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_store::{Error, FrameRange, ObjectKey, ObjectRead, ObservedRead, Result, StoredObject};
+use rtdb_store::{FrameRange, ObjectRead, ObservedRead, StoredObject};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::{ObjectStore, ReadReservation};
 use rtdb_cache::{cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::ReservedReads;
@@ -96,8 +97,8 @@ impl rtdb_store::ObjectStore for ObservedStore {
 impl ObjectStore for ObservedStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]

@@ -1,6 +1,6 @@
 use std::io::Write;
 use rtdb_types::object_keys::TrieKey;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyCategory, TableRef};
 use serde::Serialize;
 use sha2::{Digest, Sha256};

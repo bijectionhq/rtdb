@@ -15,7 +15,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_cache::cache::BufferPool;
 use rtdb_types::Instant;
 use rtdb_types::Result;
@@ -644,7 +644,7 @@ impl FileError {
 
 /// A recorded search file that is gone from the object store, reported as the object store reports it.
 pub(crate) fn missing_object(key: &str) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::fault("rtdb.storage/missing-object", rtdb_store::Error::MissingObject(key.to_owned()).to_string())
+    rtdb_types::Anomaly::fault("rtdb.storage/missing-object", rtdb_types::store::Error::MissingObject(key.to_owned()).to_string())
         .with_kind(rtdb_types::AnomalyKind::MissingObject)
 }
 
@@ -681,7 +681,7 @@ impl BuiltFiles {
 
 /// A trie's search file as a scan reads it: the trie's data file, the identity the file's kept answers go by, the file, and which of its members the trie is.
 /// The tries of a partition group share one file, each its own member.
-pub struct TrieFile { pub trie: rtdb_types::object_keys::TrieKey, pub data: rtdb_store::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
+pub struct TrieFile { pub trie: rtdb_types::object_keys::TrieKey, pub data: rtdb_types::store::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
 
 pub struct SearchBuild<'a> {
     pub trie: &'a rtdb_types::object_keys::TrieKey,
@@ -920,21 +920,21 @@ impl SearchRuntime {
 
     /// An opened search file, from this node's cache or freshly read; an object key names immutable bytes, so a cached file is never stale.
     /// A kept file is used only while the pool it was read through is the database's pool, so a database detached and attached anew starts afresh.
-    pub async fn file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::ObjectKey, columns: &[String]) -> std::result::Result<Arc<SearchFile>, FileError> {
+    pub async fn file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey, columns: &[String]) -> std::result::Result<Arc<SearchFile>, FileError> {
         self.file_with_locator(database, storage, key, columns, None).await
     }
 
-    pub(crate) async fn file_with_locator(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::ObjectKey,
+    pub(crate) async fn file_with_locator(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey,
         columns: &[String], locator: Option<&crate::file::FooterLocator>) -> std::result::Result<Arc<SearchFile>, FileError> {
         self.open_file(database, storage, key, columns, locator, false).await
     }
 
-    pub(crate) async fn file_for_repair(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::ObjectKey,
+    pub(crate) async fn file_for_repair(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey,
         columns: &[String], locator: Option<&crate::file::FooterLocator>) -> std::result::Result<Arc<SearchFile>, FileError> {
         self.open_file(database, storage, key, columns, locator, true).await
     }
 
-    async fn open_file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::ObjectKey,
+    async fn open_file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey,
         columns: &[String], locator: Option<&crate::file::FooterLocator>, repairing: bool) -> std::result::Result<Arc<SearchFile>, FileError> {
         let cache_key = (database.to_string(), key.as_str().to_string());
         let share = !repairing && storage.prepaid_metadata_budget().is_none();
@@ -945,7 +945,7 @@ impl SearchRuntime {
                 }
             }
         }
-        let unavailable = |error: rtdb_store::Error| match error { rtdb_store::Error::MissingObject(_) => FileError::Missing, error => FileError::Unavailable(error.into()) };
+        let unavailable = |error: rtdb_types::store::Error| match error { rtdb_types::store::Error::MissingObject(_) => FileError::Missing, error => FileError::Unavailable(error.into()) };
         let ranged = locator.filter(|_| !repairing && storage.object_store().reserved_reads().supports_scan_ranges(key));
         let local = storage.object_store().local_file(key).await;
         if let Some(local) = local.map_err(unavailable)? {
@@ -975,7 +975,7 @@ impl SearchRuntime {
         let lease = match storage.get(key).await {
             Ok(lease) => lease,
             // Every kept file holds its lease, so a pool they fill refuses the next read; they give way to it.
-            Err(rtdb_store::Error::MemoryLimit { .. }) if self.files.lock().weight > 0 => {
+            Err(rtdb_types::store::Error::MemoryLimit { .. }) if self.files.lock().weight > 0 => {
                 self.files.lock().clear();
                 storage.get(key).await.map_err(unavailable)?
             }
@@ -1085,7 +1085,7 @@ impl SearchRuntime {
         Ok(TrieFile { trie: trie.clone(), data: data.clone(), identity, file: outcome?, member: 0 })
     }
 
-    pub fn forget_file(&self, database: &str, key: &rtdb_store::ObjectKey) {
+    pub fn forget_file(&self, database: &str, key: &rtdb_types::store::ObjectKey) {
         let cache_key = (database.to_string(), key.as_str().to_string());
         for kept in [&self.mapped, &self.files] { kept.lock().remove(&cache_key); }
     }
@@ -1281,7 +1281,7 @@ mod tests {
         let missing = missing_object("tables/public$docs/search/f.arrow");
         assert_eq!(missing.message.as_deref(), Some("Object tables/public$docs/search/f.arrow doesn't exist."));
         assert!(matches!(FileError::from_anomaly(missing), FileError::Missing));
-        assert!(matches!(FileError::from_anomaly(rtdb_store::Error::MissingObject("k".into()).into()), FileError::Missing));
+        assert!(matches!(FileError::from_anomaly(rtdb_types::store::Error::MissingObject("k".into()).into()), FileError::Missing));
         assert!(matches!(FileError::from_anomaly(corrupt_file("bad root")), FileError::Corrupt(_)));
         let worded_alike = rtdb_types::Anomaly::fault("rtdb.storage/missing-object", "k");
         assert!(matches!(FileError::from_anomaly(worded_alike), FileError::Unavailable(_)));
@@ -1380,7 +1380,7 @@ mod tests {
     async fn a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory() {
         use rtdb_store_fs::LocalStore;
         use rtdb_storage::ObjectStore;
-        use rtdb_store::ObjectKey;
+        use rtdb_types::store::ObjectKey;
         let directory = tempfile::tempdir().unwrap();
         let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
@@ -1402,7 +1402,7 @@ mod tests {
     #[tokio::test]
     async fn query_built_files_coalesce_and_keep_residency_through_eviction() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_store::ObjectKey;
+        use rtdb_types::store::ObjectKey;
         use rtdb_storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
@@ -1473,7 +1473,7 @@ mod tests {
     #[tokio::test]
     async fn kept_files_give_way_to_a_buffer_pool_they_have_filled() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_store::ObjectKey;
+        use rtdb_types::store::ObjectKey;
         use rtdb_storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let columns = vec!["body".to_string()];
@@ -1490,7 +1490,7 @@ mod tests {
     #[tokio::test]
     async fn an_opened_search_file_is_read_once_and_reopened_only_after_it_is_forgotten() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_store::ObjectKey;
+        use rtdb_types::store::ObjectKey;
         use rtdb_storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));

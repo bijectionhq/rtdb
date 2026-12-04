@@ -10,7 +10,7 @@ use crate::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
 use uuid::Uuid;
 
-use rtdb_store::{Error, ObjectKey};
+use rtdb_types::store::{Error, ObjectKey};
 use rtdb_storage::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
 use rtdb_keys::Cipher;
 use rtdb_types::{kernel::{Edge, Settled}, object_keys::legacy_database_id};
@@ -186,7 +186,7 @@ impl CommittedGrant {
     }
 
     /// Resolves the canonical provider key from the grant's recorded identity.
-    pub fn object_key(&self) -> rtdb_store::Result<ObjectKey> {
+    pub fn object_key(&self) -> rtdb_types::store::Result<ObjectKey> {
         ObjectCoordinate::from_grant(&self.0)
             .ok_or_else(|| Error::Closed("The grant does not address a stored object".into()))?
             .key()
@@ -1203,7 +1203,7 @@ mod tests {
             IoRegion::reading(inner, region.run_async(async { Ok(()) })),
         )
         .await;
-        assert!(matches!(retry, Err(rtdb_store::Error::Closed(_))));
+        assert!(matches!(retry, Err(rtdb_types::store::Error::Closed(_))));
         finish.send(()).unwrap();
         region.close_and_wait().await;
         assert!(!roots.holds_local());
@@ -1317,7 +1317,7 @@ mod tests {
         let view = HeldView::rooted(Arc::new(()), root.clone());
         let key = ObjectKey::new("missing").unwrap();
         let absence = IoRegion::reading(view.clone(), local.read_object(&key, ObjectRead::Whole)).await;
-        assert!(matches!(absence, Err(rtdb_store::Error::MissingObject(_))));
+        assert!(matches!(absence, Err(rtdb_types::store::Error::MissingObject(_))));
         assert_eq!(
             root.classify_missing().await.unwrap(),
             crate::ReadOutcome::Fault
@@ -1780,7 +1780,7 @@ mod tests {
         assert_eq!(deleted.outcome(), Settled::Deleted);
         assert!(matches!(
             store.read_object(&retired_key, ObjectRead::Whole).await,
-            Err(rtdb_store::Error::MissingObject(_))
+            Err(rtdb_types::store::Error::MissingObject(_))
         ));
         store.put(&retired_key, body.clone()).await.unwrap();
         assert!(matches!(
@@ -1794,7 +1794,7 @@ mod tests {
         deleter.delete_grant(&late).await.unwrap();
         assert!(matches!(
             store.read_object(&retired_key, ObjectRead::Whole).await,
-            Err(rtdb_store::Error::MissingObject(_))
+            Err(rtdb_types::store::Error::MissingObject(_))
         ));
         assert_eq!(store.read_object(&survivor.key().unwrap(), ObjectRead::Whole).await.unwrap(), body);
     }
@@ -2065,7 +2065,7 @@ mod tests {
                 &self,
                 key: &ObjectKey,
                 path: &Path,
-            ) -> rtdb_store::Result<Settled> {
+            ) -> rtdb_types::store::Result<Settled> {
                 assert_eq!(path, &Path::from(format!("part/{key}")));
                 self.0.delete(path).await.unwrap();
                 assert!(matches!(

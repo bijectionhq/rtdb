@@ -5,7 +5,8 @@ use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use rtdb_storage::ReservedReads;
 use rtdb_storage::ledger::{LEDGER_KEY, Ledger, StoreLedgerRevision};
 use rtdb_types::kernel::Settled;
-use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject};
+use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, Precondition, StoredObject};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
 use async_trait::async_trait;
 use rtdb_storage::provider_publication::ProviderPublication as _;
@@ -511,8 +512,8 @@ impl ObjectStore for RemoteStore {
             )
             .await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
 impl rtdb_storage::search_staging::SearchStaging for RemoteStore {

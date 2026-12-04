@@ -3,7 +3,8 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, s
 use rtdb_types::CivilDate;
 use rtdb_format::{IidPrefixRange, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_types::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
-use rtdb_store::{ExpectedObject, ObjectKey};
+use rtdb_store::ExpectedObject;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::kernel::ObjectName;
 use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
 

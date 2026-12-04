@@ -24,7 +24,7 @@ use std::{
     time::Duration,
 };
 
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Reads, RootFetch, root_digest};
 use rtdb_types::Result;
@@ -156,7 +156,7 @@ async fn stored(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> Resul
         let image = match store.read_object(&key, ObjectRead::Whole).await {
             Ok(bytes) => RootObject::decode(&bytes)?.image()?,
             // Collected since the listing.
-            Err(rtdb_store::Error::MissingObject(_)) => continue,
+            Err(rtdb_types::store::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
         if root_digest(&image.root) == *digest {

@@ -13,7 +13,7 @@ use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder,
 use rtdb_storage::layout::StorageRoot;
 use rtdb_storage::{IoRegion, ObjectStore};
 use rtdb_store_remote::RemoteStore;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

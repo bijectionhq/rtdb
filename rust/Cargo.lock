@@ -5078,7 +5078,6 @@ dependencies = [
  "reqwest 0.13.4",
  "rtdb-java-date",
  "rtdb-storage",
- "rtdb-store",
  "rtdb-store-remote",
  "rtdb-types",
  "serde",
@@ -5598,7 +5597,6 @@ dependencies = [
  "http 1.5.0",
  "object_store",
  "rtdb-storage",
- "rtdb-store",
  "rtdb-store-remote",
  "rtdb-types",
  "serde",
@@ -5823,7 +5821,6 @@ dependencies = [
  "async-trait",
  "rtdb-format",
  "rtdb-index-mask",
- "rtdb-store",
  "rtdb-types",
  "tokio",
 ]
@@ -6113,7 +6110,6 @@ dependencies = [
  "keyhome",
  "parking_lot",
  "ring",
- "rtdb-store",
  "rtdb-types",
  "tokio",
  "uuid",
@@ -6620,7 +6616,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-store",
  "rtdb-text",
  "rtdb-types",
  "tokio",
@@ -7099,8 +7094,6 @@ dependencies = [
  "bytes",
  "ring",
  "rtdb-types",
- "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -7347,6 +7340,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sha2 0.11.1",
+ "thiserror",
  "tracing",
  "unicode-normalization",
  "uuid",

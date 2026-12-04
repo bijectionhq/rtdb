@@ -4,7 +4,8 @@ use bytes::Bytes;
 use object_store::{ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path};
 use rtdb_storage::ObjectStore as _;
 use rtdb_storage::ledger::{CasOutcome, LEDGER_KEY, Ledger};
-use rtdb_store::{ObjectKey, ObjectStore as _};
+use rtdb_store::ObjectStore as _;
+use rtdb_types::store::ObjectKey;
 use rtdb_store_remote::RemoteStore;
 
 async fn competing_ledger_snapshots(first: &Ledger, other: &Ledger) {

@@ -12,7 +12,6 @@ bytes.workspace = true
 keyhome.workspace = true
 parking_lot.workspace = true
 ring = "0.17"
-rtdb-store.workspace = true
 rtdb-types.workspace = true
 tokio.workspace = true
 uuid.workspace = true

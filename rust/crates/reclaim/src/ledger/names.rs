@@ -3,7 +3,7 @@ use crate::{Digest, Grant, DatabaseId, Name};
 use rtdb_types::kernel::ObjectName;
 use uuid::{Uuid, Variant};
 
-use rtdb_store::{ObjectKey, Result};
+use rtdb_types::store::{ObjectKey, Result};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObjectCoordinate {

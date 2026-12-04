@@ -14,7 +14,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::BufferPool;
 use rtdb_trie::TrieConfig;
@@ -362,8 +362,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
 
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for PausedStore {
-        async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> { self.inner.head(key).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<bytes::Bytes> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_types::store::Result<StoredObject> { self.inner.head(key).await }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> {
             match read {
                 ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
                 ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
@@ -383,19 +383,19 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
             }
         }
         async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Precondition)
-        -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
-        async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_store::Result<()> { self.inner.put_file(key, source).await }
-        async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> { self.inner.list(directory).await }
-        async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> { self.inner.delete(key).await }
+        -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
+        async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, source).await }
+        async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> { self.inner.list(directory).await }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }
     }
 
     #[async_trait::async_trait]
     impl ObjectStore for PausedStore {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_types::store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for PausedStore {}

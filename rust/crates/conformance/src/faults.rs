@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_store::{Error, ExpectedObject, ObjectKey, Result, StoredObject};
+use rtdb_store::{ExpectedObject, StoredObject};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::{ObjectStore, object_store::{ReadReservation, RetainedBytes}};
 use serde::{Deserialize, Serialize};
 use std::{

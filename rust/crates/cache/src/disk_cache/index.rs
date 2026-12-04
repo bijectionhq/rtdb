@@ -7,7 +7,7 @@ use rtdb_types::MemoryReservation;
 use tokio::sync::watch;
 
 use super::{Geometry, unversioned_key, fetch::{Fetch, Subscription}, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::{ReadPriority, RetainedBytes};
 
 const OBJECT_COST: usize = 160;
@@ -359,7 +359,7 @@ impl Index {
         for (key, first) in buffered { self.remove_extent(&key, first); }
     }
 
-    pub fn open_region(&mut self, directory: &std::path::Path, log: Log) -> rtdb_store::Result<Arc<Region>> {
+    pub fn open_region(&mut self, directory: &std::path::Path, log: Log) -> rtdb_types::store::Result<Arc<Region>> {
         let id = self.next_region;
         self.next_region += 1;
         let region = Arc::new(Region::create(directory, id, log, self.geometry.block_bytes)?);

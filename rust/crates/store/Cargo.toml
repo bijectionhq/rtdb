@@ -11,8 +11,6 @@ rtdb-types.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 ring = "0.17"
-serde_json.workspace = true
-thiserror.workspace = true
 
 [lints]
 workspace = true

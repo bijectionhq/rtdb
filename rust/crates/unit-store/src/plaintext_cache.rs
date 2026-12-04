@@ -24,7 +24,8 @@ use ring::{
 };
 use rtdb_types::{MemoryBudget, MemoryReservation, kernel::LineageId};
 
-use rtdb_store::{Error, ObjectKey, Result, sha256};
+use rtdb_store::sha256;
+use rtdb_types::store::{Error, ObjectKey, Result};
 
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

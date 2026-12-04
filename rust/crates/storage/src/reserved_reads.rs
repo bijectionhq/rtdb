@@ -6,7 +6,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use crate::object_store::{ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, ScanFetch, ScanRange, ScanRead, ScanSink};
-use rtdb_store::{Error, ObjectKey, Result};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use crate::ObjectStore;
 
 /// A store's reads into memory the buffer pool has already charged: whether their bytes may be shared and read in

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use rtdb_azure::{AzureConfig, AzureCredentials};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 
 #[test]
 fn alias_auth_is_node_local_and_conflicts_with_inline_credentials() {

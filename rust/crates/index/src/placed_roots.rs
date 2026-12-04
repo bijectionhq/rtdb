@@ -25,7 +25,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::MAX_HISTORY_WINDOW;
 use rtdb_storage::sealing::Passthrough;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
@@ -440,7 +440,7 @@ pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(
     }
     let birth = match store.read_object(&root_key(db, Lsn(0))?, ObjectRead::Whole).await {
         Ok(bytes) => RootObject::decode(&bytes)?.image()?,
-        Err(rtdb_store::Error::MissingObject(_)) => return Ok(None),
+        Err(rtdb_types::store::Error::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     let point = match birth.basis {

@@ -13,7 +13,7 @@ use rtdb_index_pages::BoundedCatalog;
 use rtdb_index::{StoredEvent, StoredOperation};
 use rtdb_index_live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_index_live::IndexBatch;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::{ObjectStore, StoredUnit};
 use rtdb_keys::UnitName;
 use rtdb_types::object_keys::legacy_database_id;

@@ -17,7 +17,7 @@ mod storage {
     use rtdb_store_fs::LocalStore;
     use rtdb_cache::disk_cache::DiskCache;
     use rtdb_unit_store::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
-    use rtdb_store::ObjectKey;
+    use rtdb_types::store::ObjectKey;
     use rtdb_types::{Anomaly, LineageSecrets, MemoryBudget, Result, Timestamp};
 
     use crate::config::{CloudObjects, DomainObjects, NodeConfiguration};

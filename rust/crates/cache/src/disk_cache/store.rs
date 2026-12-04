@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 
 use super::{DiskCache, cache_closed};
-use rtdb_store::{Error, FrameRange, ObjectKey, ObjectRead, ObservedRead, Result, StoredObject};
+use rtdb_store::{FrameRange, ObjectRead, ObservedRead, StoredObject};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, RetainedBytes, object_store::ScanRange};
 use rtdb_storage::ReservedReads;
 
@@ -66,7 +67,7 @@ impl CachedStore {
         for ScanRange { range, reservation, .. } in &read.ranges {
             reservation.check_range(range)?;
             if range.end > read.length {
-                return Err(rtdb_store::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
+                return Err(rtdb_types::store::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
             }
         }
         let object = Arc::new(super::ranges::ScanObject {
@@ -181,8 +182,8 @@ impl ObjectStore for CachedStore {
     async fn recovery_hold(&self) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
         self.remote.recovery_hold().await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
 }
 

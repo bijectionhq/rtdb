@@ -69,6 +69,7 @@ rust/crates/fold/**	r-w2-fold
 rust/crates/format/**	r-w2-replication
 rust/crates/format/src/cow_tree.rs	r-w3-storage
 rust/crates/format/src/data.rs	r-w5-compaction
+rust/crates/types/src/store/**	r-w3-storage
 rust/crates/types/src/object_keys.rs	r-w3-storage
 rust/crates/columnar/src/page_layout.rs	r-w3-storage
 rust/crates/reclaim/src/ledger/**	r-w3-storage

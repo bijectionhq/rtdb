@@ -3,7 +3,7 @@
 use std::{collections::{HashSet, VecDeque}, hash::{Hash, Hasher}};
 
 use super::region::Log;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 
 /// The share of the cache, in tenths, probation may hold before its oldest region goes ahead of main's.
 const PROBATION_TENTHS: u64 = 1;

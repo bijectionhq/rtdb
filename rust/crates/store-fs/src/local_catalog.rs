@@ -7,7 +7,7 @@ use fs2::FileExt;
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, StorageEpoch};
 
 use rtdb_storage::{AppleSync, catalog_authority::{catalog_cut_covers, catalog_cut_is_well_formed, same_catalog_storage}};
-use rtdb_store::Error;
+use rtdb_types::store::Error;
 
 /// The retirement and erasure ledger of one local storage root, shared by every process on that filesystem.
 /// Readers register nothing here: a superseded file stays readable for the garbage-collection window, and only an
@@ -95,14 +95,14 @@ impl LocalCatalogLedger {
     }
 
     /// The same gate serializes immutable creation and terminal retirement.
-    pub(crate) fn publication_gate(&self, key: &rtdb_store::ObjectKey) -> rtdb_store::Result<Option<File>> {
+    pub(crate) fn publication_gate(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<Option<File>> {
         if !(self.terminal_name)(key.as_str()) { return Ok(None); }
         let gate = self.lock()?;
         if self.is_terminal(key.as_str())? { return Err(Error::ConflictingObject(key.to_string())); }
         Ok(Some(gate))
     }
 
-    fn is_terminal(&self, key: &str) -> rtdb_store::Result<bool> {
+    fn is_terminal(&self, key: &str) -> rtdb_types::store::Result<bool> {
         let terminal = self.terminal_path(key);
         match fs::metadata(&terminal) {
             Ok(_) => Ok(true),
@@ -128,7 +128,7 @@ impl LocalCatalogLedger {
         self.sync_ledger()
     }
 
-    pub(crate) fn search_attachment(&self) -> rtdb_store::Result<uuid::Uuid> {
+    pub(crate) fn search_attachment(&self) -> rtdb_types::store::Result<uuid::Uuid> {
         let mut live = self.search_witness.lock();
         if let Some((attachment, _)) = live.as_ref() { return Ok(*attachment); }
         let _gate = self.lock()?;
@@ -167,14 +167,14 @@ impl LocalCatalogLedger {
         Ok(())
     }
 
-    fn lock(&self) -> rtdb_store::Result<File> {
+    fn lock(&self) -> rtdb_types::store::Result<File> {
         let path = self.directory.join("lock");
         let file = self.open_gate(&path)?;
         FileExt::lock_exclusive(&file).map_err(|error| Error::io(path, error))?;
         Ok(file)
     }
 
-    fn open_gate(&self, path: &Path) -> rtdb_store::Result<File> {
+    fn open_gate(&self, path: &Path) -> rtdb_types::store::Result<File> {
         fs::create_dir_all(&self.directory).map_err(|error| Error::io(&self.directory, error))?;
         Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false)
             .open(path).map_err(|error| Error::io(path, error))?)
@@ -223,8 +223,8 @@ mod tests {
             .data_key(&TrieKey::new(1, None, Vec::new(), rtdb_types::kernel::Pos(block)).unwrap());
         let (retired, other) = (name(2), name(3));
         assert_eq!(ledger.close_admission(cut(epoch, 8), &[Some(&retired), None]).unwrap(), [true, true]);
-        assert!(ledger.publication_gate(&rtdb_store::ObjectKey::new(retired).unwrap()).is_err(), "a retired name is never published again");
-        assert!(ledger.publication_gate(&rtdb_store::ObjectKey::new(other).unwrap()).unwrap().is_some());
+        assert!(ledger.publication_gate(&rtdb_types::store::ObjectKey::new(retired).unwrap()).is_err(), "a retired name is never published again");
+        assert!(ledger.publication_gate(&rtdb_types::store::ObjectKey::new(other).unwrap()).unwrap().is_some());
         assert!(ledger.floor().unwrap().is_none(), "a retirement installs no floor: readers are bounded by the GC window alone");
         assert!(ledger.require_erasure_admission(Some(cut(epoch, 0))).is_ok());
     }

@@ -17,7 +17,7 @@ use keyhome::{BootClock, Keyring, KeyringName, Keyrings, Leaf, LineageSecrets};
 pub use keyhome::{L_KEY, LeaseClock, Successor};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
-use rtdb_store::{Error, ObjectKey, Result};
+use rtdb_types::store::{Error, ObjectKey, Result};
 
 /// `error`, met while sealing or opening `object`, as a storage error.
 pub(crate) fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {

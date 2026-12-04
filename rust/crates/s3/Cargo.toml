@@ -7,11 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-versioning = ["dep:rtdb-columnar", "dep:aws-sdk-s3", "dep:base64", "dep:bytes", "dep:ring"]
+versioning = ["dep:rtdb-keys", "dep:rtdb-store", "dep:rtdb-columnar", "dep:aws-sdk-s3", "dep:base64", "dep:bytes", "dep:ring"]
 
 [dependencies]
-rtdb-keys.workspace = true
-rtdb-store.workspace = true
+rtdb-keys = { workspace = true, optional = true }
+rtdb-store = { workspace = true, optional = true }
 rtdb-columnar = { workspace = true, optional = true }
 rtdb-storage.workspace = true
 rtdb-store-remote.workspace = true

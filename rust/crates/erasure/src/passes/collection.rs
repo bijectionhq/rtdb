@@ -31,9 +31,9 @@ use std::{
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index_pages::{BoundedCatalog, Successors, reachable_pages};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
-use rtdb_store::Error as StorageError;
+use rtdb_types::store::Error as StorageError;
 use rtdb_storage::sealing::Passthrough;
 use rtdb_unit_store::UnitStore;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
@@ -750,7 +750,7 @@ impl Reclamation<'_> {
         }
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
-            Err(rtdb_store::Error::MissingObject(_)) => return Ok(false),
+            Err(rtdb_types::store::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
         Ok(match rtdb_index::placed_roots::RootObject::decode(&bytes)?.image()?.decode()? {
@@ -1211,8 +1211,8 @@ impl Reclamation<'_> {
         for key in candidates {
             match store.head_fresh(&key).await {
                 // A sealed family's head reads the unit header, so an object that is no unit is present but corrupt.
-                Ok(_) | Err(rtdb_store::Error::InvalidRange { .. } | rtdb_store::Error::CorruptUnit { .. }) => strays.push(key),
-                Err(rtdb_store::Error::MissingObject(_)) => {}
+                Ok(_) | Err(rtdb_types::store::Error::InvalidRange { .. } | rtdb_types::store::Error::CorruptUnit { .. }) => strays.push(key),
+                Err(rtdb_types::store::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             }
         }

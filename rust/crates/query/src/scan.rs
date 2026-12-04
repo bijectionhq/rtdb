@@ -36,7 +36,8 @@ use rtdb_index_reader::{DataProjection, MAX_IID_DEPTH, PageReader, RoutedPages, 
 #[cfg(test)]
 use rtdb_index_reader::arrow_footer_length;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
-use rtdb_store::{FrameRange, ObjectKey};
+use rtdb_store::FrameRange;
+use rtdb_types::store::ObjectKey;
 use rtdb_storage::ReadPriority;
 use rtdb_cache::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
@@ -57,7 +58,7 @@ const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;
 
 struct ScanBatch {
     remaining: usize,
-    pages: BoxStream<'static, rtdb_store::Result<CacheLease>>,
+    pages: BoxStream<'static, rtdb_types::store::Result<CacheLease>>,
 }
 
 struct ScanReadAhead {
@@ -2370,7 +2371,7 @@ impl PartitionScan {
         };
         match pages {
             Ok(pages) => Ok(Some(ScanBatch { remaining, pages })),
-            Err(rtdb_store::Error::MemoryLimit { .. }) => Ok(None),
+            Err(rtdb_types::store::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -2423,7 +2424,7 @@ impl PartitionScan {
         let version = data.version();
         match data.storage().scan_frames(data.key(), layout.file_size, version, frames, memory) {
             Ok(pages) => Ok(Some(ScanBatch { remaining, pages })),
-            Err(rtdb_store::Error::MemoryLimit { .. }) => Ok(None),
+            Err(rtdb_types::store::Error::MemoryLimit { .. }) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -2634,7 +2635,7 @@ impl PartitionScan {
                         if current.remaining == 0 { batch = None; }
                         Some(wire)
                     }
-                    Some(Err(rtdb_store::Error::MemoryLimit { .. })) => {
+                    Some(Err(rtdb_types::store::Error::MemoryLimit { .. })) => {
                         batch = None;
                         None
                     }
@@ -3058,7 +3059,8 @@ mod tests {
     use rtdb_index_live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::{ObjectRead, Result as StorageResult, StoredObject};
+    use rtdb_store::{ObjectRead, StoredObject};
+    use rtdb_types::store::Result as StorageResult;
     use rtdb_storage::ObjectStore;
     use rtdb_trie::TrieConfig;
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
@@ -4024,8 +4026,8 @@ mod tests {
     impl ObjectStore for ScanStore {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ScanStore {

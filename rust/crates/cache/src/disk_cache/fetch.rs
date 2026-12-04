@@ -4,7 +4,7 @@ use rtdb_types::MemoryReservation;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_store::{Error, Result};
+use rtdb_types::store::{Error, Result};
 use rtdb_storage::{ReadPriority, RetainedBytes};
 
 pub(super) struct Fetch {
@@ -145,7 +145,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::Fetch;
-    use rtdb_store::Error;
+    use rtdb_types::store::Error;
     use rtdb_storage::ReadPriority;
 
     #[tokio::test]

@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-cache.workspace = true
-rtdb-store.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-index-meta.workspace = true
@@ -35,6 +34,7 @@ sha2.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
+rtdb-store.workspace = true
 rtdb-storage.workspace = true
 tokio.workspace = true
 rtdb-testkit.workspace = true

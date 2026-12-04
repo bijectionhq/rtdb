@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::log::proto::publication;
-use rtdb_store::{Error, ObjectKey, Result};
+use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_keys::view::{PageView, PatchPage};
 
 /// `base` read through the overlay a reader's view of a published object records.

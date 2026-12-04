@@ -233,7 +233,7 @@ mod tests {
         use rtdb_index_meta::FoldMeta;
         use rtdb_index_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_store::ObjectKey;
+        use rtdb_types::store::ObjectKey;
         use rtdb_storage::ObjectStore;
         use rtdb_trie::TrieConfig;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::DatabaseId};

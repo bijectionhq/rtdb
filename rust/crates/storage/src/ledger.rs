@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use rtdb_types::{Anomaly, Result};
 
 use crate::{AppleSync, IoRegion, durability::sync_publication_parents};
-use rtdb_store::{Error, ObjectKey};
+use rtdb_types::store::{Error, ObjectKey};
 
 
 

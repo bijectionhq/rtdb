@@ -16,7 +16,7 @@ use rtdb_index_artefact::{ArtefactPublisher, SnapshotSource};
 use rtdb_index_artefact::ArtefactDefinition;
 use rtdb_index_io::download;
 use rtdb_storage::{HeldView, IoRegion};
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};

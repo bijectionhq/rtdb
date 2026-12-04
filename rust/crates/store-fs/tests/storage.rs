@@ -2,7 +2,7 @@ use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_store::{Error, ObjectKey};
+use rtdb_types::store::{Error, ObjectKey};
 use rtdb_store_fs::LocalStore;
 use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::{BufferPool, CacheBudget};
@@ -390,7 +390,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
     let mut bytes = Vec::new();
     local.into_reader().read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"search file");
-    assert!(matches!(store.local_file(&key).await, Err(rtdb_store::Error::MissingObject(_))));
+    assert!(matches!(store.local_file(&key).await, Err(rtdb_types::store::Error::MissingObject(_))));
     assert!(rtdb_testkit::memory_store::MemoryStore::default().local_file(&key).await.unwrap().is_none(), "a memory store has no local file");
     store.close_and_wait().await;
 }
@@ -400,7 +400,7 @@ async fn local_scan_reads_follow_removed_and_republished_objects() {
     let location = tempfile::tempdir().unwrap();
     let store = std::sync::Arc::new(rtdb_store_fs::LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap());
     let pool = rtdb_cache::cache::BufferPool::new(store.clone(), 1 << 20);
-    let key = rtdb_store::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
+    let key = rtdb_types::store::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"first version of the page")).await.unwrap();
 
     assert_eq!(pool.get_scan_range(&key, 0..5).await.unwrap().as_slice(), b"first");
@@ -408,7 +408,7 @@ async fn local_scan_reads_follow_removed_and_republished_objects() {
     let held = pool.get_scan_range(&key, 0..5).await.unwrap();
 
     store.delete(&key).await.unwrap();
-    assert!(matches!(pool.get_scan_range(&key, 0..5).await, Err(rtdb_store::Error::MissingObject(_))));
+    assert!(matches!(pool.get_scan_range(&key, 0..5).await, Err(rtdb_types::store::Error::MissingObject(_))));
     assert_eq!(held.as_slice(), b"first", "a lease keeps the bytes it was given");
 
     store.put(&key, bytes::Bytes::from_static(b"second version, longer than the first")).await.unwrap();

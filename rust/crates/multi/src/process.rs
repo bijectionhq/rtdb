@@ -16,7 +16,7 @@ use rtdb_identity::{NodeIdentity, Standing, admit_pool};
 use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_storage::{IoRegion, ObjectStore};
 use rtdb_cache::disk_cache::DiskCache;
-use rtdb_store::ObjectKey;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio::sync::watch;

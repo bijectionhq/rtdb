@@ -1,6 +1,7 @@
 use rtdb_crypt::{lineage, lineage_secrets};
 use rtdb_storage::{ObjectStore, sealing::Passthrough, versioned};
-use rtdb_store::{ObjectKey, ObjectRead};
+use rtdb_store::ObjectRead;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -33,7 +34,7 @@ impl DisposalTombstone {
                         "rtdb/disposal-tombstone", "A disposal tombstone has a malformed parent id"))?;
                     observed.push(Self { key: object.key, parent: (parent != db).then_some(parent) });
                 }
-                Err(rtdb_store::Error::MissingObject(_)) => {}
+                Err(rtdb_types::store::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             }
         }
@@ -54,7 +55,7 @@ pub fn loss_released(db_id: Uuid) -> Result<Passthrough> {
 pub async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
     match store.read_object(loss_released(db_id)?.key(), ObjectRead::Fresh).await {
         Ok(_) => Ok(true),
-        Err(rtdb_store::Error::MissingObject(_)) => Ok(false),
+        Err(rtdb_types::store::Error::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),
     }
 }
