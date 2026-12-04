@@ -37,6 +37,7 @@ use rtdb_index::page_reader::arrow_footer_length;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
+use rtdb_query_scan::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
@@ -2140,7 +2141,10 @@ impl PartitionScan {
             self.initialized = true;
             return Ok(());
         }
-        let page_test = crate::page_metadata::PageTest::for_scan(&self.read.scan, &self.read.execution, self.read.snapshot.stats_seed()).await?;
+        let execution = &self.read.execution;
+        let page_test = PageTest::for_scan(&self.read.scan, self.read.snapshot.stats_seed(), |expression| async move {
+            execution.evaluate(&execution.scope()?, expression, &Schema::default(), &[]).await
+        }).await?;
         let table = &self.read.scan.table.name.table;
         let catalog = self.read.snapshot.trie_catalog();
         // A trie without rows has no temporal bounds to record, and a candidate without bounds stops the selection below
@@ -2313,7 +2317,7 @@ impl PartitionScan {
         Ok(())
     }
     /// A redacted candidate needs temporal resolution even when no put can satisfy the predicates.
-    fn leaf_matches(&self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &crate::page_metadata::PageTest) -> Result<bool> {
+    fn leaf_matches(&self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &PageTest) -> Result<bool> {
         if columns.has_redacted_assertions() { return Ok(true); }
         Ok(self.read.pushdowns.as_ref().map(|filters| filters.page_matches(&self.read.scan.columns, columns, self.read.snapshot.stats_seed(), &self.read.execution.context.memory)).transpose()?.unwrap_or(true)
             && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?)
@@ -3091,51 +3095,6 @@ impl Cached for CachedPage { fn in_use(&self) -> bool { Arc::strong_count(&self.
 
 fn recency(date: Option<rtdb_java_date::CivilDate>) -> Result<Timestamp> {
     date.map(|date| date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| invalid("recency", "Trie recency exceeds microsecond range"))).unwrap_or(Ok(Timestamp::MAX))
-}
-fn summarize_headers(headers: impl IntoIterator<Item = EventHeader>) -> Option<TemporalSummary> {
-    let mut result: Option<TemporalSummary> = None;
-    for event in headers {
-        let summary = result.get_or_insert(TemporalSummary { min_valid_from: event.valid_time.lower(), max_valid_to: event.valid_time.upper(), min_system_from: event.system_from, max_system_from: event.system_from });
-        summary.min_valid_from = summary.min_valid_from.min(event.valid_time.lower()); summary.max_valid_to = summary.max_valid_to.max(event.valid_time.upper());
-        summary.min_system_from = summary.min_system_from.min(event.system_from); summary.max_system_from = summary.max_system_from.max(event.system_from);
-    }
-    result
-}
-fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafStatistics<'_>) -> bool {
-    let [Expr::Unary { op: UnaryOp::IsNotNull, expr }] = scan.predicates.as_slice() else {
-        return true;
-    };
-    let Expr::Column { id, .. } = expr.as_ref() else {
-        return true;
-    };
-    if scan.matches.iter().any(|evaluated| evaluated.id == *id) { return true; }
-    let mut fields = scan.columns.iter().filter(|field| field.id == *id);
-    let (Some(field), None) = (fields.next(), fields.next()) else {
-        return true;
-    };
-    if matches!(
-        field.name.as_str(),
-        "_iid" | "_valid_from" | "_valid_to" | "_system_from" | "_system_to" | "_valid_time" | "_system_time" | "_recency"
-    ) {
-        return true;
-    }
-    let mut matching = columns.named(&field.name).filter(|column| column.flag("root-col?") != Some(false));
-    let (Some(column), None) = (matching.next(), matching.next()) else {
-        return true;
-    };
-    (column.flag("root-col?"), column.count()) != (Some(true), Some(0))
-}
-
-fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Option<TemporalSummary> {
-    let bound = |name: &str, key: &str, lower: bool| -> Option<Timestamp> {
-        let seconds = columns.root_column(name)?.bound("date-times", key)?;
-        if !seconds.is_finite() { return None; }
-        let epsilon = seconds.abs() * f64::EPSILON * 4.0 + 0.000001;
-        let micros = (seconds + if lower { -epsilon } else { epsilon }) * 1_000_000.0;
-        Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
-    };
-    Some(TemporalSummary { min_valid_from: bound("_valid_from", "min", true)?, max_valid_to: bound("_valid_to", "max", false)?,
-        min_system_from: bound("_system_from", "min", true)?, max_system_from: bound("_system_from", "max", false)? })
 }
 
 #[cfg(test)]

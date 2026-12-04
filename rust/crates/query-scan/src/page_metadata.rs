@@ -1,16 +1,18 @@
 //! Page metadata tests for a scan's comparisons between a column and a constant, after the reference's metadata selector.
 //! A test that returns false proves that no row of the page satisfies the scan predicates.
 
+use std::future::Future;
+
 use rtdb_format::{bloom::{BLOOM_K, BloomFilter}, metadata::LeafStatistics};
-use rtdb_plan::{BinaryOp, Expr, Scan, Schema};
-use rtdb_types::{LogicalType, Result, ScalarType, StatsSeed, Value};
-use crate::context::Execution;
+use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
+use rtdb_trie::TemporalSummary;
+use rtdb_types::{EventHeader, LogicalType, Result, ScalarType, StatsSeed, Timestamp, Value};
 
 #[derive(Clone, Copy)]
-enum Extremum { Min, Max }
+pub enum Extremum { Min, Max }
 
 /// A passive value built once per scan, with its constant operands already evaluated.
-pub(crate) enum PageTest {
+pub enum PageTest {
     Always,
     All(Vec<PageTest>),
     Any(Vec<PageTest>),
@@ -22,18 +24,20 @@ pub(crate) enum PageTest {
 
 impl PageTest {
     /// `seed` is the stats seed the scanned database's meta-file blooms were written under.
-    pub(crate) async fn for_scan(scan: &Scan, execution: &Execution, seed: StatsSeed) -> Result<Self> {
+    pub async fn for_scan<'scan, F>(scan: &'scan Scan, seed: StatsSeed, evaluate: impl Fn(&'scan Expr) -> F) -> Result<Self>
+    where F: Future<Output = Result<Value>> {
         let mut tests = Vec::with_capacity(scan.predicates.len());
-        for predicate in &scan.predicates { tests.push(Box::pin(Self::build(predicate, scan, execution, seed)).await?); }
+        for predicate in &scan.predicates { tests.push(Box::pin(Self::build(predicate, scan, seed, &evaluate)).await?); }
         Ok(Self::all(tests))
     }
 
-    async fn build(expr: &Expr, scan: &Scan, execution: &Execution, seed: StatsSeed) -> Result<Self> {
+    async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
+    where F: Future<Output = Result<Value>> {
         let Expr::Binary { op, left, right } = expr else { return Ok(Self::Always) };
         match op {
             BinaryOp::And | BinaryOp::Or => {
-                let left = Box::pin(Self::build(left, scan, execution, seed)).await?;
-                let right = Box::pin(Self::build(right, scan, execution, seed)).await?;
+                let left = Box::pin(Self::build(left, scan, seed, evaluate)).await?;
+                let right = Box::pin(Self::build(right, scan, seed, evaluate)).await?;
                 Ok(if *op == BinaryOp::And { Self::all(vec![left, right]) } else { Self::any(vec![left, right]) })
             }
             BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => {
@@ -44,7 +48,7 @@ impl PageTest {
                     (None, Some(column)) if constant(left) => (column, left, false),
                     _ => return Ok(Self::Always),
                 };
-                let value = execution.evaluate(&execution.scope()?, value, &Schema::default(), &[]).await?;
+                let value = evaluate(value).await?;
                 let may_have_legacy_date64 = may_have_date64(&column.data_type);
                 Self::comparison(*op, column.name.clone(), value, column_first, may_have_legacy_date64, seed)
             }
@@ -81,7 +85,7 @@ impl PageTest {
     }
 
     /// `columns` is a page's column metadata; a column the page doesn't hold satisfies no test.
-    pub(crate) fn matches(&self, columns: &LeafStatistics<'_>) -> Result<bool> {
+    pub fn matches(&self, columns: &LeafStatistics<'_>) -> Result<bool> {
         Ok(match self {
             Self::Always => true,
             Self::All(tests) => { for test in tests { if !test.matches(columns)? { return Ok(false); } } true }
@@ -112,7 +116,7 @@ impl PageTest {
     }
 }
 
-pub(crate) fn may_have_date64(ty: &LogicalType) -> bool {
+pub fn may_have_date64(ty: &LogicalType) -> bool {
     match ty {
         LogicalType::Scalar(ScalarType::DateMilli) => true,
         LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => may_have_date64(value),
@@ -139,6 +143,52 @@ fn is_bytes(value: &Value) -> bool {
 }
 fn presence_leg(value: &Value) -> Option<&'static str> {
     match value { Value::Bool(_) => Some("bool"), Value::Transit(_) => Some("transit"), _ => None }
+}
+
+pub fn summarize_headers(headers: impl IntoIterator<Item = EventHeader>) -> Option<TemporalSummary> {
+    let mut result: Option<TemporalSummary> = None;
+    for event in headers {
+        let summary = result.get_or_insert(TemporalSummary { min_valid_from: event.valid_time.lower(), max_valid_to: event.valid_time.upper(), min_system_from: event.system_from, max_system_from: event.system_from });
+        summary.min_valid_from = summary.min_valid_from.min(event.valid_time.lower()); summary.max_valid_to = summary.max_valid_to.max(event.valid_time.upper());
+        summary.min_system_from = summary.min_system_from.min(event.system_from); summary.max_system_from = summary.max_system_from.max(event.system_from);
+    }
+    result
+}
+pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafStatistics<'_>) -> bool {
+    let [Expr::Unary { op: UnaryOp::IsNotNull, expr }] = scan.predicates.as_slice() else {
+        return true;
+    };
+    let Expr::Column { id, .. } = expr.as_ref() else {
+        return true;
+    };
+    if scan.matches.iter().any(|evaluated| evaluated.id == *id) { return true; }
+    let mut fields = scan.columns.iter().filter(|field| field.id == *id);
+    let (Some(field), None) = (fields.next(), fields.next()) else {
+        return true;
+    };
+    if matches!(
+        field.name.as_str(),
+        "_iid" | "_valid_from" | "_valid_to" | "_system_from" | "_system_to" | "_valid_time" | "_system_time" | "_recency"
+    ) {
+        return true;
+    }
+    let mut matching = columns.named(&field.name).filter(|column| column.flag("root-col?") != Some(false));
+    let (Some(column), None) = (matching.next(), matching.next()) else {
+        return true;
+    };
+    (column.flag("root-col?"), column.count()) != (Some(true), Some(0))
+}
+
+pub fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Option<TemporalSummary> {
+    let bound = |name: &str, key: &str, lower: bool| -> Option<Timestamp> {
+        let seconds = columns.root_column(name)?.bound("date-times", key)?;
+        if !seconds.is_finite() { return None; }
+        let epsilon = seconds.abs() * f64::EPSILON * 4.0 + 0.000001;
+        let micros = (seconds + if lower { -epsilon } else { epsilon }) * 1_000_000.0;
+        Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
+    };
+    Some(TemporalSummary { min_valid_from: bound("_valid_from", "min", true)?, max_valid_to: bound("_valid_to", "max", false)?,
+        min_system_from: bound("_system_from", "min", true)?, max_system_from: bound("_system_from", "max", false)? })
 }
 
 #[cfg(test)]
