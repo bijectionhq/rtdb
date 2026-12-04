@@ -256,7 +256,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `tail_after` admitting a level-1 trie past the checkpoint; `chain` accepting a pack of another scope or a span that overlaps its predecessor; `PackPages::read` taking the first pack rather than the covering one; `rebuild` omitting the retirements; `advance` ignoring `cuts.scope` — each must fail.
 
 ## P24 The in-writer roll
-- status: claimed: codex-rtdb 2026-12-04T15:07:42+01:00
+- status: todo (clauses 1–7 written e135bc117c; clause 8 open)
 - question: `log/src/seat_writer.rs` `unfenced` samples `fence_seen` before awaiting `reads.query`.
   An in-flight append can return `Unknown` after that sample, while the keepers still answer unfenced.
   `db/src/multi/seat.rs` then awaits the checkpoint and calls `SeatWriter::roll`, which takes the write lock without another flag check.
