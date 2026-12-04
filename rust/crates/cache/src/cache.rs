@@ -299,8 +299,8 @@ impl ScanTiming {
 impl BufferPool {
     pub fn host_clock(&self) -> &'static dyn HostClock { self.budget.clock }
 
-    pub fn spill_storage(&self) -> &'static dyn crate::spill::SpillStorage {
-        &crate::spill::LocalSpillStorage
+    pub fn spill_storage(&self) -> &'static dyn rtdb_storage::spill::SpillStorage {
+        &rtdb_storage::spill::LocalSpillStorage
     }
 
     pub fn new(store: Arc<dyn ObjectStore>, byte_limit: usize) -> Self {
