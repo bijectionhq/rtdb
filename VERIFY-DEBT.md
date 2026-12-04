@@ -310,6 +310,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `perf(multi,db): a written database plans its jobs on a new root, not every 30 s` (eg-s6/idle): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-db an_idle_writer_plans_at_open_and_then_only_on_demand_or_at_the_backstop`, `cargo test --locked -p rtdb-node a_scratch_database_refuses_to_run_jobs`, `cargo test --locked -p rtdb-multi agent::deadlines`, and the e2e compaction scenarios that set `job_every` (`cargo test --locked -p rtdb-e2e --test scenarios compact`).
 
 - `tidy(cell): remove the unused writer maintenance sweeps` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-cell --lib as_a_sweep_that_reaches_the_writer`, `cargo test --locked -p rtdb-multi agent::deadlines`, `cargo test --locked -p rtdb-multi agent::watch`, and the e2e scenario filters `cargo test --locked -p rtdb-e2e --test scenarios roll` and `reclaim`.
+- `tidy(cell): split the park act` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi --tests` and `cargo test --locked -p rtdb-cell --lib a_park_`.
 
 ## Regressions
 

@@ -28,7 +28,7 @@ use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
-    self, AfterUnknown, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, check_loss_evidence, check_window,
+    self, AfterUnknown, Continued, Loss, LossEvidence, Outcome, Place, check_loss_evidence, check_window,
     not_lost, successor_ended,
 };
 use super::seam::{RestorePoints, SourceDeclaration, Storage, Writer};
@@ -39,6 +39,7 @@ use rtdb_directory::now_ms;
 mod create;
 mod fork;
 mod handoff;
+mod park;
 mod restore;
 mod terminal;
 mod wake;
@@ -281,38 +282,6 @@ impl CellLifecycle {
         }
         self.held.lock().insert(db, Held { version, writer });
         Ok(Outcome::Writing { db })
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // Park, planned move
-
-    /// Park (`Hot{me} → Cold{R′}`): storage stops, flushes, fences and cuts a root exact at the recovered end; the
-    /// timers the parked database owes are armed; then storage seals (folding an adopted tail, §9 Q3).
-    pub async fn park(&self, db: Db) -> Result<Outcome> {
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        if !self.held.lock().contains_key(&db) { return Ok(Outcome::Done); }
-        // Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it: the park's
-        // flush and root would be refused `Expired`, so roll first.
-        self.reseal_locked(db).await?;
-        if let Err(error) = self.park_locked(db).await {
-            match decide::park_refused(&error.code) {
-                ParkRefused::SealOnward => {
-                    self.wake_locked(db, true).await?;
-                    return Err(error);
-                }
-                ParkRefused::Again => {
-                    self.wake_locked(db, true).await?;
-                    self.park_locked(db).await?;
-                }
-                ParkRefused::Fail => return Err(error),
-            }
-        }
-        // Hygiene: the awake timers of this wake. A crash leaves them; they find `Cold` and clear.
-        for marker in self.registers.timers().markers_of(&self.options.pool, &db.to_string()).await.unwrap_or_default() {
-            if marker.kind == DueKind::Awake { self.clear(&marker).await; }
-        }
-        Ok(Outcome::Done)
     }
 
     /// Park under the turn: the parked head, or an error with the writer dropped (its segment is fenced, so the head
