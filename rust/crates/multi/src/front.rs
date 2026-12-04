@@ -15,7 +15,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{NameRecord, Registers};
+use rtdb_directory::{NameRecord, Pool, Registers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -24,7 +24,6 @@ use tokio_rustls::rustls::{ServerConfig, server::Acceptor};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::agent::{Agent, InUse};
 use crate::peer::{LineageDbId, Verdict, catalog_name};
 
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
@@ -60,8 +59,19 @@ impl Protocol {
     }
 }
 
+/// The databases this node writes, as the front serves clients from them.
+#[async_trait::async_trait]
+pub trait Holdings: Send + Sync {
+    /// The pool whose `name/` records the front resolves.
+    fn pool(&self) -> &Pool;
+    /// Keeps `db_id` in use until the guard drops, if this node writes it.
+    fn hold(&self, db_id: LineageDbId) -> Option<Box<dyn Send>>;
+    /// Activates `db_id` here if its head lets this node.
+    async fn wake(&self, db_id: LineageDbId) -> Result<Verdict>;
+}
+
 pub struct Front {
-    pub agent: Arc<Agent>,
+    pub holdings: Arc<dyn Holdings>,
     pub registers: Registers,
     /// The certificate this node presents for its cell's database names: one SAN per name, or `*.<cell domain>`.
     pub tls: Arc<ServerConfig>,
@@ -102,7 +112,7 @@ impl Front {
             .ok_or_else(|| refused("The client offered neither ALPN postgresql nor h2"))?;
         let db_id = self.database(&name).await?;
         // Dropping `start` before the handshake closes the connection with no byte sent: the edge's refusal signal.
-        let (in_use, _) = self.serving(db_id).await?;
+        let in_use = self.serving(db_id).await?;
         let mut config = (*self.tls).clone();
         config.alpn_protocols = vec![protocol.alpn().to_vec()];
         let mut client = start.into_stream(Arc::new(config)).await.map_err(io)?;
@@ -124,17 +134,17 @@ impl Front {
 
     /// The database `name` binds in this node's pool. A name another pool serves is refused here.
     async fn database(&self, name: &str) -> Result<LineageDbId> {
-        match self.registers.name(self.agent.pool(), name).await?.map(|observed| observed.value) {
+        match self.registers.name(self.holdings.pool(), name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => Ok(LineageDbId(db.0)),
             _ => Err(refused("This pool serves no database by that name")),
         }
     }
 
     /// Holds `db_id` in use while this node writes it, activating it here first if the head lets this node.
-    async fn serving(&self, db_id: LineageDbId) -> Result<(InUse, u64)> {
-        if let Some(held) = self.agent.use_holding(db_id) { return Ok(held); }
-        match self.agent.wake_verdict(db_id).await? {
-            Verdict::Accept { .. } => self.agent.use_holding(db_id).ok_or_else(|| refused("The database moved during activation")),
+    async fn serving(&self, db_id: LineageDbId) -> Result<Box<dyn Send>> {
+        if let Some(held) = self.holdings.hold(db_id) { return Ok(held); }
+        match self.holdings.wake(db_id).await? {
+            Verdict::Accept { .. } => self.holdings.hold(db_id).ok_or_else(|| refused("The database moved during activation")),
             _ => Err(refused("Another node writes this database")),
         }
     }
@@ -158,9 +168,9 @@ async fn startup(client: &mut (impl AsyncRead + Unpin), db_id: LineageDbId) -> R
         if key.is_empty() { break; }
         parameters.insert(key, value);
     }
-    parameters.remove(rtdb_pgwire::CAPABILITY_PARAMETER);
-    parameters.retain(|key, _| !key.eq_ignore_ascii_case(rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER)
-        && !key.eq_ignore_ascii_case(rtdb_pgwire::VERIFIED_INSTALLATION_PARAMETER));
+    parameters.remove(rtdb_pg_codec::CAPABILITY_PARAMETER);
+    parameters.retain(|key, _| !key.eq_ignore_ascii_case(rtdb_pg_codec::REQUIRED_INSTALLATION_PARAMETER)
+        && !key.eq_ignore_ascii_case(rtdb_pg_codec::VERIFIED_INSTALLATION_PARAMETER));
     parameters.insert("database".into(), catalog_name(db_id));
     Ok(encode_startup(&parameters))
 }
@@ -196,7 +206,7 @@ mod tests {
         let sent = encode_startup(&BTreeMap::from([
             ("database".to_owned(), "orders".to_owned()),
             ("user".to_owned(), "alice".to_owned()),
-            (rtdb_pgwire::CAPABILITY_PARAMETER.to_owned(), "forged".to_owned()),
+            (rtdb_pg_codec::CAPABILITY_PARAMETER.to_owned(), "forged".to_owned()),
         ]));
         let rewritten = startup(&mut sent.as_slice(), db_id).await.unwrap();
         assert_eq!(rewritten, encode_startup(&BTreeMap::from([

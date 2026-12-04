@@ -13,16 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use rtdb_columnar::MemoryBudget;
 use rtdb_directory::{MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
-use rtdb_identity::{NodeIdentity, admit_pool};
-use rtdb_server::config::PeerCacheSettings;
-use rtdb_storage::disk_cache::DiskCache;
 use rtdb_storage::peer_cache::{NodeId, ZonePeers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use tokio::net::TcpListener;
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 
@@ -147,43 +140,6 @@ impl ZonePeers for RosterPeers {
         }
         peers
     }
-}
-
-/// What one process brings to its zone's peer cache.
-pub struct PeerCache<'a> {
-    pub identity: &'a NodeIdentity,
-    pub registers: Registers,
-    pub zone: String,
-    pub settings: &'a PeerCacheSettings,
-    pub cache: Arc<DiskCache>,
-    /// The cache's lifetime, from [`cache_lifetime`].
-    pub lifetime: Uuid,
-    pub memory: &'a Arc<MemoryBudget>,
-    /// Where the verified peer-cache listener binds.
-    pub bind: SocketAddr,
-    pub advertise_host: Option<&'a str>,
-}
-
-/// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
-/// and serves them on `bind` until `cancellation`. Both directions use the job protocol's mTLS with this process's
-/// certificate, admitting only certificates of its own pool, whose zone's members are its roster. Answers the address to advertise as
-/// the member record's `peer_cache`.
-pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
-    if !peer.settings.enabled { return Ok(None); }
-    let pool = crate::peer::own_pool(&peer.identity.scope())?;
-    let admitted = || admit_pool(peer.identity.scope());
-    let peers = RosterPeers::new(peer.registers, pool, peer.zone);
-    peers.refresh().await;
-    let client = peer.identity.client_config(admitted())?;
-    rtdb_server::peer_cache::attach_peer_cache(peer.settings, &peer.cache, peer_node(peer.lifetime), peers, client, peer.memory)?;
-    let server = peer.identity.server_config(admitted())?;
-    let listener = TcpListener::bind(peer.bind).await.map_err(io)?;
-    let advertised = crate::process::advertised(listener.local_addr().map_err(io)?, peer.advertise_host)?;
-    if advertised.parse::<SocketAddr>().is_err() {
-        tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
-    }
-    tasks.spawn(rtdb_server::peer_cache::serve_peer_cache(listener, server, peer.cache, cancellation));
-    Ok(Some(advertised))
 }
 
 fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/peer-cache", error.to_string()) }

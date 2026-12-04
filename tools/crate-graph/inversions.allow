@@ -22,7 +22,7 @@ rtdb-multi rtdb-adapter  # band: cell -> serve
 rtdb-multi rtdb-auth  # band: cell -> serve
 rtdb-multi rtdb-flight-sql  # band: cell -> serve
 rtdb-multi rtdb-node  # band: cell -> serve
-rtdb-multi rtdb-pgwire  # band: cell -> serve
+rtdb-multi rtdb-pg-codec  # band: cell -> serve
 rtdb-multi rtdb-server  # band: cell -> process
 rtdb-s3 rtdb-format  # band: store -> fold
 rtdb-search rtdb-maintenance  # band: fold -> writer

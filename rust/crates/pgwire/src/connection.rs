@@ -8,7 +8,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, PgType, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use crate::{CAPABILITY_PARAMETER, DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_REPLAY_VERSION, GATEWAY_SETTINGS_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, ServerConfig, VERIFIED_INSTALLATION_PARAMETER, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
+use crate::{DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_REPLAY_VERSION, GATEWAY_SETTINGS_PARAMETER, ServerConfig, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
+use rtdb_pg_codec::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER};
 
 trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}

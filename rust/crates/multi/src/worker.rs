@@ -10,19 +10,13 @@
 
 use std::time::Duration;
 
-use rtdb_directory::{Domain, MemberRecord, MemberRole, NodeId, Registers, now_ms};
+use rtdb_directory::{MemberRecord, MemberRole, NodeId, Registers, now_ms};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-/// Storage's job service, served on the worker's verified listener.
-#[async_trait::async_trait]
-pub trait JobService: Send + Sync {
-    /// The storage domain the jobs are for.
-    fn domain(&self) -> Domain;
-    async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()>;
-}
+use crate::databases::JobService;
 
 pub struct WorkerSettings {
     pub identity: NodeIdentity,

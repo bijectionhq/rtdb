@@ -56,7 +56,7 @@ keepers' writer silence q.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
-resolve or restore_points; see `control::Request`.\n\
+resolve or restore_points; see `admin::Request`.\n\
 The control process also serves the adapter's lifecycle actions for nodes, each only for its own pool: a node's\n\
 create places its database in that pool, and an operator's in --lifecycle-pool (without one, refused), at\n\
 --lifecycle-tier (free or standard, default standard).\n\
@@ -284,7 +284,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     }
     let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
     let listening = listener.local_addr().map_err(io)?;
-    let addr = process::advertised(listening, arguments.optional("advertise-host"))?;
+    let addr = rtdb_multi::peer::advertised(listening, arguments.optional("advertise-host"))?;
     let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
     // The worker's disk cache: its jobs read their inputs through it, its lifetime orders the worker in `rank`, and the
     // zone's peers read it over mTLS.
@@ -292,7 +292,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
         Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?),
         None => None,
     };
-    let jobs = rtdb_multi::databases::jobs(&configuration, &identity, &memory, disk.as_ref()).await?;
+    let jobs = rtdb_multi::databases::jobs(rtdb_server::multi::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref()).await?);
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
     let mut peer_tasks = tokio::task::JoinSet::new();
@@ -300,12 +300,12 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
         let lifetime = zone_peers::cache_lifetime(&settings.path)?;
         cache = Some(lifetime.hyphenated().to_string());
-        let peer = zone_peers::PeerCache {
+        let peer = process::PeerCache {
             identity: &identity, registers: registers.clone(), zone: zone.clone(),
             settings: &configuration.peer_cache, cache: Arc::clone(opened), lifetime, memory: &memory,
             bind: SocketAddr::new(listening.ip(), peer_cache_port(arguments)?), advertise_host: arguments.optional("advertise-host"),
         };
-        peer_cache = zone_peers::join(peer, cancellation.clone(), &mut peer_tasks).await?;
+        peer_cache = process::join(peer, cancellation.clone(), &mut peer_tasks).await?;
     }
     let settings = WorkerSettings {
         identity, registers, jobs, listener, addr, zone,

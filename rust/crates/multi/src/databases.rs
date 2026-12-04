@@ -1,24 +1,45 @@
 //! Where a node's databases come from: the storage domain of its pool (SPEC
 //! §2 P2, P5). Everything here is glue from the control plane's ports to the
-//! storage entry points (`rtdb_db::DomainStorage`, built by
-//! `rtdb_server::multi::domain_storage`), which own objects, keys, install
+//! storage entry points (`rtdb_db::DomainStorage`, which the process opens
+//! with `rtdb_server::multi::domain_storage`), which own objects, keys, install
 //! and disposal. A writer's seat comes from its own CAS on the head register
 //! (`MultiDatabase::open_writer(Won)`), never from a keeper grant.
 
 use std::sync::Arc;
 
-use rtdb_db::{DomainStorage, MultiDatabase, ParentRoots};
+use rtdb_db::{ColdImage, DomainStorage, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, MemberRecord, MemberRole, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, admit_pool};
-use rtdb_server::config::NodeConfiguration;
-use rtdb_storage::disk_cache::DiskCache;
-use rtdb_types::{MemoryBudget, Result};
+use rtdb_types::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::WriterDatabases;
 use crate::peer::LineageDbId;
-use crate::worker::JobService;
+
+/// What the node needs from storage to build and dispose of databases.
+#[async_trait::async_trait]
+pub trait WriterDatabases: Send + Sync {
+    /// A database over `db_id`'s storage, not yet seated: `MultiDatabase::open_writer` seats it on a head this node won.
+    async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
+    /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
+    async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
+    /// Disposal of an ended database by reachability. Idempotent.
+    async fn dispose(&self, db_id: LineageDbId) -> Result<()>;
+    /// The newest root object of `db_id` (`rtdb_db::newest_root`), from which a failover or a move opens.
+    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
+    /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
+    fn storage(&self) -> &DomainStorage;
+    /// The pool's worker list, shared with the format gate; `None` reads one of the agent's own.
+    fn workers(&self) -> Option<Arc<MemberWorkers>> { None }
+}
+
+/// Storage's job service, served on the worker's verified listener.
+#[async_trait::async_trait]
+pub trait JobService: Send + Sync {
+    /// The storage domain the jobs are for.
+    fn domain(&self) -> Domain;
+    async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()>;
+}
 
 /// A node's databases, built once the serving node is open. Its writers:
 /// - arm what a commit owes before acknowledging it, through `obligation_sink` (`cell::timers::TimerSink`, as
@@ -32,20 +53,17 @@ use crate::worker::JobService;
 /// Its collection judges history pins on a fresh witness round of `own_log`, the node's log of its own pool
 /// (`rtdb_db::KeeperWitness`, as `DomainStorage::with_collection_witnesses`), so a parked database's expired pin lets its
 /// roots go without waking it.
-#[allow(clippy::too_many_arguments)]
-pub async fn writer_databases(
-    configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>,
-    registers: &Registers, pool: &Pool, cache: Option<&Arc<DiskCache>>,
+pub fn writer_databases(
+    storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
-    own_log: Result<Arc<dyn rtdb_logkeeper::log::Log>>,
-) -> Result<Arc<dyn WriterDatabases>> {
-    let witnesses = Arc::new(rtdb_db::KeeperWitness::new(own_log?, rtdb_logkeeper::log::DbId(uuid::Uuid::nil())));
+    own_log: Arc<dyn rtdb_logkeeper::log::Log>,
+) -> Arc<dyn WriterDatabases> {
+    let witnesses = Arc::new(rtdb_db::KeeperWitness::new(own_log, rtdb_logkeeper::log::DbId(uuid::Uuid::nil())));
     let node = rtdb_directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(registers.clone(), pool.clone());
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node, Arc::clone(&workers));
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache)
-        .await?
+    let storage = storage
         .with_obligation_sink(obligation_sink)
         .with_masking_marks(registers.clone())
         .with_format_gate(gate)
@@ -54,19 +72,16 @@ pub async fn writer_databases(
         Some(roots) => storage.with_parent_roots(roots),
         None => storage,
     };
-    Ok(Arc::new(DomainDatabases { storage, workers }))
+    Arc::new(DomainDatabases { storage, workers })
 }
 
 /// A worker's job service: compaction jobs from the pool's writers, over the
 /// worker's verified listener. Only `node` certificates of the cell may send
 /// jobs (OD-SP14). Workers never collect: their role cannot delete, so the
-/// domain's nodes do (`agent::collect`). With `cache`, the worker's own disk cache, jobs read their inputs through it
-/// and the zone's peers.
-pub async fn jobs(
-    configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>,
-) -> Result<Arc<dyn JobService>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache).await?;
-    Ok(Arc::new(Jobs { storage }))
+/// domain's nodes do (`agent::collect`). When `storage` was opened over the worker's own disk cache, jobs read their
+/// inputs through it and the zone's peers.
+pub fn jobs(storage: DomainStorage) -> Arc<dyn JobService> {
+    Arc::new(Jobs { storage })
 }
 
 struct DomainDatabases {
@@ -80,7 +95,7 @@ impl WriterDatabases for DomainDatabases {
         self.storage.writer_database(db_id.0).await
     }
 
-    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<rtdb_db::ColdImage>> {
+    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> {
         self.storage.newest_root(db_id.0).await
     }
 

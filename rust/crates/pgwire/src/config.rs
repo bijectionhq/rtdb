@@ -38,11 +38,6 @@ pub const GATEWAY_KEY_KIND: u8 = 5;
 pub const GATEWAY_KEY_CONFIRM_KIND: u8 = 6;
 pub const GATEWAY_ANSWER_DEADLINE_KIND: u8 = 9;
 pub const GATEWAY_SETTINGS_PARAMETER: &str = "rtdb.gateway_settings";
-pub const REQUIRED_INSTALLATION_PARAMETER: &str = "rtdb.require_installation";
-pub const VERIFIED_INSTALLATION_PARAMETER: &str = "rtdb.verified_installation";
-
-/// The startup parameter a capability travels in.
-pub const CAPABILITY_PARAMETER: &str = "rtdb.capability";
 
 /// The parameter status a server reports at startup when the session's principal may be re-established from its name, by a capability.
 pub const DELEGABLE_PARAMETER: &str = "rtdb.delegable";

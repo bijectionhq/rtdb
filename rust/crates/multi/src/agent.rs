@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, Won};
+use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, Won};
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
@@ -33,7 +33,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
-use crate::databases::{MemberWorkers, worker_client_tls};
+use crate::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, log_error, loss_undeclared};
 use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
@@ -42,6 +42,8 @@ use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
 use crate::cell::fresh::FreshProbes;
 use crate::cell::{Logs, rank};
+use crate::front::Holdings;
+use crate::relay::NodeActs;
 use crate::peer::{Answer, Dialer, LineageDbId, NodeRef, Request, Verdict, catalog_name};
 
 /// The install refusal for a record or page format this binary cannot read. Never a poison.
@@ -98,23 +100,6 @@ impl Default for AgentOptions {
             peer_cache: None,
         }
     }
-}
-
-/// What the node needs from storage to build and dispose of databases.
-#[async_trait::async_trait]
-pub trait WriterDatabases: Send + Sync {
-    /// A database over `db_id`'s storage, not yet seated: `MultiDatabase::open_writer` seats it on a head this node won.
-    async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
-    /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
-    async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
-    /// Disposal of an ended database by reachability. Idempotent.
-    async fn dispose(&self, db_id: LineageDbId) -> Result<()>;
-    /// The newest root object of `db_id` (`rtdb_db::newest_root`), from which a failover or a move opens.
-    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
-    /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
-    fn storage(&self) -> &DomainStorage;
-    /// The pool's worker list, shared with the format gate; `None` reads one of the agent's own.
-    fn workers(&self) -> Option<Arc<MemberWorkers>> { None }
 }
 
 /// One database this node writes and serves: the head version its CAS installed.
@@ -669,6 +654,31 @@ impl Agent {
             expires_at: now_ms() + self.options.member_ttl.as_millis() as i64,
         }
     }
+}
+
+#[async_trait::async_trait]
+impl Holdings for Agent {
+    fn pool(&self) -> &Pool { Agent::pool(self) }
+
+    fn hold(&self, db_id: LineageDbId) -> Option<Box<dyn Send>> {
+        self.use_holding(db_id).map(|(in_use, _)| Box::new(in_use) as Box<dyn Send>)
+    }
+
+    async fn wake(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_verdict(db_id).await }
+}
+
+#[async_trait::async_trait]
+impl NodeActs for Agent {
+    fn pool(&self) -> &Pool { Agent::pool(self) }
+    fn cell(&self) -> &Arc<CellLifecycle> { Agent::cell(self) }
+    async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> { Agent::hand_off(self, db_id, to).await }
+    async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { Agent::take_over(self, db_id).await }
+
+    async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
+        Agent::seal_handoff(self, db_id, handed, last_writer).await
+    }
+
+    async fn drain(&self) -> Result<()> { Agent::drain(self).await }
 }
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }

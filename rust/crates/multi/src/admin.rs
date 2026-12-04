@@ -1,0 +1,124 @@
+//! The operator's admin API on the control process (`peer::Request::Admin`): its requests and their answers, as an
+//! operator writes them and the peer protocol carries them.
+
+use rtdb_directory::{Db, Pool, Tier};
+use serde::{Deserialize, Serialize};
+
+use crate::cell::seam::RestorePoints;
+
+/// An operator's admin request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    /// A new, empty database named `name` in `pool`, of `tier` (default `standard`), keeping `window_secs` of history
+    /// (default: the tier's, 1 day for `free`, 7 days for `standard`; at most the tier's cap).
+    Create {
+        name: String,
+        pool: Pool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<Tier>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u64>,
+    },
+    /// End the database `name` binds; disposal follows from its timer.
+    Drop { name: String },
+    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool. `tier`
+    /// defaults to the parent's; `window_secs` to the parent's window, capped by the child's tier.
+    Fork {
+        parent: String,
+        child: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        as_of_micros: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<Tier>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u64>,
+    },
+    /// Restore `name` in place to `as_of_micros`. With `keep_undone`, the undone head is first kept as a fork bound to
+    /// that name, in the same pool; a taken name refuses before the restore begins.
+    Restore {
+        name: String,
+        as_of_micros: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep_undone: Option<String>,
+    },
+    /// Move `name` to `to_pool`, in the same storage domain: a pool in another domain is refused `rtdb.multi/move-domain`.
+    Move { name: String, to_pool: Pool },
+    /// Declare `name`'s awake database lost (two of its segment's three keepers gone). Operator only: `keepers` names
+    /// at least two lost members of the segment (keeper ids in hex), `terminated` their instances, `statement` how the
+    /// termination was established, and `confirmed` says they are terminated, not merely unreachable.
+    DeclareLoss { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
+    /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left.
+    Route { name: String, pool: Pool },
+    /// O7: keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the route's
+    /// tier's cap (1 day `free`, 35 days `standard`). Widening applies only going forward: history the old window
+    /// already let go stays gone.
+    SetHistoryWindow { name: String, window_secs: u64 },
+    /// O7: set `name`'s tier on its route. A downgrade narrows a window wider than the new cap to the cap, after the
+    /// route is rewritten; an upgrade changes only the route (the window widens only when set).
+    SetTier { name: String, tier: Tier },
+    /// O7: `name`'s readable floor and restorable range. A parked database wakes to answer.
+    RestorePoints { name: String },
+    /// Read the current database bound by a name without waking it.
+    Resolve { name: String },
+}
+
+/// The answer to an admin request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Reply {
+    Done,
+    /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
+    Created { name: String, db: Db },
+    /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
+    Restored {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<Db>,
+    },
+    /// The readable floor and restorable range of `name`.
+    RestorePoints { name: String, points: RestorePoints },
+    /// The name no longer binds a database.
+    Gone,
+    /// The name and its database, when it has a current binding.
+    Resolved { name: String, db: Option<Db> },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cell::seam::{ReadableFloor, RestorableRange};
+
+    #[test]
+    fn admin_requests_read_as_operators_write_them() {
+        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone"}"#).unwrap();
+        assert_eq!(request, Request::Restore { name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()) });
+        let request: Request = serde_json::from_str(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true}"#).unwrap();
+        assert!(matches!(request, Request::DeclareLoss { confirmed: true, .. }));
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
+        let request: Request = serde_json::from_str(r#"{"operation":"set_history_window","name":"orders","window_secs":86400}"#).unwrap();
+        assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });
+        let request: Request = serde_json::from_str(r#"{"operation":"restore_points","name":"orders"}"#).unwrap();
+        assert_eq!(request, Request::RestorePoints { name: "orders".into() });
+        let request: Request = serde_json::from_str(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).unwrap();
+        assert_eq!(request, Request::SetTier { name: "orders".into(), tier: Tier::Free });
+        let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p"}"#).unwrap();
+        assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), tier: None, window_secs: None });
+        let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","tier":"standard","window_secs":60}"#).unwrap();
+        assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, tier: Some(Tier::Standard), window_secs: Some(60) });
+    }
+
+    #[test]
+    fn restore_points_answer_the_floor_and_range_apart() {
+        let points = RestorePoints {
+            readable_floor: ReadableFloor { system_time_micros: 1, history_window_secs: 604_800 },
+            restorable: RestorableRange { from_micros: 2, through_micros: 3 },
+        };
+        let wire = serde_json::to_value(Reply::RestorePoints { name: "orders".into(), points }).unwrap();
+        assert_eq!(wire, serde_json::json!({
+            "outcome": "restore_points", "name": "orders",
+            "points": {"readable_floor": {"system_time_micros": 1, "history_window_secs": 604_800},
+                       "restorable": {"from_micros": 2, "through_micros": 3}},
+        }));
+    }
+}

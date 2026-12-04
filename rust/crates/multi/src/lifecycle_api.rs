@@ -59,7 +59,6 @@ use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
 use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
 use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -67,7 +66,7 @@ use crate::cell::edge::Control;
 use crate::cell::lifecycle::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window, millis};
 use crate::cell::seam::Fut;
 use crate::cell::wire::{Act, Acted, LossStep};
-use crate::peer::{self, Answer, Dialer, NodeRef};
+use crate::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
 pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
@@ -168,21 +167,6 @@ pub enum Done {
     Dropped(proto::Dropped),
     Forked(proto::Forked),
     Restored(proto::RestoreDone),
-}
-
-/// The verb of a [`LifecycleCall`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Verb { Create, Drop, Fork, Restore }
-
-/// `peer::Request::Lifecycle`: one lifecycle request, for `principal`, its protobuf in hex. Answered
-/// `Answer::Lifecycle` with the verb's reply (`CreateReply`, ...) in hex.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LifecycleCall {
-    pub principal: String,
-    pub verb: Verb,
-    pub request: String,
 }
 
 impl Request {

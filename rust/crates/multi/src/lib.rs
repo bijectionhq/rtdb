@@ -9,6 +9,7 @@
 //! `ingress` (the edge: a stateless layer-4 SNI splice) and `control` (the admin API and `route/`).
 #![recursion_limit = "256"]
 
+pub mod admin;
 pub mod agent;
 pub mod cell;
 pub mod control;

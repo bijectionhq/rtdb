@@ -10,18 +10,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
+use rtdb_directory::Registers;
+use rtdb_identity::{NodeIdentity, Standing, admit_pool};
+use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::{NodeConfiguration, PeerCacheSettings}};
+use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::agent::{Agent, AgentOptions, AgentParts};
-use crate::front::{Front, Listeners};
+use crate::front::{Front, Holdings, Listeners};
 use crate::ingress::{Ingress, IngressOptions};
-use crate::relay::NodeHandler;
+use crate::peer::advertised;
+use crate::relay::{NodeActs, NodeHandler};
+use crate::zone_peers;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
@@ -96,10 +101,15 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     // before the commit is acknowledged (`cell::timers::TimerSink`).
     let pool = crate::peer::own_pool(&settings.identity.scope())?;
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
-    let databases = match crate::databases::writer_databases(
-        &storage_configuration, &settings.identity, &settings.memory, &settings.registers, &pool,
-        server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>, settings.logs.parent_roots(), settings.logs.of(&pool),
-    ).await {
+    let opened = async {
+        let own_log = settings.logs.of(&pool)?;
+        let storage = rtdb_server::multi::domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache()).await?;
+        Ok::<_, Anomaly>(crate::databases::writer_databases(
+            storage, &settings.identity, &settings.registers, &pool,
+            timer_sink as Arc<dyn rtdb_db::ObligationSink>, settings.logs.parent_roots(), own_log,
+        ))
+    }.await;
+    let databases = match opened {
         Ok(databases) => databases,
         Err(error) => {
             server.shutdown();
@@ -118,15 +128,15 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
-        let lifetime = crate::zone_peers::cache_lifetime(&root)?;
+        let lifetime = zone_peers::cache_lifetime(&root)?;
         agent_options.cache = Some(lifetime.hyphenated().to_string());
         if let Some(bind) = settings.peer_cache {
-            let peer = crate::zone_peers::PeerCache {
+            let peer = PeerCache {
                 identity: &settings.identity, registers: settings.registers.clone(),
                 zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
                 bind, advertise_host: settings.advertise_host.as_deref(),
             };
-            agent_options.peer_cache = crate::zone_peers::join(peer, cancellation.clone(), &mut tasks).await?;
+            agent_options.peer_cache = join(peer, cancellation.clone(), &mut tasks).await?;
         }
     }
     let agent = Agent::new(AgentParts {
@@ -135,9 +145,9 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     })?;
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { agent: Arc::clone(&agent), registers: settings.registers.clone(), tls: settings.client_tls, listeners });
+    let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, registers: settings.registers.clone(), tls: settings.client_tls, listeners });
     tasks.spawn(crate::front::serve(client, front, cancellation.clone()));
-    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), registers: settings.registers });
+    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, registers: settings.registers });
     tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, client_address, cancellation, tasks })
 }
@@ -191,39 +201,43 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
     failure.map_or(Ok(()), Err)
 }
 
-pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
-    let invalid = || Anomaly::incorrect("rtdb.multi/advertise", "A wildcard listener needs a routable advertised IP or DNS name");
-    match host {
-        None if !bound.ip().is_unspecified() => Ok(bound.to_string()),
-        Some(host) => {
-            if let Ok(address) = host.parse::<std::net::IpAddr>() {
-                if address.is_unspecified() { return Err(invalid()); }
-                return Ok(SocketAddr::new(address, bound.port()).to_string());
-            }
-            if !host.is_empty() && host.len() <= 253 && host.split('.').all(|part| {
-                !part.is_empty() && part.len() <= 63 && !part.starts_with('-') && !part.ends_with('-')
-                    && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            }) {
-                return Ok(format!("{}:{}", host.to_ascii_lowercase(), bound.port()));
-            }
-            Err(invalid())
-        }
-        None => Err(invalid()),
-    }
-}
-
 fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string()) }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wildcard_listeners_advertise_a_reachable_address_and_bound_port() {
-        let bound = "0.0.0.0:5432".parse().unwrap();
-        assert!(advertised(bound, None).is_err());
-        assert!(advertised(bound, Some("0.0.0.0")).is_err());
-        assert_eq!(advertised(bound, Some("keeper.cell.internal")).unwrap(), "keeper.cell.internal:5432");
-        assert_eq!(advertised(bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
-    }
+/// What one process brings to its zone's peer cache.
+pub struct PeerCache<'a> {
+    pub identity: &'a NodeIdentity,
+    pub registers: Registers,
+    pub zone: String,
+    pub settings: &'a PeerCacheSettings,
+    pub cache: Arc<DiskCache>,
+    /// The cache's lifetime, from [`zone_peers::cache_lifetime`].
+    pub lifetime: Uuid,
+    pub memory: &'a Arc<MemoryBudget>,
+    /// Where the verified peer-cache listener binds.
+    pub bind: SocketAddr,
+    pub advertise_host: Option<&'a str>,
 }
+
+/// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
+/// and serves them on `bind` until `cancellation`. Both directions use the job protocol's mTLS with this process's
+/// certificate, admitting only certificates of its own pool, whose zone's members are its roster. Answers the address to advertise as
+/// the member record's `peer_cache`.
+pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
+    if !peer.settings.enabled { return Ok(None); }
+    let pool = crate::peer::own_pool(&peer.identity.scope())?;
+    let admitted = || admit_pool(peer.identity.scope());
+    let peers = zone_peers::RosterPeers::new(peer.registers, pool, peer.zone);
+    peers.refresh().await;
+    let client = peer.identity.client_config(admitted())?;
+    rtdb_server::peer_cache::attach_peer_cache(peer.settings, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
+    let server = peer.identity.server_config(admitted())?;
+    let listener = TcpListener::bind(peer.bind).await.map_err(peer_cache_io)?;
+    let advertised = advertised(listener.local_addr().map_err(peer_cache_io)?, peer.advertise_host)?;
+    if advertised.parse::<SocketAddr>().is_err() {
+        tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
+    }
+    tasks.spawn(rtdb_server::peer_cache::serve_peer_cache(listener, server, peer.cache, cancellation));
+    Ok(Some(advertised))
+}
+
+fn peer_cache_io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/peer-cache", error.to_string()) }

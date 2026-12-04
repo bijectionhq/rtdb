@@ -9,6 +9,7 @@
 //! control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the control process.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,6 +72,27 @@ pub fn own_pool(scope: &Scope) -> Result<rtdb_directory::Pool> {
     data_pool(scope.pool())
 }
 
+pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
+    let invalid = || Anomaly::incorrect("rtdb.multi/advertise", "A wildcard listener needs a routable advertised IP or DNS name");
+    match host {
+        None if !bound.ip().is_unspecified() => Ok(bound.to_string()),
+        Some(host) => {
+            if let Ok(address) = host.parse::<std::net::IpAddr>() {
+                if address.is_unspecified() { return Err(invalid()); }
+                return Ok(SocketAddr::new(address, bound.port()).to_string());
+            }
+            if !host.is_empty() && host.len() <= 253 && host.split('.').all(|part| {
+                !part.is_empty() && part.len() <= 63 && !part.starts_with('-') && !part.ends_with('-')
+                    && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            }) {
+                return Ok(format!("{}:{}", host.to_ascii_lowercase(), bound.port()));
+            }
+            Err(invalid())
+        }
+        None => Err(invalid()),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
     /// Operator: a planned move of `db_id` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
@@ -87,11 +109,26 @@ pub enum Request {
     /// The control process: one lifecycle act on this node's pool (`cell::wire`).
     Act(crate::cell::wire::Act),
     /// An operator: one admin request to the control process (`control`).
-    Admin(crate::control::Request),
+    Admin(crate::admin::Request),
     /// A node (vouching for the principal its Flight server authenticated) or an operator: one adapter lifecycle
     /// request to the control process (`lifecycle_api`), confined to the sender's own pool unless it is the control
     /// pool's.
-    Lifecycle(crate::lifecycle_api::LifecycleCall),
+    Lifecycle(LifecycleCall),
+}
+
+/// The verb of a [`LifecycleCall`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verb { Create, Drop, Fork, Restore }
+
+/// `Request::Lifecycle`: one lifecycle request, for `principal`, its protobuf in hex. Answered
+/// `Answer::Lifecycle` with the verb's reply (`CreateReply`, ...) in hex.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LifecycleCall {
+    pub principal: String,
+    pub verb: Verb,
+    pub request: String,
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -116,7 +153,7 @@ pub enum Answer {
     Verdict(Verdict),
     Done,
     Acted(crate::cell::wire::Acted),
-    Admin(crate::control::Reply),
+    Admin(crate::admin::Reply),
     /// The lifecycle request's reply (`CreateReply`, ...), its protobuf in hex.
     Lifecycle(String),
     Refused { code: String, message: String },
@@ -302,5 +339,14 @@ mod tests {
             assert_eq!(data_pool(reserved).unwrap_err().code, "rtdb.multi/reserved-pool", "{reserved}");
         }
         assert_eq!(data_pool("keepers-a").unwrap(), rtdb_directory::Pool::new("keepers-a"));
+    }
+
+    #[test]
+    fn wildcard_listeners_advertise_a_reachable_address_and_bound_port() {
+        let bound = "0.0.0.0:5432".parse().unwrap();
+        assert!(advertised(bound, None).is_err());
+        assert!(advertised(bound, Some("0.0.0.0")).is_err());
+        assert_eq!(advertised(bound, Some("keeper.cell.internal")).unwrap(), "keeper.cell.internal:5432");
+        assert_eq!(advertised(bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
     }
 }
