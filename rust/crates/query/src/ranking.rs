@@ -6,10 +6,10 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use event_listener::Event;
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, RowVersion};
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::{ResolvedSearchRow, columnar::ColumnBatch, rank_cutoff::RankKey};
@@ -176,7 +176,7 @@ impl RankingState {
 /// The ranked query's work admission, outstanding bounds and verified SQL prefix.
 pub struct QueryRanking {
     state: Mutex<RankingState>,
-    ready: Notify,
+    ready: Event,
 }
 
 impl QueryRanking {
@@ -191,16 +191,14 @@ impl QueryRanking {
         state.ready.extend((0..partitions).map(|partition| Queued {
             partition, bound: RankKey::unknown(), sequence: partition, work: Work::Open,
         }));
-        Ok(Self { state: Mutex::new(state), ready: Notify::new() })
+        Ok(Self { state: Mutex::new(state), ready: Event::new() })
     }
 
     async fn claim(&self, partition: usize, cancellation: &CancellationToken) -> Result<Option<(RankClaim<'_>, Work)>> {
         const MAX_IN_FLIGHT: usize = 4;
         loop {
             if cancellation.is_cancelled() { return Err(cancelled()); }
-            let notified = self.ready.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
+            let notified = self.ready.listen();
             {
                 let mut state = self.state.lock();
                 if state.abandoned || state.can_finish() { return Ok(None); }
@@ -209,7 +207,7 @@ impl QueryRanking {
                 {
                     let entry = state.ready.pop().expect("the highest bound was checked");
                     state.in_flight[partition] = Some(entry.bound);
-                    self.ready.notify_waiters();
+                    self.ready.notify(usize::MAX);
                     return Ok(Some((RankClaim { ranking: self, partition, completed: false }, entry.work)));
                 }
             }
@@ -266,7 +264,7 @@ impl RankClaim<'_> {
         state.winners.admit(self.partition, outcome.verified);
         state.in_flight[self.partition] = None;
         self.completed = true;
-        self.ranking.ready.notify_waiters();
+        self.ranking.ready.notify(usize::MAX);
         Ok(())
     }
 }
@@ -277,7 +275,7 @@ impl Drop for RankClaim<'_> {
         let mut state = self.ranking.state.lock();
         state.in_flight[self.partition] = None;
         state.abandoned = true;
-        self.ranking.ready.notify_waiters();
+        self.ranking.ready.notify(usize::MAX);
     }
 }
 
@@ -331,6 +329,21 @@ mod tests {
             location: SearchRowLocation::Persisted { trie: TrieKey::l0(Pos(0)).unwrap(), page: 0, row: 0 },
             visibility: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL },
         }, projection: None }
+    }
+
+    #[tokio::test]
+    async fn a_waiting_partition_can_claim_when_the_queue_head_moves() {
+        let ranking = ranking(1, 2);
+        let stop = CancellationToken::new();
+        let mut second = std::pin::pin!(ranking.claim(1, &stop));
+        assert!(futures::poll!(second.as_mut()).is_pending());
+
+        let (first, _) = ranking.claim(0, &stop).await.unwrap().unwrap();
+        let std::task::Poll::Ready(Ok(Some((second, _)))) = futures::poll!(second.as_mut()) else {
+            panic!("the second partition should now have work");
+        };
+        first.complete(RankOutcome::default()).unwrap();
+        second.complete(RankOutcome::default()).unwrap();
     }
 
     #[tokio::test]
