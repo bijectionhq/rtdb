@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::bounded_retry::is_bounded_receipts_table;
 use crate::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
+use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
 use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
 use crate::{
@@ -326,9 +327,16 @@ impl TxResolver {
         let next = self.resolved_head().map_or(Ok(0), |head| head.tx_id.0.checked_add(1).ok_or_else(overflow))?;
         u64::try_from(next).map(Pos).map_err(|_| overflow())
     }
-    fn latest_receipt_time(&self) -> Option<Timestamp> { self.observed_receipt_time().flatten() }
     fn observed_receipt_time(&self) -> Option<Option<Timestamp>> {
         self.resolved_head.as_ref().map_or(Some(None), |head| head.receipt_time)
+    }
+    fn predecessor(&self) -> PredecessorHead {
+        PredecessorHead {
+            head: self.resolved_head(),
+            receipt_time: self.observed_receipt_time(),
+            staged: !self.queue.is_empty(),
+            system_time_lead_micros: self.system_time_lead_micros,
+        }
     }
 
     pub fn receipt_clock_ready(&self) -> bool { self.observed_receipt_time().is_some() }
@@ -342,12 +350,12 @@ impl TxResolver {
     }
 
     pub async fn initialize_receipt_clock(&mut self, applied: Snapshot, context: &ResolveContext) -> Result<()> {
+        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
         if let Some(head) = &mut self.resolved_head && head.receipt_time.is_none() {
             if applied.tx_basis() != Some(head.key) {
                 return Err(Anomaly::fault("rtdb.tx/receipt-predecessor", "The receipt clock requires the exact applied predecessor"));
             }
-            let query = context.query_context(applied, head.key.system_time, &context.default_tz, None)?;
-            head.receipt_time = Some(installed_receipt_time(query, head.key).await?);
+            head.receipt_time = Some(port.head_receipt_time(applied, head.key).await?);
         }
         Ok(())
     }
@@ -398,25 +406,11 @@ impl TxResolver {
     }
 
     pub async fn resolve_source_abort(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
-        let _span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(0))]);
-        context.check_cancelled()?;
-        let base = self.resolving_snapshot(durable)?;
-        let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
-        let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
-        let mut tx = OpenTransaction::new(base, key, &options, context)?;
-        let error = crate::RetainedAnomaly::new(reason, &context.memory)?;
-        let result = TransactionResult::Aborted { tx_key: key, error: Some(error) };
-        let clock = tx.observe_retention_clock(log_time, self.latest_receipt_time()).await?;
-        let receipt_time = clock.time;
-        if !fenced { tx.retire_expired_receipts(clock).await?; }
-        tx.write_result(&result, None, Some(position), Some(log_time), receipt_time)?;
-        if let Some(attempt) = attempt {
-            if !fenced { tx.retire_placed_outcomes(clock).await?; }
-            tx.write_attempt_outcome(attempt, &result, log_time, Default::default(), Vec::new(), false)?;
-        }
-        let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
-        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, None, context)?;
-        self.stage_resolved(resolved, receipt_time)
+        let snapshot = self.resolving_snapshot(durable)?;
+        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
+        let input = ResolveInput::SourceAbort { position, log_time, attempt, reason, fenced };
+        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
+        self.stage_resolved(outcome.resolved, outcome.receipt_time)
     }
 
     pub async fn resolve_source(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
@@ -436,28 +430,213 @@ impl TxResolver {
         request: SourceTransaction, context: &ResolveContext, writer: Option<WriterPublication<'_>>,
         classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<Arc<ResolvedTx>, SourceFailure> {
-        let (resolved, receipt_time) = self.build_source(durable, at, position, log_time, request, context, writer, classic_authority).await?;
-        self.stage_resolved(resolved, receipt_time).map_err(SourceFailure::from)
+        let snapshot = self.resolving_snapshot(durable)?;
+        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
+        let input = ResolveInput::Source { position, log_time, request, writer, classic_authority };
+        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
+        self.stage_resolved(outcome.resolved, outcome.receipt_time).map_err(SourceFailure::from)
+    }
+
+    pub async fn resolve_local_interactive<T>(
+        &mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
+        context: &ResolveContext, authority: Option<&rtdb_index::fold_meta::FoldMeta>, skipped: bool,
+        preflight: impl Fn(&ResolvedTx, &Arc<MemoryBudget>) -> Result<T>,
+    ) -> Result<(Arc<ResolvedTx>, T, Option<Arc<MemoryBudget>>)> {
+        let funding = request.local_interactive_rejection_budget()
+            .ok_or_else(|| Anomaly::fault("rtdb.tx/interactive-funding", "Interactive commit has no funded rejection"))?;
+        let previous_receipt = self.observed_receipt_time()
+            .ok_or_else(|| Anomaly::fault("rtdb.tx/interactive-receipt", "Interactive commit has no established receipt clock"))?;
+        if !self.queue.is_empty() {
+            return Err(Anomaly::fault("rtdb.tx/interactive-order", "Interactive preflight needs the applied predecessor"));
+        }
+        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
+        let candidate = if skipped {
+            Err(Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped"))
+        } else {
+            let resolved = match self.resolving_snapshot(durable.clone()) {
+                Ok(snapshot) => {
+                    let input = ResolveInput::Source { position, log_time, request, writer: None, classic_authority: authority };
+                    port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await.map_err(Anomaly::from)
+                }
+                Err(error) => Err(error),
+            };
+            resolved.and_then(|outcome| {
+                let dispatch = preflight(&outcome.resolved, &context.memory)?;
+                Ok((outcome, dispatch))
+            })
+        };
+        match candidate {
+            Ok((outcome, dispatch)) => Ok((self.stage_resolved(outcome.resolved, outcome.receipt_time)?, dispatch, None)),
+            Err(error) if skipped || error.is(rtdb_types::AnomalyKind::ResourceExhausted) || error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded) => {
+                let input = ResolveInput::InteractiveRefusal { position, log_time, previous_receipt, error, funding: Arc::clone(&funding) };
+                let outcome = port.resolve(ResolveRequest { snapshot: durable, at, predecessor: self.predecessor(), input }).await?;
+                let dispatch = preflight(&outcome.resolved, &funding)?;
+                Ok((self.stage_resolved(outcome.resolved, outcome.receipt_time)?, dispatch, Some(funding)))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub async fn resolve_external(
+        &mut self,
+        durable: Snapshot,
+        at: Pos,
+        now: Timestamp,
+        system_time: Option<Timestamp>,
+        token: Option<Vec<u8>>,
+        writer: &mut dyn TransactionWriter,
+        context: &ResolveContext,
+    ) -> Result<Arc<ResolvedTx>> {
+        let snapshot = self.resolving_snapshot(durable)?;
+        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
+        let input = ResolveInput::External { position: self.source_position, now, system_time, token, writer };
+        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
+        self.stage_resolved(outcome.resolved, outcome.receipt_time)
+    }
+
+    pub async fn resolve_db_op(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, operation: DbOp, verdict: Result<()>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
+        let snapshot = self.resolving_snapshot(durable)?;
+        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
+        let input = ResolveInput::DbOp { position, log_time, operation, verdict };
+        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
+        self.stage_resolved(outcome.resolved, outcome.receipt_time)
+    }
+
+    pub fn prepared_publication_key(&self, at: Pos, appended: Timestamp) -> Result<TransactionKey> {
+        Ok(TransactionKey { tx_id: tx_id(at)?, system_time: self.predecessor().smooth(appended)? })
+    }
+
+    fn previous_system_time(&self) -> Option<i64> { self.resolved_head().map(|key| key.system_time.0) }
+
+    fn stage_resolved(
+        &mut self,
+        resolved: ResolvedTx,
+        receipt_time: Timestamp,
+    ) -> Result<Arc<ResolvedTx>> {
+        let position = resolved.source_position();
+        if position < self.source_position { return Err(Anomaly::fault("rtdb.tx/source-watermark", "Resolve-side source watermark moved backwards")); }
+        let key = resolved.result.tx_key();
+        match control_order::source_order(
+            resolved.placed_attempt().is_some(), position.0, self.resolved_head().map(|head| head.tx_id.0), key.tx_id.0,
+        ) {
+            control_order::SourceOrder::PlacedPositionMismatch =>
+                return Err(Anomaly::fault("rtdb.tx/placed-attempt-position", "A placed attempt must match its transaction result")),
+            control_order::SourceOrder::Nonadvancing =>
+                return Err(Anomaly::fault("rtdb.tx/transaction-order", "Resolved transaction position does not advance its predecessor")),
+            control_order::SourceOrder::Admitted => (),
+        }
+        if resolved.writes.tx_key() != key
+            || key.system_time == Timestamp::MAX
+            || !crate::system_time::advances(self.previous_system_time(), key.system_time.0)
+        {
+            return Err(Anomaly::fault("rtdb.tx/system-time", "Resolved transaction does not advance its predecessor's system time"));
+        }
+        let next_token_charge = resolved.external_token.as_ref().map(|token| self.memory.reserve(token.capacity().checked_add(512).ok_or_else(overflow)?)).transpose()?;
+        if self.queue.len() == self.queue.capacity() {
+            let capacity = self.queue.capacity().max(4).checked_mul(2).ok_or_else(overflow)?;
+            let charge = self.memory.reserve(capacity.checked_mul(std::mem::size_of::<Arc<ResolvedTx>>()).and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?)?;
+            self.queue.reserve_exact(capacity - self.queue.len());
+            self.queue_reservation = charge;
+        }
+        let resolved = Arc::new(resolved);
+        self.queue.push_back(Arc::clone(&resolved));
+        self.resolved_head = Some(ResolvedHead { key, receipt_time: Some(Some(receipt_time)) });
+        self.source_position = position;
+        if let Some(token) = &resolved.external_token {
+            self.external_token = Some(token.clone());
+            self.token_reservation = next_token_charge.ok_or_else(|| Anomaly::fault("rtdb.tx/token-reservation", "External token has no reservation"))?;
+        }
+        Ok(resolved)
+    }
+}
+
+/// The SQL resolver behind the writer's [`Resolve`] port.
+struct SqlResolve<'r> {
+    context: &'r ResolveContext,
+    plans: &'r Arc<mutation_plans::MutationPlans>,
+}
+
+impl<'r> SqlResolve<'r> {
+    fn new(context: &'r ResolveContext, plans: &'r Arc<mutation_plans::MutationPlans>) -> Self { Self { context, plans } }
+}
+
+#[async_trait]
+impl Resolve for SqlResolve<'_> {
+    async fn resolve(&self, request: ResolveRequest<'_>) -> std::result::Result<ResolveOutcome, SourceFailure> {
+        let ResolveRequest { snapshot, at, predecessor, input } = request;
+        let resolving = Resolving { context: self.context, plans: self.plans, predecessor };
+        let (resolved, receipt_time) = match input {
+            ResolveInput::Source { position, log_time, request, writer, classic_authority } =>
+                resolving.build_source(snapshot, at, position, log_time, request, writer, classic_authority).await?,
+            ResolveInput::SourceAbort { position, log_time, attempt, reason, fenced } =>
+                resolving.source_abort(snapshot, at, position, log_time, attempt, reason, fenced).await?,
+            ResolveInput::DbOp { position, log_time, operation, verdict } =>
+                resolving.db_op(snapshot, at, position, log_time, operation, verdict).await?,
+            ResolveInput::External { position, now, system_time, token, writer } =>
+                resolving.external(snapshot, at, position, now, system_time, token, writer).await?,
+            ResolveInput::InteractiveRefusal { position, log_time, previous_receipt, error, funding } =>
+                resolving.interactive_refusal(snapshot, at, position, log_time, previous_receipt, error, funding).await?,
+        };
+        Ok(ResolveOutcome { resolved, receipt_time })
+    }
+
+    async fn head_receipt_time(&self, applied: Snapshot, head: TransactionKey) -> Result<Option<Timestamp>> {
+        let query = self.context.query_context(applied, head.system_time, &self.context.default_tz, None)?;
+        installed_receipt_time(query, head).await
+    }
+}
+
+/// One call to [`SqlResolve::resolve`], with the predecessor it resolves after.
+struct Resolving<'r> {
+    context: &'r ResolveContext,
+    plans: &'r Arc<mutation_plans::MutationPlans>,
+    predecessor: PredecessorHead,
+}
+
+impl Resolving<'_> {
+    fn resolved_head(&self) -> Option<TransactionKey> { self.predecessor.head }
+    fn latest_receipt_time(&self) -> Option<Timestamp> { self.predecessor.latest_receipt_time() }
+    fn smooth(&self, observed: Timestamp) -> Result<Timestamp> { self.predecessor.smooth(observed) }
+
+    async fn source_abort(&self, base: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<(ResolvedTx, Timestamp)> {
+        let context = self.context;
+        let _span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(0))]);
+        context.check_cancelled()?;
+        let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
+        let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
+        let mut tx = OpenTransaction::new(base, key, &options, context)?;
+        let error = crate::RetainedAnomaly::new(reason, &context.memory)?;
+        let result = TransactionResult::Aborted { tx_key: key, error: Some(error) };
+        let clock = tx.observe_retention_clock(log_time, self.latest_receipt_time()).await?;
+        let receipt_time = clock.time;
+        if !fenced { tx.retire_expired_receipts(clock).await?; }
+        tx.write_result(&result, None, Some(position), Some(log_time), receipt_time)?;
+        if let Some(attempt) = attempt {
+            if !fenced { tx.retire_placed_outcomes(clock).await?; }
+            tx.write_attempt_outcome(attempt, &result, log_time, Default::default(), Vec::new(), false)?;
+        }
+        let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
+        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, None, context)?;
+        Ok((resolved, receipt_time))
     }
 
     async fn build_source(
-        &mut self,
-        durable: Snapshot,
+        &self,
+        base: Snapshot,
         at: Pos,
         position: SourcePosition,
         log_time: Timestamp,
         mut request: SourceTransaction,
-        context: &ResolveContext,
         writer: Option<WriterPublication<'_>>,
         classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<(ResolvedTx, Timestamp), SourceFailure> {
+        let context = self.context;
         let _sample = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_observe::ExecutionTimer::TxOp);
         let span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(request.operations.len() as u64))]);
         context.check_cancelled()?;
-        if request.requires_durable_predecessor() && !self.queue.is_empty() {
+        if request.requires_durable_predecessor() && self.predecessor.staged {
             return Err(Anomaly::fault("rtdb.tx/strict-predecessor", "A strict source transaction requires a durable predecessor").into());
         }
-        let base = self.resolving_snapshot(durable)?;
         let attempt = request.placed_attempt(position)?;
         let lookup_receipt = matches!(request.guard, Some(SourceGuard::Bounded(_)))
             || (request.guard.is_none() && request.idempotency_key().is_some());
@@ -552,7 +731,7 @@ impl TxResolver {
             Ok(())
         };
         let mut tx = OpenTransaction::new(base.clone(), key, &request.options, context)?;
-        tx.plans = Some(Arc::clone(&self.plans));
+        tx.plans = Some(Arc::clone(self.plans));
         tx.terms_time = terms_time;
         tx.attempt.clock_slot = slot.filter(|_| slot_time.is_ok());
         tx.decision = decision;
@@ -798,68 +977,44 @@ impl TxResolver {
         Ok((resolved, receipt_time))
     }
 
-    pub async fn resolve_local_interactive<T>(
-        &mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
-        context: &ResolveContext, authority: Option<&rtdb_index::fold_meta::FoldMeta>, skipped: bool,
-        preflight: impl Fn(&ResolvedTx, &Arc<MemoryBudget>) -> Result<T>,
-    ) -> Result<(Arc<ResolvedTx>, T, Option<Arc<MemoryBudget>>)> {
-        let funding = request.local_interactive_rejection_budget()
-            .ok_or_else(|| Anomaly::fault("rtdb.tx/interactive-funding", "Interactive commit has no funded rejection"))?;
-        let previous_receipt = self.observed_receipt_time()
-            .ok_or_else(|| Anomaly::fault("rtdb.tx/interactive-receipt", "Interactive commit has no established receipt clock"))?;
-        if !self.queue.is_empty() {
-            return Err(Anomaly::fault("rtdb.tx/interactive-order", "Interactive preflight needs the applied predecessor"));
-        }
-        let candidate = if skipped {
-            Err(Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped"))
-        } else {
-            self.build_source(durable.clone(), at, position, log_time, request, context, None, authority).await
-                .map_err(Anomaly::from).and_then(|(resolved, time)| {
-                    let dispatch = preflight(&resolved, &context.memory)?;
-                    Ok((resolved, time, dispatch))
-                })
+    async fn interactive_refusal(
+        &self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, previous_receipt: Option<Timestamp>,
+        error: Anomaly, funding: Arc<MemoryBudget>,
+    ) -> Result<(ResolvedTx, Timestamp)> {
+        let mut context = self.context.clone();
+        context.memory = funding;
+        let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
+        let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
+        let mut tx = OpenTransaction::new(durable, key, &options, &context)?;
+        let clock = retention::RetentionClock::observe(previous_receipt, log_time);
+        let result = TransactionResult::Aborted {
+            tx_key: key,
+            error: Some(crate::RetainedAnomaly::new(error, &context.memory)?),
         };
-        match candidate {
-            Ok((resolved, time, dispatch)) => Ok((self.stage_resolved(resolved, time)?, dispatch, None)),
-            Err(error) if skipped || error.is(rtdb_types::AnomalyKind::ResourceExhausted) || error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded) => {
-                let mut context = context.clone();
-                context.memory = Arc::clone(&funding);
-                let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
-                let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
-                let mut tx = OpenTransaction::new(durable, key, &options, &context)?;
-                let clock = retention::RetentionClock::observe(previous_receipt, log_time);
-                let result = TransactionResult::Aborted {
-                    tx_key: key,
-                    error: Some(crate::RetainedAnomaly::new(error, &context.memory)?),
-                };
-                let resolved = tx.finish_source(result, ResolvedInput::Position(position), log_time, clock, &[], None).await?;
-                let dispatch = preflight(&resolved, &context.memory)?;
-                context.check_cancelled()?;
-                Ok((self.stage_resolved(resolved, clock.time)?, dispatch, Some(funding)))
-            }
-            Err(error) => Err(error),
-        }
+        let resolved = tx.finish_source(result, ResolvedInput::Position(position), log_time, clock, &[], None).await?;
+        context.check_cancelled()?;
+        Ok((resolved, clock.time))
     }
 
-    pub async fn resolve_external(
-        &mut self,
-        durable: Snapshot,
+    async fn external(
+        &self,
+        base: Snapshot,
         at: Pos,
+        position: SourcePosition,
         now: Timestamp,
         system_time: Option<Timestamp>,
         token: Option<Vec<u8>>,
         writer: &mut dyn TransactionWriter,
-        context: &ResolveContext,
-    ) -> Result<Arc<ResolvedTx>> {
+    ) -> Result<(ResolvedTx, Timestamp)> {
+        let context = self.context;
         context.check_cancelled()?;
-        let base = self.resolving_snapshot(durable)?;
         let request = system_time.map_or(TimeReq::Observed(now.0), |hint| TimeReq::Hint {
             hint: hint.0,
             observed: now.0,
         });
         let system_time = assign(
-            Some(self.system_time_lead_micros),
-            self.previous_system_time(),
+            Some(self.predecessor.system_time_lead_micros),
+            self.predecessor.previous_system_time(),
             request,
         )
         .map(Timestamp)
@@ -879,13 +1034,13 @@ impl TxResolver {
         tx.retire_expired_receipts(clock).await?;
         tx.write_result(&result, metadata.as_ref(), None, None, clock.time)?;
         context.check_cancelled()?;
-        let input = ResolvedInput::Position(self.source_position);
+        let input = ResolvedInput::Position(position);
         let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, token, None, context)?;
-        self.stage_resolved(resolved, clock.time)
+        Ok((resolved, clock.time))
     }
 
-    pub async fn resolve_db_op(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, operation: DbOp, verdict: Result<()>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
-        let base = self.resolving_snapshot(durable)?;
+    async fn db_op(&self, base: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, operation: DbOp, verdict: Result<()>) -> Result<(ResolvedTx, Timestamp)> {
+        let context = self.context;
         let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
         let (result, operation) = match verdict {
             Ok(()) => (TransactionResult::Committed { tx_key: key }, Some(operation)),
@@ -901,11 +1056,7 @@ impl TxResolver {
         context.check_cancelled()?;
         let input = ResolvedInput::Position(position);
         let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, operation, context)?;
-        self.stage_resolved(resolved, receipt_time)
-    }
-
-    pub fn prepared_publication_key(&self, at: Pos, appended: Timestamp) -> Result<TransactionKey> {
-        Ok(TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(appended)? })
+        Ok((resolved, receipt_time))
     }
 
     fn supplied_time(
@@ -918,8 +1069,8 @@ impl TxResolver {
             return Ok(Ok(None));
         };
         let time = assign(
-            Some(self.system_time_lead_micros),
-            self.previous_system_time(),
+            Some(self.predecessor.system_time_lead_micros),
+            self.predecessor.previous_system_time(),
             TimeReq::Explicit {
                 requested: requested.0,
                 observed: observed.0,
@@ -940,59 +1091,6 @@ impl TxResolver {
             error = error.with_context("latest-completed-tx", tx_key_context(head)?);
         }
         Ok(Err(error))
-    }
-
-    fn smooth(&self, observed: Timestamp) -> Result<Timestamp> {
-        assign(
-            None,
-            self.previous_system_time(),
-            TimeReq::Observed(observed.0),
-        )
-        .map(Timestamp)
-        .map_err(time_refusal)
-    }
-
-    fn previous_system_time(&self) -> Option<i64> { self.resolved_head().map(|key| key.system_time.0) }
-
-    fn stage_resolved(
-        &mut self,
-        resolved: ResolvedTx,
-        receipt_time: Timestamp,
-    ) -> Result<Arc<ResolvedTx>> {
-        let position = resolved.source_position();
-        if position < self.source_position { return Err(Anomaly::fault("rtdb.tx/source-watermark", "Resolve-side source watermark moved backwards")); }
-        let key = resolved.result.tx_key();
-        match control_order::source_order(
-            resolved.placed_attempt().is_some(), position.0, self.resolved_head().map(|head| head.tx_id.0), key.tx_id.0,
-        ) {
-            control_order::SourceOrder::PlacedPositionMismatch =>
-                return Err(Anomaly::fault("rtdb.tx/placed-attempt-position", "A placed attempt must match its transaction result")),
-            control_order::SourceOrder::Nonadvancing =>
-                return Err(Anomaly::fault("rtdb.tx/transaction-order", "Resolved transaction position does not advance its predecessor")),
-            control_order::SourceOrder::Admitted => (),
-        }
-        if resolved.writes.tx_key() != key
-            || key.system_time == Timestamp::MAX
-            || !crate::system_time::advances(self.previous_system_time(), key.system_time.0)
-        {
-            return Err(Anomaly::fault("rtdb.tx/system-time", "Resolved transaction does not advance its predecessor's system time"));
-        }
-        let next_token_charge = resolved.external_token.as_ref().map(|token| self.memory.reserve(token.capacity().checked_add(512).ok_or_else(overflow)?)).transpose()?;
-        if self.queue.len() == self.queue.capacity() {
-            let capacity = self.queue.capacity().max(4).checked_mul(2).ok_or_else(overflow)?;
-            let charge = self.memory.reserve(capacity.checked_mul(std::mem::size_of::<Arc<ResolvedTx>>()).and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?)?;
-            self.queue.reserve_exact(capacity - self.queue.len());
-            self.queue_reservation = charge;
-        }
-        let resolved = Arc::new(resolved);
-        self.queue.push_back(Arc::clone(&resolved));
-        self.resolved_head = Some(ResolvedHead { key, receipt_time: Some(Some(receipt_time)) });
-        self.source_position = position;
-        if let Some(token) = &resolved.external_token {
-            self.external_token = Some(token.clone());
-            self.token_reservation = next_token_charge.ok_or_else(|| Anomaly::fault("rtdb.tx/token-reservation", "External token has no reservation"))?;
-        }
-        Ok(resolved)
     }
 }
 
@@ -5848,6 +5946,48 @@ mod tests {
         let long = format!("UPDATE docs SET v = v + 1 WHERE _id = 2 /*{}*/", "x".repeat(MutationPlans::MAXIMUM_SQL_BYTES));
         resolve_sql(&long, None).await;
         assert_eq!(plans.len(), kept + 2, "a plan holding compiled regular-expression forms, or keyed by a long statement, is not kept");
+    }
+
+    struct FixedDecisionClock(crate::DecisionObservation);
+
+    #[async_trait]
+    impl crate::DecisionClock for FixedDecisionClock {
+        async fn observe(&self) -> Result<crate::DecisionObservation> { Ok(self.0) }
+    }
+
+    #[tokio::test]
+    async fn the_port_resolves_a_timed_transaction_to_the_same_bytes_from_the_same_request() {
+        let memory = MemoryBudget::new(1 << 24);
+        let observation = crate::DecisionObservation { domain: [7; 16], epoch: 1, sequence: 3, instant: Timestamp(950) };
+        let context = ResolveContext { footprint_grants: Default::default(),
+            decision_clock: Some(Arc::new(FixedDecisionClock(observation))),
+            write_event_origins: false,
+            owned_witness_scope: None,
+            world_constraints: None,
+            database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            scan_accelerators: Default::default(), path_extension: None,
+            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            execution_observer: None, tracer: None,
+        };
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
+        let plans = MutationPlans::new(&memory);
+        let port: &dyn Resolve = &SqlResolve::new(&context, &plans);
+        let resolve = async || {
+            let options = SubmitOptions { system_time: Some(Timestamp(900)), ..SubmitOptions::default() };
+            let operations = vec![crate::TxOp::Sql { sql: "INSERT INTO docs RECORDS {_id: 1, v: 'one'}".into(), args: None }];
+            let request = SourceTransaction::new(operations, options, &memory).unwrap();
+            let input = ResolveInput::Source { position: SourcePosition(0), log_time: Timestamp(1_000), request, writer: None, classic_authority: None };
+            let predecessor = PredecessorHead { head: None, receipt_time: Some(None), staged: false, system_time_lead_micros: DEFAULT_SYSTEM_TIME_LEAD_MICROS };
+            let outcome = port.resolve(ResolveRequest { snapshot: state.snapshot(), at: Pos(0), predecessor, input }).await.unwrap();
+            assert!(outcome.resolved.result().committed(), "{:?}", outcome.resolved.result().error());
+            let body = outcome.resolved.to_replica_body(&memory).unwrap();
+            let ReplicaBody::ResolvedTx(wire) = body.body() else { panic!("Expected a resolved transaction") };
+            (outcome.resolved.result().tx_key(), outcome.receipt_time, prost::Message::encode_to_vec(wire))
+        };
+        let first = resolve().await;
+        assert_eq!(first.0.system_time, Timestamp(900));
+        assert_eq!(first, resolve().await);
     }
 
     #[tokio::test]

@@ -121,7 +121,7 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
 ### Decision
 
 Resolution leaves the writer's crate, and the writer calls it through a port it declares.
-`rtdb-tx` declares `Resolve`, a trait whose one method takes a logged source transaction, the snapshot it resolves against (durable ⊕ staged, read-your-writes), its transaction key and the ports it may read, and returns the resolved transaction or a refusal.
+`rtdb-tx` declares `Resolve`, a trait whose `resolve` method takes a logged source transaction, the snapshot it resolves against (durable ⊕ staged, read-your-writes), its reserved position and the predecessor head its transaction key is assigned after, and returns the resolved transaction or a refusal; the ports it may read are the implementation's own.
 A new crate, `rtdb-resolve`, implements it: it parses, plans and runs the statements, and it is the only crate of the writer band that names `rtdb-sql` or `rtdb-query`.
 `rtdb-node` builds the implementation and hands it to the writer as `Arc<dyn Resolve>`, the shape `Collection` already has: a port the writer's `DomainStorage` holds and the erasure band implements.
 
@@ -205,7 +205,19 @@ Each slice updates the Verus `area.json` bindings that name the files it moves (
 3. `refactor(index,query,tx,db,replication)`: move `query::read_set` to `rtdb-index`.
    It waits for the persisted-trie reader it calls in `query::scan` to move into `rtdb-index` first, as `PageReader` with the five-primitive cut.
 4. `refactor(tx)`: declare `Resolve` in `rtdb-tx`, and route `TxResolver` and the pipeline through an implementation of it that wraps today's resolver, still inside the crate.
+   Landed: `tx::resolve` declares `Resolve`, `ResolveRequest`, `PredecessorHead`, `ResolveInput` and `ResolveOutcome`, and `SqlResolve` in `resolver` implements it.
+   The request is the snapshot, the reserved position `at`, the predecessor head (its key, its receipt clock, whether transactions are staged, the system-time lead) and one input: a source transaction, a source abort, a database operation, an external writer's transaction, or an interactive commit's funded refusal.
+   The key is not an input: the resolver assigns its system time from the predecessor head and the request.
+   A second method, `head_receipt_time`, reads the receipt clock the head installed, which `TxResolver` seeds when a term claims the role.
+   `TxResolver`'s methods still take `&ResolveContext` and build `SqlResolve` from it and their plan memo for each call, so the replication driver's calls are unchanged.
 5. `refactor(resolve,tx,node)`: create `rtdb-resolve` with the modules placed above, have `rtdb-node` inject it, delete `tx → sql` and `tx → query`, add the crate to `ideal.py` (writer band, above `rtdb-tx`) and to `purity.py`'s `PURE`.
+   What slice 4 left for it:
+   - the port's vocabulary stays in `rtdb-tx` but is defined in `resolver.rs`: `ResolvedTx` (with a private constructor), `SourceFailure`, `WriterPublication`, `TransactionWriter` and `WriterResult` move to tx-owned modules, with what `rtdb-resolve` must call made public;
+   - `TransactionWriter::write` takes `&mut OpenTransaction`, which moves, so the external input needs a write surface `rtdb-tx` declares and `OpenTransaction` implements;
+   - `TxResolver`'s methods take the node-built `Arc<dyn Resolve>` in place of `&ResolveContext`, which changes the replication driver's calls, and the local-interactive preflight reads a budget other than `context.memory`;
+   - the plan memo moves from `TxResolver` into the implementation, so it lives for the database rather than the leader term;
+   - the resolver reaches `rtdb-tx` internals that become public surface: `system_time::{assign, TimeReq, time_refusal}`, `source::{Operation, SourceGuard}` and `SourceTransaction`'s crate-private fields;
+   - `verification/run.py` mutates the `self.smooth(log_time)` line of `Resolving::db_op` by path, so it follows the file.
 6. `refactor(reclaim,tx)`: move the footprint grant into `rtdb-reclaim` behind the port `rtdb-tx` declares.
 
 ### Risks

@@ -11,6 +11,8 @@ mod idempotency_window;
 mod replay_submission;
 mod bounded_retry;
 mod resolver;
+mod resolve;
+pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
 mod system_time;
 #[cfg(not(verus_keep_ghost))]
 pub use system_time::{clock_slot_reading, clock_slot_wait};

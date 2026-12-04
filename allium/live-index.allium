@@ -251,10 +251,11 @@ entity LiveIndex {
 }
 
 entity TxResolver {
-    -- The leader's transaction resolver: it turns a source-log message, a database attach or detach, or an external source's writer into a resolved transaction, and holds the queue of resolved-but-not-yet-applied transactions until the leader has applied them.
+    -- The leader's transaction resolver: it has a source-log message, a database attach or detach, or an external source's writer resolved into a resolved transaction, and holds the queue of resolved-but-not-yet-applied transactions until the leader has applied them.
+    -- It decides nothing itself: it hands the Resolve port the request, the snapshot and the RESOLVED head, and stages what the port returns.
     --
-    -- The queue lives HERE rather than beside it because of READ-YOUR-WRITES: a transaction resolving now must see every predecessor still queued, so whoever resolves has to hold the staged transactions.
-    -- Resolution and the queue are one concern, not two.
+    -- The queue lives HERE because of READ-YOUR-WRITES: a transaction resolving now must see every predecessor still queued, so the snapshot it hands the port layers the staged transactions over the durable head.
+    -- The port reads nothing else, so the same request resolves the same way wherever it runs.
     --
     -- It exists for the length of one leader term. Seeded at the durable head when the term takes the role; absent on a follower, which only imports already-durable messages.
     -- The durable live index it pipelines into. The link is one-way: the resolver names the index, and the index stays resolver-agnostic.
