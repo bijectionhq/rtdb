@@ -51,6 +51,8 @@ impl FoldMeta {
             erase_by: _, // (2): the parent's erases before the fork are absent from the copy
             erasures_closed_through: _, // (2)
             witnessed_lo: _, // (2): the child's own log witnesses its own now
+            source, // (1): its owner stays the parent, so the child runs none of it
+            source_cursor, // (1)
             changed_catalog: _, // (2)
             limits: _, // (2)
             read_masks: _, // (2)
@@ -97,6 +99,8 @@ impl FoldMeta {
             history_window_micros: *history_window_micros,
             fork_depth,
             fork_caps,
+            source: source.clone(),
+            source_cursor: source_cursor.clone(),
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
@@ -154,6 +158,21 @@ mod tests {
             .record_store_reading(Timestamp(150))?
             .raise_format_floor(3)
             .advance(timed(3, 300))
+    }
+
+    #[test]
+    fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
+        let binding = crate::fold_meta::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
+            credential: crate::fold_meta::CredentialRef::new("lineage/source/1")?, rewound: false };
+        let cursor = crate::fold_meta::SourceCursor::Partitions([(0, 7)].into_iter().collect());
+        let parent = parent()?.apply(FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
+        assert!(parent.running_source().is_some());
+        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(child.source_cursor(), Some(&cursor));
+        assert_eq!(child.source_binding(), Some(&binding));
+        assert!(child.running_source().is_none(), "the parent owns the binding");
+        assert_eq!(child.apply(FoldMetaEffect::AdvanceSource { end: cursor }).unwrap_err().code, "rtdb/source-not-owner");
+        Ok(())
     }
 
     #[test]

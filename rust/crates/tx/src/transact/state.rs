@@ -573,7 +573,7 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
             | FoldMetaEffect::RetainStoreHold { .. }
             | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. }
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
-            | FoldMetaEffect::Witnessed { .. }
+            | FoldMetaEffect::Witnessed { .. } | FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. }
                 => return Err(invalid_record()),
             FoldMetaEffect::ActivateCustodyOccurrence { occurrence, .. }
             | FoldMetaEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } => {

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, ForkCap, Map};
+use super::{FoldMeta, ForkCap, Map, SourceBinding};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -117,10 +117,14 @@ impl FoldMeta {
             erase_by,
             erasures_closed_through,
             witnessed_lo,
+            source,
+            source_cursor,
             changed_catalog: _,
             limits,
             read_masks: _,
         } = pinned;
+        // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
+        let source = source.map(|binding| SourceBinding { rewound: true, ..binding });
         let definitions = definitions.iter().filter_map(|(table, history)| {
             let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
             (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
@@ -165,6 +169,8 @@ impl FoldMeta {
             erase_by,
             erasures_closed_through,
             witnessed_lo,
+            source,
+            source_cursor,
             changed_catalog: Some(head.basis),
             limits,
             read_masks: super::super::read::MaskMemo::default(),
@@ -276,6 +282,21 @@ mod tests {
         assert_eq!(restored.feed_restore(1, 12), FeedRestore::Through(3), "a cursor below the cap pages through the cap");
         assert_eq!(restored.feed_restore(3, 12), FeedRestore::Marker(restored.restores()[0].mark()),
             "a cursor at the cap gets the marker, and resumes after the record without rebuilding");
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_stops_the_source_until_it_is_bound_again() -> Result<()> {
+        let binding = SourceBinding { owner: [1; 16], kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: Vec::new(),
+            credential: super::super::CredentialRef::new("lineage/source/1")?, rewound: false };
+        let cursor = super::super::SourceCursor::Lsn { lsn: 40, snapshot_completed: true };
+        let bound = at(9, 900).apply(super::super::FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
+        let restored = bound.restored(restore(300))?;
+        assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
+        assert_eq!(restored.source_cursor(), Some(&cursor));
+        let rebound = restored.apply(super::super::FoldMetaEffect::BindSource {
+            binding, cursor: Some(super::super::SourceCursor::Lsn { lsn: 12, snapshot_completed: true }) })?;
+        assert!(rebound.running_source().is_some());
         Ok(())
     }
 

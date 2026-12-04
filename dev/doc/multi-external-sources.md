@@ -77,7 +77,7 @@ Kafka uses manual partition assignment seeded from the cursor, never consumer-gr
 | Failover | The silent writer is fenced by its epoch, so its `SourceIngest` cannot commit, and it never acknowledged upstream past a committed cursor. The successor seeks from the fold. A Postgres slot held by the dead connection is retried as `Unavailable` until Postgres releases it. |
 | Parked with upstream data | A cold head does not ingest. Parking arms `source/<db>`, a new `DueKind`. When it fires, the control process polls upstream for its offsets or high-water mark only, through the binding's wrapped credential reference, never reading a payload; if upstream is past the folded cursor it wakes the database, and ingest then runs inside the writer. Otherwise it re-arms. Idle parking also requires the last poll to have found upstream caught up. |
 | Fork | The child's fold carries the parent's binding and cursor, but the binding's `owner` is the parent, so no source runs on the child. Binding the child needs a new declaration with its own slot or consumer. |
-| Restore in place | The cursor rewinds with the fold. If upstream no longer retains from it (a Postgres slot confirmed past it, Kafka retention), `SourceIngest` refuses with `rtdb/source-behind-upstream` and stays stopped until an operator rebinds. |
+| Restore in place | The fold keeps the head's cursor, which lies above the restore's cap, so the restore marks the binding rewound and ingest stops until the source is bound again at an explicit cursor; replay from there is filtered over erases as below. If upstream no longer retains from that cursor, `SourceIngest` refuses with `rtdb/source-behind-upstream`. |
 | Erase | Ingested rows have keyed iids, assigned at ingest, as every Multi row does, so `Erase` and puncture cover them. Each erase ledger entry also records the source cursor at the erase. See "Replay over an erase". |
 | Drop | The binding goes with the database. Releasing the upstream slot or consumer is the operator's. |
 
@@ -104,6 +104,7 @@ Upstream is acknowledged only below a keeper-acknowledged cursor, so upstream ne
 ## Refusals
 
 - `rtdb/source-cursor-kind`: an ingest cursor of a different kind from the folded one, such as an LSN against a partition map.
+- `rtdb/source-credential`: a binding whose credential reference names no key-home entry.
 - `rtdb/source-behind-upstream`: upstream no longer retains from the folded cursor.
 - `rtdb/source-already-bound`: a binding declared on a database that already has a live one.
 - `rtdb/source-not-owner`: an ingest submitted on a database whose binding names another owner.

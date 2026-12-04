@@ -1,5 +1,5 @@
 {
- "format_version": 64,
+ "format_version": 65,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1371,8 +1371,12 @@
    "rtdb/snapshot-unretained",
    "rtdb/source-admission",
    "rtdb/source-admission-key",
+   "rtdb/source-already-bound",
    "rtdb/source-barrier",
    "rtdb/source-barrier-in-transaction",
+   "rtdb/source-credential",
+   "rtdb/source-cursor-kind",
+   "rtdb/source-not-owner",
    "rtdb/source-release-admission",
    "rtdb/speculative-write-withdrawn",
    "rtdb/stale-root",
@@ -3981,7 +3985,9 @@
    "FloatList::List",
    "FoldMetaEffect::ActivateCustodyOccurrence",
    "FoldMetaEffect::ActivateDerivedCustodyOccurrence",
+   "FoldMetaEffect::AdvanceSource",
    "FoldMetaEffect::AttachDatabase",
+   "FoldMetaEffect::BindSource",
    "FoldMetaEffect::ClaimStoreWriter",
    "FoldMetaEffect::CreateCustodyGroup",
    "FoldMetaEffect::CustodyRelease",
@@ -4398,6 +4404,8 @@
    "SizeFamily::Row",
    "Source::external",
    "Source::source",
+   "SourceCursor::Lsn",
+   "SourceCursor::Partitions",
    "Statement::Begin",
    "Statement::Commit",
    "Statement::Control",
