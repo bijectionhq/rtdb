@@ -30,11 +30,11 @@ use rtdb_cell::peer::LineageDbId;
 mod drop_record_tests {
     use std::sync::Arc;
 
-    use rtdb_directory::{Db, FileStore, Pool, Registers, registers::dropped::DropRecord};
+    use rtdb_directory::{Db, FileStore, Pool, Registers, registers::{dropped::DropRecord, due::DueKind}};
     use rtdb_log::{SignedTime, WitnessSource};
     use rtdb_types::{Anomaly, Result, Timestamp};
 
-    use crate::agent::{DISPOSAL_RETRY_MS, collect_drop_record};
+    use crate::agent::{DISPOSAL_RETRY_MS, collect_drop_record, restore_drop_timer_page};
     use crate::lifecycle_api::RETRY_FOR;
 
     struct Witness(Option<Timestamp>);
@@ -67,6 +67,29 @@ mod drop_record_tests {
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &Witness(Some(Timestamp(retain_through + 1)))).await.unwrap(), None);
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), None);
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &Witness(None)).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn restoring_drop_timers_pages_only_the_local_pools_records() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("p");
+        let other_pool = Pool::new("other");
+        let [first, second, other] = [1, 2, 3].map(|id| Db(uuid::Uuid::from_u128(id)));
+        let record = DropRecord { unreadable_by_micros: 10_000 };
+        for (pool, db) in [(&pool, first), (&pool, second), (&other_pool, other)] {
+            registers.drops().record_drop(pool, db, &record).await.unwrap();
+        }
+        let next = restore_drop_timer_page(&registers, &pool, "node", None, 1).await.unwrap();
+        assert_eq!(next, Some(first));
+        assert_eq!(restore_drop_timer_page(&registers, &pool, "node", next, 2).await.unwrap(), None);
+        assert_eq!(restore_drop_timer_page(&registers, &pool, "node", None, 64).await.unwrap(), None);
+        for db in [first, second] {
+            let timers = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
+            assert_eq!(timers.len(), 1);
+            assert_eq!(timers[0].kind, DueKind::Dispose);
+            assert_eq!(timers[0].at, 10 + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1);
+        }
+        assert!(registers.timers().markers_of(&other_pool, &other.to_string()).await.unwrap().is_empty());
     }
 }
 

@@ -33,6 +33,8 @@ use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
 use rtdb_tx::external_source::{SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
+use rtdb_directory::registers::dropped::DropRecord;
+use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::ring_position;
 use rtdb_directory::registers::suspension::WriterAdmission;
@@ -333,7 +335,32 @@ impl Agent {
     }
 
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
-        self.timer_runner().run(self.options.timers_every, cancellation).await;
+        tokio::join!(
+            self.timer_runner().run(self.options.timers_every, cancellation.clone()),
+            self.restore_drop_timers(cancellation),
+        );
+    }
+
+    /// Restores timers for drop records left by nodes that cleared the timer as soon as the files went.
+    async fn restore_drop_timers(&self, cancellation: CancellationToken) {
+        let mut after = None;
+        loop {
+            let restored = tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                result = restore_drop_timer_page(&self.registers, &self.pool, self.member.as_str(), after, 64) => result,
+            };
+            match restored {
+                Ok(Some(last)) => after = Some(last),
+                Ok(None) => return,
+                Err(error) => tracing::warn!(code = %error.code, "Could not restore a page of drop timers; retrying"),
+            }
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tokio::time::sleep(self.options.timers_every) => {}
+            }
+        }
     }
 
     /// This node's runner of its pool's `due/` timers, as its timer loop runs it: a test or a tool fires one marker
@@ -874,8 +901,7 @@ async fn collect_drop_record(
 ) -> Result<Option<Millis>> {
     let drops = registers.drops();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
-    let retry_micros = i64::try_from(crate::lifecycle_api::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
-    let retain_through = record.unreadable_by_micros.saturating_add(retry_micros);
+    let retain_through = drop_deadline_retained_through(record);
     let next = retain_through.div_euclid(1_000) + 1;
     if now < next { return Ok(Some(next)); }
     if witnesses.bounded_time().await?.lower.0 <= retain_through {
@@ -883,6 +909,25 @@ async fn collect_drop_record(
     }
     drops.forget_drop(pool, db).await?;
     Ok(None)
+}
+
+fn drop_deadline_retained_through(record: DropRecord) -> i64 {
+    let retry_micros = i64::try_from(crate::lifecycle_api::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
+    record.unreadable_by_micros.saturating_add(retry_micros)
+}
+
+async fn restore_drop_timer_page(
+    registers: &Registers, pool: &Pool, node: &str, after: Option<Db>, limit: usize,
+) -> Result<Option<Db>> {
+    let drops = registers.drops();
+    let ids = drops.drop_ids(pool, after, limit).await?;
+    for &db in &ids {
+        let Some(record) = drops.dropped(pool, db).await? else { continue };
+        let at = drop_deadline_retained_through(record).div_euclid(1_000) + 1;
+        let marker = DueMarker::of_db(pool.clone(), at, DueKind::Dispose, db);
+        registers.timers().arm(&marker, node).await?;
+    }
+    Ok(ids.last().copied().filter(|_| ids.len() == limit))
 }
 
 /// When the `dispose` marker fires again after storage's disposal answered `disposed` at `now`: `Some` while it waits for

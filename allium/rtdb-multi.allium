@@ -1462,6 +1462,7 @@ rule CollectDropDeadline {
     -- The disposal timer keeps the drop's deadline register until disposal is complete and the keepers' lower bound on time is past the recorded deadline plus the lifecycle retry window.
     -- A timer waiting for the retry window polls without paging for unfinished disposal.
     -- The retained End head settles later drop attempts without recreating the deadline record.
+    -- On startup, a node pages through its pool's drop records and arms the expiry timers, including for disposals that completed before deadline collection existed.
     when: DisposalTimerFired(database)
 
     requires: DisposalComplete(database)
