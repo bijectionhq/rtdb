@@ -1,13 +1,14 @@
 //! A node's shared search state: what scans and the lane reuse across queries, jobs and databases.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use arrow_array::{Array, BooleanArray, Float64Array, Int64Array, LargeListArray, StringArray, UInt32Array,
     builder::{Float64Builder, Int64Builder, LargeListBuilder, StringBuilder, UInt32Builder}, cast::AsArray, types::UInt32Type};
 use arrow_buffer::{BooleanBuffer, NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field};
 use async_lock::OnceCell;
+use event_listener::Event;
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{PutText, PutTextColumn};
@@ -82,14 +83,35 @@ pub struct Repairs {
     files: Mutex<BTreeSet<Suspect>>,
     runs: Mutex<BTreeSet<(String, rtdb_types::TableRef, [u8; 32])>>,
     term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, rtdb_format::keys::ArtefactId, i64)>>,
-    reported: Mutex<BTreeMap<String, Arc<tokio::sync::Notify>>>,
+    reported: Mutex<BTreeMap<String, Arc<RepairSignal>>>,
+}
+
+#[derive(Default)]
+struct RepairSignal {
+    pending: AtomicBool,
+    changed: Event,
+}
+
+impl RepairSignal {
+    fn report(&self) {
+        self.pending.store(true, Ordering::Release);
+        self.changed.notify(usize::MAX);
+    }
+
+    async fn wait(&self) {
+        loop {
+            let changed = self.changed.listen();
+            if self.pending.swap(false, Ordering::AcqRel) { return; }
+            changed.await;
+        }
+    }
 }
 
 impl Repairs {
     /// Hands a recorded file a scan could not read to the database's lane.
     pub fn report(&self, suspect: Suspect) {
         let database = suspect.database.clone();
-        if self.files.lock().insert(suspect) { self.notifier(&database).notify_one(); }
+        if self.files.lock().insert(suspect) { self.notifier(&database).report(); }
     }
     pub fn suspects(&self, database: &str) -> Vec<Suspect> { self.files.lock().iter().filter(|suspect| suspect.database == database).cloned().collect() }
     pub fn is_suspect(&self, suspect: &Suspect) -> bool { self.files.lock().contains(suspect) }
@@ -106,7 +128,7 @@ impl Repairs {
     pub(crate) fn mark_run(&self, database: &str, table: &rtdb_types::TableRef, id: [u8; 32]) {
         let mut runs = self.runs.lock();
         if runs.len() < 1024 && runs.insert((database.to_owned(), table.clone(), id)) {
-            self.notifier(database).notify_one();
+            self.notifier(database).report();
         }
     }
 
@@ -121,7 +143,7 @@ impl Repairs {
     fn mark_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
         let mut directories = self.term_directories.lock();
         if directories.len() < 1024 && directories.insert((database.to_owned(), table.clone(), id.clone(), version)) {
-            self.notifier(database).notify_one();
+            self.notifier(database).report();
         }
     }
 
@@ -133,8 +155,8 @@ impl Repairs {
         self.term_directories.lock().remove(&(database.to_owned(), table.clone(), id.clone(), version));
     }
 
-    fn notifier(&self, database: &str) -> Arc<tokio::sync::Notify> { Arc::clone(self.reported.lock().entry(database.to_string()).or_default()) }
-    pub async fn reported(&self, database: &str) { self.notifier(database).notified().await }
+    fn notifier(&self, database: &str) -> Arc<RepairSignal> { Arc::clone(self.reported.lock().entry(database.to_string()).or_default()) }
+    pub async fn reported(&self, database: &str) { self.notifier(database).wait().await }
 }
 
 fn visit_live_rows<'a>(segment: &'a rtdb_index::LiveTable, from: u32, to: u32, column: &str,
@@ -1235,6 +1257,20 @@ async fn visit_run_versions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn repair_reports_coalesce_and_wake_a_waiting_lane() {
+        let repairs = Repairs::default();
+        let table = rtdb_types::TableRef::new("public", "docs");
+        repairs.mark_run("db", &table, [1; 32]);
+        repairs.mark_run("db", &table, [2; 32]);
+
+        assert!(futures::poll!(std::pin::pin!(repairs.reported("db"))).is_ready());
+        let mut next = std::pin::pin!(repairs.reported("db"));
+        assert!(futures::poll!(next.as_mut()).is_pending());
+        repairs.mark_run("db", &table, [3; 32]);
+        assert!(futures::poll!(next.as_mut()).is_ready());
+    }
 
     #[test]
     fn a_file_error_follows_the_anomaly_kind_not_its_code() {

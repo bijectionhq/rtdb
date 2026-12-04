@@ -24,6 +24,7 @@ rtdb-query.workspace = true
 rtdb-vector.workspace = true
 async-lock = "3.5"
 async-trait.workspace = true
+event-listener = "5.4"
 parking_lot.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
