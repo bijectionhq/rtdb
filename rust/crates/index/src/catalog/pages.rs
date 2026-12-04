@@ -462,7 +462,7 @@ impl BoundedCatalog {
                 }
                 for (table, cat) in changed {
                     let cat = cat.remove(names)?;
-                    next.tables.put_table(table, cat, &mut next.root, &next.cache);
+                    next.tables.put_table(&table, cat, &mut next.root, &next.cache);
                 }
             }
             CatalogEvent::BatchTouch { tables, at } => {

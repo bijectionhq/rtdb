@@ -16,6 +16,7 @@
 
 use rtdb_index::catalog::{BoundedCatalog, pages::read::PageCache};
 use rtdb_lineage::Digest;
+use rtdb_types::ObjectNameKey;
 
 use super::*;
 use crate::multi::roots::{self, ColdRoot};

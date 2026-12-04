@@ -13,7 +13,7 @@ use super::{
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
     corrupt, decode, encode, root_name, sha256, tables::TopTables,
 };
-use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
+use crate::{TableCatalog, TableMeta, catalog::NoSuccessors, fold_meta::FoldMeta};
 
 /// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
 #[derive(Clone, Debug, Default)]
@@ -230,7 +230,7 @@ impl BoundedCatalog {
             fold_meta, schema_page, stats_page,
         };
         Ok(Self { store, root: image, schema: Arc::new(schema), sketches, tables, cache,
-            successors: Arc::new(super::NoSuccessors), absorbed: None })
+            successors: Arc::new(NoSuccessors), absorbed: None })
     }
 
     /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves
