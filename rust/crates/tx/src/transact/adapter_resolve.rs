@@ -278,9 +278,8 @@ pub(super) fn resolve_adapter(
         }
         Resolution::Append(batch) => batch,
     };
-    if batch.position().0 != position || position != view.cut.basis.position() + 1 {
-        return Err(Anomaly::fault("rtdb/transaction-order", "The adapter batch must follow the applied prefix"));
-    }
+    let batch = batch.at_log_position(Pos(position)).ok_or_else(||
+        Anomaly::fault("rtdb/transaction-order", "The adapter batch must follow the applied prefix"))?;
     let frame = batch.encode_frame()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
@@ -348,10 +347,12 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let receipt = &tx.receipt;
     let applied = frame.head();
     let db_log = adapter::log_database_id(head.basis.database_id());
-    if request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
+    let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
+    if predecessor < head.basis.position() || request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
-        || frame.predecessor().cut != (KernelCut { database_id: db_log, through: Pos(head.basis.position()) })
+        || frame.predecessor().cut != (KernelCut { database_id: db_log, through: Pos(predecessor) })
+        || frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time)
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
         || tx.before.is_some() || tx.receipt_namespace.is_some() || tx.workload.is_some() || tx.timed_store.is_some()

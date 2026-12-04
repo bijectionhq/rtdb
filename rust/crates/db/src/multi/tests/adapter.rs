@@ -70,6 +70,30 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
 }
 
 #[tokio::test]
+async fn a_submission_after_a_beacon_uses_the_next_log_position() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let data_cut = writer.head().cut();
+    writer.witness_beacon().await.unwrap();
+    let beacon = cell.committed(DATABASE).await;
+    assert!(beacon.0 > data_cut.basis.position());
+    assert_eq!(writer.head().cut(), data_cut);
+
+    let write = submission(&writer, 1, vec![], vec![put_value(b"k", b"after the beacon")]);
+    cell.at(write.requested.0);
+    let applied = submit(&mut writer, epoch, write.clone()).await;
+    assert_eq!(applied.basis.position(), beacon.0 + 1);
+    assert_eq!(applied.system_time, write.requested);
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+
+    let mut follower = cell.reader(DATABASE).await;
+    let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let replayed = follower.tx_status(&key).await.unwrap();
+    assert_eq!((replayed.basis, replayed.adapter), (applied.basis, applied.adapter));
+}
+
+#[tokio::test]
 async fn an_unchanged_guard_reads_changes_across_a_flush() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

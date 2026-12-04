@@ -380,6 +380,14 @@ pub struct PreparedBatch {
 }
 
 impl PreparedBatch {
+    /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
+    pub(crate) fn at_log_position(mut self, position: Pos) -> Option<Self> {
+        if position < self.position { return None; }
+        self.predecessor.cut.through = Pos(position.0 - 1);
+        self.position = position;
+        Some(self)
+    }
+
     pub fn predecessor(&self) -> Head {
         self.predecessor
     }
