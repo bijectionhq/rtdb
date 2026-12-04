@@ -252,8 +252,8 @@ Every lane uses these paths; the catalog lane creates them.
 
 | Today | After |
 | --- | --- |
-| `rtdb_index::branches::BranchCut { basis, system_time }` | `rtdb_index::head::Cut { basis, system_time }` |
-| `rtdb_index::branches::store::*` (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index::store::*`, same names, reading a `ReadSet` and writing a `TransactionBuffer` |
+| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/index/src/branches.rs#L33) | `rtdb_index::head::Cut { basis, system_time }` |
+| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/index/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index::store::*`, same names, reading a `ReadSet` and writing a `TransactionBuffer` |
 | custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_index::fold_meta::*`, same names, held by `FoldMeta` |
 | `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_index::visibility::{visible_version, project}` |
 | `RowImage`, `BranchEvent` | deleted: rows are `StoredEvent` (`rtdb_format::data`) |

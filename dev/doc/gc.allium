@@ -32,8 +32,8 @@
 --   indexer/GarbageCollector.kt (commitTriesDeleted, triesDeleted)
 --   indexer/LeaderLogProcessor.kt (TriesDeleted apply, block-adopt signal)
 --   indexer/FollowerLogProcessor.kt (TriesDeleted replay)
---   api/log/ReplicaMessage.kt (TriesDeleted)
---   api/GarbageCollectorConfig.kt
+--   core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt (TriesDeleted)
+--   core/src/main/kotlin/xtdb/api/GarbageCollectorConfig.kt
 
 use "./trie-cat.allium" as trie_cat
 use "./db.allium" as db
@@ -533,7 +533,7 @@ value Awaiter {
 -- mirror the deletion in their in-memory trie catalogs. In the implementation
 -- this is a variant of db/ReplicaMessage; we model it as a local entity to
 -- keep ownership scoped to this spec.
--- See: api/log/ReplicaMessage.kt (TriesDeleted)
+-- See: core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt (TriesDeleted)
 entity TriesDeletedMessage {
     table_name: String
     trie_keys: List<String>
@@ -544,7 +544,7 @@ entity TriesDeletedMessage {
 ------------------------------------------------------------
 
 config {
-    -- See: api/GarbageCollectorConfig.kt
+    -- See: core/src/main/kotlin/xtdb/api/GarbageCollectorConfig.kt
     -- Defaults match the implementation.
     enabled: Boolean = true
     blocks_to_keep: Integer = 10
@@ -911,7 +911,7 @@ rule FollowerReplaysTriesDeleted {
     -- Replay is unconditionally non-stale — `trieCatalog.deleteTries` is set-removal and therefore idempotent, so even a redundant replay is harmless.
     -- (Contrast with ResolvedTx, TriesAdded, BlockBoundary and BlockUploaded, each of which has a staleness guard against the watermark that records its own effect — see db.allium "Staleness".)
     --
-    -- See: indexer/FollowerLogProcessor.kt (TriesDeleted handler), api/log/ReplicaMessage.kt (TriesDeleted)
+    -- See: indexer/FollowerLogProcessor.kt (TriesDeleted handler), core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt (TriesDeleted)
     -- Fires when a follower parses a TriesDeleted record off the replica log into a TriesDeletedMessage entity.
     when: msg: TriesDeletedMessage.created
     requires: log_processor.mode = Follower

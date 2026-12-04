@@ -3,7 +3,7 @@
 This projection describes the historical BranchIndex source at [`c57d08231a`](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/index/src/branches.rs).
 The bounded cutover moved those source paths. [BranchIndex source move](https://github.com/bijectionhq/rtdb/commit/a774d655cbd5e36f8b2ffda8c34c8430d3bfd5e3).
 
-An ordinary untimed Store append lowers its admitted binary key and value to a write on `main/store.entries` at the assigned `BranchCut`.
+An ordinary untimed Store append lowers its admitted binary key and value to a write on `main` in the `store.entries` table at the assigned `BranchCut`.
 The ordered replay path supplies the decoded effect to a private `BranchIndex` candidate advanced to the receipt's exact incarnation, position and system time.
 The write appends one `(generation, event)` to the specified branch, table and key's history.
 [Store resolution and publication](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/tx/src/transact.rs), [replay handoff](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/db/src/replay.rs), [BranchIndex write](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/index/src/branches.rs).

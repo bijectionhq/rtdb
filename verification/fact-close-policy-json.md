@@ -1,7 +1,7 @@
 # Canonical Fact close policy across releases
 
 This check compares the native policy in RTDB with the audit-bearing Store policy published by Bijection in `7070f550c9a72cf3f9ebdf2138a3c409cce260e3`.
-The source owners are `rust/crates/tx/src/transact/address_close.rs::FactClosePolicy` and `crates/store/src/address_epochs/fact_policy.rs::FactClosePolicy`.
+The source owners are `rust/crates/tx/src/transact/address_close.rs::FactClosePolicy` and [Bijection’s pinned `FactClosePolicy`](https://github.com/bijectionhq/bijection/blob/7070f550c9a72cf3f9ebdf2138a3c409cce260e3/crates/store/src/address_epochs/fact_policy.rs).
 RTDB uses a borrowed JSON wire view while its positional journal encoder retains the optional audit field in every record.
 The compared policy belongs to the independently released Bijection Store.
 

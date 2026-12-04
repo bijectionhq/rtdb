@@ -32,7 +32,7 @@ What runs on the `rtdb-multi` branch, stage by stage, and where it still departs
 Update this section as work lands.
 
 `rtdb-multi` runs every cell process: `directory`, `cell-map`, `node`, `gateway`, `controller`, `reaper`, plus the administrative commands `list`, `status`, `drain`, `pin-engine`, `roll-engine`, `move`, `move-cell`, `cancel-cell-move`, `read-width`, `unquarantine`, `decommission-logkeeper`, `delete`, `deletion-key`, `verify-deletion`, `audit` and `audit-log`.
-`crates/multi/tests/cell.rs` drives an in-process cell (or two) through tokio-postgres; `tests/chaos.rs` runs a writer against a seeded sequence of faults and audits the history afterwards; `tests/footprint.rs` measures an idle deployment.
+[the cell harness](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/tests/cell.rs) drives an in-process cell (or two) through tokio-postgres; `tests/chaos.rs` runs a writer against a seeded sequence of faults and audits the history afterwards; `tests/footprint.rs` measures an idle deployment.
 
 | Stage | Built | Departures and gaps |
 | --- | --- | --- |
@@ -398,7 +398,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | `Loglet`, `LogService` | `Log` trait in `storage/src/log/mod.rs`; `PartitionLogs` in `replication/src/logs.rs` | New `Loglet` trait; `VirtualLog` over a loglet chain; new crate `logkeeper` |
 | `ResolvedTx` with idempotency key | `ResolvedTx` proto and `ReplicaRecord` (`format/src/log`) | New fields: idempotency key, intake position; `EpochStart`, `Handoff`, `Parked` records |
 | Intake stream | the source log (`SourceBody`) | The source log's role survives only as an optional per-deployment intake loglet |
-| `StorageRoot`, epoch-named keys | `storage_root`, `object_prefix` (`s3/src/lib.rs`, `gcs/src/lib.rs`, `azure/src/lib.rs`) | New multi storage version; `StorageRoot` is the only key constructor |
+| `StorageRoot`, epoch-named keys | `storage_root`, `object_prefix` (`rust/crates/s3/src/lib.rs`, `rust/crates/gcs/src/lib.rs`, `rust/crates/azure/src/lib.rs`) | New multi storage version; `StorageRoot` is the only key constructor |
 | `StorageCredential` | static credentials in S3/GCS/Azure configs | Credential service minting per-(deployment, epoch) put-if-absent credentials |
 | `Checkpoint`, manifest, boot object | block catalog files under `blocks/` | Manifest object listing every live object; checkpoint pointer in the directory |
 | Packs | per-table data/meta files | New pack format in `format`, range-readable by the trie readers |

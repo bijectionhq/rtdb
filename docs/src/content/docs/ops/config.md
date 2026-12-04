@@ -468,7 +468,7 @@ storage: !Local
 
 Any key that we allow the use of `!Env` will be documented as such.
 
-### CLI tools/flags
+### CLI tools and flags
 
 <details>
 <summary>Changelog (last updated v2.3.0)</summary>

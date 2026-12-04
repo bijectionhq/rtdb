@@ -66,7 +66,7 @@ After R5, L0 files are ordinary garbage once compaction supersedes them (as in X
   Uninterrupted coverage can transfer to a retry on the same older checkpoint. Completed archives can be reopened independently.
   A separate release authority must keep the exact source payload publications available through the copy.
 - The trie collector protects the installed checkpoint's live and nascent tries within one partition authority.
-- Multi has recovery holds for the replica suffix (`rust/crates/multi/src/recovery_holds.rs`, peer commit `e298879a0`) and checkpoint-metadata holds (`rust/crates/multi/src/checkpoint_retention.rs`).
+- Multi has recovery holds for the replica suffix ([replica suffix holds](https://github.com/bijectionhq/rtdb/blob/e298879a0bcbcc43116a50fd704a4be46a14c566/rust/crates/multi/src/recovery_holds.rs)) and checkpoint-metadata holds ([checkpoint retention](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/checkpoint_retention.rs)).
 - The bounded studies cover installed roots, retry and checkpoint publication. [Residence retirement](../tla/RTDBReclaim-residence-retirement.cfg), [Recovery replay](../tla/RecoveryReplay.tla), [Checkpoint publication](../tla/Checkpoint.tla).
   The mCRL2 and two-run checks still cover divergent startup outcomes and common admission, and the Lean checkpoint-metadata laws cover arbitrary finite histories. [Checkpoint discovery](../mcrl2/CheckpointDiscovery.mcrl2), [Checkpoint metadata](../rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean).
 - Compactor reset names outputs in a new epoch (R3, `ae7b66e10`), so rebuilding from a root cannot collide with pre-reset names.

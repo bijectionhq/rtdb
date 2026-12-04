@@ -56,7 +56,7 @@ The integration pass made these changes:
 This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf4fe4..cb96929919`):
 
 - **Fork pins.** `Holding::fork` and `Held::fork` return the pin `(at, root)` that `MultiDatabase::fork` returns.
-  `NameState::Creating` carries an optional `rtdb_directory::Basis {parent, at, root}`.
+  `NameState::Creating` carries an optional [`Basis {parent, at, root}`](https://github.com/bijectionhq/rtdb/blob/a45caca9b4df2613809e298dd054104e0c2a8711/rust/crates/directory/src/names.rs#L35).
   A fork finds the root with `retained_root`, records the basis in the `Creating` intent, and only then calls `fork`.
   The drive pins the basis before the child's genesis and again before binding, so a deadline driver that finds the intent after a crash redoes `fork` with the same `at`.
   When the returned pin differs from the recorded basis, or the parent refuses `rtdb/basis-retired` or `rtdb/fork-conflict`, the create aborts, as an orphan create does.
@@ -157,7 +157,7 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
 - **The database id id covers the basis.** `database id(&genesis)` is the stream id, so two children with the same nonce and different bases are different logs. Every genesis of a child is built from the basis its intent records:
   - A fork's request builds the basis first, then the genesis from a fresh nonce and that basis, and records both in `Creating`. Only that request holds the nonce, so only it creates the log; a deadline driver that finds the intent without it takes the orphan abort, as before.
 - **The genesis is the child's only record of its basis.** The `forks/<child>` marker is deleted (storage seams lane). The first database builds `Forked{parent, at, root}` from `HeadLin.fork` alone, with parent = `Uuid::from_u128(fork.parent.0)`. The parent's pins live in its root registry and are released by `ForkReleased{child}` once the child has its own registered root or is disposed.
-- **Renewal in place (SPEC P6).** `rtdb_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
+- **Renewal in place (SPEC P6).** [`Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>`](https://github.com/bijectionhq/rtdb/commit/a954cfb86e53b30694bd9eb25e812a8c72873fc6#diff-2a8c8813d61ca983b961bcb21a8f04916db57fa735677b6d94f1229945457778) converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
   `rtdb_identity::Renewal::on_renew(InstallHook)` registers a consumer of the chain; `InstallHook = Arc<dyn Fn(&NodeIdentity) -> Result<()> + Send + Sync>`.
   A renewal counts only once every hook has installed it, and the standing follows the validity the consumers present. If a hook fails, the renewal loop retries the hooks (not the CA) every `Policy.retry`, and the standing stays on the old chain.
   `rtdb-multi node` registers the keepers' hook right after `Keepers::connect`. Writers therefore never hand off because of a renewal. `Standing::Expiring` before expiry stays only as the fallback when renewal, or its install, has failed until `expiry_lead` before the presented chain expires.
@@ -218,7 +218,7 @@ P6's issuer is deployable code:
 
 ### The P4 table, and one cell per module instance
 
-- **The table** (`aws/terraform/rtdb-cluster/multi_table.tf`) is created unless `var.multi.table` names an existing one. Its schema is exactly what `DynamoTable` reads and writes:
+- **The table** ([former DynamoDB table](https://github.com/bijectionhq/rtdb/blob/40e319c00a268df72757dbf9d1f8d08e976f7e94/aws/terraform/rtdb-cluster/multi_table.tf)) is created unless `var.multi.table` names an existing one. Its schema is exactly what `DynamoTable` reads and writes:
   - key `pk` (S, hash) and `sk` (S, range). A `member#<pool>#<node>` item is stored at `pk = member#<pool>`, `sk = <node>`, and `worker#<domain>#<node>` at `pk = worker#<domain>`, `sk = <node>`; every other key is `pk` whole with `sk = "-"`;
   - the sparse global secondary index `due`: hash `due_shard` (S, `<domain>#<bucket>`), range `due_at` (N), projection `ALL`;
   - TTL on `ttl` (epoch seconds, on member and worker items);
@@ -288,7 +288,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 A database that commits an `Erase` and then scales to zero must still meet its legal erasure deadline δ_e.
 A parked database runs nothing, so the control plane wakes it. This pass wires the storage ports landed in `54acf2aa68`, `30d026b686`, `500fa4c301` and `ca461f956e`.
 
-- **Owed items.** `rtdb_directory::Obligation::Owed{pool, reason, through, exact}` is a P4 due item, `due#<domain>#<bucket>#<db_id>#<reason>`.
+- **Owed items.** [`Obligation::Owed{pool, reason, through, exact}`](https://github.com/bijectionhq/rtdb/blob/a45caca9b4df2613809e298dd054104e0c2a8711/rust/crates/directory/src/lib.rs#L432) is a P4 due item, `due#<domain>#<bucket>#<db_id>#<reason>`.
   - `through` is the log position of the head the obligations were folded at (`rtdb_db::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
   - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, writer epoch end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
@@ -332,11 +332,11 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
 - **No park while notices are owed.** After `serving.park()`, and before arming or releasing, `Agent::park` checks `DomainStorage::owes_notices(db_id)`.
   While it is true, or when the check fails, the agent runs `reclaim_keys` to apply the notices, restarts the job loop, and keeps serving.
   The check reads the newest *registered* root, so it runs after the park's flush has registered the root that applies the notices. Checking before the flush would never let a freshly woken descendant park.
-- **Waker** (`multi/src/waker.rs`). `PoolWaker` implements `rtdb_db::DescendantWaker` as `Activate` without a splice: `Ingress::wake` over the node's own `Dialer`, since the `Node` role may send `Activate`.
+- **Waker** (`multi/src/waker.rs`). `PoolWaker` implements [`DescendantWaker`](https://github.com/bijectionhq/rtdb/blob/54acf2aa6811c789eb7fe9fe151c67d00d511803/rust/crates/db/src/multi/notices.rs#L62) as `Activate` without a splice: `Ingress::wake` over the node's own `Dialer`, since the `Node` role may send `Activate`.
   It resolves the descendant's pool from its log's placement, `head_lin().writer_scope.pool`, the same source `wake_verdict` uses for `Gone{rescope}`. If the node may not read that log, it falls back to its own pool.
   `wake` is synchronous, so it spawns the request and logs a failure. The parent's reclaim pass asks again once per collection grace, and the parent's `WakeLaggards` item keeps it waking.
   `databases::writer_databases` passes the waker through `DomainStorage::with_waker`, which copies it into every database's `MultiOptions.waker`. No `MultiOptions` literal lives in `multi/`.
-- **Erasure observer.** `process::start_node` now builds the writers' databases after `ServerDriver::open_placed_application`, with `rtdb_server::multi::observed_domain_storage(..., server.node().erasure_observer())`.
+- **Erasure observer.** `process::start_node` now builds the writers' databases after `ServerDriver::open_placed_application`, with [`observed_domain_storage`](https://github.com/bijectionhq/rtdb/blob/ca461f956e66a3dfe334a9e2c358316b0474a0ec/rust/crates/server/src/multi.rs#L33) and `server.node().erasure_observer()`.
   So forced erasures reach the counter that `Node::metrics_provider` publishes.
   `NodeSettings.databases` is gone. `start_node` opens the domain from the configuration as given, cloned before the node's own adjustments, and shuts the server down if that fails.
   Scratch databases (the drill) and worker jobs keep `domain_storage`, with no observer and no waker.
@@ -709,7 +709,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
   - the `Repointed` assignment in `multi/tests.rs`;
   - `rtdb_lineage::{ApplicationStream, SignedApplicationCut, HandoffFence, SignedInstallationAnchor}` in `multi.rs`, `multi/handoff.rs`, `multi/retirement.rs`, `replay.rs`, `backup*`;
   - the old `Directory`/`MemoryDirectory` in `multi/tests/dst/checkpoint_handoff.rs`.
-- **rtdb-node:** `multi_serving.rs` `tick`, `tick_starting_writer` and `next_deadline` over `&dyn rtdb_db::WriterAssignment`.
+- **rtdb-node:** `multi_serving.rs` `tick`, `tick_starting_writer` and `next_deadline` over [`&dyn WriterAssignment`](https://github.com/bijectionhq/rtdb/blob/2b85246b9c6e4f9d108d6487b8eecd5861e1bc95/rust/crates/db/src/placement.rs#L40).
 - **rtdb-replication:**
   - `driver/kafka_fold.rs` tests use `Guard::None`, `Plan::Claim{guard, expect}` and `Effect::Claim{epoch, guard}`. They should become `Plan::Claim` and `Effect::Claim{epoch}`.
   - `driver/writer_session.rs` must adopt the writer epoch port: `release(epoch, to)`, `head_lin -> HeadView`, and `Plan::{Claim, Release{to, retire}}`.
@@ -761,4 +761,4 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **History windows of names bound before O7.** The window is written to the log only before a name goes `Live` and by `SetHistoryWindow`. A name that was already `Live` before this change has `history_window_secs = None` and a log window of zero, which keeps no history, until someone sends it `SetHistoryWindow`. A one-off sweep over the existing names would close this gap. Fork children that were woken first by their `detach` item are no longer a gap: they are bound only after their window is applied.
 - **Erasure deadlines after a crash.** The commit-time arm closes the window in which an obligation could arise after the last tend and be lost to a crash. The gap remains only when that arm fails. Storage then raises `rtdb_obligation_arm_failed` and still acknowledges the commit, and `tend` (every `TEND_EVERY`) is the backstop. A crash before the next tend leaves the obligation unarmed until something next activates the database. Overlapping arms (two commit-time arms, or one beside `tend` or a park) no longer leave an older set's times in the table: each write is conditioned on its fold's `through`, so the newest fold wins whichever lands last.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
-- **Scripts and docs.** `rust/bench/*recovery*.py`, `rust/bench/local_planned_moves.py`, `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.
+- **Scripts and docs.** `rust/bench/*recovery*.py`, [the former planned-move benchmark](https://github.com/bijectionhq/rtdb/blob/31661251d5074a4617c783b184c94d58be6be7ed/rust/bench/local_planned_moves.py), `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.

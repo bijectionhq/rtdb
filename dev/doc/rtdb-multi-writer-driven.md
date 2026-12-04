@@ -73,12 +73,12 @@ RTDB records application effects and holds in that history. [Lineage, recovery a
 | Hard cutover. Logkeeper never ran in production. | No migration, compatibility reader, version ladder or second backend. The consensus keeper, `logkeeper-consensus://` and every consensus-only call leave RTDB. |
 | Modes | The default Kafka/XTDB mode and the `kafka` crate are untouched. Only Multi mode changes. |
 | Design standard | The ideal design, judged on simplicity, speed, minimal surface, modularity and consistent names. Implementation effort does not decide. |
-| Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper `verification/target-log.md`). The log knows no checkpoints, pins, keys, holds or principals. |
+| Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper [original target log design](https://github.com/bijectionhq/logkeeper/commit/a15d423eee56f41c749ab5ab345fd3d67df3e03e#diff-e0350808ac581bfb5b37b888329f594890fa47bf8bb4e9f88066ff94685f5bf2)). The log knows no checkpoints, pins, keys, holds or principals. |
 | Signed history | Chained authority. A head is valid when a majority of the stream's own ensemble at that position signs it. Ensemble changes and writer epochs are in-stream authority records. Verification walks from a genesis trust anchor. RTDB configures one opaque `LogTrustAnchor` and leaves every signature check to Logkeeper. |
 | Owned Flight retired | Bijection implements its owned model over `rtdb.store.v1`. RTDB has removed the old Flight wire, cell world host and hosted Flight settings. |
 
 References:
-- Logkeeper `verification/target-log.md`, `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
+- Logkeeper [original target log design](https://github.com/bijectionhq/logkeeper/commit/a15d423eee56f41c749ab5ab345fd3d67df3e03e#diff-e0350808ac581bfb5b37b888329f594890fa47bf8bb4e9f88066ff94685f5bf2), `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
 - Logkeeper `writer-driven-endgame.md`, which is being written in parallel. Section 2.2 lists what this spec requires from it.
 
 ## 1. Summary
@@ -147,7 +147,7 @@ The deployment evidence records `logkeeper_commit`.
 
 ### 2.1 The contract
 
-The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verification/writer-driven-endgame.md` (`60e6f532`), plus the amendments in progress: content-addressed IDs and roster placement.
+The contract is aligned with Logkeeper `writer-driven/endgame-spec`, [writer-driven endgame specification](https://github.com/bijectionhq/logkeeper/blob/7fadebb4326d81dda7eea567625d470aa279f5a4/verification/writer-driven-endgame.md), plus the amendments in progress: content-addressed IDs and roster placement.
 
 | Verb | RTDB use |
 | --- | --- |

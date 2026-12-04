@@ -12,7 +12,7 @@ The [source-loading check](lean/mixed_journal_roundtrip.py) uses verified local 
 
 The controls change variant order, canonical sequence order, canonical domain validation, raw clock restoration, receipt equality and effect equality. They operate on source copies and synthetic logical values.
 
-Collect the exact Bijection `crates/store/src/address_epochs/fact_policy.rs` file for `--bijection` and the six pinned crate archives for `--crate-cache`.
+Collect the [pinned Bijection policy file](https://github.com/bijectionhq/bijection/blob/7070f550c9a72cf3f9ebdf2138a3c409cce260e3/crates/store/src/address_epochs/fact_policy.rs) for `--bijection` and the six pinned crate archives for `--crate-cache`.
 
 ```text
 BIJECTION_LOCAL_EXECUTION=owner-authorized PYTHONDONTWRITEBYTECODE=1 python3 verification/lean/mixed_journal_roundtrip.py --lean /path/to/lean --crate-cache /path/to/pinned-crate-archives --bijection /path/to/exact-bijection --output target/mixed-journal-roundtrip/check

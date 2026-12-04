@@ -36,7 +36,7 @@ Binding the replica frame to the exact chosen Logkeeper `Protocol.Append`, estab
 The proof treats returned fingerprints as byte values and relies on the journal delivery and hash binding contracts.
 The async queue, one-shot delivery, storage effects, semantic replay and query materialization are outside the verified functions.
 
-The [R14 driver model](../../multi/compose/REPLICATION-DRIVER.md) uses `ExactReadback` in its application state and derives `nativeAcknowledgement` in `acknowledge_after_apply`.
+The [R14 driver model](https://github.com/bijectionhq/rtdb/blob/6aaae32a6b1272fdcd6557b489cfb15f5c781c89/verification/multi/compose/REPLICATION-DRIVER.md) uses `ExactReadback` in its application state and derives `nativeAcknowledgement` in `acknowledge_after_apply`.
 It proves one-shot routing over executable model traces and constructs PX1's original `RecordedAppend` given authenticated choice and frame-opening evidence.
 The production action boundaries listed there remain Rust refinement obligations.
 

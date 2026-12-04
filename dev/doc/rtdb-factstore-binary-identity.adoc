@@ -144,7 +144,7 @@ Already resolved replicas carry their own typed entity keys and replay through t
 
 == Bijection source work
 
-* Carry typed keys through `crates/native_store_runtime/src/rtdb/fact_points.rs` and `fact_points/write_runs.rs`, including `FactHeader`, `FactRun`, boxed or packed `Entry` rows, reposting, and the shared point builders.
+* Carry typed keys through link:https://github.com/bijectionhq/bijection/blob/fbf65c1a36977617de0e899375738f383e2e972d/crates/world/src/owned/fact_points.rs[fact points] and link:https://github.com/bijectionhq/bijection/blob/fbf65c1a36977617de0e899375738f383e2e972d/crates/world/src/owned/root_write/runs.rs[root write runs], including `FactHeader`, `FactRun`, boxed or packed `Entry` rows, reposting, and the shared point builders.
 * Update `fact_points/history.rs`, `worlds.rs` and `worlds/period_batch.rs`, `store/diff.rs`, `store/expiry.rs`, and `changes.rs` to send and consume Binary on fact routes.
   Preserve exact cut selection, request-order duplicates, same-identity interval behavior, and failure propagation through `owned_flight` scalar and batch dispatch.
 * Update `fact_points/ordered.rs`, `ordered/checkpoint.rs`, and `ordered/proposal.rs` for typed terminal keys, binary bounds, cursors, posting builders and staged overlays.

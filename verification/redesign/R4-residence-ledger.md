@@ -62,7 +62,7 @@ The [Lean comparison](../rtdb/RTDB/Reclaim/ReaderRetention.lean) explains why an
 ## State on main (2026-11-21)
 
 - **Peer work, Multi side (extend it, do not duplicate it):**
-  - `dd5a0b0fa` registers held catalog captures with the serving residence: `rust/crates/multi/src/catalog_readers.rs`, the directory's `catalog_readers` map (`CatalogReader { owner, storage_root, replica_epoch, cut }` in `rust/crates/directory/src/lib.rs`), and Verus area `verification/verus/catalog_reader_admission`.
+  - `dd5a0b0fa` registers held catalog captures with the serving residence: [catalog reader holds](https://github.com/bijectionhq/rtdb/blob/dd5a0b0fa1b34c7691152762f41750856bcedaea/rust/crates/multi/src/catalog_readers.rs), the directory's `catalog_readers` map (`CatalogReader { owner, storage_root, replica_epoch, cut }` in `rust/crates/directory/src/lib.rs`), and Verus area [the catalog reader admission area](https://github.com/bijectionhq/rtdb/blob/dd5a0b0fa1b34c7691152762f41750856bcedaea/verification/verus/catalog_reader_admission/area.json).
   - The earlier residence model checks retirement and holds. [Historical source at `aa52621d3`](https://github.com/bijectionhq/rtdb/blob/aa52621d3dd39d8ddcd349dae262d31c9170071c/verification/tla/ResidenceRetirement.tla).
   - The earlier reader model compares retention policies alongside the Lean laws above. [Historical source at `b3adb3df5`](https://github.com/bijectionhq/rtdb/blob/b3adb3df5661141f5c4e7984992d836df100d027/verification/tla/ResidenceReaderRetention.tla).
 - Under an authenticated retirement premise, the certificate proof preserves the exact identity and unrelated holds across arbitrary histories. [Certificate laws](../rtdb/RTDB/Reclaim/RetirementCertificate.lean)

@@ -609,7 +609,7 @@ The serving store batches pending admissions and releases on the same database r
 A batch resolves each admission against the authoritative floor and uses a CAS to order its mutations with external floor advances.
 An uncertain release fences a stale admission even when its reader is absent.
 The TCP directory regression confirms that 64 concurrent readers all receive distinct holds and require fewer directory updates than one CAS per reader.
-TLC checks that batching respects the floor and that a completed release cannot be reversed by a stale admission. [TLA+ model](../../verification/multi/tla/RTDBCatalogReaderBatch.tla) · [Native regression](../../rust/crates/multi/src/catalog_readers.rs)
+TLC checks that batching respects the floor and that a completed release cannot be reversed by a stale admission. [TLA+ model](../../verification/multi/tla/RTDBCatalogReaderBatch.tla) · [Native regression](https://github.com/bijectionhq/rtdb/blob/dd5a0b0fa1b34c7691152762f41750856bcedaea/rust/crates/multi/src/catalog_readers.rs)
 
 ### Independent placed startup
 
