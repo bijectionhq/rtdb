@@ -7,7 +7,7 @@ use std::sync::MutexGuard;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadVersion, KeyDigest, Member, Next, NodeId,
     Page, PoolId, Predecessor, Query, ReadResult, Reads, Record as DbLogRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
-    SegmentRef, UnknownCause, Versioned, WriteError, Writer, chain_fold_leaves, root_digest,
+    SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE};
@@ -360,72 +360,70 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
 }
 
 #[tokio::test]
-async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_left_and_wakes_at_the_restored_state() {
+async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor() {
+    use rtdb_tx::log_entry::RecordLog;
+    use rtdb_types::applied_cut::RestoreScopeChange;
+    use rtdb_types::writer_seal::WriterSeal;
+
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    writer.writes().transact(&put(1, 1, "before the restore point")).await.unwrap();
+    let first = writer.writes().transact(&put(1, 1, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    let c = writer.head().cut().system_time;
-    let cap = writer.head().cut().basis.position();
     writer.writes().transact(&put(2, 2, "undone")).await.unwrap();
-    let earlier = writer.fork_history().resolve_restore_time(Timestamp(c.0 - 1)).await.unwrap();
-    assert!(earlier.position < cap);
-    assert_eq!(earlier.time_micros, None);
+    let cap = first.basis.position();
+    let original = writer.write_view().adapter_cut_evidence(cap).await.unwrap().unwrap();
+    let parked_segment = segment(&handle).await;
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let parked_on = segment(&handle).await;
-    let parked_head = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
-    let parked_root = ColdImage::of_cold_head(&parked_head.value).unwrap().root;
-    assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
+    let predecessor = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
-    let stale = logkeeper_contract::HeadVersion(parked_head.version.0 - 1);
-    assert_eq!(restorer.forks().restore_cold(&handle, c, stale).await.unwrap_err().code, "rtdb/restore-head-moved",
-        "a restore re-roots only the head version its caller read");
-    let original = writer.write_view().adapter_cut_evidence(cap).await.unwrap().unwrap();
-    let scope = rtdb_fold::meta::RestoreScopeChange {
-        retry_digest: Some([7; 32]), predecessor_epoch: parked_head.version.0, successor_epoch: parked_head.version.0 + 1,
+    let stale = HeadVersion(predecessor.version.0 - 1);
+    assert_eq!(restorer.forks().restore_cold(&handle, first.system_time, stale).await.unwrap_err().code, "rtdb/restore-head-moved");
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
         pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
     };
-    let target = rtdb_store::directory::registers::terminal::TerminalCut { position: cap, time_micros: Some(c.0) };
-    let (sealed, restored) = restorer.forks().restore_cold_cut(&handle, target, parked_head.version, scope.clone()).await.unwrap();
-    assert!(!log.holds_key(parked_on.id), "the restore dropped the parked segment before it re-rooted");
-    assert_eq!(restored.cap, c);
-    let Head::Cold { through, chain, basis: RootBasis::Reroot { prev, leaves }, .. } = &sealed.value else {
-        panic!("a cold restore leaves the database parked on a re-root of the parked root")
-    };
-    assert_eq!(*through, Lsn(parked.root.through.0 + 1), "the restore is one folded record past the parked end");
-    assert_eq!((prev.through, prev.chain, prev.root), (parked.root.through, parked.chain, root_digest(&parked_root)),
-        "the re-root names the parked root");
-    assert_eq!(leaves.len(), 1, "the restore folds one record");
-    assert_eq!(*chain, chain_fold_leaves(parked.chain, leaves), "the folded leaves give the restored chain");
-    assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
-    let restored_chain = *chain;
+    let to = rtdb_store::directory::registers::terminal::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
+    let (sealed, recorded) = restorer.forks().restore_cold_cut(&handle, to, predecessor.version, scope.clone()).await.unwrap();
+    let recorded = recorded.unwrap();
+    let at = Lsn(predecessor.value.recorded().0 + 1);
+    assert!(!log.holds_key(parked_segment.id));
+    assert_eq!(sealed.value.recorded().0, at);
+    assert_eq!(recorded.restore.position, cap);
+    assert_eq!(recorded.restore.at, at.0);
 
-    let replayed = restorer.forks().restore_cold_cut(&handle, target, sealed.version, scope.clone()).await.unwrap();
-    assert_eq!(replayed.0.version, sealed.version);
-    let recorded = restorer.fork_history().restore_receipt([7; 32]).unwrap();
-    let exact = recorded.scope_change.unwrap().exact_cut.unwrap();
-    assert_eq!(recorded.position, cap);
-    assert_eq!(exact.frame_digest, original.0);
-    assert_eq!(rtdb_types::writer_seal::WriterSeal::decode(&exact.sealed), Some(original.1));
-    let synthetic = rtdb_store::directory::registers::terminal::TerminalCut { position: through.0, time_micros: None };
-    let next_scope = rtdb_fold::meta::RestoreScopeChange {
-        retry_digest: None, predecessor_epoch: sealed.version.0, successor_epoch: sealed.version.0 + 1, ..scope
+    let marker = WriterSeal::decode(&recorded.marker.sealed).unwrap();
+    let batch = marker.seal.unwrap();
+    assert_eq!((marker.genesis.base, batch.last), (at, at));
+    assert!(batch.verifies_batch(&marker.genesis.header()));
+    let segment = SegmentRef::new(marker.genesis);
+    let page = handle.reads.read(&segment, at, 1).await.unwrap();
+    let [(position, frame)] = page.records.as_slice() else { panic!("one restore frame") };
+    assert_eq!(*position, at);
+    assert!(frame.masking);
+    assert_eq!(recorded.marker.frame_digest, rtdb_fold::digest::stored_frame_digest(&frame.bytes));
+    let entry = restorer.db_log.decode(at, &frame.bytes).unwrap();
+    let rtdb_format::db_log::Record::Restored { scope_change: Some(bound), position, .. } = entry.record else {
+        panic!("a scoped restore record")
     };
-    let refused = restorer.forks().restore_cold_cut(&handle, synthetic, sealed.version, next_scope).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::CUT_UNSEALABLE);
-    assert_eq!(handle.head().await.unwrap(), sealed);
+    assert_eq!(position, cap);
+    assert_eq!(entry.epoch.0, scope.successor_epoch);
+    assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
+    let exact = bound.exact_cut.unwrap();
+    assert_eq!(exact.frame_digest, original.0);
+    assert_eq!(WriterSeal::decode(&exact.sealed), Some(original.1));
+
+    let mut retry = cell.storage.reader_database(DATABASE).await.unwrap();
+    assert_eq!(retry.fork_history().recorded_restore([7; 32]).await.unwrap(), Some(recorded.clone()));
+    let replayed = retry.forks().restore_cold_cut(&handle, to, predecessor.version, scope).await.unwrap();
+    assert_eq!(replayed, (sealed.clone(), Some(recorded)));
 
     let woken = wake(&cell, &handle, sealed).await;
-    let genesis = segment(&handle).await.genesis;
-    assert!(matches!(genesis.predecessor, Predecessor::Root { chain, .. } if chain == restored_chain),
-        "the wake's genesis continues the extended chain");
-    assert_eq!(woken.fork_history().last_restored().map(|restored| restored.cap), Some(c));
-    let position = woken.head().meta.lineage().restores().last().unwrap().position;
-    assert_eq!(woken.fork_history().restore_cap_time(position).await.unwrap(), Some(c), "the cap's batch is the one committed at the restore point");
-    assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
+    assert_eq!(woken.fork_history().last_restored().map(|restored| restored.cap), Some(first.system_time));
+    assert_eq!(super::visible_docs(&woken).await, 1);
 }
 
 /// A cut at which no batch assigned a time, here a root whose records are the wake's and the park's, reads no time
@@ -472,42 +470,6 @@ async fn fork_parked(cell: &Cell, handle: &DatabaseLog, parent: Uuid, child: Uui
 fn fork_parent(head: &Head) -> (Checkpoint, Lsn) {
     let Head::Cold { basis: RootBasis::Fork { parent, cap }, .. } = head else { panic!("a fork child's head is on a `RootBasis::Fork`") };
     ((**parent).clone(), *cap)
-}
-
-#[tokio::test]
-async fn a_re_root_naming_another_previous_root_is_refused_at_adopt_and_one_naming_other_leaves_at_open() {
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut writer = wake(&cell, &handle, cold).await;
-    writer.writes().transact(&put(1, 1, "before the restore point")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap();
-    let c = writer.head().cut().system_time;
-    writer.writes().transact(&put(2, 2, "undone")).await.unwrap();
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let parked_head = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
-    let (sealed, _) = cell.storage.reader_database(DATABASE).await.unwrap().forks().restore_cold(&handle, c, parked_head.version).await.unwrap();
-    let Head::Cold { root, through, last_masking, basis: RootBasis::Reroot { prev, leaves }, .. } = sealed.value.clone() else {
-        panic!("a cold restore re-roots the parked root")
-    };
-
-    let other = log.sharing().log(&cell, KEY, DATABASE);
-    let forged = Checkpoint { root: [9; 32], ..(*prev).clone() };
-    let chain = chain_fold_leaves(forged.chain, &leaves);
-    let reroot = RootBasis::Reroot { prev: Box::new(forged), leaves: leaves.clone() };
-    assert!(other.heads.adopt(&other.db, root.clone(), through, chain, reroot, last_masking, HeadVersion(0)).await.is_err(),
-        "Logkeeper fetches the root a re-root's prev names, so a prev naming another root is refused at adopt");
-
-    // Logkeeper checks only that the leaves fold the previous chain onto the new one, so another log holds the same
-    // root on leaves its fold does not carry.
-    let leaves = vec![[7; 32]];
-    let chain = chain_fold_leaves(prev.chain, &leaves);
-    let adopted = other.heads.adopt(&other.db, root.clone(), through, chain, RootBasis::Reroot { prev, leaves }, last_masking, HeadVersion(0))
-        .await.unwrap();
-    let (won, writer) = seal_hot(&other, adopted.version).await;
-    let mut database = writer_database(&cell).await;
-    let refused = database.seat_lifecycle().open_writer(woken(&other, writer, won.version, &adopted.value)).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::seat::REROOT_LEAVES);
 }
 
 #[tokio::test]
@@ -928,8 +890,9 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     writer.flush_writer().flush().await.unwrap();
     let park = writer.seat_lifecycle().park_cold().await.unwrap();
     let parked = writer.seat_lifecycle().seal_parked(park).await.unwrap();
-    let scope = rtdb_fold::meta::RestoreScopeChange {
-        retry_digest: None, predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
+    let scope = rtdb_types::applied_cut::RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
         pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
     };
     let target = rtdb_store::directory::registers::terminal::TerminalCut {

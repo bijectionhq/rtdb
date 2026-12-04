@@ -257,18 +257,6 @@ async fn a_parked_parents_cut_time_is_its_batch_time_there() {
     node.kill().await;
 }
 
-// Restore in place.
-// Setup: one cell, one node.
-// Actions and assertions:
-// 1. Create D (v=1), write (1,"kept"): `Hot { S1 }`, v=2. The policy flush publishes checkpoint c at or before cut
-//    `at`. Write (1,"undone"),(2,"undone").
-// 2. Resolve `at` to a cut and restore to it. The restore fences S1 and CASes D's head to
-//    `Cold { through: c.through, basis: Reroot { prev: c, leaves } }` (or `Checkpoint(c)` when no leaves fold) at
-//    v=3; the database id D and its name are unchanged.
-// 3. S1 is dropped only under a checkpoint covering E(S1); until then `keys/e2e/db/<D>/seg/<S1>` survives.
-// 4. A session wakes D (`Hot { S2 }`, v=4, `keys/e2e/db/<D>/seg/<S2>` exists): it reads `{1:"kept"}`; a write (3,...) reads
-//    back with it.
-// Must NOT happen: a new database id; a rebind of the name "orders"; the undone rows visible after step 2.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_name() {
     let cell = Cell::new();
@@ -283,7 +271,13 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let to = resolved.restore_to.unwrap();
     let (outcome, kept, receipt) = node.lifecycle().restore("orders", scope, to, None, None, None).await.unwrap();
     assert_eq!((outcome, kept), (Outcome::Done, None));
-    assert_eq!(receipt.unwrap().restored.unwrap().mark.cap, to.position);
+    let receipt = receipt.unwrap();
+    let marker = receipt.restored.unwrap();
+    assert_eq!(marker.mark.cap, to.position);
+    assert_eq!(node.lifecycle().serving_scope(db).await.unwrap(), receipt.successor);
+    let sealed = rtdb_types::writer_seal::WriterSeal::decode(&marker.marker.sealed).unwrap();
+    assert_eq!(sealed.genesis.base.0, marker.mark.at);
+    assert!(sealed.seal.unwrap().verifies_batch(&sealed.genesis.header()));
 
     let restored = node.session(db).await.unwrap();
     assert_eq!(restored.docs(None).await.unwrap(), docs(&[(1, "kept")]));

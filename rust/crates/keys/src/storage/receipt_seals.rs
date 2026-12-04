@@ -37,6 +37,18 @@ pub async fn record_cut(sealing: &dyn ObjectStore, domain: &str, database: Uuid,
     keep(sealing, cut_key(domain, database, position)?, evidence).await
 }
 
+fn restore_key(domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/restores/{}", prefix(domain, database), crate::storage::upload_tags::hex(retry)))?)
+}
+
+pub async fn restore(store: &dyn ObjectStore, domain: &str, database: Uuid, retry: &[u8; 32]) -> Result<Option<Bytes>> {
+    read(store, &restore_key(domain, database, retry)?).await
+}
+
+pub async fn record_restore(store: &dyn ObjectStore, domain: &str, database: Uuid, retry: &[u8; 32], receipt: Bytes) -> Result<()> {
+    keep(store, restore_key(domain, database, retry)?, receipt).await
+}
+
 fn hour(time: Timestamp) -> u64 {
     u64::try_from(time.0.div_euclid(HOUR_MICROS)).unwrap_or(0)
 }

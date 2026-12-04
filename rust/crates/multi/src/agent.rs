@@ -30,8 +30,8 @@ use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_fold::persisted::history::ForkFrom;
-use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, Roll};
-use rtdb_fold::meta::{Restore, RestoreScopeChange};
+use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, RecordedRestore, Roll};
+use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
@@ -1104,36 +1104,32 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn check_restore(
-        &self, log: DatabaseLog, head: Versioned<Head>, to: Option<TerminalCut>, retry_digest: Option<[u8; 32]>,
-    ) -> Fut<'_, Option<RestoreCheck>> {
+    fn recorded_restore(&self, db: Db, retry: [u8; 32]) -> Fut<'_, Option<RecordedRestore>> {
         Box::pin(async move {
-            if to.is_none() && retry_digest.is_none() { return Ok(None); }
+            let database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
+            database.fork_history().recorded_restore(retry).await
+        })
+    }
+
+    fn check_restore(&self, log: DatabaseLog, head: Versioned<Head>, to: TerminalCut) -> Fut<'_, RestoreCheck> {
+        Box::pin(async move {
             let agent = self.agent()?;
             let storage = agent.databases.storage();
             let buffers = storage.buffers();
             let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
             let history = database.fork_history();
-            if let Some(recorded) = retry_digest.and_then(|retry| history.restore_receipt(retry)) {
-                return Ok(Some(RestoreCheck::Recorded(recorded)));
-            }
-            let Some(to) = to else { return Ok(None) };
             history.exact_restore_cut(&log, to).await?;
-            Ok(Some(if history.at_restore_head(to.position) { RestoreCheck::AtHead } else { RestoreCheck::Rewind }))
+            Ok(if history.at_restore_head(to.position) { RestoreCheck::AtHead } else { RestoreCheck::Rewind })
         })
     }
 
     fn cold_restore(
         &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
-    ) -> Fut<'_, Option<Restore>> {
+    ) -> Fut<'_, Option<RecordedRestore>> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
-            let retry = scope_change.retry_digest;
-            let (after, _) = database.forks().restore_cold_cut(&log, to, expected, scope_change).await?;
-            if after.version != expected {
-                return Ok(database.head().meta.lineage().restores().last().cloned());
-            }
-            Ok(retry.and_then(|retry| database.fork_history().restore_receipt(retry)))
+            let (_, restored) = database.forks().restore_cold_cut(&log, to, expected, scope_change).await?;
+            Ok(restored)
         })
     }
 

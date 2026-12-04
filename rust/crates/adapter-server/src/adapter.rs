@@ -1333,10 +1333,10 @@ mod tests {
     }
 
     #[test]
-    fn a_synthetic_cut_and_a_pending_seal_have_distinct_wire_refusals() {
+    fn an_unwritten_cut_and_a_pending_seal_have_distinct_wire_refusals() {
         let database = DatabaseId([3; 16]);
         let cut = proto::Cut { database_id: database.to_wire(), position: 7, time_micros: None };
-        let error = Anomaly::new(rtdb_types::AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "Synthetic cut")
+        let error = Anomaly::new(rtdb_types::AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "Unwritten cut")
             .with_context("position", cut.position.into());
         let wire_reason = |reason| {
             let frame = read_refusal_frame(reason).unwrap();

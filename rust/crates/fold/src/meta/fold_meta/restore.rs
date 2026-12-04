@@ -1,4 +1,3 @@
-use rtdb_types::applied_cut::RestoreMark;
 //! Restoring a database in place, to a time in its own history.
 //!
 //! A restore keeps the database id, its log, its keys and every piece of monotone or erasure state: erase
@@ -9,6 +8,8 @@ use rtdb_types::applied_cut::RestoreMark;
 //! time and the restore stays applied.
 
 use std::sync::Arc;
+
+use rtdb_types::applied_cut::{RestoreMark, RestoreScopeChange};
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -37,23 +38,6 @@ pub struct Restore<K = [u8; 16]> {
 }
 
 pub type RestoreRecord = Restore<KeptFork>;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoreScopeChange {
-    pub retry_digest: Option<[u8; 32]>,
-    pub predecessor_epoch: u64,
-    pub successor_epoch: u64,
-    pub pool: String,
-    pub cell: String,
-    pub cut_time_micros: Option<i64>,
-    pub exact_cut: Option<RestoredCutSeal>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoredCutSeal {
-    pub frame_digest: [u8; 32],
-    pub sealed: Vec<u8>,
-}
 
 /// The fork a restore keeps its undone head in, and the name the control plane binds it to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

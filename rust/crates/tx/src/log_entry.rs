@@ -239,7 +239,7 @@ mod tests {
         let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 
-        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: 3, at: 10, root: [1; 32], kept: None }];
+        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: 3, at: 10, root: [1; 32], kept: None, scope_change: None }];
         let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
         assert!(!head.agrees_through(committed).unwrap());
     }

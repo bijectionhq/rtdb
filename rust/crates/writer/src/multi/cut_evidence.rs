@@ -12,13 +12,13 @@ const CUT_EVIDENCE_FORMAT: &[u8] = b"RTDB-CUT\x01";
 const ARCHIVE_PAGE: usize = 128;
 
 /// The identity of a committed frame and the writer's original seal of its batch.
-struct CutEvidence {
-    frame_digest: [u8; 32],
-    seal: WriterSeal,
+pub(super) struct CutEvidence {
+    pub(super) frame_digest: [u8; 32],
+    pub(super) seal: WriterSeal,
 }
 
 impl CutEvidence {
-    fn encode(&self) -> Result<Bytes> {
+    pub(super) fn encode(&self) -> Result<Bytes> {
         let seal = self.seal.bytes().ok_or_else(invalid_evidence)?;
         let mut bytes = Vec::with_capacity(CUT_EVIDENCE_FORMAT.len() + self.frame_digest.len() + seal.len());
         bytes.extend_from_slice(CUT_EVIDENCE_FORMAT);
@@ -71,9 +71,8 @@ impl WriteView<'_> {
         if at > state.head {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
-        let mut committed = at.0.checked_sub(state.floor.0)
-            .and_then(|offset| usize::try_from(offset).ok())
-            .is_some_and(|offset| offset < state.records.len());
+        let inherited_through = state.transactions.head().meta.lineage().edge().map_or(0, |edge| edge.predecessor.through.0);
+        let committed = at.0 > inherited_through;
         let holding = match (self.cut_segment(at).await?, parked) {
             (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),
             (holding, _) => holding,
@@ -88,14 +87,12 @@ impl WriteView<'_> {
                                 let digest = self.frame_digest(at, &frame.bytes)?;
                                 return Ok(Some((digest, WriterSeal { genesis: segment.genesis, seal: Some(batch) })));
                             }
-                            None => committed = true,
+                            None => return Ok(None),
                         },
                         None if batch.is_some() => return Err(invalid_evidence()),
                         None => {}
                     },
-                    Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
-                        committed |= batch.is_some();
-                    }
+                    Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {}
                     Err(error) => return Err(log_error(error)),
                 }
             }

@@ -176,6 +176,107 @@ impl Fixture {
     }
 }
 
+#[tokio::test]
+async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
+    use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
+    use logkeeper_contract::{BoxFuture, Refusal};
+    use rtdb_fold::placed_roots::{ColdImage, recovery::Won};
+    use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
+    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_testkit::placed::TestCell;
+    use rtdb_types::applied_cut::RestoreScopeChange;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[derive(Default)]
+    struct PausePublication {
+        inner: MemoryRegisters,
+        refuse: AtomicBool,
+    }
+
+    impl RegisterStore for PausePublication {
+        fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+            self.inner.get(key)
+        }
+
+        fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+            Box::pin(async move {
+                if decode_head_record(&bytes).is_some_and(|head| matches!(head.head, Head::Cold { .. }))
+                    && self.refuse.swap(false, Ordering::SeqCst)
+                {
+                    return Err(RegisterError::Busy);
+                }
+                self.inner.put(key, bytes, condition).await
+            })
+        }
+    }
+
+    let store = Arc::new(PausePublication::default());
+    let registers = Arc::new(ScopedHeadRegisters::new(store.clone()));
+    let db = Uuid::from_u128(42);
+    let cell = TestCell::new(Arc::new(|| rtdb_types::Timestamp(100)));
+    cell.create(db).await;
+    let storage = cell.storage();
+    let memory = MemoryKeepers::new(3, 3, Q.as_millis() as u64).in_cell(cell_id()).unwrap();
+    let scope = Scope { cell: cell_id(), pool: pool_id() };
+    let keys = Arc::new(MemorySegmentKeys::new());
+    let connect = |node| {
+        let log = Arc::new(Log::new(
+            memory.port([node; 32], NodeId(u128::from(node)), cell_id(), pool_id()),
+            registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), pool_id(),
+            LogConfig::new(Q), memory.identities(), storage.parent_roots(),
+        ).unwrap());
+        let limits = rtdb_log::LogLimits { quiet_ms: Q.as_millis() as u64, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1) };
+        PoolLog::new(log, memory.identities(), Some(limits), scope.clone()).with_scoped_heads(registers.clone()).database(db)
+    };
+    let log: DatabaseLog = connect(1);
+    let birth = ColdImage::empty(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    let cold = log.heads.create(&log.db, birth.root.clone()).await.unwrap();
+    let (hot, writer) = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let mut database = storage.writer_database(db).await.unwrap();
+    database.seat_lifecycle().open_writer(Won {
+        log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
+    }).await.unwrap();
+    let scope_epoch = database.writes().adapter_writer().await.unwrap().epoch;
+    database.writes().adapter_submit(scope_epoch, [1; 32], rtdb_types::adapter::Submit {
+        database_id: rtdb_types::adapter::log_database_id(db).0,
+        retry_key: vec![1; 16], requested: rtdb_types::Timestamp(100), guards: Vec::new(),
+        ops: vec![rtdb_types::adapter::Op::Put {
+            key: rtdb_types::adapter::Key { table: rtdb_types::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+            value: Bytes::from_static(b"undone"),
+        }],
+        alternative: None,
+    }).await.unwrap();
+    let parked = database.seat_lifecycle().park_cold().await.unwrap();
+    let predecessor = database.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let retry = [7; 32];
+    let change = RestoreScopeChange {
+        database: db.into_bytes(), retry_digest: retry, kept_database: None,
+        predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
+        pool: pool_id().as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: None, exact_cut: None,
+    };
+    let to = TerminalCut { position: 0, time_micros: None };
+    store.refuse.store(true, Ordering::SeqCst);
+    let mut restorer = storage.reader_database(db).await.unwrap();
+    assert!(restorer.forks().restore_cold_cut(&log, to, predecessor.version, change.clone()).await.is_err());
+    drop(restorer);
+    assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
+    let (_, prepared) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
+
+    let other = connect(2);
+    let mut restarted = storage.reader_database(db).await.unwrap();
+    let saved = restarted.fork_history().recorded_restore(retry).await.unwrap().unwrap();
+    assert_eq!(saved.restore.at, prepared.value.recorded().0);
+    let (published, replayed) = restarted.forks().restore_cold_cut(&other, to, predecessor.version, change.clone()).await.unwrap();
+    assert_eq!(replayed, Some(saved.clone()));
+    assert_eq!(published, prepared);
+    let observed = other.observe_head().await.unwrap();
+    assert_eq!((observed.head, observed.writer_epoch), (published, change.successor_epoch));
+    assert_eq!(observed.cut, RecordedCut::parked(None, saved.marker.frame_digest));
+    let marker = WriterSeal::decode(&saved.marker.sealed).unwrap();
+    assert_eq!(marker.genesis.base.0, saved.restore.at);
+    assert!(verify(&marker.genesis, &marker.seal.unwrap()).unwrap().holds(Lsn(saved.restore.at)));
+}
+
 fn query(db: Db) -> proto::HeadQuery {
     proto::HeadQuery { database_id: Bytes::copy_from_slice(db.0.as_bytes()) }
 }

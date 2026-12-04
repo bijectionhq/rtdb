@@ -1,10 +1,78 @@
+use std::future::Future;
 use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, Refusal, SegmentId, SegmentRef, Versioned};
 
-const TAG: &[u8] = b"rtdb/head-scope/v2\0";
+const TAG: &[u8] = b"rtdb/head-scope/v3\0";
+
+const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v1\0";
+
+#[derive(Clone)]
+struct RestoreTurn {
+    db: DbRef,
+    retry: [u8; 32],
+    predecessor_epoch: u64,
+    parking: bool,
+}
+
+tokio::task_local! {
+    static RESTORING: RestoreTurn;
+}
+
+pub async fn restoring<T>(
+    db: &DbRef, retry: [u8; 32], predecessor_epoch: u64, parking: bool, action: impl Future<Output = T>,
+) -> T {
+    RESTORING.scope(RestoreTurn { db: db.clone(), retry, predecessor_epoch, parking }, action).await
+}
+
+fn restore_turn(db: &DbRef) -> Option<RestoreTurn> {
+    RESTORING.try_with(|turn| (turn.db == *db).then(|| turn.clone())).ok().flatten()
+}
+
+struct PendingRestore<'a> {
+    retry: [u8; 32],
+    predecessor_epoch: u64,
+    base: &'a [u8],
+    working: &'a [u8],
+}
+
+impl<'a> PendingRestore<'a> {
+    fn decode(bytes: &'a [u8]) -> Option<Self> {
+        let bytes = bytes.strip_prefix(RESTORE_TAG)?;
+        let (retry, bytes) = bytes.split_first_chunk::<32>()?;
+        let (epoch, bytes) = bytes.split_first_chunk::<8>()?;
+        let (length, bytes) = bytes.split_first_chunk::<4>()?;
+        let (base, working) = bytes.split_at_checked(u32::from_be_bytes(*length) as usize)?;
+        Some(Self { retry: *retry, predecessor_epoch: u64::from_be_bytes(*epoch), base, working })
+    }
+
+    fn encode(&self) -> Result<Bytes, RegisterError> {
+        let length = u32::try_from(self.base.len()).map_err(|_| malformed())?;
+        let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + 44 + self.base.len() + self.working.len());
+        bytes.extend_from_slice(RESTORE_TAG);
+        bytes.extend_from_slice(&self.retry);
+        bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
+        bytes.extend_from_slice(&length.to_be_bytes());
+        bytes.extend_from_slice(self.base);
+        bytes.extend_from_slice(self.working);
+        Ok(bytes.into())
+    }
+
+    fn base(&self, db: &DbRef) -> Option<HeadRecord> {
+        let (head, _, _, _) = decode(self.base)?;
+        (head.db == *db && matches!(head.head, Head::Cold { .. })
+            && self.predecessor_epoch > 0 && self.predecessor_epoch <= head.version.0).then_some(head)
+    }
+}
+
+fn read_error(error: RegisterError) -> Refusal {
+    match error {
+        RegisterError::Busy | RegisterError::Lost => Refusal::Busy,
+        _ => Refusal::Unreachable,
+    }
+}
 
 tokio::task_local! {
     pub(crate) static ROLLING_FROM: SegmentId;
@@ -60,13 +128,71 @@ impl ScopedHeadRegisters {
 
     pub async fn read(&self, db: &DbRef) -> ReadResult<HeadObservation> {
         let key = head_key(db);
-        let (bytes, _) = self.store.get(&key).await.map_err(|error| match error {
+        let (bytes, _) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let (record, writer_epoch, cut, _) = visible(&bytes).map_err(|error| match error {
             RegisterError::Busy => Refusal::Busy,
-            _ => Refusal::Unreachable,
-        })?.ok_or(Refusal::NotFound)?;
-        let (record, writer_epoch, cut, _) = decode(&bytes).ok_or(Refusal::Corrupted)?;
+            _ => Refusal::Corrupted,
+        })?;
         if record.db != *db { return Err(Refusal::Corrupted); }
         Ok(HeadObservation { head: Versioned { version: record.version, value: record.head }, writer_epoch, cut })
+    }
+
+    pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
+        -> ReadResult<Option<(Versioned<Head>, Versioned<Head>)>>
+    {
+        self.staged(db, Some((retry, predecessor_epoch))).await.map(|staged| staged.map(|(base, working, _)| (base, working)))
+    }
+
+    /// The administrative time lookup can read the original history while the new head is private.
+    pub async fn restore_time_basis(&self, db: &DbRef) -> ReadResult<Option<(Versioned<Head>, u64)>> {
+        self.staged(db, None).await.map(|staged| staged.map(|(base, _, epoch)| (base, epoch)))
+    }
+
+    async fn staged(&self, db: &DbRef, identity: Option<([u8; 32], u64)>) -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, u64)>> {
+        let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
+        if !bytes.starts_with(RESTORE_TAG) { return Ok(None); }
+        let pending = PendingRestore::decode(&bytes).ok_or(Refusal::Corrupted)?;
+        if identity.is_some_and(|identity| identity != (pending.retry, pending.predecessor_epoch)) { return Ok(None); }
+        let base = pending.base(db).ok_or(Refusal::Corrupted)?;
+        let (working, _, _, _) = decode(pending.working).filter(|(head, _, _, _)| head.db == *db).ok_or(Refusal::Corrupted)?;
+        let versioned = |record: HeadRecord| Versioned { version: record.version, value: record.head };
+        Ok(Some((versioned(base), versioned(working), pending.predecessor_epoch)))
+    }
+
+    /// Releases the parked predecessor if validation declined the rewind before installing a segment.
+    pub async fn cancel_unstarted_restore(&self, db: &DbRef, retry: [u8; 32]) -> ReadResult<()> {
+        let key = head_key(db);
+        let Some((bytes, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(()) };
+        if let Some(pending) = PendingRestore::decode(&bytes)
+            && pending.retry == retry && pending.base == pending.working
+        {
+            pending.base(db).ok_or(Refusal::Corrupted)?;
+            self.store.put(&key, Bytes::copy_from_slice(pending.base), Condition::Matches(tag)).await.map_err(read_error)?;
+        }
+        Ok(())
+    }
+
+    /// Exposes the parked successor after the writer saved its root and retry receipt.
+    pub async fn expose_restore(&self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut) -> ReadResult<()> {
+        let key = head_key(db);
+        let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        if !bytes.starts_with(RESTORE_TAG) {
+            let (head, _, _, _) = decode(&bytes).ok_or(Refusal::Corrupted)?;
+            return if head.version >= expected { Ok(()) } else { Err(Refusal::Busy) };
+        }
+        let pending = PendingRestore::decode(&bytes).ok_or(Refusal::Corrupted)?;
+        let base = pending.base(db).ok_or(Refusal::Corrupted)?;
+        let (working, epoch, cut, _) = decode(pending.working).ok_or(Refusal::Corrupted)?;
+        if pending.retry != retry || working.db != *db || working.version != expected
+            || working.version <= base.version || !matches!(working.head, Head::Cold { .. })
+        {
+            return Err(Refusal::Busy);
+        }
+        if base.version.0.checked_add(1) != Some(epoch) || cut != evidence {
+            return Err(Refusal::Corrupted);
+        }
+        self.store.put(&key, Bytes::copy_from_slice(pending.working), Condition::Matches(tag)).await.map_err(read_error)?;
+        Ok(())
     }
 }
 
@@ -96,10 +222,21 @@ fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8])> {
     })?;
     let head = HeadRecord::decode(record)?;
     let valid = epoch > 0 && epoch <= head.version.0
-        && (matches!(head.head, Head::Hot { .. }) || epoch == head.version.0)
         && pending.is_none_or(|(position, _)| position <= head.head.recorded())
         && (head.head.recorded() != Lsn(0) || frame_digest.is_none() && time_micros.is_none() && pending.is_none());
     valid.then_some((head, epoch, RecordedCut { time_micros, frame_digest, pending }, record))
+}
+
+fn visible(bytes: &[u8]) -> Result<(HeadRecord, u64, RecordedCut, &[u8]), RegisterError> {
+    if !bytes.starts_with(RESTORE_TAG) {
+        return decode(bytes).ok_or_else(malformed);
+    }
+    let pending = PendingRestore::decode(bytes).ok_or_else(malformed)?;
+    let observed = decode(pending.working).ok_or_else(malformed)?;
+    if !restore_turn(&observed.0.db).is_some_and(|turn| (turn.retry, turn.predecessor_epoch) == (pending.retry, pending.predecessor_epoch)) {
+        return Err(RegisterError::Busy);
+    }
+    Ok(observed)
 }
 
 pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
@@ -211,7 +348,7 @@ impl RegisterStore for ScopedHeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None) };
-            let (_, _, _, raw) = decode(&bytes).ok_or_else(malformed)?;
+            let (_, _, _, raw) = visible(&bytes)?;
             Ok(Some((Bytes::copy_from_slice(raw), tag)))
         })
     }
@@ -220,24 +357,49 @@ impl RegisterStore for ScopedHeadRegisters {
         Box::pin(async move {
             let next = HeadRecord::decode(&bytes).ok_or_else(malformed)?;
             if key != head_key(&next.db) { return Err(malformed()); }
+            let turn = restore_turn(&next.db);
             let roll = ROLLING_FROM.try_with(|segment| *segment).ok();
-            let before = match &condition {
-                Condition::Matches(expected) if roll.is_some() || next.head.recorded() != Lsn(0) && !matches!(next.head, Head::End { .. }) => {
+            let prior = match &condition {
+                Condition::Matches(expected) if turn.is_some() || roll.is_some()
+                    || next.head.recorded() != Lsn(0) && !matches!(next.head, Head::End { .. }) => {
                     let Some((before, tag)) = self.store.get(key).await? else { return Err(RegisterError::Lost); };
                     if &tag != expected { return Err(RegisterError::Lost); }
-                    let (before, epoch, cut, _) = decode(&before).ok_or_else(malformed)?;
-                    if before.db != next.db { return Err(malformed()); }
-                    Some((before, epoch, cut))
+                    Some(before)
                 }
                 _ => None,
             };
+            let before = prior.as_deref().map(|bytes| {
+                let (head, epoch, cut, _) = visible(bytes)?;
+                if head.db != next.db { return Err(malformed()); }
+                Ok((head, epoch, cut))
+            }).transpose()?;
+            let cut = self.cut(&next, before.as_ref()).await?;
+            if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
+                if let Some(pending) = PendingRestore::decode(prior) {
+                    let base = pending.base(&next.db).ok_or_else(malformed)?;
+                    let epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
+                    let working = encode(epoch, cut, &bytes);
+                    let staged = PendingRestore { working: &working, ..pending }.encode()?;
+                    return self.store.put(key, staged, condition).await;
+                }
+                let current = &before.as_ref().ok_or_else(malformed)?.0;
+                let working = encode(next.version.0, cut, &bytes);
+                let base = match (&current.head, &next.head) {
+                    (Head::Hot { .. }, Head::Cold { .. }) if turn.parking => Some(working.as_ref()),
+                    (Head::Cold { .. }, Head::Hot { .. }) if !turn.parking => Some(prior),
+                    _ => None,
+                };
+                if let Some(base) = base {
+                    let staged = PendingRestore { retry: turn.retry, predecessor_epoch: turn.predecessor_epoch, base, working: &working }.encode()?;
+                    return self.store.put(key, staged, condition).await;
+                }
+            }
             let epoch = match (roll, before.as_ref(), &next.head) {
                 (Some(segment), Some((before, epoch, _)), Head::Hot { writer, .. })
                     if matches!(before.head, Head::Hot { segment: from, writer: previous, .. } if from == segment && previous == *writer) => *epoch,
                 (Some(_), _, _) => return Err(RegisterError::Lost),
                 (None, _, _) => next.version.0,
             };
-            let cut = self.cut(&next, before.as_ref()).await?;
             self.store.put(key, encode(epoch, cut, &bytes), condition).await
         })
     }
@@ -261,6 +423,18 @@ mod tests {
         legacy.extend_from_slice(&record.bytes());
         assert_eq!(decode_head_record(&legacy), None);
         assert_eq!(decode_head_record(&encode(1, RecordedCut::default(), &record.bytes())), Some(record));
+    }
+
+    #[test]
+    fn a_head_without_the_private_restore_format_is_refused() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let record = HeadRecord {
+            db, version: HeadVersion(1), nonce: 0,
+            head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
+        };
+        let mut bytes = encode(1, RecordedCut::default(), &record.bytes()).to_vec();
+        bytes[b"rtdb/head-scope/v".len()] = b'2';
+        assert_eq!(decode_head_record(&bytes), None);
     }
 
     #[tokio::test]

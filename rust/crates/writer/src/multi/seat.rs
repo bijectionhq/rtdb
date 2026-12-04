@@ -236,7 +236,7 @@ impl SeatLifecycle<'_> {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
             rtdb_fold::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
         }
-        if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }) {
+        if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
             rtdb_fold::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let first = match cold {
@@ -254,10 +254,6 @@ impl SeatLifecycle<'_> {
     /// - a fork child's `RootBasis::Fork` caps the parent checkpoint at its own `through`, and the parent root object
     ///   that checkpoint names holds the publication the child's `ForkRoot` inherits ([`FORK_ROOT_BASIS`]); the object, read
     ///   from the store, is remembered for Logkeeper's `RootFetch`, and an open whose read of it fails is refused;
-    /// - a cold re-root's `prev` names a root object of this database ([`REROOT_ROOT`]), which an open must read, and its
-    ///   newest leaf is the `Restored` record the new root's fold carries ([`REROOT_LEAVES`]). Logkeeper checks only
-    ///   that the leaves fold the previous chain onto the new one, so a re-root naming leaves of records its root does
-    ///   not hold would pass.
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
         match (cold, basis) {
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
@@ -277,19 +273,6 @@ impl SeatLifecycle<'_> {
                 Ok(())
             }
             (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),
-            (ColdRoot::Root(_), RootBasis::Reroot { prev, leaves }) => {
-                let previous = rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, prev.through).await?;
-                if !prev.names(&previous.root) {
-                    return Err(Anomaly::fault(REROOT_ROOT, "A re-root's basis names another root than the one it replaced"));
-                }
-                let state = self.database.state();
-                let at = state.coordinates.position(cold_through(cold))?;
-                let leaf = super::restore::folded_restore_leaf(&state.transactions.head().meta, at)?;
-                if leaves.last() != Some(&leaf) {
-                    return Err(Anomaly::fault(REROOT_LEAVES, "A re-root's newest leaf is not the Restored record its root folded"));
-                }
-                Ok(())
-            }
             _ => Ok(()),
         }
     }
@@ -387,17 +370,3 @@ pub(super) async fn seat_version(seat: &Seat) -> Result<HeadVersion> {
 
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
 pub const FORK_ROOT_BASIS: &str = "rtdb/fork-basis";
-
-/// The code of a cold re-root whose basis names a root other than the root object it replaced.
-pub const REROOT_ROOT: &str = "rtdb/reroot-root";
-
-/// The code of a cold re-root whose leaves are not the leaf of the `Restored` record its root folded.
-pub const REROOT_LEAVES: &str = "rtdb/reroot-leaves";
-
-/// The position a database's own root is exact at.
-fn cold_through(cold: &ColdRoot) -> Lsn {
-    match cold {
-        ColdRoot::Root(root) => root.through,
-        ColdRoot::Empty { .. } | ColdRoot::Fork(_) => Lsn(0),
-    }
-}

@@ -2838,7 +2838,7 @@ rule WriterOpensOnWonHead {
     -- A pool move's adopt continues the old `End`'s head versions (`after` is its version), and a create starts at version one.
     -- It opens from the root, replays the records above it, settles what a previous writer left pending, and only then appends, to its own segment alone.
     -- A fork child's writer opening on a `Fork` basis refuses `rtdb/fork-basis` unless the basis's checkpoint is of the parent's root object at the cap, holding the publication its `ForkRoot` inherits at `at` with digest `root`; it remembers that parent root, read from the store by the digest, for Logkeeper's `RootFetch`.
-    -- A writer opening on a `Reroot` basis refuses `rtdb/reroot-root` unless `prev` names the root object at `prev`'s `through` by its digest, and `rtdb/reroot-leaves` unless its leaves are the one leaf of the `Restored` record the new root's fold carries at its `through`.
+    -- A root on a Reroot basis is refused because it advances without committed frames.
     -- A fork child's first writer appends `Forked` as the log record right after its cap, at the application position right after the root it inherits.
     -- The writer's entries carry as their epoch the head version its own CAS installed, since head versions only grow; a roll in place keeps it.
     -- See: writer/src/multi/seat.rs (SeatLifecycle::open_writer)
@@ -2853,7 +2853,7 @@ rule ParkSealsColdRoot {
     -- Park stops admission, flushes, and cuts a root exact at its head while it still holds its segment, then fences the segment to recover its end E and the chain there from the fence certificate.
     -- A writer whose segment is due to roll (`Writer::needs_reseal`) rolls before it parks, since the log refuses the appends of a segment `D_SEG` old, and parks from the fresh segment; the flush a writer runs at once after it opens above a rolled segment takes the same turn on the node, so it never runs inside a park.
     -- Before it seals, it drops every rolled segment, cutting a root at its head first where no checkpoint covers them, and refuses `rtdb/park-tail-retained` while one stays, as a drop the log answers `Needed` leaves it: the Cold head names no segment, so no later writer could reach one to drop it.
-    -- The segment the Hot head named is dropped by the parker once the Cold seal is confirmed; one a crash left undropped is found by the next writer from its genesis's Sealed checkpoint, joins its tail, and drops at its next covered drop or park, or is dropped by a cold restore before it re-roots.
+    -- The segment the Hot head named is dropped by the parker once the Cold seal is confirmed; one a crash left undropped is found by the next writer from its genesis's Sealed checkpoint, joins its tail, and drops at its next covered drop or park, or is dropped by a cold restore before it installs its successor.
     -- If no record followed the root the writer opened from, it orders a witness beacon before cutting a new root, leaving the old root and the data cut intact.
     -- A certificate short of a quorum of replies signed by keeper identities the cell CA issued is refused `rtdb/fence-certificate` before anything is sealed.
     -- An E past the root, or a seal the log refuses `TailBeyondRoot{end}`, refuses `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
@@ -2868,19 +2868,18 @@ rule ParkSealsColdRoot {
 }
 
 rule ColdRestore {
-    -- A parked database restores in place with one CAS and nothing woken.
-    -- The lifecycle supplies the exact surviving commit position and storage derives its batch time and evidence at that position.
-    -- From its `Cold` root, `Restored{cap: c}` is folded at the position after the root's `through` into a catalog-only root exact there, whose `last_masking` is that position, and the head is sealed from `Cold{R}` to it with `Next::Reroot`.
-    -- The seal names the folded record's leaf digest, as a masking record of its plaintext, and the head's chain extended by it, so Logkeeper's basis is `Reroot` over the parked root and its `through` and chain are the parked ones with that leaf folded on.
-    -- A head whose basis does not admit its end is refused `rtdb/fence-certificate`.
-    -- The restore marker reports the system time of the batch at its cap (`ForkHistory::restore_cap_time`).
-    -- A cell restore of an awake database parks it under the same lifecycle turn before installing the cold re-root.
-    -- See: writer/src/multi/restore.rs (Forks::restore_cold)
+    -- The lifecycle supplies the exact surviving cut and its predecessor scope, parking an awake writer under the same turn.
+    -- The restore installs a private successor segment at the position after the parked root's through.
+    -- Its first batch commits a masking Restored record that binds the predecessor scope, the cut and its receipt, the retry key and the successor scope.
+    -- Recovery fences the private segment and reads its committed record, or replaces an empty segment.
+    -- The restored catalog root covers the marker's position and takes the recovered end as its checkpoint.
+    -- The writer persists the retry receipt, with both Exact anchors, and the checkpoint root before it exposes the successor.
+    -- See: writer/src/multi/restore.rs (Forks::restore_cold_cut)
     when: ColdRestoreRequested(database, c)
 
     requires: database.head is Cold
 
-    ensures: database.head = Cold(restored_root(c), database.head.through + 1, chain_step(database.head.chain, restored_record(c)))
+    ensures: database.head = Cold(restored_root(c), database.head.through + 1, chain_at(database.head.through + 1))
 }
 
 rule FreshRead {

@@ -663,12 +663,35 @@ impl Committed {
                     self.transactions.fold_control(effect)?;
                 }
             }
-            Record::Restored { cap, position, at, root, kept } => {
+            Record::Restored { cap, position, at, root, kept, scope_change } => {
                 if !self.rooted(lsn)? {
+                    if let Some(scope) = scope_change {
+                        let marker = self.coordinates.position(lsn)?;
+                        if scope.database != self.transactions.head().cut().basis.database_id()
+                            || scope.successor_epoch != entry.epoch.0 || at.checked_add(1) != Some(marker)
+                            || scope.cut_time_micros.unwrap_or(i64::MIN) != *cap
+                        {
+                            return Err(invalid("A restore frame disagrees with its scope or cut"));
+                        }
+                        match (&scope.exact_cut, *position) {
+                            (None, 0) => {}
+                            (Some(exact), position) if position > 0 => {
+                                let seal = rtdb_types::writer_seal::WriterSeal::decode(&exact.sealed)
+                                    .ok_or_else(|| invalid("A restore frame's surviving seal does not decode"))?;
+                                if rtdb_types::log_address::database(&seal.genesis.db).into_bytes() != scope.database
+                                    || !seal.seal.is_some_and(|batch| batch.span_valid(seal.genesis.base)
+                                        && batch.holds(Lsn(position)) && batch.verifies_batch(&seal.genesis.header()))
+                                {
+                                    return Err(invalid("A restore frame's surviving seal does not authenticate its cut"));
+                                }
+                            }
+                            _ => return Err(invalid("A restore frame has no receipt for its surviving cut")),
+                        }
+                    }
                     let restore = Restore {
                         position: *position, cap: Timestamp(*cap), at: self.coordinates.position(lsn)?, through: *at, root: *root,
                         kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
-                        scope_change: None,
+                        scope_change: scope_change.clone(),
                     };
                     let restored = self.transactions.head().restored(restore)?;
                     self.transactions.rebase(restored)?;

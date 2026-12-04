@@ -147,7 +147,7 @@ impl DatabaseLog {
 
     /// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it, or a
     /// suspended park whose tail reading was not recorded: the park's checkpoint names it, and no head does. A woken writer
-    /// takes it into its tail, and a cold restore drops it before re-rooting. `None` once it is dropped, or for a checkpoint
+    /// takes it into its tail, and a cold restore drops it before installing its successor. `None` once it is dropped, or for a checkpoint
     /// of another database's log, such as a fork parent's.
     pub async fn parked_undropped(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
         let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;

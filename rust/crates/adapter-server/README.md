@@ -59,8 +59,10 @@ An Exact retry with the same key returns that seal, the inline segment genesis a
 A read at a retained position returns its rows and the same Exact frame evidence after a roll or park drops the log segment.
 A position below the published history floor receives a definite `CutRetired` refusal, without rows.
 A pin can hold that floor at its protected cut.
-A synthetic position with no committed frame, such as a cold restore marker, receives the definite `CutUnsealable` refusal when Exact evidence is requested.
-For a cold restore, read at `ChangesRestored.cap` to see the state selected by the restore.
+An Exact request for a position that was never written receives the definite `CutUnsealable` refusal.
+A rewind writes the `ChangesRestored.at` marker as the successor's first committed batch.
+`RestoreDone.marker_evidence` carries the marker's cut, frame digest, and Exact seal with inline segment genesis.
+The retry key returns the saved receipt even after the predecessor epoch retires.
 For other synthetic cuts, probe earlier positions within the history window to find the nearest committed frame.
 A committed frame whose Exact seal is pending receives the retryable `SealUnavailable` refusal.
 The original stored seal's signed commit watermark may be lower than its batch end.

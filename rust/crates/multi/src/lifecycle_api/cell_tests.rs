@@ -336,8 +336,8 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     let restored = backend.restore(request.clone()).await.expect("restore");
     let after = head(&local.node.log, orders).await;
     assert_scope(&restored.predecessor, orders, before.version.0);
-    assert_scope(&restored.successor, orders, after.version.0);
-    assert_eq!(after.version.0, before.version.0 + 1);
+    assert_scope(&restored.successor, orders, after.version.0 - 1);
+    assert_eq!(after.version.0, before.version.0 + 2);
     let mark = restored.restored.as_ref().unwrap();
     let evidence = restored.cut_evidence.as_ref().unwrap();
     assert_eq!(evidence.surviving_cut, request.to);
@@ -375,13 +375,21 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
 
     let replayed = backend.restore(rewind.clone()).await.unwrap();
     assert_scope(&replayed.predecessor, db, before.version.0);
-    assert_scope(&replayed.successor, db, after.version.0);
+    assert_scope(&replayed.successor, db, after.version.0 - 1);
     assert!(replayed.cut_evidence.is_some());
     assert_eq!(backend.restore(rewind.clone()).await.unwrap(), replayed);
     assert_eq!(head(&local.node.log, db).await.version, after.version);
 
-    let synthetic = scoped_restore(db, after.version.0, after.value.recorded().0, 3);
-    assert_eq!(backend.restore(synthetic.clone()).await, Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: synthetic.to })));
+    let marker = replayed.marker_evidence.as_ref().unwrap();
+    let at = marker.cut.as_ref().unwrap().position;
+    assert_eq!(at, after.value.recorded().0);
+    let sealed = marker.exact.as_ref().unwrap().sealed.as_ref().unwrap();
+    let (genesis, batch) = rtdb_adapter_server::protocol::seal_evidence::decode(sealed, None).unwrap();
+    assert_eq!(genesis.base.0, at);
+    assert_eq!(rtdb_adapter_server::protocol::seal_evidence::verify(&genesis, &batch.unwrap()).unwrap().seal.last.0, at);
+
+    let unwritten = scoped_restore(db, after.version.0, at + 1, 3);
+    assert_eq!(backend.restore(unwritten.clone()).await, Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: unwritten.to })));
     assert!(matches!(backend.restore(scoped_restore(db, before.version.0, 0, 4)).await, Err(Reason::WriterEpochStale(_))));
     let unchanged = backend.restore(scoped_restore(db, after.version.0, 0, 5)).await.unwrap();
     assert_eq!(unchanged.predecessor, unchanged.successor);

@@ -1,4 +1,5 @@
 use prost::{Message, Oneof};
+use rtdb_types::applied_cut::{RestoreScopeChange, RestoredCutSeal};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 use uuid::Uuid;
 
@@ -9,7 +10,7 @@ use crate::log::proto;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41")]
     kind: Option<Kind>,
 }
 
@@ -57,7 +58,7 @@ enum Kind {
     HistoryPin(HistoryPin),
     #[prost(message, tag = "34")]
     HistoryPinReleased(HistoryPinReleased),
-    #[prost(message, tag = "35")]
+    #[prost(message, tag = "41")]
     Restored(Restored),
     #[prost(message, tag = "36")]
     Beacon(Beacon),
@@ -111,6 +112,83 @@ struct Restored {
     kept: Vec<u8>,
     #[prost(string, tag = "6")]
     kept_name: String,
+    #[prost(message, optional, tag = "7")]
+    scope_change: Option<RestoreScope>,
+}
+
+#[derive(Message)]
+struct RestoreScope {
+    #[prost(bytes, tag = "1")]
+    database: Vec<u8>,
+    #[prost(bytes, tag = "2")]
+    retry_digest: Vec<u8>,
+    #[prost(uint64, tag = "3")]
+    predecessor_epoch: u64,
+    #[prost(uint64, tag = "4")]
+    successor_epoch: u64,
+    #[prost(string, tag = "5")]
+    pool: String,
+    #[prost(string, tag = "6")]
+    cell: String,
+    #[prost(int64, optional, tag = "7")]
+    cut_time_micros: Option<i64>,
+    #[prost(message, optional, tag = "8")]
+    exact_cut: Option<RestoreSeal>,
+    #[prost(bytes, optional, tag = "9")]
+    kept_database: Option<Vec<u8>>,
+}
+
+#[derive(Message)]
+struct RestoreSeal {
+    #[prost(bytes, tag = "1")]
+    frame_digest: Vec<u8>,
+    #[prost(bytes, tag = "2")]
+    sealed: Vec<u8>,
+}
+
+impl From<&RestoreScopeChange> for RestoreScope {
+    fn from(scope: &RestoreScopeChange) -> Self {
+        Self {
+            database: scope.database.to_vec(),
+            retry_digest: scope.retry_digest.to_vec(),
+            predecessor_epoch: scope.predecessor_epoch,
+            successor_epoch: scope.successor_epoch,
+            pool: scope.pool.clone(),
+            cell: scope.cell.clone(),
+            cut_time_micros: scope.cut_time_micros,
+            exact_cut: scope.exact_cut.as_ref().map(|seal| RestoreSeal {
+                frame_digest: seal.frame_digest.to_vec(), sealed: seal.sealed.clone(),
+            }),
+            kept_database: scope.kept_database.map(|database| database.to_vec()),
+        }
+    }
+}
+
+impl TryFrom<RestoreScope> for RestoreScopeChange {
+    type Error = Anomaly;
+
+    fn try_from(scope: RestoreScope) -> Result<Self> {
+        let malformed = || invalid("A restore has an invalid scope or receipt");
+        if scope.predecessor_epoch == 0 || scope.successor_epoch <= scope.predecessor_epoch
+            || scope.pool.is_empty() || scope.cell.is_empty()
+        {
+            return Err(malformed());
+        }
+        Ok(Self {
+            database: scope.database.try_into().map_err(|_| malformed())?,
+            retry_digest: scope.retry_digest.try_into().map_err(|_| malformed())?,
+            predecessor_epoch: scope.predecessor_epoch,
+            successor_epoch: scope.successor_epoch,
+            pool: scope.pool,
+            cell: scope.cell,
+            cut_time_micros: scope.cut_time_micros,
+            exact_cut: scope.exact_cut.map(|seal| {
+                seal.frame_digest.try_into().map(|frame_digest| RestoredCutSeal { frame_digest, sealed: seal.sealed })
+                    .map_err(|_| malformed())
+            }).transpose()?,
+            kept_database: scope.kept_database.map(|database| database.try_into().map_err(|_| malformed())).transpose()?,
+        })
+    }
 }
 
 #[derive(Message)]
@@ -329,10 +407,11 @@ impl TryFrom<&super::Record> for Record {
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
             HistoryPin { name, time, expires, after } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires, after: *after }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
-            Restored { cap, position, at, root, kept } => Kind::Restored(self::Restored {
+            Restored { cap, position, at, root, kept, scope_change } => Kind::Restored(self::Restored {
                 cap: *cap, position: *position, at: *at, root: root.to_vec(),
                 kept: kept.as_ref().map_or_else(Vec::new, |kept| kept.child.as_bytes().to_vec()),
                 kept_name: kept.as_ref().map_or_else(String::new, |kept| kept.name.clone()),
+                scope_change: scope_change.as_ref().map(RestoreScope::from),
             }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
@@ -428,6 +507,7 @@ impl TryFrom<Record> for super::Record {
                 Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
                 Kind::Restored(restored) => Self::Restored {
                     cap: restored.cap, position: restored.position, at: restored.at,
+                    scope_change: restored.scope_change.map(RestoreScopeChange::try_from).transpose()?,
                     root: restored.root.try_into().map_err(|_| invalid("A restored root digest has 32 bytes"))?,
                     kept: match (restored.kept.is_empty(), restored.kept_name.is_empty()) {
                         (true, true) => None,

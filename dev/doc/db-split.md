@@ -68,7 +68,7 @@ A Monitor Object exposes progress that another task can wait for and read again.
 | `multi/pipeline.rs` | Active write pipeline choosing write, control and upload events. Passive admission, views, publication capabilities and state. |
 | `multi/quarantine.rs` | Passive writer withdrawal on equivocation and checked recovery-bound recording. |
 | `multi/reclaim.rs` | Passive completion of committed erase receipts, key-destroy work and publication of successor views. |
-| `multi/restore.rs` | Passive retained cut selection, restore append, and cold re-root sequence. |
+| `multi/restore.rs` | Passive retained cut selection, restore append, and private successor publication. |
 | `multi/seat.rs` | Passive seat installation against the won head, epoch roll and withdrawal. |
 | `multi/store_floor.rs` | Passive ordered Store floor advance and reclamation. |
 | `multi/store_hold.rs` | Passive ordered Store hold modifications and timed read turns. In-flight read completion is a monitor. |

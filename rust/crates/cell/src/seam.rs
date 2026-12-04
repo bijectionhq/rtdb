@@ -12,10 +12,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::Withdrawn;
-use rtdb_writer::Roll;
+use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_types::source::CredentialRef;
 use rtdb_types::lineage::ForkFilter;
-use rtdb_fold::meta::{Restore, RestoreScopeChange};
+use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::SourceCursor;
 use rtdb_store::directory::{Db, Millis};
 use rtdb_store::directory::registers::due::DueKind;
@@ -148,7 +148,6 @@ pub struct RestoreMark {
 }
 
 pub enum RestoreCheck {
-    Recorded(Restore),
     AtHead,
     Rewind,
 }
@@ -207,8 +206,8 @@ pub trait Writer: Send + Sync {
     /// root over it, written as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`],
     /// which names the checkpoint the inherited root's object carries. A writer that must roll rolls its segment in place
     /// first and stays this node's writer, and a fork from the head then cuts the parent at the rolled segment's end.
-    /// Storage refuses `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when the inherited root is a
-    /// cold re-root's. The child is born keeping `window` resolved over the parent's.
+    /// Storage refuses `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when the inherited root lacks a
+    /// checkpoint. The child is born keeping `window` resolved over the parent's.
     fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
     /// The system time of the last batch at or below `position` (storage's `restore_cap_time`): the time of the cut a
     /// fork at that position reads. `None` at position zero.
@@ -287,19 +286,15 @@ pub trait Storage: Send + Sync {
     /// `rtdb.multi/loss-undeclared` otherwise.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
     fn resolve_restore_time(&self, log: DatabaseLog, head: Versioned<Head>, as_of_micros: i64) -> Fut<'_, TerminalCut>;
-    fn check_restore(
-        &self, log: DatabaseLog, head: Versioned<Head>, to: Option<TerminalCut>, retry_digest: Option<[u8; 32]>,
-    ) -> Fut<'_, Option<RestoreCheck>>;
-    /// Cold restore (step 1c, storage's `restore_cold_cut`): on an opened database with no writer, fold
-    /// `Restored` after the `Cold` head's root into a catalog-only root and seal the head to it through
-    /// `log`, one CAS on `expected`, the head version the lifecycle read; another refuses `rtdb/restore-head-moved`.
-    /// Answers the recorded restore when the request rewound history; a restore at the head changes nothing.
+    fn recorded_restore(&self, db: Db, retry: [u8; 32]) -> Fut<'_, Option<RecordedRestore>>;
+    fn check_restore(&self, log: DatabaseLog, head: Versioned<Head>, to: TerminalCut) -> Fut<'_, RestoreCheck>;
+    /// Commits the restore frame and saves its receipt before exposing the successor.
     fn cold_restore(
         &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, scope_change: RestoreScopeChange,
-    ) -> Fut<'_, Option<Restore>>;
+    ) -> Fut<'_, Option<RecordedRestore>>;
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
-    /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root is a cold re-root's. The child is
+    /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root lacks a checkpoint. The child is
     /// born keeping `window` resolved over the parent's.
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
 

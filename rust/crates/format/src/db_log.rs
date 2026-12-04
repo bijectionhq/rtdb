@@ -6,6 +6,7 @@ use rtdb_types::catalog::DroppedSketches;
 use rtdb_types::object_keys::{ObjectId, ObjectKind};
 
 use prost::Message;
+use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::{Anomaly, Result, kernel, rtdb_v1::Basis};
 use uuid::Uuid;
 
@@ -164,6 +165,7 @@ pub enum Record {
         at: u64,
         root: [u8; 32],
         kept: Option<KeptFork>,
+        scope_change: Option<RestoreScopeChange>,
     },
     /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
     FormatFloor {

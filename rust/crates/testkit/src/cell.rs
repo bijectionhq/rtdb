@@ -31,8 +31,10 @@ use logkeeper_contract::{
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::Withdrawn;
-use rtdb_fold::meta::{Restore, RestoreScopeChange};
-use rtdb_writer::Roll;
+use rtdb_fold::meta::Restore;
+use rtdb_types::applied_cut::{RestoreScopeChange, RestoredCutSeal};
+use rtdb_types::writer_seal::WriterSeal;
+use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
 use rtdb_types::log_address;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -487,7 +489,7 @@ pub struct FakeStorage {
     pub suspended: Arc<SuspendedReads>,
     /// What the writer each database last opened admits, as the wake read its suspension register.
     pub admissions: Mutex<HashMap<Db, WriterAdmission>>,
-    restores: Mutex<HashMap<(Db, [u8; 32]), Restore>>,
+    restores: Mutex<HashMap<(Db, [u8; 32]), RecordedRestore>>,
 }
 
 const LOSS: &str = "loss:";
@@ -629,52 +631,65 @@ impl Storage for FakeStorage {
         })
     }
 
-    fn check_restore(
-        &self, log: DatabaseLog, head: Versioned<Head>, to: Option<TerminalCut>, retry_digest: Option<[u8; 32]>,
-    ) -> Fut<'_, Option<RestoreCheck>> {
+    fn recorded_restore(&self, db: Db, retry: [u8; 32]) -> Fut<'_, Option<RecordedRestore>> {
+        Box::pin(async move { Ok(self.restores.lock().get(&(db, retry)).cloned()) })
+    }
+
+    fn check_restore(&self, log: DatabaseLog, head: Versioned<Head>, to: TerminalCut) -> Fut<'_, RestoreCheck> {
         Box::pin(async move {
-            let db = Db(log.database());
-            if let Some(recorded) = retry_digest.and_then(|retry| self.restores.lock().get(&(db, retry)).cloned()) {
-                return Ok(Some(RestoreCheck::Recorded(recorded)));
-            }
-            let Some(to) = to else { return Ok(None) };
             let end = restore_end(&log, &head.value).await?;
-            let rewound = matches!(head.value, Head::Cold { basis: RootBasis::Reroot { .. }, .. });
-            if to.position > end || (rewound && to.position == end) {
+            if to.position > end {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "No committed frame at the restore cut"));
             }
-            let surviving = self.restores.lock().iter().find(|((restored, _), restore)| *restored == db && restore.at == end)
-                .map_or(end, |(_, restore)| restore.position);
-            Ok(Some(if to.position == surviving { RestoreCheck::AtHead } else { RestoreCheck::Rewind }))
+            let surviving = self.restores.lock().iter().find(|((db, _), recorded)| db.0 == log.database() && recorded.restore.at == end)
+                .map_or(end, |(_, recorded)| recorded.restore.position);
+            Ok(if to.position == surviving || to.position == end { RestoreCheck::AtHead } else { RestoreCheck::Rewind })
         })
     }
 
     fn cold_restore(
         &self, db: Db, log: DatabaseLog, to: TerminalCut, expected: HeadVersion, mut scope_change: RestoreScopeChange,
-    ) -> Fut<'_, Option<Restore>> {
+    ) -> Fut<'_, Option<RecordedRestore>> {
         Box::pin(async move {
-            let retry = scope_change.retry_digest.map(|key| (db, key));
-            if let Some(recorded) = retry.and_then(|key| self.restores.lock().get(&key).cloned()) {
+            let retry = (db, scope_change.retry_digest);
+            if let Some(recorded) = self.restores.lock().get(&retry).cloned() {
                 return Ok(Some(recorded));
             }
             let before = log.head().await.map_err(log_error)?;
-            let Head::Cold { through, chain, .. } = before.value else { panic!("restore of a cold head") };
+            let Head::Cold { through, .. } = before.value else { panic!("restore of a cold head") };
             if to.position == through.0 { return Ok(None); }
             let at = Lsn(through.0 + 1);
-            let leaves = vec![logkeeper_contract::leaf_digest(&Record::masking(Bytes::from_static(b"restore")))];
-            let next = Next::Reroot {
-                root: root_at(at), through: at, chain: logkeeper_contract::chain_fold_leaves(chain, &leaves),
-                leaves, last_masking: at,
-            };
-            let sealed = log.heads.seal(&log.db, expected, next).await.map_err(write_error)?.into_head();
-            assert_eq!(sealed.version.0, scope_change.successor_epoch);
             scope_change.cut_time_micros = cut_time_at(to.position);
-            let restore = Restore {
-                position: to.position, cap: scope_change.cut_time_micros.map_or(rtdb_types::Timestamp::MIN, rtdb_types::Timestamp), at: at.0, through: through.0,
-                root: root_digest(&root_at(through)), kept: None, scope_change: Some(scope_change),
+            if to.position > 0 {
+                let position = Lsn(to.position);
+                let segment = log.segment_holding(position).await.map_err(log_error)?.expect("the surviving segment");
+                let seal = log.reads.seal_holding(&segment, position).await.map_err(log_error)?;
+                let page = log.reads.read(&segment, position, 1).await.map_err(log_error)?;
+                scope_change.exact_cut = Some(RestoredCutSeal {
+                    frame_digest: rtdb_fold::digest::stored_frame_digest(&page.records[0].1.bytes),
+                    sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap(),
+                });
+            }
+            let cap = scope_change.cut_time_micros.map_or(rtdb_types::Timestamp::MIN, rtdb_types::Timestamp);
+            let root = root_digest(&root_at(through));
+            let bytes = rtdb_format::db_log::Record::Restored {
+                position: to.position, cap: cap.0, at: through.0, root, kept: None, scope_change: Some(scope_change.clone()),
+            }.encode()?;
+            let frame_digest = rtdb_fold::digest::stored_frame_digest(&bytes);
+            let (hot, writer) = log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.map_err(write_error)?.into_parts();
+            let writer = writer.expect("the restore's writer");
+            assert_eq!(hot.version.0, scope_change.successor_epoch);
+            let segment = writer.segment().clone();
+            let appended = writer.append(at, vec![Record::masking(bytes)]).await.map_err(write_error)?;
+            let seal = log.reads.seal_holding(&segment, at).await.map_err(log_error)?;
+            let recorded = RecordedRestore {
+                restore: Restore { position: to.position, cap, at: at.0, through: through.0, root, kept: None, scope_change: Some(scope_change) },
+                marker: RestoredCutSeal { frame_digest, sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap() },
             };
-            if let Some(retry) = retry { self.restores.lock().insert(retry, restore.clone()); }
-            Ok(Some(restore))
+            self.restores.lock().insert(retry, recorded.clone());
+            log.heads.seal(&log.db, hot.version, Next::Park { root: root_at(at), through: at, chain: appended.chain, last_masking: at })
+                .await.map_err(write_error)?;
+            Ok(Some(recorded))
         })
     }
 

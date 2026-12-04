@@ -3116,7 +3116,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_exact_adapter_read_refuses_a_cold_restore_marker() {
+    async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
         use crate::AdapterReadEvidence::Exact;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(100)));
@@ -3135,9 +3135,12 @@ mod tests {
 
         let reader = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
-        let refused = reader.adapter_read(vec![], Some(marker), Exact, &cancel).await.err().unwrap();
-        assert_eq!(refused.code, rtdb_types::CUT_UNSEALABLE);
-        assert_eq!(reader.adapter_exact_seal(marker, &cancel).await.unwrap_err().code, rtdb_types::CUT_UNSEALABLE);
+        let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &cancel).await.unwrap();
+        let seal = read.exact_seal.unwrap();
+        assert!(read.frame_digest.is_some());
+        assert_eq!(seal.genesis.base.0, marker);
+        assert!(seal.seal.unwrap().verifies_batch(&seal.genesis.header()));
+        assert_eq!(reader.adapter_exact_seal(marker, &cancel).await.unwrap(), Some(seal));
         let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &cancel).await.unwrap();
         assert!(read.exact_seal.is_some());
     }

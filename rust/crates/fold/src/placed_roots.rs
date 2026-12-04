@@ -6,8 +6,8 @@
 //! segment's genesis takes its `masking_base`, and the database's fork depth, which no other record keeps once a fork
 //! child has a root of its own.
 //! Every root names its `RootBasis` (IDEAL §0.2): a flush root the `Committed` checkpoint its writer took at its
-//! `through`, an empty database's birth root `Empty`, a fork child's `Fork` over its parent's checkpoint and cap, and a
-//! catalog-only re-root the `Reroot` over the checkpoint it folds onto. A checkpoint names its root by digest, so the
+//! `through`, an empty database's birth root `Empty`, or a fork child's `Fork` over its parent's checkpoint and cap.
+//! A checkpoint names its root by digest, so the
 //! basis is kept beside the root bytes in the root object rather than inside them ([`RootObject`]), and the history's
 //! chain digest at the root's `through` is the basis's.
 //! A birth root, an empty database's or a fork child's `ForkRoot`, is its root object at key position zero, written
@@ -212,6 +212,7 @@ impl ColdImage {
 
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
     pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
+        if matches!(basis, RootBasis::Reroot { .. }) { return Err(unwritten_root()); }
         let (through, last_masking) = match (root, &basis) {
             (ColdRoot::Root(root), _) => (root.through, root.last_masking),
             (ColdRoot::Empty { .. }, RootBasis::Empty) => (Lsn(0), Lsn(0)),
@@ -237,6 +238,7 @@ impl ColdImage {
     /// The root a `Cold` head names. The register keeps the larger of a seal's `last_masking` and what recovery found,
     /// so the head's may pass the root's but never fall below it.
     pub fn decode(&self) -> Result<ColdRoot> {
+        if matches!(self.basis, RootBasis::Reroot { .. }) { return Err(unwritten_root()); }
         let root = ColdRoot::decode(&self.root)?;
         if let ColdRoot::Root(own) = &root {
             if own.through != self.through {
@@ -257,13 +259,6 @@ impl ColdImage {
     /// This image as a root object.
     pub fn object(&self) -> RootObject {
         RootObject { root: self.root.clone(), basis: self.basis.clone() }
-    }
-
-    /// The seal that re-roots the parked head on this root at `chain`, the log's chain digest at `through`, folding
-    /// `leaves`, the leaf digests of the records the root holds past the parked root it replaces, so Logkeeper's basis
-    /// checks `through` and `chain` as the parked root's with them folded on.
-    pub fn reroot(&self, chain: Digest32, leaves: Vec<Digest32>) -> Next {
-        Next::Reroot { root: self.root.clone(), through: self.through, chain, leaves, last_masking: self.last_masking }
     }
 
     /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
@@ -436,12 +431,6 @@ impl RootRef {
     pub fn park(&self, chain: Digest32) -> Result<Next> {
         let root = ColdRoot::Root(self.clone()).encode()?;
         Ok(Next::Park { root, through: self.through, chain, last_masking: self.last_masking })
-    }
-
-    /// The seal that re-roots the parked head on this root, as [`ColdImage::reroot`] seals it.
-    pub fn reroot(&self, chain: Digest32, leaves: Vec<Digest32>) -> Result<Next> {
-        let root = ColdRoot::Root(self.clone()).encode()?;
-        Ok(Next::Reroot { root, through: self.through, chain, leaves, last_masking: self.last_masking })
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -658,6 +647,10 @@ fn decoded_window(micros: u64) -> Result<Duration> {
     birth_window(Duration::from_micros(micros)).map_err(|_| malformed("a birth window is out of bounds"))
 }
 
+fn unwritten_root() -> Anomaly {
+    Anomaly::unsupported("rtdb/reroot-root", "A database root must cover committed frames")
+}
+
 pub fn malformed(detail: &str) -> Anomaly {
     Anomaly::fault("rtdb/root-malformed", format!("Malformed root: {detail}"))
 }
@@ -784,11 +777,8 @@ mod tests {
     }
 
     #[test]
-    fn a_head_parks_on_the_chain_and_leaves_its_caller_names() {
+    fn a_head_parks_on_its_committed_chain() {
         let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0 };
-        let rooted = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Empty).unwrap();
-        assert!(matches!(rooted.reroot([6; 32], vec![[7; 32]]), Next::Reroot { chain: [6, ..], through: Lsn(10), leaves, .. }
-            if leaves == vec![[7; 32]]));
         assert!(matches!(root.park([6; 32]).unwrap(), Next::Park { chain: [6, ..], through: Lsn(10), last_masking: Lsn(8), .. }));
     }
 

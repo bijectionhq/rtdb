@@ -858,9 +858,9 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
     let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
         .is_some_and(|(predecessor, successor)| predecessor.pool == successor.pool && predecessor.cell == successor.cell);
-    let marked = match (&done.restored, &done.cut_evidence) {
-        (None, None) => predecessor == successor,
-        (Some(marker), Some(evidence)) => {
+    let marked = match (&done.restored, &done.cut_evidence, &done.marker_evidence) {
+        (None, None, None) => predecessor == successor,
+        (Some(marker), Some(evidence), Some(marker_evidence)) => {
             outcome_cut(evidence.surviving_cut.as_ref(), database_id)?;
             let cut = evidence.surviving_cut.as_ref().ok_or_else(|| Status::internal("adapter restore omitted its surviving cut"))?;
             read_provenance(cut, evidence.exact.as_ref(), &[], 0, true, false)?;
@@ -873,10 +873,24 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
                     return Err(Status::internal("adapter restore's Exact seal names another database"));
                 }
             }
+            let invalid = || Status::internal("adapter restore's marker evidence is invalid");
+            let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
+            outcome_cut(Some(marker_cut), database_id)?;
+            read_provenance(marker_cut, marker_evidence.exact.as_ref(), &[], 0, true, false)?;
+            let marker_seal = marker_evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref()).ok_or_else(invalid)?;
+            standalone_seal(Some(marker_seal), marker_cut.position)?;
+            let (genesis, batch) = crate::protocol::seal_evidence::decode(marker_seal, None).map_err(|_| invalid())?;
+            if genesis.base.0 != marker_cut.position || rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id
+                || !done.successor.as_ref().is_some_and(|scope| scope.pool == genesis.db.pool.as_str() && scope.cell == genesis.db.cell.as_str())
+                || !batch.is_some_and(|batch| batch.last == genesis.base && batch.previous_last.0.checked_add(1) == Some(batch.last.0))
+            {
+                return Err(invalid());
+            }
             predecessor.writer_epoch < successor.writer_epoch
                 && cut.position == to.position && to.time_micros.is_none_or(|time| cut.time_micros == Some(time))
                 && marker.cap == Some(cut.position) && marker.cap_time_micros == cut.time_micros
-                && marker.at.is_some_and(|at| evidence.source_through < at)
+                && marker.at == Some(marker_cut.position) && marker_cut.time_micros == cut.time_micros
+                && evidence.source_through.checked_add(1) == marker.at
                 && evidence.source_through >= cut.position && evidence.source_root.len() == 32
         }
         _ => false,
@@ -928,6 +942,24 @@ mod restore_tests {
         assert!(restore_done(&done, &reference, &to, false).is_err());
         done.cut_evidence.as_mut().unwrap().exact = Some(proto::ReadCutEvidence {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None,
+        });
+        assert!(restore_done(&done, &reference, &to, false).is_err());
+        use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
+        use logkeeper_contract::{CellId, DbId, Lsn, PoolId, Predecessor, Signer, chain_base, chain_link};
+        let signer = Signer::generate();
+        let mut segment = genesis(&signer, 9, Predecessor::Empty);
+        segment.db.db = DbId(u128::from_be_bytes([1; 16]));
+        segment.db.pool = PoolId::new("p").unwrap();
+        segment.db.cell = CellId::new("c").unwrap();
+        let previous = chain_base(segment.id());
+        let signed = seal(&signer, &segment, 8, 9, previous, chain_link(&previous, &[3; 32]), 8);
+        assert_eq!(signed.last, Lsn(9));
+        done.marker_evidence = Some(proto::RestoreMarkerEvidence {
+            cut: Some(proto::Cut { position: 9, ..to.clone() }),
+            exact: Some(proto::ReadCutEvidence {
+                anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
+                sealed: Some(seal_evidence(&segment, Some(&signed), proto::SealKind::Exact)),
+            }),
         });
         assert!(restore_done(&done, &reference, &to, false).is_ok());
         let other_cut = proto::Cut { position: 1, ..to.clone() };

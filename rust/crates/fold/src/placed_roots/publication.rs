@@ -21,18 +21,17 @@ pub async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root: &Root
     put_object(store, db, epoch, &image).await
 }
 
-/// Writes the root object of a `Cold` head a seal installed, on the basis the log gave it: a park's `Sealed`
-/// checkpoint, or a cold re-root's `Reroot`. It goes after the seal, which is what gives it its basis; a wake writes it
+/// Writes the root object of a `Cold` head after the log supplies its sealed checkpoint. A wake writes it
 /// again when it is missing, so a crash between the two leaves nothing a
 /// failover walks to without its object.
 pub async fn put_cold(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    if !matches!((&image.basis, image.decode()?), (RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }, ColdRoot::Root(_))) {
-        return Err(malformed("a parked root object is not a root on a Checkpoint or Reroot basis"));
+    if !matches!((&image.basis, image.decode()?), (RootBasis::Checkpoint(_), ColdRoot::Root(_))) {
+        return Err(malformed("a parked root object requires a Checkpoint basis"));
     }
     put_object(store, db, epoch, image).await
 }
 
-/// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park or re-root whose seal
+/// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park whose seal
 /// landed and whose object did not.
 pub async fn put_cold_if_missing(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     match store.read_object(&root_key(db, image.through)?, ObjectRead::Whole).await {

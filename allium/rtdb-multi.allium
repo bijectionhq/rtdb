@@ -315,7 +315,7 @@ contract DomainCollection {
 
     @invariant RestoreInPlace
         -- Rewind names the database's serving scope and an exact committed, surviving cut within its history window.
-        -- A synthetic position receives CutUnsealable and a cut outside surviving history receives CutRetired.
+        -- A position that was never written receives CutUnsealable and a cut outside surviving history receives CutRetired.
         -- The administration path resolves a requested time to a surviving cut before ordering Rewind.
         -- The database keeps its log, vault, keys and descendants.
         -- A restore that undoes history installs a new directory head before it replies.
@@ -323,9 +323,13 @@ contract DomainCollection {
         -- A rewind receipt retains the exact requested position, the original frame digest and its Exact seal, or the genesis anchor at position zero.
         -- A restore at the current cut leaves the serving scope unchanged.
         -- The lifecycle holds the database's turn and parks an awake writer before installing the new directory head.
-        -- The cold re-root folds `Restored { cap, position, at, root, kept }` from the exact published root of the parked head.
-        -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose database id is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
-        -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
+        -- The successor's first committed batch is a masking Restored record that binds the predecessor scope, surviving cut and its Exact evidence, the retry key, and the successor scope.
+        -- The writer folds the record from the parked predecessor's exact published root.
+        -- The retry receipt includes the marker's cut, frame digest and Exact seal with its inline segment genesis.
+        -- The successor head becomes visible after the receipt and root are durable.
+        -- A retry completes an unpublished rewind from the committed record or returns its saved receipt after the predecessor epoch retires.
+        -- With `keep_undone`, the lifecycle creates a named fork of the predecessor's head before rewinding and the Restored record binds the kept database id.
+        -- The control plane refuses a fork name that another database holds.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, each group holds exactly the custody placements made at or before c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
         -- Every state that removes access carries through as well: custody revocations and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
@@ -1221,7 +1225,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- Before parking or dropping a covered segment, the writer keeps each committed frame's digest and original batch seal in a sealed object tied to the database and position.
     -- A named read of a retained frame returns its rows and this Exact evidence while the published history window or a pin protects the cut.
     -- A read below the published floor receives the definite CutRetired refusal.
-    -- An Exact request at a cut without a committed frame, such as a cold restore marker, receives the definite CutUnsealable refusal.
+    -- An Exact request at a position that was never written receives the definite CutUnsealable refusal.
     -- A committed frame whose Exact batch seal is pending receives the retryable SealUnavailable refusal.
     -- The adapter verifies an Exact seal under its inline genesis before sending it in a custody receipt.
     -- A park can keep the writer's seal at its end with the genesis of the segment it drops, giving a terminal seal or a fork Exact evidence at the parked cut.
@@ -1336,7 +1340,7 @@ rule ForkOnHead {
     -- The edge in the parent's lineage manifest is the only hold on the root the fork reads: the parent's log takes no hold for it.
     -- The child's head is adopted on `RootBasis::Fork { parent, cap }`: `parent` is the checkpoint the inherited root's object carries, and `cap` its `through`.
     -- The child's log starts a fresh chain at the cap, seeded by `fork_chain(parent, cap)`, with `last_masking = min(parent.last_masking, cap)`; an as-of cut stays a read filter on the inherited fold.
-    -- A cold re-root's root carries no checkpoint of its own bytes, so a fork that would inherit one is refused `rtdb/fork-unchecked` until the database wakes and flushes.
+    -- A cold restore's parked root carries its own checkpoint and can supply a fork.
     when: ForkRequested(parent, child, cut)
 
     ensures:

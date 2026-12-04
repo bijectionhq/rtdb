@@ -17,6 +17,26 @@ pub struct RestoreMark {
     pub at: u64,
 }
 
+/// The scope and surviving cut authenticated by a scoped restore record.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreScopeChange {
+    pub database: [u8; 16],
+    pub retry_digest: [u8; 32],
+    pub predecessor_epoch: u64,
+    pub successor_epoch: u64,
+    pub pool: String,
+    pub cell: String,
+    pub cut_time_micros: Option<i64>,
+    pub exact_cut: Option<RestoredCutSeal>,
+    pub kept_database: Option<[u8; 16]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoredCutSeal {
+    pub frame_digest: [u8; 32],
+    pub sealed: Vec<u8>,
+}
+
 pub fn history_window(floor: Timestamp) -> Anomaly {
     Anomaly::incorrect(crate::HISTORY_WINDOW,
         format!("The read's system time is before the database's retained history; the earliest readable system time is {} microseconds since the epoch", floor.0))

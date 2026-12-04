@@ -1012,9 +1012,10 @@ message KeepUndone {
 
 // rtdb.adapter.v1.restore is the same-database Rewind operation.
 // The scope identifies the writer epoch to rewind, and to names an exact committed, surviving cut of the same database.
-// A synthetic cut returns CutUnsealable, and a cut outside the retained history returns CutRetired.
+// A position that was never written returns CutUnsealable, and a cut outside the surviving history returns CutRetired.
 // The database keeps its id, and a rewind replies with evidence for exactly the requested cut.
-// A rewind advances the writer epoch before it replies, and feeds report it with ChangesRestored.
+// A rewind commits a Restored record as the first batch of the successor epoch.
+// The retry receipt is durable before the successor becomes visible, and feeds report the record with ChangesRestored.
 message RestoreRequest {
   reserved 1, 3;
   reserved "database_id", "to_micros";
@@ -1036,6 +1037,14 @@ message RestoreDone {
   ServingScope predecessor = 3;
   ServingScope successor = 4;
   RestoreCutEvidence cut_evidence = 5;
+  // The committed marker's cut and its own Exact evidence. Present on every rewind.
+  RestoreMarkerEvidence marker_evidence = 6;
+}
+
+message RestoreMarkerEvidence {
+  Cut cut = 1;
+  // The marker frame digest and Exact batch seal with inline segment genesis.
+  ReadCutEvidence exact = 2;
 }
 
 message RestoreCutEvidence {
@@ -1449,14 +1458,8 @@ message Refusal {
   // its history window and any protecting pin. No rows or evidence are
   // returned. Resolve a newer cut before reading again.
   message CutRetired { Cut cut = 1; }
-  // DEFINITE: the cut has no committed frame in this database's log and
-  // can never have an Exact batch seal. No rows or evidence are returned.
-  // Do not retry at this position.
-  // Read at the nearest retained committed cut instead. To read the state
-  // selected by a cold restore, use the cap in its ChangesRestored marker.
-  // For other cuts, probe earlier positions until a read returns Exact
-  // evidence or identifies a committed frame with SealUnavailable.
-  // If CutRetired is reached, choose a newer retained committed cut.
+  // DEFINITE: this position was never written in the database's log and
+  // has no Exact batch seal. No rows or evidence are returned.
   message CutUnsealable { Cut cut = 1; }
   // The database is suspended under scope.
   // Only erasure and database obligations may commit, and writer-scoped

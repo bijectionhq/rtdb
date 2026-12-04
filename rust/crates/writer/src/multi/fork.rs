@@ -280,7 +280,7 @@ impl Forks<'_> {
     /// A repeat keeps the edge and adds the root it reads.
     /// The child's basis names the checkpoint the chosen root's object carries ([`ForkOrigin`]).
     /// Refuses as [`Forks::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
-    /// a cold re-root's, which no checkpoint names.
+    /// uncheckpointed.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
             let rolled = match self.database.seat_lifecycle().roll().await? {
@@ -323,7 +323,7 @@ impl Forks<'_> {
             RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
             RootBasis::Checkpoint(_) => Err(Anomaly::fault("rtdb/root-mismatch", "A root object's checkpoint names other root bytes")),
             _ => Err(Anomaly::new(AnomalyCategory::Conflict, FORK_UNCHECKPOINTED,
-                "The root a fork inherits is a cold re-root's, which no checkpoint names; wake the database and fork again")),
+                "A fork requires a checkpoint for the inherited root; wake the database and fork again")),
         }
     }
 
@@ -366,7 +366,7 @@ impl Forks<'_> {
     /// root, whose `window` is this database's, for a creator that resolves the child's window over it and then calls
     /// [`ForkOrigin::cold`].
     /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
-    /// cold re-root's, `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`], and
+    /// uncheckpointed, `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`], and
     /// `rtdb/fork-depth` when the child would be deeper than eight forks.
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
@@ -420,7 +420,7 @@ pub struct ForkPoint {
     pub window: Duration,
 }
 
-/// The code of a fork whose inherited root is a cold re-root's: its basis names no checkpoint of that root, so a child
+/// The code of a fork whose inherited root carries no checkpoint. A child
 /// cannot be born on it.
 pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
 

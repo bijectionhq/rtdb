@@ -1,4 +1,7 @@
-use rtdb_fold::meta::{Restore, RestoreScopeChange};
+use rtdb_log::scoped_head::restoring;
+use rtdb_types::applied_cut::RestoreScopeChange;
+use rtdb_writer::RecordedRestore;
+use sha2::{Digest, Sha256};
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_store::directory::registers::suspension::ScopeRef;
 use rtdb_store::directory::registers::terminal::TerminalCut;
@@ -21,7 +24,14 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let log = self.db_log(db);
-        let (head, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
+        let pending = match &log.scoped_heads {
+            Some(registers) => registers.restore_time_basis(&log.db).await.map_err(rtdb_log::log_error)?,
+            None => None,
+        };
+        let (head, epoch) = match pending {
+            Some(basis) => basis,
+            None => log.head_with_epoch().await.map_err(rtdb_log::log_error)?,
+        };
         checked(&log, &head.value)?;
         match decide::place(&head, self.options.me) {
             Place::Ended { .. } => return Ok((Outcome::Gone, None)),
@@ -48,27 +58,48 @@ impl CellLifecycle {
         let mut guard = turn.lock().await;
         let mut kept = None;
         let log = self.db_log(db);
-        let (version, predecessor) = loop {
+        let retry = retry_digest.unwrap_or_else(|| {
+            let time = to.time_micros.map(i64::to_be_bytes);
+            let mut digest = Sha256::new().chain_update(b"rtdb.restore/admin")
+                .chain_update(db.0.as_bytes()).chain_update(scope.writer_epoch.to_be_bytes())
+                .chain_update(to.position.to_be_bytes());
+            if let Some(time) = time { digest.update(time); }
+            digest.chain_update([0]).chain_update(keep_as.unwrap_or_default().as_bytes()).finalize().into()
+        });
+        let saved = self.storage.recorded_restore(db, retry).await?;
+        let pending = match &log.scoped_heads {
+            Some(registers) => registers.restore_state(&log.db, retry, scope.writer_epoch).await.map_err(rtdb_log::log_error)?,
+            None => None,
+        };
+        let predecessor = self.scope_at(db, scope.writer_epoch);
+        if let Some((base, _)) = pending {
+            kept = match (planned, keep_as) {
+                (Some(kept), _) => Some(kept),
+                (None, Some(name)) => self.bound(name).await?.ok().map(|(db, _)| db),
+                _ => None,
+            };
+            return self.finish_restore(db, log, to, base.version, predecessor, kept, retry).await;
+        }
+        if let Some(saved) = saved {
+            return recorded_receipt(saved);
+        }
+        let version = loop {
             let (current, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
             checked(&log, &current.value)?;
+            if epoch > scope.writer_epoch
+                && let Some(saved) = self.storage.recorded_restore(db, retry).await?
+            {
+                return recorded_receipt(saved);
+            }
             let place = decide::place(&current, self.options.me);
             match place {
                 Place::Ended { .. } => return Ok((Outcome::Gone, kept, None)),
                 Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, kept, None)),
                 Place::Here | Place::Parked { .. } => {}
             }
-            let admitted = self.admission(db).await?.require_scope(&log.db, epoch, scope.writer_epoch);
-            let check = self.storage.check_restore(log.clone(), current, admitted.is_ok().then_some(to), retry_digest).await;
-            if let Ok(Some(RestoreCheck::Recorded(recorded))) = &check {
-                if let Place::Parked { version, .. } = place
-                    && let Some(scope_change) = &recorded.scope_change
-                {
-                    self.storage.cold_restore(db, log.clone(), to, version, scope_change.clone()).await?;
-                }
-                return Ok((Outcome::Done, kept.or(planned), Some(receipt(db, recorded.clone())?)));
-            }
-            admitted?;
-            let check = check?.ok_or_else(|| Anomaly::fault("rtdb.multi/restore-cut", "The restore cut was not checked"))?;
+            self.admission(db).await?.require_scope(&log.db, epoch, scope.writer_epoch)?;
+            self.require_unsuspended(db).await?;
+            let check = self.storage.check_restore(log.clone(), current, to).await?;
             if let Some(keep_as) = keep_as.filter(|_| kept.is_none()) {
                 drop(guard);
                 let window = ChildWindow { asked: None, cap: self.tier(name).await?.max_history_window() };
@@ -79,7 +110,6 @@ impl CellLifecycle {
                 guard = turn.lock().await;
                 continue;
             }
-            let predecessor = self.scope_at(db, epoch);
             if matches!(check, RestoreCheck::AtHead) {
                 return Ok((Outcome::Done, kept, Some(unchanged(predecessor))));
             }
@@ -89,26 +119,32 @@ impl CellLifecycle {
                         let outcome = self.wake_locked(db, false).await?;
                         if !matches!(outcome, Outcome::Writing { .. }) { return Ok((outcome, kept, None)); }
                     }
-                    self.park_locked(db).await?.version
+                    restoring(&log.db, retry, scope.writer_epoch, true, self.park_locked(db)).await?.version
                 }
                 Place::Parked { version, .. } => version,
                 _ => unreachable!("The head is local and live"),
             };
-            break (version, predecessor);
+            break version;
         };
-        self.require_unsuspended(db).await?;
+        self.finish_restore(db, log, to, version, predecessor, kept, retry).await
+    }
+
+    async fn finish_restore(
+        &self, db: Db, log: rtdb_log::DatabaseLog, to: TerminalCut, version: logkeeper_contract::HeadVersion,
+        predecessor: ServingScope, kept: Option<Db>, retry: [u8; 32],
+    ) -> Result<(Outcome, Option<Db>, Option<RestoreReceipt>)> {
         let successor_epoch = version.0.checked_add(1)
             .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
-            retry_digest, predecessor_epoch: predecessor.r#ref.writer_epoch, successor_epoch,
+            database: db.0.into_bytes(), retry_digest: retry, predecessor_epoch: predecessor.r#ref.writer_epoch, successor_epoch,
             pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None, exact_cut: None,
+            kept_database: kept.map(|kept| kept.0.into_bytes()),
         };
         let restored = self.storage.cold_restore(db, log, to, version, scope_change).await?;
-        let receipt = match restored {
-            Some(restored) => receipt(db, restored)?,
-            None => unchanged(predecessor),
-        };
-        Ok((Outcome::Done, kept, Some(receipt)))
+        match restored {
+            Some(restored) => recorded_receipt(restored),
+            None => Ok((Outcome::Done, kept, Some(unchanged(predecessor)))),
+        }
     }
 }
 
@@ -116,12 +152,14 @@ fn unchanged(scope: ServingScope) -> RestoreReceipt {
     RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None }
 }
 
-fn receipt(db: Db, restore: Restore) -> Result<RestoreReceipt> {
+fn recorded_receipt(recorded: RecordedRestore) -> Result<(Outcome, Option<Db>, Option<RestoreReceipt>)> {
+    let restore = recorded.restore;
     let scope = restore.scope_change.ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no scope transition"))?;
+    let db = Db(uuid::Uuid::from_bytes(scope.database));
     let at = |writer_epoch| ServingScope {
         r#ref: ScopeRef { database_id: db, writer_epoch }, pool: Pool::new(&scope.pool), cell: Cell::new(&scope.cell),
     };
-    Ok(RestoreReceipt {
+    let receipt = RestoreReceipt {
         predecessor: at(scope.predecessor_epoch),
         successor: at(scope.successor_epoch),
         restored: Some(RestoredCut {
@@ -129,6 +167,8 @@ fn receipt(db: Db, restore: Restore) -> Result<RestoreReceipt> {
             source_through: restore.through,
             source_root: restore.root,
             exact: scope.exact_cut,
+            marker: recorded.marker,
         }),
-    })
+    };
+    Ok((Outcome::Done, scope.kept_database.map(|db| Db(uuid::Uuid::from_bytes(db))), Some(receipt)))
 }

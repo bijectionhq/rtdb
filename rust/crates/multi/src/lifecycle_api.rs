@@ -490,7 +490,9 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
             proto::restore_reply::Outcome::Restored(done) => {
                 let successor = placed_ref(done.successor.as_ref())?;
                 require_wire_scope(done.predecessor.as_ref(), &successor.database_id)?;
-                if done.restored.is_some() != done.cut_evidence.is_some() { return None; }
+                if done.restored.is_some() != done.cut_evidence.is_some()
+                    || done.restored.is_some() != done.marker_evidence.is_some()
+                { return None; }
                 Ok(Done::Restored(done))
             }
             proto::restore_reply::Outcome::Refusal(refusal) => reason(refusal),
@@ -1076,7 +1078,7 @@ impl LifecycleApi {
                     name_database(self.registers(), self.cell(), &resolved.pool, kept, keep_as).await?;
                 }
                 let Some(receipt) = acted.restored else { return Ok(Err(unavailable())) };
-                let (restored, cut_evidence) = match receipt.restored {
+                let (restored, cut_evidence, marker_evidence) = match receipt.restored {
                     Some(cut) => (
                         Some(proto::ChangesRestored {
                             cap: Some(cut.mark.cap), at: Some(cut.mark.at), cap_time_micros: cut.mark.cap_time_micros,
@@ -1088,11 +1090,17 @@ impl LifecycleApi {
                             source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
                             exact: restore_cut_anchor(cut.mark.cap, cut.exact.as_ref())?,
                         }),
+                        Some(proto::RestoreMarkerEvidence {
+                            cut: Some(proto::Cut {
+                                database_id: wire(resolved.db), position: cut.mark.at, time_micros: cut.mark.cap_time_micros,
+                            }),
+                            exact: restore_cut_anchor(cut.mark.at, Some(&cut.marker))?,
+                        }),
                     ),
-                    None => (None, None),
+                    None => (None, None, None),
                 };
                 Ok(Done::Restored(proto::RestoreDone {
-                    restored, cut_evidence, kept_database_id: acted.kept.map(wire),
+                    restored, cut_evidence, marker_evidence, kept_database_id: acted.kept.map(wire),
                     predecessor: Some(scope_proto(&receipt.predecessor)), successor: Some(scope_proto(&receipt.successor)),
                 }))
             }
@@ -1935,7 +1943,7 @@ fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     Ok(Some(rtdb_adapter_server::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }
 
-fn restore_cut_anchor(position: u64, exact: Option<&rtdb_fold::meta::RestoredCutSeal>) -> Result<Option<proto::ReadCutEvidence>> {
+fn restore_cut_anchor(position: u64, exact: Option<&rtdb_types::applied_cut::RestoredCutSeal>) -> Result<Option<proto::ReadCutEvidence>> {
     use proto::read_cut_evidence::{Anchor, Record};
     if position == 0 {
         return Ok(Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(Empty {})), sealed: None }));
@@ -2048,6 +2056,26 @@ mod tests {
     fn a_restore_retry_receipt_without_a_scope_transition_is_refused() {
         let legacy = Ok(Done::Restored(proto::RestoreDone {
             restored: Some(proto::ChangesRestored { cap: Some(3), at: Some(9), cap_time_micros: None }),
+            ..Default::default()
+        }));
+        assert!(decode_reply(Verb::Restore, &encode_reply(Verb::Restore, &legacy)).is_none());
+    }
+
+    #[test]
+    fn a_restore_retry_receipt_without_the_marker_evidence_is_refused() {
+        let database_id = Bytes::from_static(&[1; 16]);
+        let placed = |writer_epoch| proto::ServingScope::placed(
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch }, "p", "c",
+        );
+        let legacy = Ok(Done::Restored(proto::RestoreDone {
+            predecessor: Some(placed(1)),
+            successor: Some(placed(2)),
+            restored: Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None }),
+            cut_evidence: Some(proto::RestoreCutEvidence {
+                surviving_cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),
+                source_through: 8, source_root: Bytes::from_static(&[2; 32]),
+                exact: Some(proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})), sealed: None }),
+            }),
             ..Default::default()
         }));
         assert!(decode_reply(Verb::Restore, &encode_reply(Verb::Restore, &legacy)).is_none());

@@ -60,14 +60,14 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300, after: None },
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(7) },
         Record::HistoryPinReleased { name: "nightly".into() },
-        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None },
-        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }) },
+        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None, scope_change: None },
+        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }), scope_change: None },
         Record::EraseRecorded { at: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 18, 19, 20, 27 and 40 belonged to removed records and stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 18, 19, 20, 27, 35 and 40 belonged to removed records and stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 41, 41, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -76,6 +76,26 @@ fn record_kinds_round_trip_with_fixed_tags() {
         assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], key, "{record:?}");
         assert_eq!(Record::decode(&encoded).unwrap(), record);
     }
+}
+
+#[test]
+fn the_old_restore_record_tag_is_refused() {
+    let mut old = RECORD_HEADER.to_vec();
+    old.extend_from_slice(&[0x9a, 0x02, 0]);
+    assert!(Record::decode(&old).is_err());
+}
+
+#[test]
+fn a_restore_record_carries_the_scopes_retry_and_surviving_receipt() {
+    let record = Record::Restored {
+        cap: 150, position: 3, at: 9, root: [9; 32], kept: None,
+        scope_change: Some(RestoreScopeChange {
+            database: [1; 16], retry_digest: [2; 32], predecessor_epoch: 6, successor_epoch: 8,
+            pool: "pool".into(), cell: "cell".into(), cut_time_micros: Some(150), kept_database: Some([7; 16]),
+            exact_cut: Some(rtdb_types::applied_cut::RestoredCutSeal { frame_digest: [3; 32], sealed: vec![4, 5] }),
+        }),
+    };
+    assert_eq!(Record::decode(&record.encode().unwrap()).unwrap(), record);
 }
 
 #[test]
