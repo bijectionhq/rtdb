@@ -56,6 +56,20 @@ pub async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Result<()>
     super::versioned::delete_missing_ok(store, &record_key(database)?).await
 }
 
+/// Whether `database`'s birth record identifies it as its family's founder.
+pub async fn is_founder(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
+    Ok(birth_parent(store, database).await? == Some(database))
+}
+
+async fn birth_parent(store: &dyn ObjectStore, database: Uuid) -> Result<Option<Uuid>> {
+    match store.read_object(&record_key(database)?, ObjectRead::Fresh).await {
+        Ok(bytes) => Uuid::from_slice(&bytes).map(Some)
+            .map_err(|_| Anomaly::fault("rtdb/birth-record", format!("The birth record of {database} is malformed"))),
+        Err(StorageError::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// The database that founded `database`'s fork family, found by following birth records to the one that names itself.
 /// Refuses `rtdb/lineage-unresolved` where a record is missing.
 pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid> {
@@ -64,12 +78,7 @@ pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid>
     let mut at = database;
     // Each record steps one fork shallower, so a longer chain is a corrupt one.
     for _ in 0..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
-        let parent = match store.read_object(&record_key(at)?, ObjectRead::Fresh).await {
-            Ok(bytes) => Uuid::from_slice(&bytes)
-                .map_err(|_| Anomaly::fault("rtdb/birth-record", format!("The birth record of {at} is malformed")))?,
-            Err(StorageError::MissingObject(_)) => return Err(unresolved()),
-            Err(error) => return Err(error.into()),
-        };
+        let parent = birth_parent(store, at).await?.ok_or_else(unresolved)?;
         if parent == at {
             return Ok(at);
         }

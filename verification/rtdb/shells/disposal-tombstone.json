@@ -16,7 +16,7 @@
       "require": {
         "absence checks the tombstone root listing and loss release": "if\\s+crate::erasure_writer::domain::disposed\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*return\\s+Ok\\(Disposal::Disposing\\);\\s*\\}\\s*let\\s+rooted\\s+=\\s+!store\\.list\\(Some\\(\\&crate::erasure_writer::roots::roots_prefix_key\\(db_id\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\);\\s*Ok\\(if\\s+rooted\\s+\\|\\|\\s+released\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*Disposal::Undisposed\\s*\\}\\s*else\\s*\\{\\s*Disposal::Absent\\s*\\}\\)",
         "collection returns gone or empty for an absent disposal": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(Collected::default\\(\\)\\),[\\s\\S]*?Disposal::Disposing\\s+=>\\s+Ok\\(self\\.dispose_pass\\(db_id\\)\\.await\\?\\.1\\),\\s*Disposal::Absent\\s+=>\\s+Ok\\(DisposalProgress::Gone\\),",
-        "the founder destroys the family before forgetting its tombstone": "crate::erasure_writer::domain::lineage::remove\\(store,\\s*ended\\)\\.await\\?;\\s*crate::erasure_writer::domain::lineage_secrets::forget_birth\\(store,\\s*ended\\)\\.await\\?;\\s*let\\s+Some\\(parent\\)\\s+=\\s+lineage\\.parent\\(\\)\\s+else\\s+\\{\\s*self\\.storage\\.families\\(\\)\\.destroy\\(ended\\)\\.await\\?;\\s*return\\s+crate::erasure_writer::domain::forget_tombstone\\(store,\\s*ended\\)\\.await;\\s*\\};"
+        "the founder destroys the family before forgetting its tombstone": "if\\s+parent\\.is_none\\(\\)\\s+\\{\\s*self\\.discharge_family_destroys\\(db_id\\)\\.await\\?;\\s*self\\.refuse_while_owed\\(db_id,\\s*db_id,\\s*None\\)\\.await\\?;\\s*if\\s+crate::erasure_writer::domain::lineage_secrets::is_founder\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*self\\.storage\\.families\\(\\)\\.destroy\\(db_id\\)\\.await\\?;\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*self\\.discharge_before_disposal\\(db_id\\)\\.await\\?;\\s*\\}\\s*crate::erasure_writer::domain::lineage_secrets::forget_birth\\(store,\\s*db_id\\)\\.await\\?;[\\s\\S]*?crate::erasure_writer::domain::lineage::remove\\(store,\\s*db_id\\)\\.await\\?;[\\s\\S]*?crate::erasure_writer::domain::forget_tombstone\\(store,\\s*db_id\\)\\.await\\?;"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/db/src/domain.rs"
       ],
       "require": {
-        "a child tombstone stays while the parent names or pins the child": "if\\s+!disposed\\(store,\\s*child\\)\\.await\\?\\s+\\|\\|\\s+lineage::lineage\\(store,\\s*parent\\)\\.await\\?\\.children\\.contains\\(\\&child\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s+pinned\\s+=\\s+root_registry::read_registry\\(store,\\s*parent\\)\\.await\\?\\s*\\.is_some_and\\(\\|registry\\|\\s*registry\\.pins\\.iter\\(\\)\\.any\\(\\|pin\\|\\s*pin\\.child\\s+==\\s+child\\)\\);\\s*if\\s+pinned\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*forget_tombstone\\(store,\\s*child\\)\\.await"
+        "a child tombstone stays while the parent names or pins the child": "if\\s+!disposed\\(store,\\s*child\\)\\.await\\?\\s+\\|\\|\\s+lineage::lineage\\(store,\\s*parent\\)\\.await\\?\\.children\\.contains\\(\\&child\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s+pinned\\s*=\\s*child_is_pinned\\(store,\\s*parent,\\s*child\\)\\.await\\?;\\s*if\\s+pinned\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?forget_tombstone\\(store,\\s*child\\)\\.await[\\s\\S]*?fn\\s+child_is_pinned\\([\\s\\S]*?root_registry::read_registry\\(store,\\s*parent\\)\\.await\\?\\s*\\.is_some_and\\(\\|registry\\|\\s*registry\\.pins\\.iter\\(\\)\\.any\\(\\|pin\\|\\s*pin\\.child\\s*==\\s*child\\)\\)"
       }
     },
     {

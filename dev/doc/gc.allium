@@ -328,14 +328,15 @@ rule DisposalPass {
     -- A kept file an erase condemned, one whose keyring names a successor on any of its pages, sets the next pass no later than that erase's `erase_by`, read from the ledger entry its patch's name gives.
     -- Past that deadline a kept condemned file raises an `ErasureIncident::ReachedPastDeadline` naming the live member whose own roots, or birth root, reach it, counted as `rtdb_erasure_reached_past_deadline_total`, and the pass fails with it.
     -- Past is judged by the lower bound of a fresh keeper witness, never by the node's clock; a pass that gets none judges nothing, and the kept file is judged again by the next pass.
-    -- The swept database then leaves its parent's children, and a disposed parent left childless and swept leaves its own parent's in turn.
-    -- A database's lineage manifest and its BirthRecord go together, once it is swept and childless.
+    -- The swept database's BirthRecord goes once it has no children or open edges, and the database leaves its parent's children.
+    -- Its manifest still names the parent until any released predecessor has collected and no parent registry pins the database, so a retry can finish that work.
     -- Each pass first executes every OwedCustodyDestroy of the family it can, then, while one it waits on is still owed, deletes nothing and is refused with the retryable `rtdb.multi/disposal-awaits-destroy`, retried by its timer.
     -- A disposal that leaves a member of the family undisposed waits only on the destroys its own database originated, whose revocations its own erase-progress records, manifest and BirthRecord explain; a parent's owed destroy keeps its evidence in the parent, so a child's disposal does not wait on it.
     -- The family's last disposal, once every member of the lineage tree is disposed, waits on every OwedCustodyDestroy of the family, since it takes the lineage key with it.
     -- So no sweep removes a revocation's evidence while a destroy it explains is owed, and one skipped because its origin's masking mark does not name its revocation yet defers the disposal rather than letting it proceed.
     -- A deferral within `DEADLINE_MARGIN` of the earliest deadline it waits on raises `ErasureIncident::DisposalAwaitsDestroy`, counted as `rtdb_erasure_disposal_awaits_destroy_total`, judged on the upper bound of a fresh keeper witness; a deferral no witness can judge raises it too.
-    -- Before each ended member's manifest and BirthRecord go, the pass checks again for the destroys that member originated, and the founder's last pass for every one, before it destroys the lineage key.
+    -- Before removing an ended member's BirthRecord, the pass checks again for owed destroys.
+    -- The founder's last pass checks every owed destroy before destroying the lineage key, while its BirthRecord still identifies the founder.
     -- The tombstone goes last (TombstoneCollection), and a pass over an id with no tombstone, no root object and no release answers `Gone`.
     when: DisposalPass(database)
 
@@ -370,7 +371,7 @@ rule TombstoneCollection {
 
 rule ReleaseLostRoots {
     -- `Reclamation::release_lost`, run by each collection pass of a declared-loss successor, the database its lineage manifest records it born of as `DeclaredLoss`, and repeatable.
-    -- A lost database is never disposed, since its successor is born on its durable checkpoint and reads its files in place, as do the forks it took before its loss; its roots are released instead.
+    -- A lost database releases its roots after its successor registers its own, so the successor and existing forks can still read inherited files.
     -- The release takes two witnesses, both read from the log and the domain store, never from a node's belief: the lost database's checked `End` with cause `Lost` naming its successor (`LostEnd`), and a registered root of that successor's own (`SuccessorRooted`).
     -- Without the second it is refused with the retryable `rtdb.multi/loss-successor-unrooted`, and the successor's first root cut arms the pass that retries it.
     -- Before it releases anything it settles what the lost database owes exactly as a disposal does: every OwedCustodyDestroy of its family it can execute, then `rtdb.multi/disposal-awaits-destroy` while one it waits on is still owed, and a recorded resolution of every predicate erase whose scope names it, else `rtdb.multi/disposal-awaits-resolution`.
@@ -380,8 +381,10 @@ rule ReleaseLostRoots {
     -- It then records `collection/loss-released/<database>`, from which point its newest root object is no longer one of its current roots, and deregisters its roots, keeping each pin whose child is neither disposed nor registered.
     -- The final record cannot settle before that marker, since the lost database's newest root is current until then, so a release that stops before it repeats whole and finds its record written, and one that stops after it deregisters the roots again before it collects.
     -- The record then settles as any other: it waits while a root of the lost database is current, a pin, an open edge or a fork child's birth root among them, and deletes only what no current root of the lineage reaches.
-    -- Nothing under the lost database's prefixes is swept, so whatever its successor or another fork of it still reaches stays until their own roots stop reaching it.
-    -- Its segment keys follow the ordinary drop and orphan rules, and its lineage manifest, BirthRecord and erase ledger stay for its descendants.
+    -- Its segment keys follow the ordinary drop and orphan rules.
+    -- Its lineage manifest, BirthRecord and erase ledger stay while a child or an open fork edge links to it.
+    -- Once the last child and edge are gone, collection writes the disposal tombstone over the release's final retirement and runs the same reachability sweep as a dropped database.
+    -- The sweep collects its prefixes, then its manifest and BirthRecord, and the release marker goes before the tombstone.
     -- See: erasure/src/passes/collection.rs (release_lost), db/src/log_ended.rs (LostEnd), multi/src/agent.rs (NodeStorage::collect)
     when: ReleaseLostRoots(database)
 

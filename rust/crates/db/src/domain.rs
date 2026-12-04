@@ -462,6 +462,19 @@ pub fn tombstone(db_id: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::tombstone(db_id)?)
 }
 
+/// Records that a lost database's newest root object no longer counts as a current root of its lineage.
+pub fn loss_released(db_id: Uuid) -> Result<Passthrough> {
+    Ok(Passthrough::collection(&format!("loss-released/{}", db_id.simple()))?)
+}
+
+pub async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
+    match store.read_object(loss_released(db_id)?.key(), ObjectRead::Fresh).await {
+        Ok(_) => Ok(true),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
     match store.read_object(tombstone(db_id)?.key(), ObjectRead::Fresh).await {
         Ok(_) => Ok(true),
@@ -478,13 +491,25 @@ pub async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uui
     if !disposed(store, child).await? || lineage::lineage(store, parent).await?.children.contains(&child) {
         return Ok(());
     }
-    let pinned = root_registry::read_registry(store, parent).await?
-        .is_some_and(|registry| registry.pins.iter().any(|pin| pin.child == child));
+    let pinned = child_is_pinned(store, parent, child).await?;
     if pinned { return Ok(()); }
+    if let Some(recorded_parent) = lineage::lineage(store, child).await?.parent() {
+        // The child's disposal uses its manifest to retry collection of a released parent after unlinking.
+        if recorded_parent != parent || released(store, parent).await? { return Ok(()); }
+        lineage::remove(store, child).await?;
+    }
     forget_tombstone(store, child).await
+}
+
+pub async fn child_is_pinned(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<bool> {
+    Ok(root_registry::read_registry(store, parent).await?
+        .is_some_and(|registry| registry.pins.iter().any(|pin| pin.child == child)))
 }
 
 /// Deletes `db_id`'s tombstone, the last record of its disposal in the domain's store.
 pub async fn forget_tombstone(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
+    if released(store, db_id).await? {
+        versioned::delete_missing_ok(store, loss_released(db_id)?.key()).await?;
+    }
     versioned::delete_missing_ok(store, tombstone(db_id)?.key()).await
 }

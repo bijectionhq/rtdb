@@ -15,7 +15,8 @@
 //!   once a file it needs has gone.
 //! - A declared loss's database releases its roots once its `End` names a successor with a registered root of its own
 //!   ([`Reclamation::release_lost`]): from then on its own roots are no longer current, and ordinary reachability takes
-//!   what no live root reaches. Its prefixes are never swept, since its successor and its forks read its files in place.
+//!   what no live root reaches. Once its last child and fork edge are gone, disposal sweeps its prefixes and removes
+//!   it from the lineage.
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
 
@@ -30,7 +31,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, Successors, pages::read::reachable_pages};
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UnitStore}};
+use rtdb_storage::{Error as StorageError, sealing::unit_store::UnitStore};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
@@ -38,6 +39,7 @@ use uuid::Uuid;
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use crate::erasure_writer::domain::versioned::delete_missing_ok;
 use crate::erasure_writer::FollowedSuccessors;
+use crate::erasure_writer::domain::{loss_released, released};
 
 mod retirement_seals;
 mod root_objects;
@@ -102,20 +104,6 @@ pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micr
 
 /// The code of a release asked before the lost database's successor has registered a root of its own.
 pub const LOSS_SUCCESSOR_UNROOTED: &str = "rtdb.multi/loss-successor-unrooted";
-
-/// Records that a lost database's roots were released ([`Reclamation::release_lost`]): its newest root object is no
-/// longer a current root of its lineage.
-pub(crate) fn loss_released(db_id: Uuid) -> Result<Passthrough> {
-    Ok(Passthrough::collection(&format!("loss-released/{}", db_id.simple()))?)
-}
-
-pub(crate) async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
-    match store.read_object(loss_released(db_id)?.key(), ObjectRead::Fresh).await {
-        Ok(_) => Ok(true),
-        Err(StorageError::MissingObject(_)) => Ok(false),
-        Err(error) => Err(error.into()),
-    }
-}
 
 /// How far disposing of a database id has got, as the domain's store shows it, read fresh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -400,10 +388,19 @@ impl Reclamation<'_> {
     /// - `db`'s superseded root objects are retired.
     /// - A disposed `db` is collected as [`Self::collect_disposed`] does, and one whose disposal finished has nothing left.
     pub async fn collect_db(&self, db: Uuid) -> Result<Collected> {
-        match disposal(self.storage.store().as_ref(), db).await? {
+        let store = self.storage.store().as_ref();
+        match disposal(store, db).await? {
             Disposal::Disposing => return Ok(self.dispose_pass(db).await?.0),
             Disposal::Absent => return Ok(Collected::default()),
             Disposal::Undisposed => {}
+        }
+        if released(store, db).await? {
+            let lineage = crate::erasure_writer::domain::lineage::lineage(store, db).await?;
+            if lineage.children.is_empty() && lineage.edges.is_empty() {
+                crate::erasure_writer::domain::tombstone(db)?.write(store, Bytes::new()).await?;
+                return Ok(self.dispose_pass(db).await?.0);
+            }
+            self.finish_disposal(db).await?;
         }
         self.discharge_custody_destroys(db).await?;
         let mut family = Family::of(self, db).await?;
@@ -762,10 +759,10 @@ impl Reclamation<'_> {
             return Ok((collected, DisposalProgress::Remaining { until }));
         }
         let parent = crate::erasure_writer::domain::lineage::lineage(store, db_id).await?.parent();
-        self.forget_ended(db_id).await?;
+        collected.deleted += self.forget_ended(db_id).await?;
         let mut ancestor = parent;
         while let Some(live) = ancestor {
-            if !crate::erasure_writer::domain::disposed(store, live).await? {
+            if !crate::erasure_writer::domain::disposed(store, live).await? && !released(store, live).await? {
                 collected.deleted += Box::pin(self.collect_db(live)).await?.deleted;
             }
             ancestor = crate::erasure_writer::domain::lineage::lineage(store, live).await?.parent();
@@ -819,11 +816,12 @@ impl Reclamation<'_> {
     ///   scoped to it is unresolved, each raising its incident within the deadline margin.
     /// - The release writes one retirement record at [`retirements::DISPOSED_AT`] (everything its roots reach, what its
     ///   log names beyond them, and its root objects), marks the database released and deregisters its roots, keeping
-    ///   the pins a fork child still needs; a retry after the marker deregisters them again before it collects. The record settles by reachability once no root of the lost database is
-    ///   current, so whatever the successor or a fork still reaches stays; its prefixes are never swept.
+    ///   the pins a fork child still needs; a retry after the marker deregisters them again before it collects.
+    ///   The record settles by reachability. Once no child or fork edge remains, disposal takes the prefixes and marker.
     pub async fn release_lost(&self, lost: crate::erasure_writer::LostEnd) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let db_id = lost.db();
+        if disposal(store, db_id).await? == Disposal::Absent { return Ok(Collected::default()); }
         if !released(store, db_id).await? {
             let rooted = SuccessorRooted::read(store, lost).await?;
             self.discharge_before_disposal(db_id).await?;
@@ -872,8 +870,8 @@ impl Reclamation<'_> {
         Ok(Some(self.next_disposal_pass()))
     }
 
-    /// Deletes what lies under the disposed `db_id`'s own prefixes and no current root of its lineage reaches,
-    /// re-checking before each deletion that `db_id` is still disposed.
+    /// Deletes what lies under the ended `db_id`'s own prefixes and no current root of its lineage reaches,
+    /// re-checking before each deletion that its tombstone still stands.
     ///
     /// A file an erase condemned that a live database still reaches is kept, and the sweep reports the earliest such
     /// erase's `erase_by` so that the next pass runs by then (IDEAL §7 Disposal). Past it, each such file raises an
@@ -889,7 +887,8 @@ impl Reclamation<'_> {
         ];
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.
-        let ledger_kept = !crate::erasure_writer::domain::lineage::lineage(store, db_id).await?.children.is_empty();
+        let lineage = crate::erasure_writer::domain::lineage::lineage(store, db_id).await?;
+        let ledger_kept = !lineage.children.is_empty() || !lineage.edges.is_empty();
         if !ledger_kept {
             prefixes.extend(super::erase_progress::prefixes(self.storage.domain_name(), db_id));
             prefixes.push(super::erasure::patch_prefix(self.storage.domain_name(), db_id));
@@ -957,45 +956,39 @@ impl Reclamation<'_> {
         Ok((condemned, incidents))
     }
 
-    /// Removes the swept `db_id` from its lineage: its manifest and its birth record once it has no fork child, and its
-    /// name from its parent's children, which in turn removes a disposed parent's that this leaves childless.
-    /// A birth record goes only with the manifest, since a live descendant finds its family's lineage key by walking
-    /// the birth records of every ancestor up to the founder.
-    /// Each forgotten database's tombstone goes last, once nothing reads it ([`crate::erasure_writer::domain::forget_left_child`]); a founder's
-    /// after its family's lineage key is destroyed, so a disposal that stops before then repeats whole.
-    async fn forget_ended(&self, db_id: Uuid) -> Result<()> {
+    /// Removes a swept leaf from its lineage. Its manifest still names the parent until the parent has been unlinked
+    /// and any released predecessor has collected, so the leaf's timer can retry that work.
+    /// A founder destroys the lineage key while its birth record still identifies it.
+    async fn forget_ended(&self, db_id: Uuid) -> Result<usize> {
         let store = self.storage.store().as_ref();
-        let family = match crate::erasure_writer::domain::lineage_secrets::lineage_of(store, db_id).await {
-            Ok(lineage) => Some(lineage),
-            Err(error) if error.code == "rtdb/lineage-unresolved" => None,
-            Err(error) => return Err(error),
-        };
-        let mut ended = db_id;
-        loop {
-            let lineage = crate::erasure_writer::domain::lineage::lineage(store, ended).await?;
-            if !lineage.children.is_empty() { return Ok(()); }
-            // The founder goes last, once every member below it has gone with its birth record: its family is over.
-            if lineage.parent().is_none() {
-                self.discharge_family_destroys(ended).await?;
-                self.refuse_while_owed(db_id, ended, None).await?;
-            } else if let Some(family) = family {
-                self.refuse_while_owed(db_id, family, Some(ended)).await?;
+        let lineage = crate::erasure_writer::domain::lineage::lineage(store, db_id).await?;
+        if !lineage.children.is_empty() || !lineage.edges.is_empty() { return Ok(0); }
+        let parent = lineage.parent();
+        if parent.is_none() {
+            self.discharge_family_destroys(db_id).await?;
+            self.refuse_while_owed(db_id, db_id, None).await?;
+            if crate::erasure_writer::domain::lineage_secrets::is_founder(store, db_id).await? {
+                self.storage.families().destroy(db_id).await?;
             }
-            crate::erasure_writer::domain::lineage::remove(store, ended).await?;
-            crate::erasure_writer::domain::lineage_secrets::forget_birth(store, ended).await?;
-            let Some(parent) = lineage.parent() else {
-                self.storage.families().destroy(ended).await?;
-                return crate::erasure_writer::domain::forget_tombstone(store, ended).await;
-            };
-            crate::erasure_writer::domain::lineage::forget_child(store, parent, ended).await?;
-            crate::erasure_writer::domain::forget_left_child(store, parent, ended).await?;
-            if !crate::erasure_writer::domain::disposed(store, parent).await? || read_registry(store, parent).await?.is_some()
-                || !store.list(Some(&ObjectKey::new(format!("db/{parent}"))?)).await?.is_empty()
-            {
-                return Ok(());
-            }
-            ended = parent;
+        } else {
+            self.discharge_before_disposal(db_id).await?;
         }
+        crate::erasure_writer::domain::lineage_secrets::forget_birth(store, db_id).await?;
+        let mut deleted = 0;
+        if let Some(parent) = parent {
+            crate::erasure_writer::domain::lineage::forget_child(store, parent, db_id).await?;
+            if released(store, parent).await? {
+                deleted += Box::pin(self.collect_db(parent)).await?.deleted;
+            }
+            if crate::erasure_writer::domain::child_is_pinned(store, parent, db_id).await? { return Ok(deleted); }
+        }
+        crate::erasure_writer::domain::lineage::remove(store, db_id).await?;
+        if let Some(parent) = parent {
+            crate::erasure_writer::domain::forget_left_child(store, parent, db_id).await?;
+        } else {
+            crate::erasure_writer::domain::forget_tombstone(store, db_id).await?;
+        }
+        Ok(deleted)
     }
 
     /// Deregisters the disposed or released `db_id`'s roots, keeping only the pins a fork child still needs, then deletes

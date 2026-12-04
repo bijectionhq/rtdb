@@ -3183,7 +3183,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
 
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap_err();
     assert_eq!(refused.code, crate::erasure_test::collection::LOSS_SUCCESSOR_UNROOTED, "no release before the successor has a root of its own");
-    assert!(!crate::erasure_test::collection::released(cell.store.as_ref(), DATABASE).await.unwrap());
+    assert!(!crate::domain::released(cell.store.as_ref(), DATABASE).await.unwrap());
 
     root_the_successor(&cell).await;
     Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
@@ -3198,7 +3198,37 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     assert_eq!(visible_docs_at(&successor, birth).await, 1, "the successor reads everything at its birth cut");
     assert_eq!(visible_docs(&successor).await, 2, "and its own row on top");
     assert!(!cell.store.list(Some(&rtdb_storage::ObjectKey::new(format!("~objects/{}", DATABASE.simple())).unwrap())).await.unwrap().is_empty(),
-        "the lost database's files the successor reaches are kept: its prefix is never swept");
+        "the lost database's files the successor reaches are kept");
+}
+
+#[tokio::test]
+async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
+    let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
+    lost.park().await.unwrap();
+    root_the_successor(&cell).await;
+    let store = cell.store.as_ref();
+    let reclamation = Reclamation::over(&cell.storage);
+    let witness = lost_to(DATABASE, CHILD);
+    let at = Timestamp(1_000);
+    crate::domain::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, at, b"key", bytes::Bytes::from_static(b"seal"))
+        .await.unwrap();
+
+    reclamation.release_lost(witness).await.unwrap();
+    assert!(crate::domain::released(store, DATABASE).await.unwrap());
+    assert_eq!(crate::lineage_of(store, CHILD).await.unwrap(), DATABASE);
+    assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
+    assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_some());
+
+    Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
+    assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), crate::DisposalProgress::Gone);
+    assert!(database_id_objects(&cell, DATABASE).await.is_empty());
+    assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
+    assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_none());
+    assert_eq!(crate::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
+    assert!(!crate::domain::released(store, DATABASE).await.unwrap());
+    assert!(!cell.storage.disposed(DATABASE).await.unwrap());
+    assert_eq!(reclamation.release_lost(witness).await.unwrap(), crate::Collected::default());
 }
 
 #[tokio::test]
@@ -3210,7 +3240,7 @@ async fn a_release_whose_family_owes_a_destroy_releases_nothing_and_defers() {
     let before = stored_keys(&cell).await;
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::erasure_test::erasure::DISPOSAL_AWAITS_DESTROY, rtdb_types::AnomalyCategory::Busy));
-    assert!(!crate::erasure_test::collection::released(cell.store.as_ref(), DATABASE).await.unwrap());
+    assert!(!crate::domain::released(cell.store.as_ref(), DATABASE).await.unwrap());
     assert!(crate::domain::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "its roots stay registered while it owes");
     let after = stored_keys(&cell).await;
     assert!(before.is_subset(&after), "nothing was deleted: {:?}", before.difference(&after).collect::<Vec<_>>());
@@ -3221,7 +3251,7 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
     let (cell, lost, _) = a_lost_database_and_its_successor().await;
     drop(lost);
     root_the_successor(&cell).await;
-    crate::erasure_test::collection::loss_released(DATABASE).unwrap().write(cell.store.as_ref(), bytes::Bytes::new()).await.unwrap();
+    crate::domain::loss_released(DATABASE).unwrap().write(cell.store.as_ref(), bytes::Bytes::new()).await.unwrap();
     assert!(crate::domain::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "the stop left its roots registered");
     Reclamation::over(&cell.storage).release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
     assert!(!crate::domain::has_registered_root(cell.store.as_ref(), DATABASE).await.unwrap(), "the retry finishes the release");
