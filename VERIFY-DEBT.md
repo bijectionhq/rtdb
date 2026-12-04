@@ -48,6 +48,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `test(e2e): compile the process fixture with its scenarios` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-e2e --test scenarios` and `cargo test --locked -p rtdb-e2e --test scenarios`.
 - `refactor(edge): share pgwire startup names below the edge` (codex-cg-inversions): built: no. Run `cargo check --locked -p rtdb-edge -p rtdb-pgwire --tests` and `cargo test --locked -p rtdb-edge --lib a_startup_names_the_catalog_database_and_drops_granted_parameters`.
+- `fix(adapter): verify inline seals on custody receipts` (codex-fix-seal): built: no. Run `cargo test --locked -p rtdb-adapter --lib seal_terminal_tests`, `cargo test --locked -p rtdb-adapter --lib a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined`, and `cargo test --locked -p rtdb-adapter --lib suspension_tests`.
 
 - `test(index): move the bare snapshot fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit -p rtdb-query -p rtdb-resolve -p rtdb-node -p rtdb-flight-sql -p rtdb-search -p rtdb-sql --tests`, `cargo test --locked -p rtdb-query --test scan`, and `cargo test --locked -p rtdb-resolve --test returning`.
 

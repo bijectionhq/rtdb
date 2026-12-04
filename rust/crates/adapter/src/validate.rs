@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use logkeeper_contract::Lsn;
 use tonic::Status;
 
 use crate::{Rows, proto};
@@ -640,12 +641,17 @@ pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
     custody_seal(sealed.sealed.as_ref(), sealed.r#final.as_ref().map_or(0, |cut| cut.position))
 }
 
-/// A custody reply's seal, when it carries one: exact, with its genesis inlined, of the batch holding `at`.
 fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
-    if sealed.is_some() {
-        seal_kind(sealed, proto::SealKind::Exact)?;
+    let Some(sealed) = sealed else { return Ok(()) };
+    seal_kind(Some(sealed), proto::SealKind::Exact)?;
+    let invalid = || Status::internal("adapter receipt seal is not an exact seal of its cut");
+    let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let seal = seal.ok_or_else(invalid)?;
+    let verified = crate::seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;
+    if !verified.holds(Lsn(at)) {
+        return Err(invalid());
     }
-    self::sealed(sealed, at)
+    Ok(())
 }
 
 pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
@@ -728,14 +734,10 @@ pub(super) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &pro
 /// An exact seal of the batch holding `at` that verifies on its own: present above position zero, its genesis inlined,
 /// its signature checked under that genesis.
 fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
-    let invalid = || Status::internal("adapter receipt seal is not an exact seal of its cut");
-    let Some(sealed) = sealed else {
-        return if at == 0 { Ok(()) } else { Err(invalid()) };
-    };
-    seal_kind(Some(sealed), proto::SealKind::Exact)?;
-    let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
-    let verified = crate::seal_evidence::verify(&genesis, &seal.ok_or_else(invalid)?).map_err(|_| invalid())?;
-    if verified.holds(logkeeper_contract::Lsn(at)) { Ok(()) } else { Err(invalid()) }
+    if at != 0 && sealed.is_none() {
+        return Err(Status::internal("adapter receipt seal is not an exact seal of its cut"));
+    }
+    custody_seal(sealed, at)
 }
 
 pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Status> {
@@ -871,6 +873,28 @@ mod seal_terminal_tests {
         assert!(forked(&reply(3, exact.clone()), &parent, 3).is_ok());
         assert!(forked(&reply(3, other_batch), &parent, 3).is_err(), "the seal is of the batch holding the fork's cut");
         assert!(forked(&reply(5, exact), &parent, 5).is_ok(), "a cut at the batch's end is held by it");
+    }
+
+    #[test]
+    fn a_terminal_receipt_refuses_a_bad_seal_signature() {
+        use crate::seal_evidence::{self, tests::{genesis, seal}};
+        use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
+
+        let writer = Signer::generate();
+        let segment = genesis(&writer, 1, Predecessor::Empty);
+        let previous = chain_base(segment.id());
+        let mut batch = seal(&writer, &segment, 0, 4, previous, chain_link(&previous, &[4; 32]), 4);
+        let asked = request();
+        let reply = |batch: &logkeeper_contract::BatchSeal| proto::TerminalSealed {
+            database_id: asked.database_id.clone(),
+            successor_database_id: asked.successor_database_id.clone(),
+            r#final: asked.expected_head.clone(),
+            capture_digest: asked.capture_digest.clone(),
+            sealed: Some(seal_evidence::seal_evidence(&segment, Some(batch), proto::SealKind::Exact)),
+        };
+        assert!(terminal_sealed(&reply(&batch), &asked).is_ok());
+        batch.signature.0[0] ^= 1;
+        assert!(terminal_sealed(&reply(&batch), &asked).is_err());
     }
 }
 
