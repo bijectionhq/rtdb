@@ -39,7 +39,7 @@ pub async fn open_owned_assertion_point(
         }
     }
     open_owned_table_point_with_edges(
-        context, relation.table(owner), id, valid, None, false, include_edges, true,
+        context, relation.table(owner), id, OwnedVersions { valid: valid, columns: None, history: false, edges: include_edges, assertion: true },
     ).await
 }
 
@@ -134,7 +134,7 @@ pub async fn owned_revealed_timeline(
 
     if owner.is_empty() || relation.is_world_catalog() || valid.is_empty() { return Err(address_unavailable()); }
     let Some(mut cursor) = open_owned_table_point_with_edges(
-        Arc::clone(&context), relation.table(owner), id, Some(valid), None, false, true, false,
+        Arc::clone(&context), relation.table(owner), id, OwnedVersions { valid: Some(valid), columns: None, history: false, edges: true, assertion: false },
     ).await? else {
         return Ok(Some(Vec::new()));
     };
@@ -196,7 +196,7 @@ pub async fn open_owned_lifetime_point(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, id: &EntityId, valid: Interval,
 ) -> Result<Option<QueryCursor>> {
     if owner.is_empty() || !relation.is_root_data() || valid.is_empty() { return Err(address_unavailable()); }
-    open_owned_table_point_with_edges(context, relation.table(owner), id, Some(valid), None, false, true, true).await
+    open_owned_table_point_with_edges(context, relation.table(owner), id, OwnedVersions { valid: Some(valid), columns: None, history: false, edges: true, assertion: true }).await
 }
 
 /// Revalidates an immutable artefact's nominated row with its complete key.
@@ -237,7 +237,7 @@ pub async fn open_owned_artefact_candidates(
     // transaction's event never shares (T7).
     let mut columns = vec!["_iid", "_id", rtdb_types::OWNED_EVENT_POSITION_COLUMN];
     if !columns.contains(&column) { columns.push(column); }
-    open_owned_table_selection(context, relation.table(owner), iids, selection, Some(valid), Some(&columns), false, false, false).await
+    open_owned_table_selection(context, relation.table(owner), iids, selection, OwnedVersions { valid: Some(valid), columns: Some(&columns), history: false, edges: false, assertion: false }).await
 }
 
 /// Certifies a covered range page from the winning rows at the original held cut.
@@ -276,7 +276,7 @@ pub async fn try_owned_lifetime_range_expiry(
     let selection = OwnedSelection::Artefacts(Arc::new(OwnedArtefactKeys { by_iid, _reservation: Arc::clone(&reservation) }));
     let columns = ["_iid", "_id", "_system_from", "_valid_from", "_valid_to"];
     let Some(mut cursor) = open_owned_table_selection(Arc::clone(context), relation.table(owner), iids,
-        selection, Some(valid), Some(&columns), false, false, false).await? else { return Ok(None); };
+        selection, OwnedVersions { valid: Some(valid), columns: Some(&columns), history: false, edges: false, assertion: false }).await? else { return Ok(None); };
 
     let present = valid.lower();
     while let Some(batch) = cursor.next_batch().await? {
@@ -336,7 +336,7 @@ pub async fn open_owned_valid_during_with_position_mask(
     }
     let context = owned_context_at_position(context, system, mask)?;
     open_owned_table_point_with_edges(
-        context, relation.table(owner), id, Some(valid), None, true, true, true,
+        context, relation.table(owner), id, OwnedVersions { valid: Some(valid), columns: None, history: true, edges: true, assertion: true },
     ).await
 }
 
@@ -370,7 +370,7 @@ pub async fn open_owned_valid_during_at(
     let context = owned_context_at_system(context, system)?;
     if owner.is_empty() { return Err(address_unavailable()); }
     open_owned_table_point_with_edges(
-        context, relation.table(owner), id, Some(valid), None, true, true, true,
+        context, relation.table(owner), id, OwnedVersions { valid: Some(valid), columns: None, history: true, edges: true, assertion: true },
     ).await
 }
 
@@ -704,8 +704,7 @@ pub async fn collect_owned_identity_candidates<T>(
                 }
                 let mut point = open_owned_table_selection(
                     Arc::clone(&context), relation.table(owner), [key.iid_in(&iids)].into(),
-                    OwnedSelection::Point(key.into_owned()), Some(Interval::at(valid)?), Some(&["_id"]),
-                    false, false, false,
+                    OwnedSelection::Point(key.into_owned()), OwnedVersions { valid: Some(Interval::at(valid)?), columns: Some(&["_id"]), history: false, edges: false, assertion: false },
                 ).await?.ok_or_else(unavailable)?;
                 let mut found = false;
                 while let Some(hit) = point.next_batch().await? {
@@ -1052,7 +1051,7 @@ pub(crate) async fn open_owned_table_point(
     context: Arc<QueryContext>, table: TableRef, id: &EntityId,
     valid: Option<Interval>, columns: Option<&[&str]>, history: bool,
 ) -> Result<Option<QueryCursor>> {
-    open_owned_table_point_with_edges(context, table, id, valid, columns, history, history, false).await
+    open_owned_table_point_with_edges(context, table, id, OwnedVersions { valid: valid, columns: columns, history: history, edges: history, assertion: false }).await
 }
 
 /// A point read of `id` at a locator its caller already holds, rather than the iid the table derives for it.
@@ -1061,22 +1060,33 @@ async fn open_owned_table_located(
     valid: Option<Interval>, columns: Option<&[&str]>, history: bool,
 ) -> Result<Option<QueryCursor>> {
     use crate::context::OwnedSelection;
-    open_owned_table_selection(context, table, [locator].into(), OwnedSelection::Point(id.clone()), valid, columns, history, history, false).await
+    open_owned_table_selection(context, table, [locator].into(), OwnedSelection::Point(id.clone()), OwnedVersions { valid: valid, columns: columns, history: history, edges: history, assertion: false }).await
+}
+
+/// The versions an owned-table read returns: those within `valid`, with `columns` (every column where `None`), and
+/// whether it reads the history in valid order, the valid-time edges and the assertion columns.
+#[derive(Clone, Copy)]
+struct OwnedVersions<'a> {
+    valid: Option<Interval>,
+    columns: Option<&'a [&'a str]>,
+    history: bool,
+    edges: bool,
+    assertion: bool,
 }
 
 async fn open_owned_table_point_with_edges(
-    context: Arc<QueryContext>, table: TableRef, id: &EntityId,
-    valid: Option<Interval>, columns: Option<&[&str]>, history: bool, edges: bool, assertion: bool,
+    context: Arc<QueryContext>, table: TableRef, id: &EntityId, versions: OwnedVersions<'_>,
 ) -> Result<Option<QueryCursor>> {
     use crate::context::OwnedSelection;
     let locator = owned_iids(&context, &table)?.of(id);
-    open_owned_table_selection(context, table, [locator].into(), OwnedSelection::Point(id.clone()), valid, columns, history, edges, assertion).await
+    open_owned_table_selection(context, table, [locator].into(), OwnedSelection::Point(id.clone()), versions).await
 }
 
 async fn open_owned_table_selection(
     context: Arc<QueryContext>, table: TableRef, locators: BTreeSet<Iid>, selection: crate::context::OwnedSelection,
-    valid: Option<Interval>, columns: Option<&[&str]>, history: bool, edges: bool, assertion: bool,
+    versions: OwnedVersions<'_>,
 ) -> Result<Option<QueryCursor>> {
+    let OwnedVersions { valid, columns, history, edges, assertion } = versions;
     let name = QualifiedTable {
         database: context.catalog.default_database().to_owned(),
         table,
