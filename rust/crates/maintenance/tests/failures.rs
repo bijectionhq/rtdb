@@ -55,7 +55,7 @@ fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject 
 
 fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
     let table_oid = tables.entry(&TableRef::new("public", "foo")).unwrap().oid;
-    let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store, rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let flush = Publication { table_oid, base: Pos(1), inputs: Vec::new(),
         tail: Some((Pos(0), Pos(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
         drop_markers_below: None, absorbs_erase: None, horizon: None };

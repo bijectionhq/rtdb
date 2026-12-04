@@ -37,7 +37,7 @@ pub(crate) async fn retire_root_objects(
     if rtdb_index::disposal::disposed(store.as_ref(), db).await? {
         return Ok(0);
     }
-    let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store, names, cache).await?;
+    let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;
     let meta = catalog.fold_meta::<rtdb_index_meta::FoldMeta>()?;
     let floor = [
         Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),

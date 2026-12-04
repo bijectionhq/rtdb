@@ -1254,7 +1254,7 @@ mod tests {
         let files = published_files(tables, runs, through);
         let schema = table_catalog(&files, i64::try_from(through).unwrap() + 1);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = Arc::new(BoundedCatalog::empty(DatabaseId([0; 32]), schema.clone(), &store, rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20))));
+        let catalog = Arc::new(BoundedCatalog::empty(DatabaseId([0; 32]), schema.clone(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20))));
         let partition = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), schema, None, Default::default(), rtdb_testkit::keys::lineage_keys()));
         let cut = replay_cut();
         partition.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();

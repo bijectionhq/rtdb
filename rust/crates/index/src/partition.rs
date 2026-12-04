@@ -463,7 +463,7 @@ mod tests {
         let mut fold = rtdb_index_pages::FoldImage::default();
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
-            rtdb_types::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), &store,
+            rtdb_types::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
             rtdb_testkit::keys::lineage_keys().object_names().clone(), rtdb_index_pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])

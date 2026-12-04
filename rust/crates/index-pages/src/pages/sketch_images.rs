@@ -1,14 +1,11 @@
 //! The sketch pages a catalog image names, each as one replica holds it, by table oid.
 
-use rtdb_store::ObjectRead;
+use rtdb_store::{ObjectRead, OpaqueUnitWriter};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
-use rtdb_keys::UnitName;
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, ObjectRef}};
 use serde::{Deserialize, Serialize};
 
@@ -157,14 +154,14 @@ impl SketchImages {
 
     /// These pages with each unsealed one stored through `store` and named by the digest of its bytes as stored.
     /// A table whose sketches this replica cannot read refuses `rtdb.catalog/sketch-unreadable`.
-    pub(super) async fn sealed(&self, store: &Arc<dyn ObjectStore>) -> Result<Self> {
+    pub(super) async fn sealed(&self, store: &(impl OpaqueUnitWriter + ?Sized)) -> Result<Self> {
         let mut next = self.clone();
         for (oid, image) in self.0.iter() {
             let SketchImage::Unsealed { name, bytes } = image else { continue };
             let bytes = bytes.clone().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unreadable",
                 format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
-            let stored = store.put_unit(&UnitName::new(page_key(name)?)?, ObjectForm::Opaque, bytes.clone()).await?;
-            next.0.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest: stored.sha256 }, bytes });
+            let digest = store.put_opaque_unit(page_key(name)?, bytes.clone()).await?;
+            next.0.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest }, bytes });
         }
         Ok(next)
     }
@@ -283,7 +280,7 @@ impl BoundedCatalog {
     /// A page that already holds the same plaintext, stored by an earlier attempt at the same root, keeps its digest.
     /// A table whose sketches this replica cannot read refuses `rtdb.catalog/sketch-unreadable`: a writer drops those
     /// sketches before it cuts a root.
-    pub async fn with_sealed_sketches(&self, store: &Arc<dyn ObjectStore>) -> Result<Self> {
+    pub async fn with_sealed_sketches(&self, store: &(impl OpaqueUnitWriter + ?Sized)) -> Result<Self> {
         Ok(Self { sketches: self.sketches.sealed(store).await?, ..self.clone() })
     }
 

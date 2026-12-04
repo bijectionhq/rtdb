@@ -442,7 +442,7 @@ mod tests {
         let catalog = BoundedCatalog::empty(
             DatabaseId([3; 32]),
             TableCatalog::default().with_system_tables().unwrap(),
-            &store,
+            store.clone(),
             rtdb_testkit::keys::object_name_key(),
             PageCache::new(MemoryBudget::new(1 << 20)),
         );

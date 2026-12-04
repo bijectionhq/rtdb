@@ -177,7 +177,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let name = root_name(database_id(parent), Pos(pin.at));
-    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, &catalogs.store, catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
+    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
         .map_err(|error| match error.category {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             _ => refused(&error),
@@ -251,7 +251,7 @@ pub async fn write_root(
     through: Pos,
     store: &Arc<dyn ObjectStore>,
 ) -> Result<(ObjectRef, BoundedCatalog)> {
-    let sealed = catalog.with_sealed_sketches(store).await?;
+    let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
     let delta = sealed.write_delta(since, through)?;
     for (key, bytes) in delta.objects()? {
         store.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await?;
@@ -323,7 +323,7 @@ mod tests {
     /// The parent's root at its fold's head, as a flush publishes it.
     async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
         let at = meta.head().basis.position();
-        let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), &catalogs.store, catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
+        let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
         let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
         ForkPin { at, root: root.digest, cap: None }
     }

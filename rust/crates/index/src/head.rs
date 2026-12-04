@@ -41,7 +41,7 @@ impl HeadState {
     ) -> Self {
         let registry = TableCatalog::default().with_entries_for([rtdb_temporal::time_map::batches_table()])
             .expect("the batch-time table is a supported name");
-        let catalog = BoundedCatalog::empty(database_id, registry, store, lineage_keys.object_names().clone(), cache);
+        let catalog = BoundedCatalog::empty(database_id, registry, store.clone(), lineage_keys.object_names().clone(), cache);
         let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)), lineage_keys);
         Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) }
     }
@@ -62,7 +62,7 @@ impl HeadState {
 
     /// The head of a published image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
-        let catalog = BoundedCatalog::install(root, store, lineage_keys.object_names().clone(), cache).await?;
+        let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
         let meta = catalog.fold_meta::<FoldMeta>()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
         Self::from_parts(catalog, Arc::new(meta), live, lineage_keys)
@@ -548,11 +548,11 @@ mod tests {
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let before = both.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap();
+        let before = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap();
         let event = flush(docs(), 2, 10);
         let verdict = both.apply_catalog_event(Pos(5), &event).await.unwrap();
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
-        assert_eq!(both.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap(), before);
+        assert_eq!(both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(), before);
         assert_eq!(both.catalog.at(), Pos(4));
         assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
     }
@@ -561,11 +561,11 @@ mod tests {
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let bare = both.catalog.with_sealed_sketches(&store).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        let bare = both.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.image().unwrap().with_sealed_sketches(&store).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
         let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).await.unwrap();
@@ -671,8 +671,8 @@ mod tests {
         };
         assert!(!sketches(&applied).is_empty());
         assert_eq!(sketches(&replayed), sketches(&applied));
-        assert_eq!(replayed.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap(),
-            applied.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap());
+        assert_eq!(replayed.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(),
+            applied.catalog.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap());
 
         store.delete(&key).await.unwrap();
         replayed.make_event_resident(&rewrite).await

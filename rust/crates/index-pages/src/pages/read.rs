@@ -5,7 +5,7 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use rtdb_store::ObjectStore;
 use rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, Result, kernel::ObjectRef};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,
@@ -58,10 +58,10 @@ impl std::fmt::Debug for PageStore {
 /// leaf pages. Leaf pages are named by their table page and never fetched, and a table page is read from `cache` when
 /// resident, so the walk holds one table page's references at a time.
 /// `names` is the key of the lineage `root` belongs to.
-pub fn reachable_pages(root: ObjectRef, store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>)
+pub fn reachable_pages(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>)
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
-    let store = PageStore { objects: Arc::clone(store), names };
+    let store = PageStore { objects: store, names };
     let walk = ReachWalk { root: Some(root), ready: Vec::new(), tables: Vec::new().into_iter() };
     futures::stream::try_unfold(walk, move |walk| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));

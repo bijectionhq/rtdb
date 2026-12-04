@@ -1127,12 +1127,12 @@ impl Reclamation<'_> {
         let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         for DbRoot { db, root } in roots {
             let names = self.storage.object_names(*db).await?;
-            let pages = reachable_pages(*root, self.storage.store(), names.clone(), Arc::clone(&cache));
+            let pages = reachable_pages(*root, self.storage.store().clone(), names.clone(), Arc::clone(&cache));
             futures::pin_mut!(pages);
             while let Some(key) = pages.next().await {
                 reachable.insert(key?);
             }
-            let catalog = BoundedCatalog::install(*root, self.storage.store(), names, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(*root, self.storage.store().clone(), names, Arc::clone(&cache)).await?;
             let tables: Vec<_> = catalog.tables().cloned().collect();
             for table in tables {
                 for descriptor in catalog.tries(&table).await?.descriptors() {

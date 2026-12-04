@@ -13,7 +13,7 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     use rtdb_storage::{ObjectStore};
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let catalog = BoundedCatalog::empty(
-        rtdb_types::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), &store, snapshot.lineage_keys().object_names().clone(),
+        rtdb_types::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store.clone(), snapshot.lineage_keys().object_names().clone(),
         PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
     );
     let root = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(FoldMeta::new([0; 16])) };

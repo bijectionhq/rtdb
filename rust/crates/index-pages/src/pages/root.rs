@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_fold::digest::{CatalogMetadata, sigma_cat};
 use rtdb_types::catalog::TableEntry;
 use rtdb_types::object_keys::TableSlug;
-use rtdb_storage::ObjectStore;
+use rtdb_store::ObjectStore;
 use rtdb_types::{Anomaly, ObjectNameKey, Result, TableRef, Timestamp, kernel::{DatabaseId, Digest, ObjectName, ObjectRef, Pos}};
 use serde::Serialize;
 
@@ -156,8 +156,8 @@ impl RootImage {
 impl BoundedCatalog {
     /// Installs the image an `RootPublish` names: `root` is `root_name(database id, publish.through)` and the published digest.
     /// `names` is the key of the lineage `root` belongs to.
-    pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
-        let store = PageStore { objects: Arc::clone(store), names };
+    pub async fn install(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
+        let store = PageStore { objects: store, names };
         let bytes = store.fetch(PageRef { name: root.name, digest: root.digest }).await?;
         let top: TopPage = decode(&bytes)?;
         if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {

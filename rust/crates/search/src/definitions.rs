@@ -177,7 +177,7 @@ mod tests {
 
         let snapshot = state.snapshot();
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(DatabaseId([7; 32]), snapshot.table_catalog().clone(), &store,
+        let catalog = BoundedCatalog::empty(DatabaseId([7; 32]), snapshot.table_catalog().clone(), store.clone(),
             keys.object_names().clone(), PageCache::new(MemoryBudget::new(1 << 20)));
         let meta = FoldMeta::new([7; 16]).advance(Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1_000) })?;
         let head = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) };

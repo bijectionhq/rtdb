@@ -173,7 +173,7 @@ impl<'a> ErasePlan<'a> {
                 }, fork.at, Some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,
             };
-            let catalog = BoundedCatalog::install(root, self.storage.store(), self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
             let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_index_meta::FoldMeta>()?.map(|meta| meta.lineage().ancestors().iter()
                 .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
             // A child born on its parent's root reads the parent's fold, whose ancestors are the parent's.
@@ -207,7 +207,7 @@ impl<'a> ErasePlan<'a> {
         let mut catalogs = vec![Arc::clone(&member.catalog)];
         for root in self.retained_roots(member.database).await? {
             if root == member.root { continue; }
-            let installed = BoundedCatalog::install(root, self.storage.store(), self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
+            let installed = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
             let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }

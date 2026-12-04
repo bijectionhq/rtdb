@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(session): session owns prepared SQL statements` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib statement::`, `cargo test --locked -p rtdb-node --test statement`, and `cargo check --locked -p rtdb-node -p rtdb-pgwire -p rtdb-flight-sql -p rtdb-ffi --all-features --tests`.
+- `refactor(index-pages): seal sketches through the byte store port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-pages --lib sketch && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-maintenance -p rtdb-node -p rtdb-query -p rtdb-search -p rtdb-writer --tests`.
 
 - `refactor(store): own conditional registers` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-store --lib directory; cargo check --locked -p rtdb-host -p rtdb-cell -p rtdb-erasure --all-features --tests.
 - `refactor(index): verify mirrored masks through the writer port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-writer --lib a_fenced_old_segment_never_answers_the_exact_head && cargo test --locked -p rtdb-node --lib multi_serving`.

@@ -87,7 +87,7 @@ impl DomainStorage {
         let name = root_name(rtdb_index::catalog::roots::database_id(db_id), Pos(root.through));
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let names = self.object_names(db_id).await?;
-        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, &self.store, names, cache).await {
+        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, cache).await {
             Ok(catalog) => {
                 let (store, units) = (Arc::clone(&self.store), self.units.clone());
                 let successors = match catalog.fold_meta::<rtdb_index_meta::FoldMeta>()? {

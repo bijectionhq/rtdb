@@ -833,7 +833,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, b
     let catalog = BoundedCatalog::empty(
         DatabaseId([1; 32]),
         schema,
-        &store,
+        store.clone(),
         snapshot.lineage_keys().object_names().clone(),
         PageCache::new(MemoryBudget::new(1 << 20)),
     );
