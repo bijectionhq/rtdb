@@ -266,7 +266,7 @@ impl LogCell {
                 let segment = head.value.segment().ok_or_else(no_writer)?;
                 let (root, tail) = crate::multi::seat::walk(&log, self.store.as_ref(), &segment).await?;
                 let seat = Seat {
-                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail)), epoch: Epoch(head.version.0),
+                    log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, &rtdb_metrics::ProcessClock)), epoch: Epoch(head.version.0),
                     witnessed: Arc::clone(&database.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);

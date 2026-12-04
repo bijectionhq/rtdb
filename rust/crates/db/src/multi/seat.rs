@@ -321,7 +321,7 @@ impl SeatLifecycle<'_> {
             self.database.seat_state.fresh = Some(super::FreshProbe::new(log.clone()));
         }
         self.database.db_log = self.database.db_log.seated(Seat {
-            log, writer: Arc::new(SeatWriter::new(writer, tail)), epoch: writer_epoch.epoch,
+            log, writer: Arc::new(SeatWriter::new(writer, tail, &rtdb_metrics::ProcessClock)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.witnessed),
         });
         self.database.seat_state.seating = Seating::Seated(WriterSeat { version, opened });
