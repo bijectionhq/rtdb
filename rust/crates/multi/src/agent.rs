@@ -905,6 +905,10 @@ impl Writer for NodeWriter {
         self.serving.database().try_lock().is_ok_and(|database| database.revocation_owed())
     }
 
+    fn scan_store_closure(&self) -> Fut<'_, bool> {
+        Box::pin(async move { self.serving.scan_store_closure().await })
+    }
+
     /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
     fn unflushed_bytes(&self) -> u64 {
         self.serving.database().try_lock().map_or(0, |database| database.unflushed_bytes())

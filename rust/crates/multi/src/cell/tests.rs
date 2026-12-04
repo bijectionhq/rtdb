@@ -67,6 +67,8 @@ struct FakeWriter {
     /// The root objects storage writes, shared with the storage double.
     roots: Arc<FakeRoots>,
     reclaims: Arc<Reclaims>,
+    /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
+    closure_pages: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// The reclaim passes every writer runs, shared with the storage double: `owed` stands in for a fold that revoked a
@@ -244,6 +246,9 @@ impl Writer for FakeWriter {
         ok(())
     }
     fn reclaim_due(&self) -> bool { self.reclaims.owed.load(Ordering::SeqCst) }
+    fn scan_store_closure(&self) -> Fut<'_, bool> {
+        ok(self.closure_pages.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |pages| pages.checked_sub(1)).is_ok())
+    }
     fn unflushed_bytes(&self) -> u64 { 0 }
     fn witness_beacon_due(&self, beta: Duration) -> bool {
         self.witness.pending_since.lock().is_some_and(|since| since.elapsed() >= beta)
@@ -287,6 +292,8 @@ struct FakeStorage {
     /// The root objects storage writes, which every node's log fetches checkpoint roots from.
     roots: Arc<FakeRoots>,
     reclaims: Arc<Reclaims>,
+    /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
+    closure_pages: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 const LOSS: &str = "loss:";
@@ -298,7 +305,7 @@ impl FakeStorage {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
-            roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims),
+            roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims), closure_pages: Arc::clone(&self.closure_pages),
         })
     }
 
@@ -940,6 +947,25 @@ async fn a_revocation_an_awake_writer_owes_is_reclaimed_on_its_node_wherever_the
     assert_eq!(x.lifecycle.reclaims().await, 1, "the writer's tick runs the pass while it stays awake");
     assert!(!storage.reclaims.owed.load(Ordering::SeqCst));
     assert_eq!(x.lifecycle.reclaims().await, 0, "nothing is owed once the pass passed");
+}
+
+#[tokio::test]
+async fn the_writer_tick_scans_a_store_closure_page_by_page_until_none_is_owed_and_only_on_the_writers_node() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    storage.closure_pages.store(2, Ordering::SeqCst);
+
+    assert_eq!(y.lifecycle.closure_scans().await, 0, "a node that does not write the database scans nothing");
+    assert_eq!(x.lifecycle.closure_scans().await, 1);
+    assert_eq!(x.lifecycle.closure_scans().await, 1);
+    assert_eq!(x.lifecycle.closure_scans().await, 0, "nothing is owed once the closure is scanned");
+    assert_eq!(storage.closure_pages.load(Ordering::SeqCst), 0);
 }
 
 /// A `dispose` marker read through an `End` on a certificate short of a quorum disposes nothing and stays; read

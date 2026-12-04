@@ -163,6 +163,9 @@ pub trait Writer: Send + Sync {
     /// Whether a revoked custody group's key this writer failed to destroy is still owed (storage's
     /// `MultiDatabase::revocation_owed`). A writer busy under its lock reads as not owing.
     fn reclaim_due(&self) -> bool;
+    /// One step of the Store closure scan that progresses, past routes waiting on a later write (storage's
+    /// `MultiDatabase::advance_store_closure`); answers whether one did. A writer owing none answers `false`.
+    fn scan_store_closure(&self) -> Fut<'_, bool>;
     /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
     fn unflushed_bytes(&self) -> u64;
     /// Whether the keeper witness of the writer's newest append has waited `beta` with no append to fold it into

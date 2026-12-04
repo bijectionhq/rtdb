@@ -240,6 +240,18 @@ impl TransactPipeline {
         result.map(Lookup::Found)
     }
 
+    /// Whether a closure scan of `route` would stage a page at the durable head. A route whose inventory reaches an exact
+    /// fact contributor that cannot yet retire its markers would not, until a later write changes that.
+    pub fn closure_scan_ready(&self, reads: &ReadSet, route: ClosureRoute) -> Result<Lookup<bool>> {
+        let head = self.durable_read()?;
+        let reads = db_writer::Reads::new(reads, &head);
+        let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
+        let result = address_close::scan::PreparedScan::take(&view, route).map(|scan| scan.is_some());
+        let misses = reads.misses();
+        if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
+        result.map(Lookup::Found)
+    }
+
     /// Stage one private bounded closure inventory page and its exact marker tombstones at the
     /// acknowledged predecessor. The record's acknowledgement advances scan progress while the
     /// serving fence remains in place.

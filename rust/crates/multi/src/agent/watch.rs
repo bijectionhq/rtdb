@@ -4,7 +4,8 @@
 //! * The writer tick: a written database whose segment a member fenced, or whose member was lost, self-seals onto
 //!   fresh members (`CellLifecycle::reseal`), most unflushed bytes first (§9 Q7); then an idle written database whose
 //!   keeper witness has waited β appends a `Beacon` that folds it (`CellLifecycle::witness_beacons`), and one whose
-//!   writer failed to destroy a revoked custody key runs a reclaim pass (`CellLifecycle::reclaims`).
+//!   writer failed to destroy a revoked custody key runs a reclaim pass (`CellLifecycle::reclaims`), and one whose fold
+//!   owes a Store closure scan advances it (`CellLifecycle::closure_scans`).
 //! * The certificate's renewal standing (SPEC P6): at `Release` every database moves to its `rank` successor and no
 //!   wake is made until the standing returns to `Serving`; at `Expired` the node exits, since keepers refuse its key.
 
@@ -58,6 +59,7 @@ impl Agent {
             }
             self.cell.witness_beacons(beta).await;
             self.cell.reclaims().await;
+            self.cell.closure_scans().await;
         }
     }
 

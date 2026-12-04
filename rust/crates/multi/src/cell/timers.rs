@@ -120,6 +120,8 @@ impl TimerSink {
                 rtdb_db::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
                 // A sweep runs a reclaim pass on the writer, which destroys every revoked key still readable.
                 rtdb_db::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
+                // A sweep wakes the database, whose writer tick advances the scan (`CellLifecycle::closure_scans`).
+                rtdb_db::ObligationReason::Closure => Owed { kind: DueKind::Sweep, at },
                 rtdb_db::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
             }
         }).collect();
@@ -337,7 +339,8 @@ impl Runner {
             // An expired pin is inert: collection treats it as absent once keeper-witnessed time is past its expiry.
             // The timer judges that from a fresh witness, never the node's clock, and never wakes or writes.
             DueKind::PinExpiry => self.fire_pin_expiry(marker, subject()?, now).await?,
-            // A sweep reaches the writer and runs a reclaim pass there, so the marker settles only once it passed.
+            // A sweep reaches the writer and runs a reclaim pass there, so the marker settles only once it passed. The
+            // woken writer's tick advances a Store closure scan it owes (`CellLifecycle::closure_scans`).
             DueKind::Sweep => match self.head(subject()?).await? {
                 Some(Head::Hot { .. } | Head::Cold { .. }) => match self.requests.wake(subject()?, false).await? {
                     Outcome::Writing { db } => self.requests.reclaim(db).await?,

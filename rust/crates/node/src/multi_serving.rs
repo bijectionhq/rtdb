@@ -676,6 +676,11 @@ impl MultiServing {
         self.writes.shutdown().await
     }
 
+    /// Advances the Store closure scan by one step that progresses, between ordered writes; the writer tick drives it.
+    pub async fn scan_store_closure(&self) -> Result<bool> {
+        self.writes.scan_store_closure().await
+    }
+
     /// Parks the database between ordered writes, after stopping the job loop.
     pub async fn park(&self) -> Result<Parked> {
         self.stop_jobs();
@@ -1423,7 +1428,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn store_close_fences_delivery_and_scans_around_a_blocked_route() {
+    async fn store_close_fences_delivery_until_the_writer_tick_scans_every_route() {
         use rtdb_index::store::{Projection, StoreWriterFence, closure_fence::SCAN_PROGRESS};
         use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
             StoreAppend, StoreClose, StoreFactClose, StoreWrite};
@@ -1459,9 +1464,9 @@ mod tests {
         let (page, delivery) = assigned.read_store(read, At::Exactly(first), Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(page.entries[0].value.as_deref(), Some(&[1][..]));
         let close = StoreAddressClose { family_token: [6; 32], source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 };
-        let blocked_route = ClosureRoute { partition: [1; 16], ..route };
+        let fact_route = ClosureRoute { partition: [1; 16], ..route };
         let fact = StoreFactClose { logical_fact_id: LogicalFactId::try_from(format!("a1_{}", "A".repeat(64))).unwrap(),
-            source: blocked_route, routes: vec![blocked_route],
+            source: fact_route, routes: vec![fact_route],
             policy: FactClosePolicy::decode(br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#).unwrap() };
         let closed = writer.transact(request(5, Op::StoreCloses {
             append: empty, closes: vec![StoreClose::Fact(fact), StoreClose::Address(close)],
@@ -1484,26 +1489,107 @@ mod tests {
             range: point(&[SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat()),
             after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false,
         };
-        writer.writes.prepare_state().await.unwrap();
-        let page = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
-        assert!(page.entries.is_empty());
-
-        writer.writes.prepare_state().await.unwrap();
+        assert!(owes_closure(&writer).await);
+        assert!(scan_until_idle(&writer).await > 0);
         let progress = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
         let scanned_at = progress.entries[0].written;
         assert!(scanned_at > closed);
-        let blocked_progress = writer.read_store(scan_progress(blocked_route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
-        assert!(blocked_progress.entries.is_empty());
+        let fact_progress = writer.read_store(scan_progress(fact_route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
+        assert!(!fact_progress.entries.is_empty());
         let progress_watch = StoreWatch { ranges: vec![scan_progress(route).range], after: closed, deadline: Instant::now() };
         let (replayed, _) = assigned.watch_store(&progress_watch, &cancellation).await.unwrap();
         assert_eq!(replayed.touched, Some(scanned_at));
-        assert_eq!(writer.watch_store(&watch, &cancellation).await.unwrap_err().code, "rtdb.store/derivative-building");
+        assert!(!owes_closure(&writer).await);
+    }
 
-        for _ in 0..2 {
-            writer.writes.prepare_state().await.unwrap();
+    /// Claims a Store writer on `writer`, writes a key under each of two routes, and closes an address over both.
+    async fn close_two_routes(writer: &MultiServing) -> [rtdb_tx::transact::ClosureRoute; 2] {
+        use rtdb_index::store::StoreWriterFence;
+        use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend, StoreWrite};
+
+        let cancellation = CancellationToken::new();
+        let database_id = writer.database_id();
+        let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
+        let claim = [3; 16];
+        let generation = writer.transact(Transact::claim_store_writer(database_id, fence, claim), &cancellation)
+            .await.unwrap().basis.position();
+        let request = |key, op| Transact {
+            key: vec![key; 16], require: vec![], window: Window::default(),
+            guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
+            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None,
+        };
+        let routes = [4, 7].map(|partition| ClosureRoute { partition: [partition; 16], world: [0; 16], relation: [5; 16] });
+        let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
+        let writes = routes.iter().map(|route| StoreWrite {
+            key: [&[0, 16][..], &route.partition, &[17, 1]].concat(), value: Some(vec![1]), key_stamp: None, value_stamp: None,
+        }).collect();
+        writer.transact(request(4, Op::Store(StoreAppend { writes, ..empty.clone() })), &cancellation).await.unwrap();
+        let close = StoreAddressClose { family_token: [6; 32], source: routes[0], routes: routes.to_vec(), excluded_epochs: vec![],
+            hold_window_micros: 120_000_000 };
+        writer.transact(request(5, Op::StoreAddressCloses { append: empty, closes: vec![close] }), &cancellation)
+            .await.unwrap();
+        routes
+    }
+
+    async fn scanned(writer: &MultiServing, route: rtdb_tx::transact::ClosureRoute) -> bool {
+        use rtdb_index::store::{Projection, closure_fence::SCAN_PROGRESS};
+
+        let key = [SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat();
+        let read = StoreRead { range: KeyRange { start: key.clone(), end: Some([&key[..], &[0]].concat()) },
+            after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false };
+        !writer.read_store(read, At::Latest, Timestamp(10), &CancellationToken::new()).await.unwrap().entries.is_empty()
+    }
+
+    async fn owes_closure(writer: &MultiServing) -> bool {
+        writer.database.lock().await.obligations().await.unwrap().obligations.iter()
+            .any(|obligation| obligation.reason == rtdb_db::ObligationReason::Closure)
+    }
+
+    /// Runs the writer tick's scan until it answers that no step progressed.
+    async fn scan_until_idle(writer: &MultiServing) -> usize {
+        let mut steps = 0;
+        while writer.writes.scan_store_closure().await.unwrap() {
+            steps += 1;
+            assert!(steps < 32, "a finite closure finishes");
         }
-        let progress = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(progress.entries[0].written, scanned_at);
+        steps
+    }
+
+    #[tokio::test]
+    async fn an_idle_writer_finishes_a_store_closure_with_no_further_writes() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let routes = close_two_routes(&writer).await;
+        assert!(owes_closure(&writer).await);
+
+        assert!(scan_until_idle(&writer).await > 0);
+        for route in routes {
+            assert!(scanned(&writer, route).await);
+        }
+        assert!(!owes_closure(&writer).await);
+    }
+
+    #[tokio::test]
+    async fn a_parked_database_with_an_incomplete_store_closure_wakes_and_finishes_it() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let routes = close_two_routes(&writer).await;
+
+        let parked = writer.park().await.unwrap();
+        let due: Vec<_> = parked.obligations.obligations.iter().map(|obligation| obligation.reason).collect();
+        assert!(due.contains(&rtdb_db::ObligationReason::Closure), "{due:?}");
+
+        let woken = MultiServing::new(cell.writer(id, 2).await, Arc::clone(&cell.memory));
+        assert!(owes_closure(&woken).await);
+        assert!(scan_until_idle(&woken).await > 0);
+        for route in routes {
+            assert!(scanned(&woken, route).await);
+        }
+        assert!(!owes_closure(&woken).await);
     }
 
     #[tokio::test]

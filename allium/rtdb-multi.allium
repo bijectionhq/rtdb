@@ -566,7 +566,9 @@ contract HostedMulti {
     @invariant StoreClosureScanService
         -- A writer maintenance turn may order one bounded page from an enrolled Store closure route under the current Store writer claim.
         -- The next maintenance turn resumes route selection after the last route visited, wrapping at the end of the enrolled route range.
-        -- A route that cannot advance leaves its closure and cursor pending and the following route can be served on the next turn.
+        -- A route that cannot advance leaves its closure and cursor pending, and the same turn moves on to the following route until one advances or it has visited every route.
+        -- While the fold owes a page that some route can advance without a later write, the writer's node tick runs maintenance turns, so an idle writer finishes its closures.
+        -- Every route to idle hands such an owed page over as a due item due at once, which wakes the database to finish it.
         -- A route leaves the rotation when its final native page is acknowledged and no newer close is queued for it.
         -- A later close enrolls the route again in its own append.
         -- The route selection hint belongs to the residence and the acknowledged cursor belongs to the Original Store fold.

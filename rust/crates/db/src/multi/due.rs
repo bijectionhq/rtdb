@@ -28,6 +28,7 @@ impl MultiDatabase {
     ///
     /// - `Erasure`: now, while an erase is open, for its erase job.
     /// - `Sweep`: a sampled verification, `SWEEP_EVERY` after now, while any erasure deadline is owed.
+    /// - `Sweep`: now, while a revoked custody key's destroy or a Store closure scan step is owed; it wakes the database.
     /// - `Collect`: now, when the root moved, so that a pass deletes what the park's roots retired.
     /// - `Collect`: at each live pin's expiry, when the pin stops holding back collection.
     pub async fn due(&self, root_moved: bool) -> Result<Vec<Due>> {
@@ -35,7 +36,7 @@ impl MultiDatabase {
         let mut due: Vec<Due> = self.obligations().await?.obligations.into_iter().map(|obligation| match obligation.reason {
             ObligationReason::Erase => Due { kind: DueKind::Erasure, at: obligation.at },
             ObligationReason::Collect => Due { kind: DueKind::Collect, at: obligation.at },
-            ObligationReason::Revoke => Due { kind: DueKind::Sweep, at: obligation.at },
+            ObligationReason::Revoke | ObligationReason::Closure => Due { kind: DueKind::Sweep, at: obligation.at },
         }).collect();
         if !due.is_empty() {
             let micros = i64::try_from(SWEEP_EVERY.as_micros()).unwrap_or(i64::MAX);

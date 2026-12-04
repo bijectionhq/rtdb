@@ -53,6 +53,16 @@ pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRAN
 pub(super) const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
 type Reply<T> = oneshot::Sender<Result<T>>;
 
+/// One step of the Store closure scan.
+enum ScanStep {
+    /// A page of the route was appended.
+    Appended,
+    /// The route's next page waits for a later write, or for the writer's in-flight work to settle.
+    Stalled(ClosureRoute),
+    /// No route is owed, or no Store writer is claimed to scan under.
+    Idle,
+}
+
 enum Command {
     Transact(Work),
     Funded {
@@ -64,7 +74,7 @@ enum Command {
         reply: Reply<Receipt>,
     },
     Workload(Box<workload::Request>, Reply<workload::Reply>),
-    PrepareState(Reply<()>),
+    ScanStoreClosure(Reply<bool>),
     Status(Vec<u8>, Reply<Receipt>),
     ConfirmRead(super::FreshCut, Reply<()>),
     Shutdown { reply: Reply<()> },
@@ -317,9 +327,10 @@ impl WritePipeline {
         }).await
     }
 
-    /// Readies the full transaction state before a caller locks the database.
-    pub async fn prepare_state(&self) -> Result<()> {
-        self.request(Command::PrepareState).await
+    /// Advances the Store closure scan by a step that progresses, past routes that cannot yet
+    /// ([`MultiDatabase::advance_store_closure`]); answers whether one did. The writer tick drives it.
+    pub async fn scan_store_closure(&self) -> Result<bool> {
+        self.request(Command::ScanStoreClosure).await
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -629,7 +640,7 @@ async fn run(
                     upload = start_cut(&database, &append_settlement).await;
                 }
                 let _settlement = append_settlement.lock().await;
-                if let Err(error) = Box::pin(async { database.lock().await.scan_store_closure(&mut closure_route).await }).await {
+                if let Err(error) = Box::pin(async { database.lock().await.advance_store_closure(&mut closure_route).await }).await {
                     tracing::warn!(code = %error.code, "A Store closure scan could not advance");
                 }
             }
@@ -660,8 +671,10 @@ async fn run(
                 let result = database.lock().await.tx_status(&key).await;
                 let _ = reply.send(result);
             }
-            Command::PrepareState(reply) => {
-                let _ = reply.send(Ok(()));
+            Command::ScanStoreClosure(reply) => {
+                let _settlement = append_settlement.lock().await;
+                let result = Box::pin(async { database.lock().await.advance_store_closure(&mut closure_route).await }).await;
+                let _ = reply.send(result);
             }
             Command::ConfirmRead(cut, reply) => {
                 let result = Box::pin(async { database.lock().await.confirm_cut(cut).await.map(|_| ()) }).await;
@@ -1262,17 +1275,54 @@ impl MultiDatabase {
         Ok(pipeline)
     }
 
-    async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<()> {
-        let Some(writer) = self.writer.as_ref() else { return Ok(()); };
+    /// Steps along the Store closure scan's routes, past each that cannot yet progress, until a step appends a page, no
+    /// route is owed, or the walk returns to the first route that could not. Answers whether a page was appended.
+    pub(super) async fn advance_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<bool> {
+        let mut first_stalled = None;
+        loop {
+            match self.scan_store_closure(after).await? {
+                ScanStep::Appended => return Ok(true),
+                ScanStep::Idle => return Ok(false),
+                ScanStep::Stalled(route) if first_stalled == Some(route) => return Ok(false),
+                ScanStep::Stalled(route) => { first_stalled.get_or_insert(route); }
+            }
+        }
+    }
+
+    /// Whether the fold owes a Store closure scan step that can progress without another write: a scan route whose
+    /// next page is ready under the current Store writer.
+    pub(super) async fn store_closure_owed(&self) -> Result<bool> {
+        let Some(writer) = self.writer.as_ref() else { return Ok(false); };
         let head = writer.pipeline.durable().head().clone();
-        let Some(claim) = head.meta.store_writer_claim_at(head.cut().basis.position()) else { return Ok(()); };
+        if head.meta.store_writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
+        let pipeline = &writer.pipeline;
+        let (mut after, mut first) = (None, None);
+        loop {
+            let mut admission = Admission::read(&self.options.memory)?;
+            let (route, _) = read_until(&head, &self.buffers, &mut admission, BTreeSet::new(),
+                |set| pipeline.next_closure_scan_route(set, after)).await?;
+            let Some(route) = route else { return Ok(false); };
+            if first == Some(route) { return Ok(false); }
+            first.get_or_insert(route);
+            let mut admission = Admission::read(&self.options.memory)?;
+            let (ready, _) = read_until(&head, &self.buffers, &mut admission, BTreeSet::new(),
+                |set| pipeline.closure_scan_ready(set, route)).await?;
+            if ready { return Ok(true); }
+            after = Some(route);
+        }
+    }
+
+    async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<ScanStep> {
+        let Some(writer) = self.writer.as_ref() else { return Ok(ScanStep::Idle); };
+        let head = writer.pipeline.durable().head().clone();
+        let Some(claim) = head.meta.store_writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
         let buffers = Arc::clone(&self.buffers);
         let mut admission = Admission::read(&self.options.memory)?;
         let previous = *after;
         let pipeline = &writer.pipeline;
         let (route, mut reads) = read_until(&head, &buffers, &mut admission, BTreeSet::new(),
             |set| pipeline.next_closure_scan_route(set, previous)).await?;
-        let Some(route) = route else { return Ok(()); };
+        let Some(route) = route else { return Ok(ScanStep::Idle); };
         *after = Some(route);
         let tenure = self.authority()?;
         self.require_armed_erasure()?;
@@ -1282,7 +1332,7 @@ impl MultiDatabase {
             let writer = self.writer.as_mut().ok_or_else(no_writer)?;
             let frame = writer.frame(coordinates, false)?;
             match writer.pipeline.decide_closure_scan(frame.position, route, claim, &reads, now)? {
-                None => return Ok(()),
+                None => return Ok(ScanStep::Stalled(route)),
                 Some(Decision::NeedReads(more)) => reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
                 Some(decision) => {
                     writer.took(coordinates, frame, &decision)?;
@@ -1295,7 +1345,7 @@ impl MultiDatabase {
             Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a log record")),
             Err(error) => Err(error),
         };
-        let Err(mut error) = result else { return Ok(()); };
+        let Err(mut error) = result else { return Ok(ScanStep::Appended); };
         if self.writer.as_ref().is_some_and(|writer| !writer.recovering && writer.pipeline.in_flight() != 0) {
             error = self.begin_write_recovery(AttemptError::Local(error));
         }

@@ -923,6 +923,22 @@ impl CellLifecycle {
         passed
     }
 
+    /// The writer tick's Store closure scans: each database this node writes advances its closure scan by one step that
+    /// progresses, past routes waiting on a later write, so that an idle writer finishes a closure. Errors are logged,
+    /// never returned. Answers how many advanced.
+    pub async fn closure_scans(&self) -> usize {
+        let mut advanced = 0;
+        for db in self.writing() {
+            let Some(writer) = self.writer(db) else { continue };
+            match writer.scan_store_closure().await {
+                Ok(true) => advanced += 1,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A Store closure scan could not advance; the next tick retries"),
+            }
+        }
+        advanced
+    }
+
     /// `name`'s readable floor and restorable range, read on its writer. A parked database wakes to answer: the range
     /// needs the folded head and its batch times, which only an open database reads.
     pub async fn restore_points(&self, name: &str) -> Result<(Outcome, Option<RestorePoints>)> {

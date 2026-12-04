@@ -34,13 +34,18 @@ pub enum ObligationReason {
     /// The fold has revoked a custody group this database created whose key is not yet destroyed. The due item reaches
     /// the database's writer, whose start destroys it.
     Revoke,
+    /// The fold owes a Store closure scan step that can progress without another write. The due item wakes the
+    /// database, whose writer tick scans it.
+    Closure,
 }
 
 impl MultiDatabase {
-    /// What the database owes from its folded head: its open erases' job, and the destroy of a revoked custody group's
-    /// key ([`MultiDatabase::revocation_owed`]). Writes nothing.
+    /// What the database owes from its folded head: its open erases' job, the destroy of a revoked custody group's
+    /// key ([`MultiDatabase::revocation_owed`]), and a Store closure scan that can progress. A closure scan the head
+    /// cannot be read for is owed. Writes nothing.
     pub async fn obligations(&self) -> Result<ObligationSet> {
         let revoke = self.revocation_owed_checked().await;
+        let closure = self.store_closure_owed().await.unwrap_or(true);
         let state = self.state();
         let through = state.coordinates.position(state.head)?;
         let meta = &state.transactions.head().meta;
@@ -49,6 +54,7 @@ impl MultiDatabase {
             .then_some(Obligation { at: now, reason: ObligationReason::Erase })
             .into_iter()
             .chain(revoke.then_some(Obligation { at: now, reason: ObligationReason::Revoke }))
+            .chain(closure.then_some(Obligation { at: now, reason: ObligationReason::Closure }))
             .collect();
         Ok(ObligationSet { through, obligations })
     }
