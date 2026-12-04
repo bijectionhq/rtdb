@@ -142,7 +142,7 @@ async fn open_batch<A: PlacedWriteHost>(
 /// Resolves the writes and seals their footprint at the cut they read.
 async fn finish<A: PlacedWriteHost>(database: &A, batch: A::Batch, cancellation: &CancellationToken) -> Result<ResolvedWrite> {
     let (ops, evidence) = database.materialize_batch(batch).await?;
-    let authority = database.serving_driver().token_authority()
+    let authority = database.serving_driver().read_tokens()
         .ok_or_else(|| Anomaly::fault("rtdb.multi/session-claim", "The serving driver has no claim authority"))?;
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
         .ok_or_else(|| Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"))??;

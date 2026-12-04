@@ -2,10 +2,11 @@ use rtdb_keys::storage::crypt::tokens::{TokenAuthority, TokenIssuer};
 use rtdb_types::{
     Result, Timestamp,
     read_tokens::{CustodyReadProof, PageToken},
-    rtdb_v1::{Claim, ClaimEvidence, LabelScope},
+    rtdb_v1::{Basis, Claim, ClaimEvidence, LabelScope},
 };
 
 /// A database's paging and custody evidence, bound to its token authority.
+#[derive(Clone)]
 pub struct ReadTokens(TokenAuthority);
 
 impl From<TokenAuthority> for ReadTokens {
@@ -15,6 +16,22 @@ impl From<TokenAuthority> for ReadTokens {
 }
 
 impl ReadTokens {
+    pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
+        self.0.seal_claim(evidence).await
+    }
+
+    pub async fn open_claim(&self, claim: &Claim) -> Result<ClaimEvidence> {
+        self.0.open_claim(claim).await
+    }
+
+    pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
+        self.0.issuer().await?.seal_scoped_claim(basis, scope).await
+    }
+
+    pub fn custody_keys(&self) -> crate::custody_reads::CustodyReadKeys {
+        self.0.custody_vault().into()
+    }
+
     pub async fn issuer(&self) -> Result<ReadTokenIssuer> {
         self.0.issuer().await.map(ReadTokenIssuer)
     }

@@ -25,7 +25,7 @@ use rtdb_cell::custody_retirement::{
 };
 use rtdb_cell::LocalCatalog;
 use crate::serving::ServingAttachment;
-use rtdb_keys::storage::crypt::tokens::TokenAuthority;
+use rtdb_cell::custody_reads::CustodyReadKeys;
 
 mod inherited;
 
@@ -60,7 +60,7 @@ impl CustodyProviderSlot {
 pub trait CustodyAttachment: ServingAttachment {
     fn custody_provider(&self) -> &CustodyProviderSlot;
     fn custody_cancellation(&self) -> &CancellationToken;
-    fn token_authority(&self) -> Result<TokenAuthority>;
+    fn custody_read_keys(&self) -> Result<CustodyReadKeys>;
 }
 
 fn original_custody_carrier_log<'a>(

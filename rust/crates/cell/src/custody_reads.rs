@@ -1,0 +1,86 @@
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_fold::{HeadState, meta::FoldMeta, snapshot::Snapshot};
+use rtdb_format::protected_row::CustodyPayload;
+use rtdb_keys::storage::crypt::{CustodyVault, erased_under_view};
+use rtdb_types::{Anomaly, Result, StructFields, Value, custody_release::CustodyGroupId};
+
+/// Read authority for the custody keys of one database's fork family.
+pub struct CustodyReadKeys(CustodyVault);
+
+impl From<CustodyVault> for CustodyReadKeys {
+    fn from(vault: CustodyVault) -> Self {
+        Self(vault)
+    }
+}
+
+impl CustodyReadKeys {
+    pub fn at(self, head: &HeadState) -> Option<ProtectedRows> {
+        let meta = &head.meta;
+        meta.custody().has_groups().then(|| ProtectedRows {
+            meta: Arc::clone(meta),
+            snapshot: head.snapshot.clone(),
+            vault: self.0.with_origins(meta.custody().origins()),
+        })
+    }
+
+    pub async fn check_delivery(self, head: &HeadState, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
+        let vault = self.0.with_origins(head.meta.custody().origins());
+        for &group in groups {
+            if !head.meta.custody().group_live(group)? {
+                return Err(erased_under_view());
+            }
+            vault.check_readable(group).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn check_release(self, head: &HeadState, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
+        let vault = self.0.with_origins(head.meta.custody().origins());
+        for &group in groups {
+            vault.check_readable(group).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn open_inherited(&self, group: CustodyGroupId, stored: &CustodyPayload) -> Result<StructFields<Value>> {
+        let clear = self.0.open(group, stored.binding, &stored.envelope).await?;
+        serde_json::from_slice(&clear.bytes).map_err(payload_error)
+    }
+}
+
+/// Custody liveness and key lookup pinned to the same fold and snapshot.
+#[derive(Clone)]
+pub struct ProtectedRows {
+    meta: Arc<FoldMeta>,
+    snapshot: Snapshot,
+    vault: CustodyVault,
+}
+
+impl ProtectedRows {
+    pub async fn open(
+        &self, group: CustodyGroupId, binding: [u8; 32], envelope: &[u8],
+        charge: impl FnOnce(usize) -> Result<()> + Send,
+    ) -> Result<Option<StructFields<Value>>> {
+        if !self.meta.custody().group_live(group)? { return Ok(None); }
+        let clear = match self.vault.open(group, binding, envelope).await {
+            Ok(clear) => clear,
+            Err(error) if error.code == erased_under_view().code => {
+                if let Err(unexplained) = self.meta.custody().explain_missing_key(false, Some(group)) {
+                    let remasked = self.snapshot.remasked().await?;
+                    if !remasked.is_some_and(|remasked| remasked.revoked_groups().contains(&group)) {
+                        return Err(unexplained);
+                    }
+                }
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        charge(clear.bytes.len())?;
+        serde_json::from_slice(&clear.bytes).map(Some).map_err(payload_error)
+    }
+}
+
+fn payload_error(error: serde_json::Error) -> Anomaly {
+    Anomaly::fault("rtdb/custody-payload", error.to_string())
+}

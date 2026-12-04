@@ -52,9 +52,8 @@ impl<A: CustodyAttachment> MountedResponseRelease<'_, A> {
             {
                 return Err(release_unavailable());
             }
-            let vault = self.owner.database.token_authority()?.custody_vault();
-            let cells =
-                crate::open_custody_payload(&vault, point.read.scope.group, payload).await?;
+            let keys = self.owner.database.custody_read_keys()?;
+            let cells = keys.open_inherited(point.read.scope.group, payload).await?;
             let mut carrier = None;
             let mut link = None;
             let mut remaining = 128_usize * 1024;

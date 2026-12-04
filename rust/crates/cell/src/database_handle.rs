@@ -70,7 +70,7 @@ impl DatabaseHandle {
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn runtime_clock(&self) -> &'static dyn HostClock { self.clock }
     pub fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
-    pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
+    pub fn read_tokens(&self) -> crate::read_tokens::ReadTokens { self.tokens.clone().into() }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn exact_mirror(&self) -> ExactQuorumMirror { self.exact_mirror.clone() }
     pub fn control(&self) -> &DatabaseControl { &self.database }

@@ -3,7 +3,7 @@ use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreV
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_keys::storage::crypt::tokens::TokenAuthority;
+use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_fold::head::HeadState;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_fold::store::{sizes::StorageSizes};
@@ -202,14 +202,8 @@ pub trait ServingDriver: Send + Sync {
     fn database_id(&self) -> [u8; 16];
     fn authorize_provisioned(&self, _principal: Option<&str>) -> Result<()> { Ok(()) }
     fn features(&self) -> &[&str];
-    fn token_authority(&self) -> Option<TokenAuthority> { None }
+    fn read_tokens(&self) -> Option<ReadTokens> { None }
 
-    fn read_tokens(&self) -> Option<rtdb_cell::read_tokens::ReadTokens> {
-        self.token_authority().map(Into::into)
-    }
-    fn uses_database_tokens(&self) -> bool { false }
-    /// The pool a query reads this attachment's files through, when its files live in storage of its own rather than
-    /// the node database's.
     fn files(&self) -> Option<Arc<BufferPool>> { None }
 
         fn timed_store(&self) -> Option<&dyn TimedStore> { None }

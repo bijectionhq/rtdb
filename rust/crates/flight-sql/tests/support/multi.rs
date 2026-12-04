@@ -12,7 +12,7 @@ use std::{
 use async_trait::async_trait;
 use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_columnar::MemoryBudget;
-use rtdb_keys::storage::crypt::tokens::TokenAuthority;
+use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
@@ -157,7 +157,7 @@ impl Running {
 
     pub fn serving(&self, name: &str) -> Arc<MultiServing> { self.placed(name, |placed| Arc::clone(&placed.serving)) }
 
-    pub fn token_authority(&self, name: &str) -> TokenAuthority { self.serving(name).token_authority().expect("a Multi writer issues tokens") }
+    pub fn token_authority(&self, name: &str) -> ReadTokens { self.serving(name).read_tokens().expect("a Multi writer issues tokens") }
 
     /// The identity keys of `table` in `name` at its writer's head.
     pub async fn iids(&self, name: &str, table: &TableRef) -> TableIids {

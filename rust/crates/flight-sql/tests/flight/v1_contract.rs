@@ -713,7 +713,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     #[async_trait]
     impl rtdb_session::serving::ServingDriver for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
-        fn token_authority(&self) -> Option<rtdb_keys::storage::crypt::tokens::TokenAuthority> { Some(self.tokens.clone()) }
+        fn read_tokens(&self) -> Option<rtdb_cell::read_tokens::ReadTokens> { Some(self.tokens.clone().into()) }
         fn features(&self) -> &[&str] { self.inner.features() }
         fn writer(&self) -> Option<&dyn rtdb_session::Writer> { self.inner.writer() }
         fn feed(&self) -> Option<&dyn rtdb_session::Feed> { self.inner.feed() }

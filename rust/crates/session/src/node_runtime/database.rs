@@ -48,21 +48,17 @@ impl Database {
 
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.database_id()) }
 
-    pub fn token_authority(&self) -> Result<rtdb_keys::storage::crypt::tokens::TokenAuthority> {
-        self.serving.token_authority().ok_or_else(|| Anomaly::unsupported(
+    pub fn read_tokens(&self) -> Result<rtdb_cell::read_tokens::ReadTokens> {
+        self.serving.read_tokens().ok_or_else(|| Anomaly::unsupported(
             "rtdb/token-authority", "This serving driver has no shared token authority",
         ))
-    }
-
-    pub fn read_tokens(&self) -> Result<rtdb_cell::read_tokens::ReadTokens> {
-        self.token_authority().map(Into::into)
     }
 
     pub fn query_files(&self) -> crate::QueryFiles {
         Arc::clone(self.storage()).into()
     }
 
-    pub fn wire_tokens_supported(&self) -> bool { self.serving.token_authority().is_some() }
+    pub fn wire_tokens_supported(&self) -> bool { self.serving.read_tokens().is_some() }
 
     pub fn name(&self) -> &str { &self.name }
 
@@ -113,7 +109,9 @@ impl ServingAttachment for Database {
 impl CustodyAttachment for Database {
     fn custody_provider(&self) -> &CustodyProviderSlot { &self.custody_provider }
     fn custody_cancellation(&self) -> &CancellationToken { &self.cancellation }
-    fn token_authority(&self) -> Result<rtdb_keys::storage::crypt::tokens::TokenAuthority> { Database::token_authority(self) }
+    fn custody_read_keys(&self) -> Result<rtdb_cell::custody_reads::CustodyReadKeys> {
+        self.read_tokens().map(|tokens| tokens.custody_keys())
+    }
 }
 
 impl crate::AdapterAttachment for Database {

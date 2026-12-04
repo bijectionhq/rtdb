@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
-use rtdb_keys::storage::crypt::tokens::TokenAuthority;
+use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_cell::{
     database_handle::{AttachmentHealth, DatabaseControl, DatabaseHandle}, read_progress::InflightBasis,
@@ -43,7 +43,7 @@ pub struct MultiServing {
     handle: DatabaseHandle,
     database_id: [u8; 16],
     access: Option<rtdb_types::tenant_access::TenantAccess>,
-    tokens: TokenAuthority,
+    tokens: ReadTokens,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
     storage: Arc<BufferPool>,
@@ -161,7 +161,7 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
                 let (head, cut) = self.select(&source, now).await?;
-                let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_vault());
+                let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_keys());
                 Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -176,7 +176,7 @@ impl MultiFollower {
                 Ok(QueryView {
                     snapshot: cut::read(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head, self.serving.tokens.custody_vault()), key_generation: None,
+                    custody_scan: CustodyScan::at(&head, self.serving.tokens.custody_keys()), key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -303,7 +303,7 @@ impl MultiServing {
         let clock = handle.runtime_clock();
         let buffers = handle.buffers();
         let database_id = handle.database_id();
-        let tokens = handle.token_authority();
+        let tokens = handle.read_tokens();
         let mut features = handle.write_features().to_vec();
         features.extend([
             "query", "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
@@ -429,7 +429,7 @@ impl MultiServing {
     async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
         let selected = cut::resolve(head, &self.storage, source.at).await?;
         cut::require_erasures_masked(head, selected, &source.reads).await?;
-        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_vault()) })
+        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()) })
     }
 
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
@@ -581,7 +581,7 @@ impl ServingDriver for MultiServing {
             "The authenticated principal has no grant for this database"))
     }
 
-    fn token_authority(&self) -> Option<TokenAuthority> { Some(self.tokens.clone()) }
+    fn read_tokens(&self) -> Option<ReadTokens> { Some(self.tokens.clone()) }
 
     fn files(&self) -> Option<Arc<BufferPool>> { Some(Arc::clone(&self.storage)) }
 
@@ -643,7 +643,7 @@ impl ServingDriver for MultiServing {
             let started = self.runtime_now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
-                crate::check_custody_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
+                self.tokens.custody_keys().check_delivery(&head, groups).await?;
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
             let deadline = started + rtdb_keys::storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
@@ -676,7 +676,7 @@ impl Feed for MultiServing {
             request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.current_head().await?;
                 let mut page = change_page(self.change_source(&head), request).await?;
-                if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
+                if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_keys()) {
                     scan.open_changes(&mut page).await?;
                 }
                 Ok(page)
@@ -769,7 +769,7 @@ impl Workload for MultiServing {
                     custody_groups: cut.custody_groups.clone().unwrap_or_default(),
                     custody_contributors: Some(BTreeSet::new()),
                     scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head, self.tokens.custody_vault()),
+                    custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()),
                     key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
@@ -1072,8 +1072,7 @@ impl Custody for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
-                for &group in groups { vault.check_readable(group).await?; }
+                self.tokens.custody_keys().check_release(&head, groups).await?;
                 crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1118,7 +1117,7 @@ impl RowVisibility for MultiServing {
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((view, raw)) => {
                             let claim = if track {
-                                Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?)
+                                Some(self.tokens.seal_scoped_claim(raw, &scope.labels).await?)
                             } else {
                                 None
                             };
@@ -1161,7 +1160,7 @@ impl RowVisibility for MultiServing {
             request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.current_head().await?;
                 let mut page = scope.changes(self.change_source(&head), request).await?;
-                if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
+                if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_keys()) {
                     scan.open_changes(&mut page).await?;
                 }
                 Ok(page)
