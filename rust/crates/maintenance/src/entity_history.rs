@@ -60,9 +60,9 @@ impl EntityHistoryBuilder {
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(crate::invalid("Entity history covers one primary trie")); };
         let table = value.table_catalog().entry(&job.definition.table).ok_or_else(|| crate::invalid("History table has no storage slug"))?;
         let temporary = Arc::new(tempfile::tempdir().map_err(crate::invalid)?);
-        let input = match source {
-            ArtefactSource::Local { data, .. } => PrimaryData::File(File::open(data).map_err(crate::invalid)?),
-            ArtefactSource::Stored => {
+        let input = match source.local_input() {
+            Some((_, open)) => PrimaryData::File(open().map_err(crate::invalid)?),
+            None => {
                 // A published trie's data file is named by its descriptor, which also records its stored digest and
                 // length, so this node's cache can take it from a zone peer.
                 let catalogued = value.trie_catalog().trie(&job.definition.table, trie);

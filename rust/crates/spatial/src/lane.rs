@@ -125,9 +125,9 @@ impl Builder {
             .prefix("rtdb-spatial-")
             .tempdir()
             .map_err(fault)?;
-        let source = match source {
-            ArtefactSource::Local { data, .. } => std::fs::File::open(data).map_err(fault)?,
-            ArtefactSource::Stored => {
+        let source = match source.local_input() {
+            Some((_, open)) => open().map_err(fault)?,
+            None => {
                 let catalogued = snapshot
                     .trie_catalog()
                     .trie(&definition.table, trie)

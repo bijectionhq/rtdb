@@ -306,14 +306,14 @@ impl SearchBuilder {
                 }
             _ => None,
         };
-        let (inputs, size) = match source {
-            rtdb_index::artefact::ArtefactSource::Local { data, size } => {
+        let (inputs, size) = match source.local_input() {
+            Some((size, open)) => {
                 if !matches!(job.owner, ArtefactOwner::Trie(_)) {
                     return Err(fault("A local compaction output covers one trie"));
                 }
-                (vec![std::fs::File::open(data).map_err(fault)?], i64::try_from(size).unwrap_or(i64::MAX))
+                (vec![open().map_err(fault)?], i64::try_from(size).unwrap_or(i64::MAX))
             }
-            rtdb_index::artefact::ArtefactSource::Stored => {
+            None => {
                 let tries = job.tries();
                 let catalog = snapshot.trie_catalog();
                 let mut inputs = Vec::with_capacity(tries.len());

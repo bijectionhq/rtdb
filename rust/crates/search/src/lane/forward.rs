@@ -77,9 +77,9 @@ impl super::SearchBuilder {
         let (columns, analyzer) = self.columns.lock().get(&(definition.table.clone(), definition.id.clone(), definition.version)).cloned()
             .ok_or_else(|| fault("Forward witness definition has no fields"))?;
         let directory = tempfile::tempdir().map_err(fault)?;
-        let input = match source {
-            ArtefactSource::Local { data, .. } => File::open(data).map_err(fault)?,
-            ArtefactSource::Stored => {
+        let input = match source.local_input() {
+            Some((_, open)) => open().map_err(fault)?,
+            None => {
                 let catalogued = snapshot.trie_catalog().trie(&definition.table, trie)
                     .ok_or_else(|| fault("Forward witness trie is not catalogued"))?;
                 let key = catalogued.data_key(&entry.slug)?;

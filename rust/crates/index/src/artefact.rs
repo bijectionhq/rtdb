@@ -40,6 +40,34 @@ impl ArtefactJob {
 #[derive(Clone, Copy)]
 pub enum ArtefactSource<'a> { Local { data: &'a std::path::Path, size: u64 }, Stored }
 
+impl<'a> ArtefactSource<'a> {
+    pub fn local_input(self) -> Option<(u64, impl FnOnce() -> std::io::Result<std::fs::File> + 'a)> {
+        match self {
+            Self::Local { data, size } => Some((size, move || std::fs::File::open(data))),
+            Self::Stored => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::ArtefactSource;
+    use std::{io::Read, path::Path};
+
+    #[test]
+    fn a_local_source_supplies_its_recorded_size_and_reader() -> std::io::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let source = ArtefactSource::Local { data: &path, size: 37 };
+        let (size, open) = source.local_input().unwrap();
+        let mut bytes = Vec::new();
+        open()?.read_to_end(&mut bytes)?;
+        assert_eq!(size, 37);
+        assert_eq!(bytes, std::fs::read(path)?);
+        assert!(ArtefactSource::Stored.local_input().is_none());
+        Ok(())
+    }
+}
+
 #[async_trait]
 pub trait ArtefactBuilder: Send + Sync {
     fn builds_live_pages(&self) -> bool { false }

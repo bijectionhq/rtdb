@@ -75,9 +75,9 @@ impl Builder {
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(fault("A vector generation covers one trie")) };
         let table = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| fault("Unknown vector index relation"))?;
         let dir = tempfile::Builder::new().prefix("rtdb-vector-").tempdir().map_err(fault)?;
-        let source = match source {
-            ArtefactSource::Local { data, .. } => std::fs::File::open(data).map_err(fault)?,
-            ArtefactSource::Stored => {
+        let source = match source.local_input() {
+            Some((_, open)) => open().map_err(fault)?,
+            None => {
                 let catalogued = snapshot.trie_catalog().trie(&definition.table, trie)
                     .ok_or_else(|| fault("A vector generation's source trie is not in the catalog"))?;
                 let key = catalogued.data_key(&table.slug)?;
