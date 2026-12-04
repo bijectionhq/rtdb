@@ -2827,6 +2827,46 @@ async fn a_revocation_retried_after_a_later_one_still_owes_its_own_destroy() {
 }
 
 #[tokio::test]
+async fn a_retried_revocation_of_a_destroyed_key_is_discharged_cleanly_and_its_disposal_proceeds() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    let vault = writer.token_authority().custody_vault();
+    for (key, group) in [(5, [5; 16]), (6, [6; 16])] {
+        vault.create(group).await.unwrap();
+        writer.writes().transact(&request(key, Op::CreateCustodyGroup { group })).await.unwrap();
+    }
+    let first = request(7, revoke(&writer, [5; 16]));
+    writer.writes().transact(&first).await.unwrap();
+    let second = request(8, revoke(&writer, [6; 16]));
+    writer.writes().transact(&second).await.unwrap();
+    assert_eq!(vault.check_readable([5; 16]).await.unwrap_err().code, "rtdb/erased-under-view");
+    assert!(owed_destroys(&cell).await.is_empty());
+
+    writer.writes().transact(&first).await.expect("a retry over a destroyed key is acknowledged");
+    assert!(owed_destroys(&cell).await.is_empty(), "the destroy the retry owed again is discharged");
+
+    let revocation = writer.head().meta.custody().revocation([5; 16]).unwrap().position();
+    cell.storage.owe_custody_destroy(DATABASE, DATABASE, [5; 16], revocation, Timestamp::MIN).await.unwrap();
+    let discharged = Reclamation::over(&cell.storage).discharge_custody_destroys(DATABASE).await
+        .expect("a destroy of a key already gone succeeds");
+    assert_eq!(discharged.iter().map(|owed| owed.group).collect::<Vec<_>>(), vec![[5; 16]]);
+    assert!(owed_destroys(&cell).await.is_empty());
+
+    cell.storage.owe_custody_destroy(DATABASE, DATABASE, [5; 16], revocation, Timestamp::MIN).await.unwrap();
+    drop(writer);
+    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await
+        .expect("a disposal owing the destroy of a key already gone executes it and proceeds");
+    assert!(owed_destroys(&cell).await.is_empty());
+    let mut progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
+    for _ in 0..8 {
+        if progress == crate::DisposalProgress::Gone { break; }
+        progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
+    }
+    assert_eq!(progress, crate::DisposalProgress::Gone);
+}
+
+#[tokio::test]
 async fn a_disposal_with_an_owed_destroy_executes_it_before_the_lineage_key_goes_and_a_crash_between_them_leaves_it_due() {
     let (cell, vault, failing) = a_revocation_left_owed_with_outage().await;
     let ended = cell.end(DATABASE).await;
