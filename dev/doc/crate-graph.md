@@ -541,6 +541,7 @@ At this commit the pure crates hold 122 effects (53 runtime, 40 file system, 23 
 The backend leaves (`s3`, `gcs`, `azure`, `kafka`, `pg-source`) are not checked, because they may read the node's clock for retries and backoff.
 `purity.allow` holds those counts per file and kind; `purity.py --check` fails when a file gains one, and reports the counts that fell.
 After a move, `purity.py --write-moves` re-records the counts only if no crate's total of any kind rose, so a move cannot launder a new effect.
+A crate directory that is gone, and whose allowlisted files all reappear at the same paths under exactly one directory the allowlist did not name, counts as renamed to it, so renaming a crate re-records its counts under the new directory.
 
 ### 9.5 Feature-aware closure
 

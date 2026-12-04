@@ -10,7 +10,8 @@ clock   In every kernel crate (log, store, keys, fold, writer, erasure, cell), p
 Test code and the test-only features are skipped. `purity.allow` holds today's counts, one `check<TAB>file<TAB>kind<TAB>
 count` per line; `--check` fails when a file has more of a kind than it lists, and reports the counts that fell, which
 `--write` records. After moving files, `--write-moves` re-records the allowlist only if no crate's total of any kind
-rose, so a move cannot launder a new effect.
+rose, so a move cannot launder a new effect. A crate directory that is gone, and whose allowlisted files all reappear at
+the same paths under one other crate directory, counts as renamed to it.
 """
 import argparse, collections, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -95,6 +96,19 @@ def totals(found):
     return t
 
 
+def renamed_crates(before, after, repo):
+    """{old crate directory: new} for each allowlisted crate directory that is gone and whose files all reappear, at
+    the same path inside the crate, under exactly one directory the allowlist did not name."""
+    out, was, now = {}, {f.split('/')[2] for f in before}, {f.split('/')[2] for f in after}
+    for old in was - now:
+        if os.path.exists(os.path.join(repo, 'rust', 'crates', old)): continue
+        inner = {f.split('/', 3)[3] for f in before if f.split('/')[2] == old}
+        homes = {c for c in now - was
+                 if inner <= {f.split('/', 3)[3] for f in after if f.split('/')[2] == c}}
+        if len(homes) == 1: out[old] = homes.pop()
+    return out
+
+
 def main(argv=None, loaded=None):
     ap = argparse.ArgumentParser(prog='purity.py')
     ap.add_argument('--meta'); ap.add_argument('--repo', default=REPO)
@@ -123,11 +137,15 @@ def main(argv=None, loaded=None):
                 if c == check: print(f'  {f} {kind} {k}: lines {", ".join(map(str, lines[:12]))}')
         return 0
     if a.write_moves:
-        def per_crate(entries):
+        allowed = read_allow(a.allow)
+        renamed = renamed_crates({f for _, f, _ in allowed}, {f for _, f, _ in found}, a.repo)
+        def per_crate(entries, renamed={}):
             t = collections.Counter()
-            for (check, f, kind), k in entries: t[(check, f.split('/')[2], kind)] += k
+            for (check, f, kind), k in entries:
+                c = f.split('/')[2]
+                t[(check, renamed.get(c, c), kind)] += k
             return t
-        before = per_crate(read_allow(a.allow).items())
+        before = per_crate(allowed.items(), renamed)
         after = per_crate((key, k) for key, (k, _) in found.items())
         rose = sorted((key, before[key], k) for key, k in after.items() if k > before[key])
         if rose:
