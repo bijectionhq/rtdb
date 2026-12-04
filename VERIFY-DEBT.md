@@ -1199,3 +1199,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Rebind the Store scope prefix under session: run `python3 verification/rtdb/check_verus_bindings.py && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py store_append_application`.
 
 - Rebind the temporal proof sources under fold: run `python3 verification/rtdb/check_verus_bindings.py && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py temporal temporal_admission && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/link/run.py --area temporal`.
+
+- Post-move proof binding audit and the feed poll closure: run `python3 verification/rtdb/check_verus_bindings.py && python3 verification/rtdb/shell_gate.py change-feed && (cd verification/rtdb && python3 -m unittest shell_gate.ShellTests.test_feed_rejects_a_page_from_another_head)`.

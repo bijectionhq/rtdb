@@ -642,7 +642,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
     def test_feed_rejects_a_page_from_another_head(self):
-        read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
+        read = "let mut page = change_page(self.change_source(&head), request).await?;"
         self.check_rejected_replacements(
             "change-feed", "the Multi feed reads and unmasks each page on its selected head",
             read, (read.replace("&head", "&other_head"),),

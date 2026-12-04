@@ -646,7 +646,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Store writer fence mount after fold consolidation
 
-- Status: pending.
+- status: written 18478022e1
 - Move `rust/crates/index-writer/src/writer_fence.rs` to `rust/crates/fold/src/writer_fence.rs` with its contents intact.
 - In `verification/verus/hosted_same_incarnation_writer_replacement/proof.rs` and `verification/verus/store_append_application/{proof.rs,area.json}`, replace `rust/crates/index-writer/src/writer_fence.rs` with `rust/crates/fold/src/writer_fence.rs`.
 - In `verification/verus/store_append_application/{proof.rs,laws.rs}`, replace `index-writer/src/writer_fence.rs` with `fold/src/writer_fence.rs`.
@@ -707,7 +707,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Transaction replay source after the writer split
 
-- status: done
+- status: written f973ff4ba7
 - files: `verification/lean/ordered_effect_composition.py`, `verification/lean/mixed_journal_roundtrip.py`.
 - source: matches `rust/crates/tx/src/replay.rs:685` and `rust/crates/tx/src/transact/state.rs:287`.
 - Both drivers bind the `Record::Tx` decode and apply arm to the transaction fold.
