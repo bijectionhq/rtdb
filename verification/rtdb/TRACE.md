@@ -16,6 +16,7 @@
 | P17 exclusion-aware custody index | `format/src/custody_index.rs` `any_excluding`, `with`, `join`, `filtered`, and the summary codec, with `index/src/catalog/pages.rs` and `maintenance/src/key_tables.rs` | `RTDB.Repr.Catalog.CustodyIndex.Exclusions` |
 | P18 writer-owned scan for adapter erase retries | `db/src/multi/adapter_erase.rs` `erase_rows` and `AdapterErase::never_committed`, `db/src/multi/erase_port.rs` `MultiDatabase::{erase_site, committed_since}` | `RTDB.Erase.AdapterRetry` `recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`, `recorded_frame_blocks_execution`, and `shells/adapter-erase.json` |
 | P20 FoldMeta effect routing and refusal atomicity | `index/src/fold_meta.rs` `FoldMeta::{apply, apply_above, apply_effect}`, `Head::witness`, and `index/src/fold_meta/pins.rs` `Retention::expire_pins` | `RTDB.Core.FoldMetaDispatch` and `shells/fold-meta.json` |
+| Held row admission correspondence | `node/src/node/owned_rows.rs` `OwnedRowReader::{open_point_at, open_historical_point, nominate_expired_identity, resolve_expiry_nomination, open_valid_during}` and `OwnedValidHistory::{next_batch, witness}` | `system_time` correspondence mount and `shells/held-rows.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -74,3 +75,9 @@ The witness model raises the lower bound and filters pin expiries against that n
 The source checks also bind the witness update and the strict pin expiry comparison.
 The proof concerns semantic sub-fold state; the read-mask memo is a derived cache that a clone does not inherit.
 The controls expire against the prior bound, return a changed clone after the limits check fails, and call an extra sub-fold from an ordinary effect.
+
+The held-row correspondence checks that the relocated reads keep the captured context and requested cut, with the historical purge floor checked before reading.
+It binds the expiry nomination to the scope, owner, relation, identity and held coordinates, requires a live witness before sealing, and binds resolution to the same coordinates and checked lifetime.
+The history cursor becomes eligible to issue evidence on successful exhaustion.
+The clock and point-coordinate laws remain in the system-time Verus area.
+The controls substitute local time for the held system coordinate and allow evidence after reading a nonterminal batch.

@@ -195,10 +195,11 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `Witnessed` stepping Retention against the old bound; a refusal after `Head::witness` that keeps the witnessed head; an effect routed to an extra sub-fold — each must fail.
 
 ## Held row admission correspondence
-- status: todo
+- status: claimed: codex-rtdb 2026-12-04T14:18:44+01:00
 - files: `verification/verus/system_time/proof.rs`, `rust/crates/node/src/node/owned_rows.rs`
 - obligation: Check the mounted node correspondence against the relocated point admission, expiry nomination and valid-history routines.
 - maps-to: `dev/doc/tx.allium` read basis and `dev/doc/fts.allium` `CapturedReadAdmission`
+
 ## P21 Per-page erase successors, punctures and the audit's coverage
 - status: todo
 - files: `rust/crates/db/src/domain/erasure.rs` (`LineageSuccessors::{follow, overlay}`, `Collector::{erase, patch_file, patched_by}`, `add_edit`, `with_successors`, `successor_objects`), `rust/crates/storage/src/sealing/keyrings.rs` (`page_successors`, `lost_pages`), `rust/crates/storage/src/sealing/unit_store.rs` and `view.rs` (`PageView`, `view_range`), `rust/crates/format/src/page_patch.rs` (`patch_block`, `patch_metadata`); `verification/kernel/6-erasure.md` §4.7.

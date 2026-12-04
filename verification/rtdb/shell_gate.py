@@ -189,6 +189,20 @@ class ShellTests(unittest.TestCase):
                       "self.retention.release_fork(&child); self.lineage.materialize(0); }",),
         )
 
+    def test_expiry_nomination_cannot_resolve_against_another_held_cut(self):
+        bound = "coordinate(57) != self.held.present.system_time.0"
+        self.check_rejected_replacements(
+            "held-rows", "nomination resolution checks the digest and all held coordinates",
+            bound, (bound.replace("self.held.present.system_time", "self.held.node.now()"),),
+        )
+
+    def test_history_evidence_requires_exhaustion_even_on_success(self):
+        complete = "self.complete = matches!(&result, Ok(None));"
+        self.check_rejected_replacements(
+            "held-rows", "only successful exhaustion marks a history complete",
+            complete, ("self.complete = result.is_ok();",),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
