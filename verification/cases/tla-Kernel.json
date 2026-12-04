@@ -1,106 +1,113 @@
 {
   "defaults": {
     "tool": "tlc",
-    "source": "verification/tla/Kernel.tla"
+    "source": "verification/tla/RTDB.tla",
+    "files": [
+      "verification/tla/RTDBTakeover.tla",
+      "verification/tla/RTDBReclaim.tla",
+      "verification/tla/RTDBCompaction.tla",
+      "verification/tla/RTDBErase.tla",
+      "verification/tla/RTDBHistoryChecks.tla"
+    ]
   },
   "cases": [
     {
       "order": 434,
       "name": "tlc-pinned-reader",
-      "config": "verification/tla/Kernel.cfg"
+      "config": "verification/tla/RTDBHistoryChecks.cfg"
     },
     {
       "order": 435,
       "name": "tlc-copied-reader",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "mutation": {
-        "find": "CopyOnRead = FALSE",
-        "replace": "CopyOnRead = TRUE"
+        "find": "HistoryCopyOnRead = FALSE",
+        "replace": "HistoryCopyOnRead = TRUE"
       }
     },
     {
       "order": 436,
       "name": "tlc-early-ack",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "violation": "AckHasDurableBatch",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"early_ack\""
+        "find": "HistoryMutation = \"none\"",
+        "replace": "HistoryMutation = \"early_ack\""
       }
     },
     {
       "order": 437,
       "name": "tlc-stale-term",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "violation": "Fenced",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"stale_term\""
+        "find": "HistoryMutation = \"none\"",
+        "replace": "HistoryMutation = \"stale_term\""
       }
     },
     {
       "order": 438,
       "name": "tlc-missing-root",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "violation": "RootDurable",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"undurable_publish\""
+        "find": "HistoryMutation = \"none\"",
+        "replace": "HistoryMutation = \"undurable_publish\""
       }
     },
     {
       "order": 439,
       "name": "tlc-collect-pinned",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "violation": "PinReachable",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"collect_pinned\""
+        "find": "HistoryMutation = \"none\"",
+        "replace": "HistoryMutation = \"collect_pinned\""
       }
     },
     {
       "order": 440,
       "name": "tlc-torn-batch",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "violation": "WholeBatches",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"torn_batch\""
+        "find": "HistoryMutation = \"none\"",
+        "replace": "HistoryMutation = \"torn_batch\""
       }
     },
     {
       "order": 441,
       "name": "tlc-duplicate-retry",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "violation": "UniqueRequest",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"duplicate_retry\""
+        "find": "HistoryMutation = \"none\"",
+        "replace": "HistoryMutation = \"duplicate_retry\""
       }
     },
     {
       "order": 442,
       "name": "tlc-moving-pin",
-      "config": "verification/tla/Kernel.cfg",
+      "config": "verification/tla/RTDBHistoryChecks.cfg",
       "violation": "PinStable",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"move_pin\""
+        "find": "HistoryMutation = \"none\"",
+        "replace": "HistoryMutation = \"move_pin\""
       }
     },
     {
       "order": 446,
       "name": "tlc-eventual-ack",
-      "config": "verification/tla/KernelProgress.cfg"
+      "config": "verification/tla/RTDBHistoryProgress.cfg"
     },
     {
       "order": 447,
       "name": "tlc-unfair-apply",
-      "config": "verification/tla/KernelProgress.cfg",
+      "config": "verification/tla/RTDBHistoryProgress.cfg",
       "violation": "temporal:EventuallyAcknowledged",
       "mutation": {
-        "find": "SPECIFICATION FairSpec",
-        "replace": "SPECIFICATION Spec"
+        "find": "SPECIFICATION HistoryFairSpec",
+        "replace": "SPECIFICATION HistorySpec"
       }
     }
   ]
