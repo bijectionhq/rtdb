@@ -1,5 +1,5 @@
 use logkeeper_contract::Lsn;
-use rtdb_base::Result;
+use rtdb_types::Result;
 
 use super::{DbLog, db_log_error};
 
