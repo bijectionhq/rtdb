@@ -391,6 +391,49 @@ async fn a_create_with_a_source_binds_once_on_the_node_that_creates_it_and_a_ret
 }
 
 #[tokio::test]
+async fn a_decided_create_with_a_source_answers_its_receipt_while_its_head_is_awake_on_the_other_node() {
+    let registers = registers();
+    let (api, routed, storage) = two_nodes(&registers);
+    let backend = api.bind("alice");
+    let request = proto::CreateRequest { source: Some(spec(PG_SOURCE)), ..create("orders", 1) };
+
+    routed.enter(Y);
+    routed.lose_next_answer();
+    assert!(matches!(backend.create(request.clone()).await, Err(Reason::Unavailable(_))), "y created, bound and named it, and the answer was lost");
+    let orders = registers.name(&pool("p"), "orders").await.unwrap().and_then(|observed| observed.value.serving()).expect("the name binds it");
+    assert_eq!(routed.node(Y).lifecycle.wake(orders, false).await.expect("wake on y"), rtdb_cell::decide::Outcome::Writing { db: orders });
+
+    routed.enter(X);
+    let created = backend.create(request).await.expect("a retry at x answers the decided create, wherever its head is");
+    assert_eq!(db_of(&created.database_id), orders);
+    assert_eq!(storage.source_fold.lock().applied, vec![AppliedSourceCommand { db: orders, bind: true, writer: key(2) }]);
+    assert!(routed.node(X).lifecycle.writing().is_empty(), "the retry neither woke nor bound on x");
+    assert_eq!(routed.node(Y).lifecycle.writing(), vec![orders]);
+}
+
+#[tokio::test]
+async fn an_undecided_create_with_a_source_awake_on_the_other_node_answers_unavailable_and_binds_nothing_more() {
+    let registers = registers();
+    let (api, routed, storage) = two_nodes(&registers);
+    let backend = api.bind("alice");
+    let request = proto::CreateRequest { source: Some(spec(PG_SOURCE)), ..create("orders", 1) };
+
+    routed.enter(Y);
+    storage.refuse_park.store(true, Ordering::SeqCst);
+    assert!(matches!(backend.create(request.clone()).await, Err(Reason::Unavailable(_))), "y bound the source and stopped before it parked");
+    storage.refuse_park.store(false, Ordering::SeqCst);
+    assert!(registers.name(&pool("p"), "orders").await.unwrap().is_none(), "the create is undecided: no name binds it");
+    let [bound] = storage.source_fold.lock().applied.clone().try_into().expect("one bind applied");
+    assert_eq!((bound.bind, bound.writer), (true, key(2)));
+
+    routed.enter(X);
+    assert!(matches!(backend.create(request).await, Err(Reason::Unavailable(_))), "x does not take over a head y still holds awake");
+    assert!(registers.name(&pool("p"), "orders").await.unwrap().is_none());
+    assert_eq!(storage.source_fold.lock().applied, vec![bound], "the retry bound nothing more");
+    assert!(routed.node(X).lifecycle.writing().is_empty());
+}
+
+#[tokio::test]
 async fn a_node_of_pool_q_is_refused_an_operation_on_a_pool_p_database() {
     let registers = registers();
     let (api, _) = local(&registers);

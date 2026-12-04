@@ -68,6 +68,8 @@ struct FakeWriter {
     source_fold: Arc<Mutex<SourceFold>>,
     /// The writer key of the node this writer runs on.
     writer: WriterKey,
+    /// Set while every park fails, as one whose node stops between its source bind and its park.
+    refuse_park: Arc<AtomicBool>,
 }
 
 /// A source the writer double bound: what the database's fold would hold.
@@ -240,6 +242,9 @@ impl Writer for FakeWriter {
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
+            if self.refuse_park.load(Ordering::SeqCst) {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", "The writer's node stopped before it parked"));
+            }
             // Logkeeper refuses the park's appends `Expired` once the segment is `D_SEG` old.
             if self.log.needs_reseal(self.segment.id) {
                 return Err(crate::lifecycle::log_error(LogError::Expired));
@@ -366,6 +371,8 @@ pub struct FakeStorage {
     closure_pages: Arc<std::sync::atomic::AtomicUsize>,
     /// What every database's fold holds of its source, which its writers bind and unbind.
     pub source_fold: Arc<Mutex<SourceFold>>,
+    /// Set while every writer's park fails.
+    pub refuse_park: Arc<AtomicBool>,
 }
 
 const LOSS: &str = "loss:";
@@ -378,7 +385,7 @@ impl FakeStorage {
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims), closure_pages: Arc::clone(&self.closure_pages),
-            source_fold: Arc::clone(&self.source_fold),
+            source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park),
             writer: match &won.head { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })
     }

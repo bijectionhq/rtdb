@@ -109,6 +109,13 @@ fn a_planned_head_its_timer_ended_is_refused() {
 }
 
 #[test]
+fn a_create_whose_head_moved_on_after_its_name_bound_is_still_decided() {
+    assert!(!ended_by_bind(Some(&cold(2))), "a head woken and parked again is live");
+    assert!(ended_by_bind(Some(&ended(None, false))));
+    assert!(ended_by_bind(None));
+}
+
+#[test]
 fn a_pool_move_adopts_only_an_end_that_names_this_pool_and_database() {
     let moved = ended(Some((pool_b(), db_id(db(1)))), false).head;
     let adopted = moved_in(moved.clone(), db(1), &Pool::new("a"), &Pool::new("b")).expect("moved in");

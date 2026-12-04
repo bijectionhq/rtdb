@@ -1298,7 +1298,9 @@ rule CreateWithASourceIsBornBound {
     -- A create's `SourceSpec` rides its create act with the database's planned id.
     -- The node makes the unbound head, wakes the new database's writer, has it bind the source under the planned id as its key, and parks it again, all before the name binds the database, which is so born parked and bound.
     -- A refused binding parks the head all the same, and a parked head no name binds is one its `unbound` timer ends as it ends a crashed creator's, so the create refuses and nothing is created; a retry under the same request key binds again under the same planned id and answers from the writer's receipt.
-    -- See: cell/src/lifecycle/create.rs (create_as, bind_born_source)
+    -- A retry looks for its decision before anything reads where the head is: the control plane's retry record, then the name that binds the planned database, so a decided create answers its database however its head has moved since, and only an undecided one can answer Unavailable.
+    -- The name binding is the decision, and once it holds the create reports success unless the head ended; a head another node woke after the bind is live.
+    -- See: cell/src/lifecycle/create.rs (create_as, bind_born_source), cell/src/decide.rs (ended_by_bind)
     when: CreateRequested(name, spec)
 
     requires: SourceDeclaredAtCreate(spec)

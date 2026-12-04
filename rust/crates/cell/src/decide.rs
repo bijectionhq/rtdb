@@ -105,6 +105,13 @@ pub fn ended_before_bind(observed: Option<&Versioned>, created: HeadVersion) -> 
     observed.is_none_or(|head| head.version != created)
 }
 
+/// Whether a created database's head had ended by the time its name bound (`observed`, read after the bind). Unlike
+/// [`ended_before_bind`] it reads a head that moved on without ending as live: once the name binds, a wake on any node
+/// may seal the head onward before the re-read, and the create is decided all the same.
+pub fn ended_by_bind(observed: Option<&Versioned>) -> bool {
+    observed.is_none_or(|head| matches!(head.head, Head::End { .. }))
+}
+
 /// What an `unbound` or `fork` timer does with the head of a database no name binds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unbound {

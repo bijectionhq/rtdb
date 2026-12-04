@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_directory::{Db, DueKind};
-use rtdb_logkeeper::log::{LogError, Versioned};
+use rtdb_logkeeper::log::LogError;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::db_id;
@@ -32,12 +32,14 @@ impl CellLifecycle {
         }
         rtdb_lineage::validate_deployment_name(name)?;
         let db = planned.unwrap_or_else(|| Db(uuid::Uuid::new_v4()));
+        // A decided create answers before anything reads where its head is: wherever a retry finds the head awake, the
+        // name that binds the planned database is the decision.
         if planned.is_some() && let Some(done) = self.planned_done(name, db).await? { return Ok(done); }
         // Step 1: a creator that crashes after step 2 leaves one unbound head, which this timer ends.
         let timer = self.timer(DueKind::Unbound, db, self.options.timing.bind);
         self.arm(&timer, Some(name)).await?;
         // Step 2: the decision. A fresh `DbId` cannot meet another database; a planned one meets only its own attempt.
-        let mut created = match self.head(db).await? {
+        let _created = match self.head(db).await? {
             Some(existing) => unended(name, existing)?,
             None => {
                 let root = self.storage.empty_root(db, window).await?;
@@ -48,11 +50,12 @@ impl CellLifecycle {
                 }
             }
         };
-        if let Some(source) = source { created = self.bind_born_source(db, source).await?; }
+        if let Some(source) = source { self.bind_born_source(db, source).await?; }
         // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
         self.bind(name, db).await?;
-        // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database.
-        if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
+        // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database. A head
+        // that moved on without ending is live: once the name binds, any node may wake it.
+        if decide::ended_by_bind(self.head(db).await?.as_ref()) {
             self.unbind(name, db).await?;
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}: the new database ended before its name bound; retry")));
         }
@@ -62,8 +65,8 @@ impl CellLifecycle {
 
     /// Binds `source` on the new database `db`, which no name binds yet, through its writer here, waking it, then parks
     /// it whether or not the binding took, so the head is `Cold` for the `unbound` timer to end should the name never
-    /// bind it. Answers the parked head.
-    async fn bind_born_source(&self, db: Db, source: SourceDeclaration) -> Result<Versioned> {
+    /// bind it.
+    async fn bind_born_source(&self, db: Db, source: SourceDeclaration) -> Result<()> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         if self.writer(db).is_none() {
@@ -77,7 +80,7 @@ impl CellLifecycle {
         let bound = writer.bind_source(db.0.as_bytes().to_vec(), source, None).await;
         let parked = self.park_locked(db).await;
         bound?;
-        parked
+        parked.map(drop)
     }
 
     /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
