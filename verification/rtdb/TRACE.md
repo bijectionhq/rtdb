@@ -242,7 +242,8 @@ The incident checks cover the owed set the pass returns. Whether that set contai
 P27 binds the checked `LostEnd` and the successor's own live registration before any release edit.
 The final retirement waits for the lost database's current roots and protects objects other lineage members still reach, using the same refreshed root inventory for orphan collection.
 The release waits for destroys from the lost database, retries deregistration after the release marker and enters disposal once its last child and open edge leave.
-An inherited birth root can still leave the final retirement eligible before the release marker.
+Ordinary collection waits for the marker after observing either the lost head or its final retirement record.
+A checked drop authorizes the release of the predecessor that names that successor, and the last child's disposal retries a pending predecessor sweep.
 
 P29 binds reply admission to the requested seal kind and the exact or covering cut, and a roll to the predecessor's verified final seal or empty genesis.
 The signed path checks the predecessor end and chain, and reseals preserve their signed span.

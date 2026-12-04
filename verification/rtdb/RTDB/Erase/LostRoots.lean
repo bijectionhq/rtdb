@@ -42,6 +42,19 @@ theorem a_successor_without_its_own_root_refuses_before_other_work
     authorize (.lost (some successor)) registered destroyOwed resolutionOwed = .error .unrooted := by
   simp [authorize, unrooted]
 
+def authorizeDropped (head : End) (checkedDrop : Nat) (destroyOwed resolutionOwed : Bool) :
+    Except Refusal Nat :=
+  authorize head (fun successor => decide (successor = checkedDrop)) destroyOwed resolutionOwed
+
+theorem a_checked_drop_releases_only_the_loss_that_names_it
+    {head : End} {checkedDrop successor : Nat} {destroyOwed resolutionOwed : Bool}
+    (authorized : authorizeDropped head checkedDrop destroyOwed resolutionOwed = .ok successor) :
+    head = .lost (some successor) ∧ successor = checkedDrop := by
+  obtain ⟨lost, namesDrop⟩ :=
+    a_release_takes_a_named_lost_end_and_the_successors_own_root
+      (registered := fun successor => decide (successor = checkedDrop)) authorized
+  exact ⟨lost, of_decide_eq_true namesDrop⟩
+
 def authorizeRelease (lost : Nat) (head : End) (registered : Nat → Bool)
     (owed : List CustodyDestroy.Due) (resolutionOwed : Bool) : Except Refusal Nat :=
   authorize head registered (!CustodyDestroy.disposalMayDelete lost false owed) resolutionOwed
@@ -99,6 +112,19 @@ def retryRelease (absent : Bool) (phase : Phase) (permission : Except Refusal Na
 
 theorem a_collected_loss_does_not_restart_the_release (phase : Phase)
     (permission : Except Refusal Nat) : retryRelease true phase permission = [] := rfl
+
+def ordinaryCollection (observedLoss finalInSnapshot marked : Bool) : Bool :=
+  marked || (!observedLoss && !finalInSnapshot)
+
+theorem a_loss_head_defers_collection_before_the_release_marker (finalInSnapshot : Bool) :
+    ordinaryCollection true finalInSnapshot false = false := rfl
+
+theorem the_final_retirement_snapshot_fences_a_pass_that_missed_the_lost_head :
+    ordinaryCollection false true false = false := rfl
+
+theorem settling_the_final_record_requires_the_release_marker (observedLoss marked : Bool)
+    (collects : ordinaryCollection observedLoss true marked = true) : marked = true := by
+  cases observedLoss <;> cases marked <;> simp [ordinaryCollection] at collects ⊢
 
 def finishPins (children : List Nat) (disposed registered : Nat → Bool) : List Nat :=
   children.filter fun child => !disposed child && !registered child

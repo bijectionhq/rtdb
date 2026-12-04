@@ -260,6 +260,8 @@ class ShellTests(unittest.TestCase):
              "let parent = tombstone.parent();", "let parent = lineage.parent();"),
             ("the child retains the tombstone's parent through unlink and collection",
              "deleted += Box::pin(self.collect_after_head(parent, true)).await?.deleted;", ""),
+            ("the child retains the tombstone's parent through unlink and collection",
+             "return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));", ""),
             ("a child tombstone stays while the parent names or pins the child",
              " || lineage::exists(store, child).await?", ""),
             ("the revalidated tree excludes a child that has left",
@@ -465,6 +467,21 @@ class ShellTests(unittest.TestCase):
             "lost-roots", "a collected loss cannot restart the release",
             absent, ("Disposal::Absent => {},\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),",),
         )
+
+    def test_loss_collection_requires_the_marker_under_either_head_observation(self):
+        for law, original, replacement in (
+            ("a fresh lost head waits on the release marker",
+             "} else if lost {\n            return Ok(Collected::default());\n        }",
+             "}"),
+            ("the retirement snapshot itself fences collection before the release marker",
+             "&& !released(store, db).await?", "&& false"),
+            ("the retirement snapshot itself fences collection before the release marker",
+             "self.settle_records(&mut family, db, records).await?",
+             "self.settle_records(&mut family, db, retirements::pending(store, db).await?).await?"),
+            ("a checked drop releases only the predecessor that names it",
+             "lost.successor() != dropped.db() || ", ""),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
     def test_loss_release_must_wait_on_its_origin_when_a_lineage_member_lives(self):
         live = "if !crate::erasure_writer::domain::disposed(store, member).await? { return Ok(false); }"
