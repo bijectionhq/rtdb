@@ -1930,7 +1930,7 @@ impl WriteView<'_> {
     /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
     /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
     pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
-        self.database.require_admitted(request.erases_only())?;
+        self.database.require_admitted(request.erasure_only())?;
         if self.database.seat_state.seating.parking() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
                 "The database is parking and admits no new batch"));

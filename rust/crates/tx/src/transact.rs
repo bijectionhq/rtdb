@@ -228,10 +228,12 @@ impl Transact {
         self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))
     }
 
-    /// Whether every operation, either branch, erases: what a suspended database still admits.
-    pub fn erases_only(&self) -> bool {
+    /// Whether every operation, either branch, is erasure: an erase, or a custody group's revocation, which owes the
+    /// destroy of its key. What a suspended database still admits.
+    pub fn erasure_only(&self) -> bool {
         !self.ops.is_empty()
-            && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))
+            && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op,
+                Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))
     }
 
     pub fn is_response_release(&self) -> bool {
@@ -793,11 +795,12 @@ impl ResolvedTransact {
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
-    /// Whether it commits anything but an erase: what no record a suspended database appends may carry. A size or group
+    /// Whether it commits anything but erasure: what no record a suspended database appends may carry. A size or group
     /// tally follows the row effects of its record, an erase's included, and commits nothing of its own.
     pub fn writes_beyond_erasure(&self) -> bool {
         self.effects.iter().any(|effect| match effect {
-            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::StoreSize { .. } | Effect::CountGroup { .. } => false,
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::StoreSize { .. } | Effect::CountGroup { .. }
+            | Effect::Meta(rtdb_index::fold_meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
             Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,
         })
     }

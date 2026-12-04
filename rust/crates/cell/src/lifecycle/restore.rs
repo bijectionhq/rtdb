@@ -24,7 +24,6 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None, None)),
         };
-        self.require_unsuspended(db).await?;
         // Step 0: keep the undone head as a fork, name included.
         let kept = match keep_as {
             // The kept fork's route carries the restored name's tier (the control process writes it so), and its window
@@ -41,6 +40,8 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
+        // After the head, as a wake reads it: a suspend's park after this read moves the version a cold restore's CAS expects.
+        self.require_unsuspended(db).await?;
         let mark = match decide::place(&current, self.options.me) {
             Place::Ended { .. } => return Ok((Outcome::Gone, kept, None)),
             Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, kept, None)),
@@ -50,7 +51,7 @@ impl CellLifecycle {
                 writer.restore_to(as_of_micros).await?
             }
             // One CAS to a catalog-only root, done by storage on an opened database with no writer (step 1c).
-            Place::Parked { .. } => self.storage.cold_restore(db, self.db_log(db), as_of_micros).await?,
+            Place::Parked { version, .. } => self.storage.cold_restore(db, self.db_log(db), as_of_micros, version).await?,
         };
         Ok((Outcome::Done, kept, mark))
     }

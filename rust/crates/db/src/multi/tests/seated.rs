@@ -340,7 +340,10 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
 
     let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
-    let (sealed, restored) = restorer.forks().restore_cold(&handle, c).await.unwrap();
+    let stale = logkeeper_contract::HeadVersion(parked_head.version.0 - 1);
+    assert_eq!(restorer.forks().restore_cold(&handle, c, stale).await.unwrap_err().code, "rtdb/restore-head-moved",
+        "a restore re-roots only the head version its caller read");
+    let (sealed, restored) = restorer.forks().restore_cold(&handle, c, parked_head.version).await.unwrap();
     assert!(!log.holds_key(parked_on.id), "the restore dropped the parked segment before it re-rooted");
     assert_eq!(restored.cap, c);
     let Head::Cold { through, chain, basis: RootBasis::Reroot { prev, leaves }, .. } = &sealed.value else {
@@ -421,8 +424,8 @@ async fn a_re_root_naming_another_previous_root_is_refused_at_adopt_and_one_nami
     let c = writer.head().cut().system_time;
     writer.writes().transact(&put(2, 2, "undone")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
-    let (sealed, _) = cell.storage.reader_database(DATABASE).await.unwrap().forks().restore_cold(&handle, c).await.unwrap();
+    let parked_head = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
+    let (sealed, _) = cell.storage.reader_database(DATABASE).await.unwrap().forks().restore_cold(&handle, c, parked_head.version).await.unwrap();
     let Head::Cold { root, through, last_masking, basis: RootBasis::Reroot { prev, leaves }, .. } = sealed.value.clone() else {
         panic!("a cold restore re-roots the parked root")
     };
@@ -1255,7 +1258,7 @@ async fn a_cold_restore_of_a_head_on_a_minority_certificate_is_refused_before_it
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     let forged = Forged::over(&handle, forged_minority);
     let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
-    let refused = restorer.forks().restore_cold(&forged, Timestamp(0)).await.unwrap_err();
+    let refused = restorer.forks().restore_cold(&forged, Timestamp(0), sealed.version).await.unwrap_err();
     assert_eq!(refused.code, FENCE_CERTIFICATE);
     assert_eq!(handle.head().await.unwrap(), sealed, "nothing was sealed");
 }

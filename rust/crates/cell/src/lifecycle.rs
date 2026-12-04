@@ -40,7 +40,6 @@ use rtdb_directory::now_ms;
 
 mod create;
 pub use create::Planned;
-pub use suspend::SUSPENSION_UNVERIFIED;
 mod drop;
 mod fork;
 mod handoff;
@@ -51,13 +50,18 @@ mod suspend;
 mod terminal;
 mod wake;
 
-/// A park as the suspension register reads it: the parked head, the exact seal of its cut, and the digest of the frame
-/// there, `None` at position zero.
+/// A park as the suspension register reads it: the parked head, the exact seal of its cut, the digest of the frame
+/// there, `None` at position zero, and, for a suspended writer's park, the head from which it read every record up to
+/// the parked one and found each erasure.
 struct ParkedAt {
     head: Versioned<Head>,
     sealed: Option<WriterSeal>,
     frame: Option<[u8; 32]>,
+    verified_from: Option<u64>,
 }
+
+/// A suspended writer's park, or a resume, could not read every record past the suspension's verified head: retryable.
+pub const SUSPENSION_UNREAD: &str = "rtdb.multi/suspension-unread";
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
 #[derive(Clone, Copy, Debug)]
@@ -316,9 +320,10 @@ impl CellLifecycle {
 
     /// [`Self::park_locked`], answering what the suspension register needs of the park as well: the exact seal of the
     /// parked head's cut and its frame digest, read before the segment is dropped. A park of a writer opened under a
-    /// decided suspension reads every record the writer's log holds since the head the last park verified, and moves the
-    /// register's verified head to the parked one only when each commits nothing but an erase; otherwise it leaves it,
-    /// and the resume refuses.
+    /// decided suspension reads every record the writer's log holds since the head the last park verified: once before
+    /// the park drops the segments it rolled, and once more for what the park itself appended. It moves the register's
+    /// verified head to the parked one only when each is erasure, and is refused otherwise, before its seal, so no record
+    /// past the fence is ever dropped unread ([`Self::read_suspended`]).
     async fn park_settled(&self, db: Db) -> Result<ParkedAt> {
         let Some(writer) = self.writer(db) else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
@@ -330,16 +335,17 @@ impl CellLifecycle {
             Some(SuspensionRecord::Suspended { verified_through, .. }) => Some(*verified_through),
             _ => None,
         };
+        let read_before = match verify_from {
+            Some(from) => Some(self.read_suspended(db, &*writer, from).await?),
+            None => None,
+        };
         let parked = async {
             let due = writer.park_cold().await?;
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
             arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
-            let verified = match verify_from {
-                Some(from) => writer.erasures_only_since(from).await.unwrap_or_else(|error| {
-                    tracing::error!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended writer's records are not all erases");
-                    false
-                }),
-                None => false,
+            let verified = match read_before {
+                Some(read) => Some(self.read_suspended(db, &*writer, read).await?),
+                None => None,
             };
             // What a receipt reads of the park is never the park's to fail on.
             let settled = writer.settled_head().await.unwrap_or_else(|error| {
@@ -368,14 +374,30 @@ impl CellLifecycle {
                 None
             }),
         };
-        // A write that lost the CAS leaves the verified head where it was: the next park reads again, or the resume refuses.
-        if let (Some(from), true, Some(record)) = (verify_from, verified, &suspension)
+        let verified_from = verify_from.filter(|_| verified == Some(through));
+        // A write that lost the CAS leaves the verified head where it was: a resume applies the reading it carries.
+        if let (Some(from), Some(record)) = (verified_from, &suspension)
             && let Some(next) = record.value.verified(from, through)
             && let Err(error) = self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&record.tag), &next).await
         {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended park's verification was not recorded");
+            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended park's reading was not recorded");
         }
-        Ok(ParkedAt { head, sealed, frame: settled.map(|settled| settled.frame) })
+        Ok(ParkedAt { head, sealed, frame: settled.map(|settled| settled.frame), verified_from })
+    }
+
+    /// The head through which every record `writer` holds after `from` is erasure. Refuses
+    /// [`rtdb_db::SUSPENSION_NON_ERASE_RECORD`], naming the record's position, where one is not, which the read raised as
+    /// an incident; and the retryable [`SUSPENSION_UNREAD`] where the read failed or the log no longer holds a record.
+    async fn read_suspended(&self, db: Db, writer: &dyn Writer, from: u64) -> Result<u64> {
+        let unread = |cause: &str| Anomaly::new(AnomalyCategory::Unavailable, SUSPENSION_UNREAD,
+            format!("{db}: the records past its suspension's verified head at {from} were not read; retry"))
+            .with_context("cause", cause.to_owned().into());
+        match writer.erasures_only_since(from).await {
+            Ok(Some(through)) => Ok(through),
+            Ok(None) => Err(unread("unheld")),
+            Err(error) if error.code == rtdb_db::SUSPENSION_NON_ERASE_RECORD => Err(error),
+            Err(error) => Err(unread(&error.code)),
+        }
     }
 
     /// Keeps `seal`, the writer's seal at the end a park recovered with the genesis of the segment the park is about to

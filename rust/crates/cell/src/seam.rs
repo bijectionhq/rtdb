@@ -232,10 +232,10 @@ pub trait Writer: Send + Sync {
     fn witness_beacon(&self) -> Fut<'_, ()>;
     /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
     fn close(&self) -> Fut<'_, ()>;
-    /// Between [`Writer::park_cold`] and [`Writer::seal_parked`]: whether every record the writer's log holds in
-    /// `(after, head]` commits nothing but an erase (storage's `WriteView::erasures_only_since`); `false` where the log no
-    /// longer holds one. Refuses `rtdb/suspension-breached` at a record that commits more.
-    fn erasures_only_since(&self, after: u64) -> Fut<'_, bool>;
+    /// The head through which every record the writer's log holds in `(after, head]` commits nothing but erasure
+    /// (storage's `WriteView::erasures_only_since`); `None` where the log no longer holds one. Refuses
+    /// `rtdb.multi/suspension-non-erase-record` at a record that commits more, and raises its incident.
+    fn erasures_only_since(&self, after: u64) -> Fut<'_, Option<u64>>;
     /// Between [`Writer::park_cold`] and [`Writer::seal_parked`]: what the park settled at (storage's
     /// `WriteView::{settled_frame, exact_seal}`); `None` at position zero.
     fn settled_head(&self) -> Fut<'_, Option<SettledHead>>;
@@ -267,8 +267,9 @@ pub trait Storage: Send + Sync {
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
     /// Cold restore (step 1c, storage's `restore_cold`): on an opened database with no writer, fold
     /// `Restored{cap: as_of}` after the `Cold` head's root into a catalog-only root and seal the head to it through
-    /// `log`, one CAS. Answers the restore's marker, as [`Writer::restore_to`] does.
-    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
+    /// `log`, one CAS on `expected`, the head version the lifecycle read; another refuses `rtdb/restore-head-moved`.
+    /// Answers the restore's marker, as [`Writer::restore_to`] does.
+    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64, expected: HeadVersion) -> Fut<'_, Option<RestoreMark>>;
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root is a cold re-root's. The child is

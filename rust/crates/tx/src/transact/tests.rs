@@ -126,7 +126,7 @@ fn only_a_store_record_writes_receiver_owned_address_state() {
 }
 
 #[test]
-fn only_an_erase_passes_a_suspension_and_only_erase_effects_leave_it_unbroken() {
+fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     let request = |ops: Vec<Op>, otherwise: Vec<Op>| Transact {
         key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops, otherwise, requires: Vec::new(),
         custody_request_digest: None, request_memory: None,
@@ -134,16 +134,24 @@ fn only_an_erase_passes_a_suspension_and_only_erase_effects_leave_it_unbroken() 
     let erase = || Op::Erase { table: store_table(), ids: vec![EntityId::Binary(vec![1])], permit_digest: None };
     let scope = || Op::EraseScope { table: store_table(), permit_digest: None };
     let delete = || Op::Delete { table: store_table(), ids: vec![EntityId::Binary(vec![1])], valid: None };
-    assert!(request(vec![erase()], Vec::new()).erases_only());
-    assert!(request(vec![scope()], vec![erase()]).erases_only());
-    assert!(!request(vec![erase(), delete()], Vec::new()).erases_only(), "an erase beside a delete commits the delete");
-    assert!(!request(vec![erase()], vec![delete()]).erases_only(), "the other branch may commit");
-    assert!(!request(Vec::new(), Vec::new()).erases_only());
+    assert!(request(vec![erase()], Vec::new()).erasure_only());
+    assert!(request(vec![scope()], vec![erase()]).erasure_only());
+    assert!(!request(vec![erase(), delete()], Vec::new()).erasure_only(), "an erase beside a delete commits the delete");
+    assert!(!request(vec![erase()], vec![delete()]).erasure_only(), "the other branch may commit");
+    assert!(!request(Vec::new(), Vec::new()).erasure_only());
+    let revoke = || Op::RevokeCustodyGroup { group: [1; 16], inventory_sha256: [2; 32] };
+    assert!(request(vec![revoke()], Vec::new()).erasure_only(), "a revocation owes its key's destroy");
+    assert!(!request(vec![revoke(), Op::CreateCustodyGroup { group: [3; 16] }], Vec::new()).erasure_only());
 
     let (mut tx, _) = store_record();
     assert!(!tx.writes_beyond_erasure(), "a record with no effect commits nothing");
     tx.effects = vec![Effect::Erase { table: store_table(), id: EntityId::Binary(vec![1]) }, Effect::EraseScope { table: store_table() }];
     assert!(!tx.writes_beyond_erasure());
+    tx.effects.push(Effect::Meta(rtdb_index::fold_meta::FoldMetaEffect::RevokeCustodyGroup { group: [1; 16] }));
+    assert!(!tx.writes_beyond_erasure(), "a revocation is erasure");
+    let mut created = tx.clone();
+    created.effects.push(Effect::Meta(rtdb_index::fold_meta::FoldMetaEffect::CreateCustodyGroup { group: [3; 16] }));
+    assert!(created.writes_beyond_erasure(), "a custody group's creation is an ordinary write");
     tx.effects.push(Effect::StoreKey(vec![1]));
     assert!(tx.writes_beyond_erasure());
 }

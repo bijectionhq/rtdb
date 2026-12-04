@@ -943,13 +943,12 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
+    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64, expected: HeadVersion) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             // The scratch opening has no fold to count restores in: a restore that sealed a new head is new.
-            let before = log.head().await.ok().map(|head| head.version);
-            let (after, _) = database.forks().restore_cold(&log, Timestamp(as_of_micros)).await?;
-            let restored = before != Some(after.version);
+            let (after, _) = database.forks().restore_cold(&log, Timestamp(as_of_micros), expected).await?;
+            let restored = after.version != expected;
             restore_mark(&database, if restored { 0 } else { usize::MAX }, as_of_micros).await
         })
     }
@@ -1247,7 +1246,7 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn erasures_only_since(&self, after: u64) -> Fut<'_, bool> {
+    fn erasures_only_since(&self, after: u64) -> Fut<'_, Option<u64>> {
         Box::pin(async move { self.serving.database().lock().await.write_view().erasures_only_since(after).await })
     }
 

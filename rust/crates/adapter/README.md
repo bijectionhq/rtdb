@@ -108,7 +108,9 @@ A call that names a writer epoch in the `x-rtdb-writer-epoch` header is bound to
 A call that names none acts under the database's own authority: reads, changes, holds, `heads` and `read_suspension` are served, since they commit nothing.
 An erase that names no writer epoch is admitted while suspended, so a legal erasure is never blocked: it commits under the erase authority, carries its own exact seal, and is the only thing that moves the head past `fence_cut`.
 An erase that names the suspended epoch is that server's output and refuses `Suspended`.
-`resume` parks the database again, checks that every record from `fence_cut` to that head was read by the writer that appended it and is an erase, and refuses with a fault otherwise, leaving the suspension standing.
+`resume` parks the database again, reading every record from the last verified head to the parked one itself, and clears the suspension once every record past `fence_cut` is an erase or a custody revocation.
+A record that is not refuses the resume with the fault `rtdb.multi/suspension-non-erase-record`, naming its position, and pages; a reading that fails refuses it retryably; either way the suspension stands.
+A suspension never blocks the database's obligations: erase passes, custody revocations and destroys, pin, hold and Store-hold expiry, disposal and collection go on under it.
 It then clears the suspension and wakes the database under a new writer epoch at that head, which may lie past `fence_cut` by erases alone.
 The `ResumptionReceipt` names the suspension it cleared, the successor scope, and `resumed_cut` with its own exact seal, so a verifier holding both seals checks that everything between them is an erase.
 Every epoch the database ran under up to the resume is retired: a call naming one refuses `Gone`.

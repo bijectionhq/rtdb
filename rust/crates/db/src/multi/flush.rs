@@ -651,6 +651,7 @@ impl FlushWriter<'_> {
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
     pub(super) async fn drop_covered_segments(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
+        if self.database.keeps_segments() { return Ok(()); }
         let Some(coverage) = super::roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
             return Ok(());
         };

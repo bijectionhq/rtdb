@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use logkeeper_contract::{Digest32, Head, Lsn, Record as LogRecord, Versioned, chain_step, leaf_digest};
+use logkeeper_contract::{Digest32, Head, HeadVersion, Lsn, Record as LogRecord, Versioned, chain_step, leaf_digest};
 use rtdb_log::DatabaseLog;
 
 use super::{fork::{ForkHistory, Forks}, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly, write_anomaly}};
@@ -115,12 +115,16 @@ impl Forks<'_> {
     /// was read. A kept fork of the undone head is the control plane's to take first, from the same `Cold` root.
     /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`]; at or past the head's own time it
     /// changes nothing and returns the head as it was.
-    pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp) -> Result<(Versioned<Head>, Restored)> {
+    pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
         Box::pin(async move {
             if self.database.write_state.writer.is_some() {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
             let head = log.head().await.map_err(log_anomaly)?;
+            if head.version != expected {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-head-moved",
+                    "The head moved since the restore read it; retry"));
+            }
             checked_head(log, &head.value)?;
             let Head::Cold { root, through, chain: log_chain, basis: parked_basis, last_masking } = head.value.clone() else {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",

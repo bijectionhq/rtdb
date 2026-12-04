@@ -19,6 +19,14 @@ pub mod writer_incidents {
 
     pub fn writer_equivocated() -> u64 { WRITER_EQUIVOCATED.load(Ordering::Relaxed) }
     pub fn record_writer_equivocated() { WRITER_EQUIVOCATED.fetch_add(1, Ordering::Relaxed); }
+
+    /// Records past a suspension's fence that commit more than erasure, which no write path admits.
+    pub const SUSPENSION_NON_ERASE_RECORD_TOTAL: &str = "rtdb_suspension_non_erase_record_total";
+
+    static SUSPENSION_NON_ERASE_RECORD: AtomicU64 = AtomicU64::new(0);
+
+    pub fn suspension_non_erase_record() -> u64 { SUSPENSION_NON_ERASE_RECORD.load(Ordering::Relaxed) }
+    pub fn record_suspension_non_erase_record() { SUSPENSION_NON_ERASE_RECORD.fetch_add(1, Ordering::Relaxed); }
 }
 
 pub mod erasure_incidents {

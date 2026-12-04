@@ -10,10 +10,6 @@ use crate::wire::{SuspensionAnswer, SuspensionRefusal};
 
 use super::{CellLifecycle, ParkedAt};
 
-/// A resume refused because a record committed under the suspension is more than an erase, or is no longer readable to
-/// tell: the suspension stands, and an operator decides.
-pub const SUSPENSION_UNVERIFIED: &str = "rtdb.multi/suspension-unverified";
-
 fn busy() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/suspension-busy", "Another suspend or resume of the database is deciding; retry")
 }
@@ -100,10 +96,12 @@ impl CellLifecycle {
     /// `rtdb.adapter.v1.resume` on this node: clears the suspension of the database `name` binds under `writer_epoch`
     /// and admits a writer epoch above every one it ran under.
     ///
-    /// It parks the database, waking it under the suspension first if it is parked, so the resumed head is exact and the
-    /// park reads the records its writer committed. It moves the register to `Resuming` only when every record from the
-    /// fence to that head was so read and is an erase, retiring every epoch through the parked head's version; it
-    /// refuses [`SUSPENSION_UNVERIFIED`] otherwise, leaving the suspension standing. It then wakes the database here, and
+    /// It parks the database, waking it under the suspension first if it is parked, so the resumed head is exact, and the
+    /// park itself reads every record from the register's verified head to that one. It moves the register to `Resuming`
+    /// only once every record from the fence to the parked head was read and is erasure, applying its own park's reading
+    /// where that park could not record it, and retires every epoch through the parked head's version. A record that is
+    /// not erasure refuses [`rtdb_db::SUSPENSION_NON_ERASE_RECORD`] with its position, and a reading that failed refuses
+    /// the retryable [`super::SUSPENSION_UNREAD`]: either way the suspension stands. It then wakes the database here, and
     /// records `Resumed` with the epoch that wake installed.
     pub async fn resume(&self, name: &str, writer_epoch: u64, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {
         let (db, _) = match self.bound(name).await? {
@@ -132,12 +130,15 @@ impl CellLifecycle {
                 let sealed = parked.sealed.and_then(|seal| seal.bytes());
                 let observed = self.registers.suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
                 let has_sealed = sealed.is_some();
-                let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
-                let Some(next) = observed.value.resuming(resume, parked.head.version.0) else {
-                    return Err(Anomaly::fault(SUSPENSION_UNVERIFIED, format!(
-                        "{name}: a record between the suspension's fence and its head at {} is not a verified erase", resumed.position,
-                    )));
+                let read = match (&observed.value, parked.verified_from) {
+                    (SuspensionRecord::Suspended { verified_through, .. }, _) if *verified_through == resumed.position => observed.value.clone(),
+                    (_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,
+                    _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, super::SUSPENSION_UNREAD, format!(
+                        "{name}: the records between the suspension's verified head and its head at {} were not read; retry", resumed.position,
+                    ))),
                 };
+                let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
+                let next = read.resuming(resume, parked.head.version.0).ok_or_else(busy)?;
                 if resumed.position > 0 && !has_sealed {
                     return Err(unsealed());
                 }
@@ -157,7 +158,7 @@ impl CellLifecycle {
         };
         let SuspensionRecord::Resuming { resume, .. } = &resuming.value else { return Err(busy()) };
         let resume = resume.clone();
-        let resumed = resuming.value.resumed(successor_epoch).ok_or_else(|| Anomaly::fault(SUSPENSION_UNVERIFIED,
+        let resumed = resuming.value.resumed(successor_epoch).ok_or_else(|| Anomaly::fault("rtdb.multi/suspension-epoch",
             format!("{name}: the epoch {successor_epoch} after a resume is not above the epochs it retired")))?;
         match self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&resuming.tag), &resumed).await? {
             Put::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Resumed { resume, successor_epoch }))),

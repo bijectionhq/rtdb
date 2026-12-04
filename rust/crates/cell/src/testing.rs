@@ -80,6 +80,8 @@ struct FakeWriter {
     refuse_park: Arc<AtomicBool>,
     /// Set while a park's read of the writer's records finds one that commits more than an erase.
     breach: Arc<AtomicBool>,
+    /// Set while a park's read of the writer's records fails.
+    scan_unavailable: Arc<AtomicBool>,
 }
 
 /// A source the writer double bound: what the database's fold would hold.
@@ -356,13 +358,20 @@ impl Writer for FakeWriter {
     fn witness_beacon_due(&self, _beta: Duration) -> bool { false }
     fn witness_beacon(&self) -> Fut<'_, ()> { ok(()) }
     fn close(&self) -> Fut<'_, ()> { ok(()) }
-    fn erasures_only_since(&self, after: u64) -> Fut<'_, bool> {
-        if self.breach.load(Ordering::SeqCst) {
-            return Box::pin(async move {
-                Err(Anomaly::fault("rtdb/suspension-breached", format!("A record above {after} commits more than an erase")))
-            });
-        }
-        ok(true)
+    /// The writer's committed end, read from its keepers: every record the double appends is erasure, but where `breach`
+    /// plants one that is not, or `scan_unavailable` makes the read fail.
+    fn erasures_only_since(&self, after: u64) -> Fut<'_, Option<u64>> {
+        Box::pin(async move {
+            if self.scan_unavailable.load(Ordering::SeqCst) {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/log-unavailable", "The keepers did not answer the scan"));
+            }
+            if self.breach.load(Ordering::SeqCst) {
+                return Err(Anomaly::fault("rtdb.multi/suspension-non-erase-record", format!("The record at {} commits more than erasure", after + 1))
+                    .with_context("position", (after + 1).into()));
+            }
+            let committed = self.log.reads.query(&self.segment()).await.map_err(log_error)?.commit.0;
+            Ok(Some(committed.max(after)))
+        })
     }
     /// The seal of the batch holding the end its park recovered, from the capability while it holds it, else from the
     /// keepers.
@@ -417,6 +426,8 @@ pub struct FakeStorage {
     pub refuse_park: Arc<AtomicBool>,
     /// Set while every suspended park finds a record that commits more than an erase.
     pub breach: Arc<AtomicBool>,
+    /// Set while every suspended park's read of its writer's records fails.
+    pub scan_unavailable: Arc<AtomicBool>,
     /// What the writer each database last opened admits, as the wake read its suspension register.
     pub admissions: Mutex<HashMap<Db, WriterAdmission>>,
 }
@@ -432,6 +443,7 @@ impl FakeStorage {
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots),
             source_fold: Arc::clone(&self.source_fold), refuse_park: Arc::clone(&self.refuse_park), breach: Arc::clone(&self.breach),
+            scan_unavailable: Arc::clone(&self.scan_unavailable),
             writer: match &won.value { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })
     }
@@ -521,7 +533,7 @@ impl Storage for FakeStorage {
         })
     }
 
-    fn cold_restore(&self, _db: Db, _log: DatabaseLog, _as_of: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
+    fn cold_restore(&self, _db: Db, _log: DatabaseLog, _as_of: i64, _expected: HeadVersion) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
 
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {

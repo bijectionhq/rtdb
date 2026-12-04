@@ -33,7 +33,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     assert_eq!(writer.set_history_window(std::time::Duration::from_secs(3_600)).await.unwrap_err().code, SUSPENDED);
     assert_eq!(writer.seat_lifecycle().adapter_handoff(None).await.unwrap_err().code, SUSPENDED, "no epoch is handed on");
     assert_eq!(writer.head().cut().basis.position(), fence, "nothing a refusal reached moved the head");
-    assert!(writer.write_view().erasures_only_since(fence).await.unwrap());
+    assert!(writer.write_view().erasures_only_since(fence).await.unwrap().is_some());
 }
 
 #[tokio::test]
@@ -45,7 +45,7 @@ async fn an_erase_while_suspended_is_admitted_sealed_and_moves_the_head_past_the
     assert!(erased.basis.position() > fence, "the erase committed above the fence");
     assert!(matches!(erased.seal, crate::EraseSeal::Exact(_)), "{:?}", erased.seal);
     assert_eq!(visible_adapter_rows(&writer).await, 0, "the erased key no longer reads");
-    assert!(writer.write_view().erasures_only_since(fence).await.unwrap(), "every record since the fence is the erase's");
+    assert!(writer.write_view().erasures_only_since(fence).await.unwrap().is_some(), "every record since the fence is the erase's");
 }
 
 #[tokio::test]
@@ -70,14 +70,39 @@ async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_on
 }
 
 #[tokio::test]
-async fn a_commit_appended_since_the_fence_breaches_the_suspension() {
+async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_incident() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.writes().transact(&put(1, 1, "before")).await.unwrap();
     let fence = writer.head().cut().basis.position();
     writer.writes().transact(&put(2, 2, "slipped through")).await.unwrap();
-    let breached = writer.write_view().erasures_only_since(fence).await.unwrap_err();
-    assert_eq!(breached.code, crate::SUSPENSION_BREACHED);
-    assert!(writer.write_view().erasures_only_since(writer.head().cut().basis.position()).await.unwrap(), "nothing lies above the head");
+    let incidents = rtdb_maintenance::gc::writer_incidents::suspension_non_erase_record();
+    let planted = writer.write_view().erasures_only_since(fence).await.unwrap_err();
+    assert_eq!(planted.code, crate::SUSPENSION_NON_ERASE_RECORD);
+    assert!(planted.context.get("position").and_then(|at| at.as_u64()).is_some_and(|at| at > fence), "it names the record");
+    assert!(rtdb_maintenance::gc::writer_incidents::suspension_non_erase_record() > incidents, "and raises its incident");
+    let head = writer.head().cut().basis.position();
+    assert!(writer.write_view().erasures_only_since(head).await.unwrap().is_some_and(|through| through >= head), "nothing lies above the head");
+}
+
+#[tokio::test]
+async fn an_erase_owed_while_suspended_completes_with_its_pass_audit_and_seal_before_its_deadline() {
+    use crate::EraseReach::IssuerAndDescendants;
+    use crate::domain::erasure::audit::EraseAudit;
+    let cell = Cell::new();
+    let (mut writer, fence) = suspended_writer(&cell).await;
+    writer.forks().retained_root(None).await.unwrap();
+    let erased = crate::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    assert!(matches!(erased.seal, crate::EraseSeal::Exact(_)), "{:?}", erased.seal);
+    assert!(erased.basis.position() > fence);
+    writer.forks().retained_root(None).await.unwrap();
+    writer.erasure_work().reclaim_keys().await.unwrap();
+    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let outcome = outcomes.values().next().expect("the erase has a ledger entry");
+    assert_eq!(outcome.audit, Some(EraseAudit::default()), "the pass covered every file and the audit found nothing: {outcome:?}");
+    assert!(writer.head().cut().system_time < erased.erase_by, "well within its deadline");
+    assert_eq!(visible_adapter_rows(&cell.reader(DATABASE).await).await, 0);
+    assert!(writer.write_view().erasures_only_since(fence).await.unwrap().is_some(),
+        "the flushes, roots, ledger records and the pass's publications are all erasure or its maintenance");
 }
