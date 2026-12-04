@@ -937,6 +937,62 @@ pub async fn visit_trie_headers_of(
     Ok(pages.len())
 }
 
+/// What reading one persisted trie's data pages for an erase's subjects found, page by page (IDEAL §6.2).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ErasedPages {
+    /// The plaintext range of each page holding a version of a subject at or below `t_e`, by page index.
+    pub holding: BTreeMap<usize, std::ops::Range<u64>>,
+    /// The pages read whole.
+    pub read: usize,
+    /// The pages that did not open because their keys are punctured.
+    pub sealed_off: usize,
+}
+
+/// The pages of one persisted trie's data object holding a version of one of `iids` whose system time is at or below
+/// `t_e`. With `routed`, only the pages its page index routes a subject to are read, or every page of a trie without
+/// one; without, every page is read from the data file's footer alone, its metadata object unread, so a file whose
+/// metadata no longer opens is still read. A page that does not open because its key is punctured is counted, not
+/// read; a data file whose footer does not open holds no page that opens.
+#[doc(hidden)]
+pub async fn erased_pages_of(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, iids: &BTreeSet<Iid>, t_e: Timestamp, routed: bool,
+) -> Result<ErasedPages> {
+    let unreadable = |error: &rtdb_types::Anomaly| error.code == "rtdb/unit-unreadable";
+    let (mut file, pages) = if routed {
+        let RoutedPages { file, pages, indexed, .. } =
+            route_pages(storage, memory, cancellation, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
+        (file, indexed.then(|| pages.into_keys().collect::<Vec<usize>>()))
+    } else {
+        (DataFileReader::for_trie(storage, slug, trie)?, None)
+    };
+    let count = match file.open(memory).await {
+        Ok(opened) => opened.layout.decoder.page_count(),
+        Err(error) if unreadable(&error) => return Ok(ErasedPages::default()),
+        Err(error) => return Err(error),
+    };
+    let mut found = ErasedPages::default();
+    for page in pages.unwrap_or_else(|| (0..count).collect()) {
+        if cancellation.is_cancelled() { return Err(point_cancelled()); }
+        let (batch, _charge) = match file.decode_event_page(page, memory, DataProjection::PutColumns(&[]), true).await {
+            Ok(decoded) => decoded,
+            Err(error) if unreadable(&error) => { found.sealed_off += 1; continue; }
+            Err(error) => return Err(error),
+        };
+        found.read += 1;
+        let events = EventBatch::new(batch)?;
+        let page_iids = events.iids()?;
+        for row in 0..events.len() {
+            if iids.contains(&page_iids.get(row)?) && events.header(row)?.system_from <= t_e {
+                let range = file.open(memory).await?.layout.decoder.page_range(page)?;
+                found.holding.insert(page, range);
+                break;
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Every event, with its document, whose IID lies in `lower..=upper` in one persisted trie, in the trie's order.
 pub(crate) async fn trie_events_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,

@@ -94,6 +94,10 @@ contract DomainCollection {
         -- The pass that deletes it also deletes everything under the database id's own prefixes that no root reaches, its catalog pages, log and database objects and ledgers among them, re-checking before each deletion that the database id is disposed.
         -- An erase ledger entry names each subject by its keyed iid, never by an id; every fork descendant shares the issuer's lineage key, so the entry names the descendant's copies by the same iids.
         -- Every published object, catalog page, erase ledger entry and erasure patch is sealed under its own publication's keyring, and a pass retires a keyring once it has deleted every object the keyring covers (gc.allium RetireEmptiedKeyring).
+        -- A unit's pages are its plaintext's own: a columnar file's schema prefix, each dictionary and record-batch block, and its footer; any other object's are 64 KiB runs.
+        -- Page p of a unit is leaf p of its object in the keyring, so a page is the unit of encryption, and a puncture of one leaf leaves the unit's other pages opening.
+        -- Each top-level column of a record-batch page is a chunk sealed under the page key's chunk key for that column, so a column opens under its own key.
+        -- A publication records each unit's page count beside its seal.
         -- A disposed issuer's erase ledger and patches go with its other prefixes once no database with a registered root lists it among its ancestors, and their keyrings with them.
 
     @invariant HistoryWindowIsNotCollection
@@ -131,7 +135,8 @@ contract DomainCollection {
         -- The loss link is the successor's lineage manifest recording its birth of the lost database as `DeclaredLoss`, together with the lost database's manifest listing it as a child; storage reads no other record of a loss, and no head.
         -- Both manifests stay while the successor exists, so the successor's birth `ForkRoot` retires like any other birth root.
         -- A declaration Logkeeper refuses leaves such a successor with no lost `End` naming it: it never wakes, so it writes nothing and issues no erase, and reading or erasing through it is harmless until the control plane disposes it.
-        -- For the issuer and each descendant with a root, in any pool, it reads the newest root and every root the database's registry names, finds the files each page kind's locator says a version reached, and writes a patch object holding each file's replacement without those versions.
+        -- For the issuer and each descendant with a root, in any pool, it reads the newest root and every root the database's registry names, finds the pages each page kind's locator says a version reached, and writes a patch object holding the replacement, without those versions, of each file whose pages it reached.
+        -- A data file's locator routes each erased iid through the file's page index to the event pages holding its versions; a file's statistics, write history and other derived objects, built over every row, and a table's sketch page, over every row of the table, are reached whole.
         -- A file without a summary is treated as reached, since nothing says which iids it holds.
         -- A file that holds a search run built over blocks beyond its own is reached whole, since its summary bounds none of those blocks' rows: its replacement drops the run and the job punctures the run's object as any other of the file's, so no reachable run holds an erased token.
         -- The job reads such a file's runs first and rewrites it only where one holds a version of an erased iid at or below t_e; a run is one object, so it cannot be narrowed to the blocks that hold one.
@@ -139,12 +144,15 @@ contract DomainCollection {
         -- A sketch page such a root names for an erased table, from before its database dropped that table's sketches, is punctured where no root outside the subtree names it.
         -- The root commits to the page by its digest alone, so a reader installing it reaches its digest and reads no sketch there, and no patch replaces the page.
         -- That digest is of the page's sealed bytes as stored, so once the page is punctured the root confirms no guess at its registers.
-        -- It records successor[page 0 of the file's data object] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, the tenure recording which of the issuer's tenures the pass read when it began and fencing nothing, and in the same swap punctures every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
+        -- It records successor[page] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, on each page of the file's data object its footprint reached, or on the object's first page where it reached the object as a whole, the tenure recording which of the issuer's tenures the pass read when it began and fencing nothing.
+        -- In the same swap it punctures what it reached of every object of the file that no root outside the issuer's subtree reaches, whoever wrote it, leaf by leaf.
+        -- An object whose reached pages are at most 30% of its pages is punctured on those pages alone; above that, or reached as a whole, it is punctured on every page.
         -- An ended ancestor of the issuer counts as inside the subtree, so an object of its that only the subtree reads, through a root a child pins, is punctured; a live database that reads one is outside in its own right.
         -- Collection deletes none of the job's uploads until that swap has named them, whatever the issuer's tenure, so the swap never names a replacement collection has taken and then punctures its original.
         -- A pass and its audit read only the issuer's lineage tree, through its manifests and bounded by `MAX_FORK_DEPTH` and `MAX_FORK_FANOUT`, since no database outside it shares a file with the subtree; neither lists the domain.
         -- After each pass that reached a database, an audit walks every current root of the issuer and its descendants as that database reads it, through its successors, and reads every file of an erased table it reaches, trusting no summary and no locator.
         -- It reads the data pages each file's page index routes an erased iid to, through the scan path's page reader, and every document of each search run the file carries, and finds no version of an erased iid at or below t_e; and no sketch page of an erased table from before its database's drop still opens, but one a root outside the subtree names.
+        -- It reads each original file only the subtree reads as it is stored, past its successors and page by page, from its footer where its metadata no longer opens, so a page holding an erased version that still opens fails the audit whatever was punctured beside it.
         -- It also fails while the catalog record of such a file, which no puncture reaches, carries bytes a value derives outside the file's sealed units: valid-time bounds finer than the catalog's 35-day grain, or a search record naming more than its root's byte range or finer lifespan sections.
         -- The audit reads at most `erase_audit_pages` pages a pass; each object it reads clean is recorded under the erase, and an object is immutable, so a later pass resumes past it.
         -- Coverage is recorded only once the audit passes, so an erase is complete only then; a failed audit is logged and counted as `rtdb_erasure_audit_failed`, and an unfinished one is not, and either fails the pass, so the Erasure timer that ran it fires again.
@@ -166,7 +174,7 @@ contract DomainCollection {
         -- A patch is named `patches/<issuer>/<position>-<id>`, so a file's successors name the erase that condemned it and its `erase_by`.
         -- A pass whose punctures land later raises an `ErasureIncident::PunctureLate`: it is counted as `rtdb_erasure_puncture_late_total`, and the pass fails with it after recording its work, so the cell's Erasure timer logs it and fires once more.
         -- A swap that punctured is recorded beside the issuer's ledger, and every writer of the issuer's subtree appends a masking `Punctured` for it at its next root, once per database.
-        -- A database follows the successors scoped to it or to any of its ancestors, nearest first, and reads every other file itself; a copy of a punctured object, a replica included, no longer opens.
+        -- A database follows the successor, on any page of a file's data object, scoped to it or to the nearest of its ancestors, and reads every other file itself; a copy of a punctured page, a replica included, no longer opens.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
 
     @invariant PinsHoldTheirTime
@@ -1122,7 +1130,7 @@ deferred LongTermSnapshotsAreParkedForks
 
 deferred SharedKeyringSuccessors
   -- Replacement files are recorded in the keyring every fork reads through, scoped by lineage (EraseCoversTheIssuerAndItsDescendants); what stays deferred is below.
-  -- A successor replaces a whole file: a page-granular successor waits for data files whose pages are frame-aligned and whose descriptors do not commit to object digests.
+  -- A successor is recorded per page and a puncture per leaf, but the entry a successor names is a whole rewritten file: a reader composing an object from a patch's pages and its original's untouched ones waits for a read path that follows a successor page by page and for descriptors that do not commit to whole-object digests.
   -- A descendant sees an ancestor's custody revocation by reference, as it sees an ancestor's erase, whether made before or after the fork.
   -- A database declared lost is succeeded by a fork of it; the scope walk follows that link, so the forks taken of the lost database before the loss are in its successor's scope.
   -- The link is the `DeclaredLoss` birth both lineage manifests record, never a `lost/` marker, which storage does not read.
@@ -1145,4 +1153,4 @@ deferred PageKeysFromGgmSeed
   -- A process uses a key at most L_key past reading it from the key home, on a clock that counts through suspend; a plaintext cached from a page expires with that key.
   -- L_key bounds when an erasure is final; no read's correctness depends on it.
   -- Every sealing of a page has its own key, derived from the page key and a fresh salt, so a counter nonce never repeats under one key.
-  -- Every unit is sealed under its publication's keyring in the key home, and an RootPublish names no keys; no engine path punctures a seed yet.
+  -- Every unit is sealed under its publication's keyring in the key home, and an RootPublish names no keys.

@@ -1,6 +1,8 @@
 //! Successors (IDEAL §6.2 step 3): an erase replaces a file for the issuing database and its descendants by recording,
-//! in the keyring of the file's data object, a successor naming a patch object that holds the replacement descriptor.
-//! The catalog keeps naming the file it published; what a reader opens is the descriptor the successors lead to.
+//! in the keyring of the file's data object, `successor[page] = (patch, page′, scope)` on each page of the data object
+//! its footprint reached, where entry `page′` of the patch object holds the replacement descriptor.
+//! The catalog keeps naming the file it published; what a reader opens is the descriptor the successors lead to: a
+//! successor on any page of the data object, scoped to the nearest of the reader's lineage, replaces the file.
 
 use std::{fmt, sync::Arc};
 

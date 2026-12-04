@@ -516,7 +516,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
 
 #[tokio::test]
 async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds_none() {
-    use rtdb_index::footprint::{DataLocator, Locator as _, Reach};
+    use rtdb_index::footprint::{DataLocator, Locator as _, Site};
     let (cell, _parent, child) = erased_in_a_family().await;
     let ledger = crate::domain::erase_ledger::listed(child.store.as_ref(), "test", DATABASE).await.unwrap();
     let (_, subjects) = crate::domain::erase_ledger::subjects(child.store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
@@ -530,7 +530,8 @@ async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds
         let mut misleading = descriptor.as_ref().clone();
         misleading.summary.get_or_insert_with(Default::default).metadata.get_or_insert_with(Default::default)
             .temporal_metadata.get_or_insert_with(Default::default).min_system_from = Some(i64::MAX);
-        assert_eq!(DataLocator.reach(&table, &misleading, &subjects).unwrap(), Reach::Untouched,
+        let site = Site::File { table: &table, file: &misleading };
+        assert!(DataLocator.reach(&site, &subjects, &crate::domain::erasure::Unrouted).await.unwrap().is_empty(),
             "the summary says the file holds no version at or below t_e");
         assert!(cell.storage.content_holds(&table, &slug, &misleading, &subjects).await.unwrap(),
             "the audit finds the erased version in the file's pages whatever its summary says");
@@ -742,4 +743,171 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(erasure_incidents::reached_past_deadline() > before, "and is counted");
+}
+
+fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> Transact {
+    let rows = ids.map(|id| Row {
+        id: EntityId::Integer(id),
+        valid: None,
+        custody_group: None,
+        protected_columns: Vec::new(),
+        custody_payload: None,
+        cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8(format!("row {id}"))))]),
+    }).collect();
+    request(key, Op::Put { table: table(), rows, if_absent: false })
+}
+
+/// A sealed data object a root publishes, as stored: its key, its seal and its pages.
+struct Stored {
+    key: rtdb_store::ObjectKey,
+    seal: rtdb_types::kernel::UnitSeal,
+    pages: u32,
+}
+
+/// The data objects `db`'s root publishes for the table, as it published them, past any successor.
+async fn published_data(db: &MultiDatabase) -> Vec<Stored> {
+    let catalog = db.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let mut stored = Vec::new();
+    for descriptor in catalog.tries(&table()).await.unwrap().descriptors() {
+        let data = descriptor.data.as_ref().unwrap();
+        let sealed = data.sealed.as_ref().unwrap();
+        let name: rtdb_types::kernel::ObjectName = data.name.clone().unwrap().try_into().unwrap();
+        let key = rtdb_store::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap();
+        stored.push(Stored { key, seal: sealed.seal().unwrap(), pages: sealed.page_count() });
+    }
+    stored
+}
+
+/// Of each page of `object`, whether it still opens to a reader of the raw store.
+async fn opening_pages(cell: &Cell, object: &Stored) -> Vec<bool> {
+    let units = rtdb_storage::sealing::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
+    let header = units.header_of(&object.key).await.unwrap();
+    let mut opens = Vec::new();
+    for page in 0..object.pages {
+        let range = header.page_range(page).unwrap();
+        opens.push(match units.get_range(&object.key, range).await {
+            Ok(_) => true,
+            Err(rtdb_storage::Error::KeyPunctured { .. }) => false,
+            Err(error) => panic!("page {page} of {} neither opens nor is punctured: {error}", object.key),
+        });
+    }
+    opens
+}
+
+/// A database with one flushed file of 4096 rows over many pages, which then erases row 7 alone. Returns the cell, the
+/// writer and the file's data object as it was published.
+async fn one_row_of_many_erased() -> (Cell, MultiDatabase, Stored) {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_many(1, 1..=4096)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let mut data = published_data(&writer).await;
+    assert_eq!(data.len(), 1, "one flush publishes one file");
+    let data = data.remove(0);
+    assert!(data.pages > 4, "a file of 4096 rows spans many pages: {}", data.pages);
+    cell.at(2_000);
+    writer.transact(&erase(2, 7)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    (cell, writer, data)
+}
+
+#[tokio::test]
+async fn erasing_one_entity_punctures_only_its_pages_and_the_other_pages_still_read() {
+    let (cell, _writer, data) = one_row_of_many_erased().await;
+    assert!(opening_pages(&cell, &data).await.iter().all(|opens| *opens), "before the job every page opens");
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.sparse > 0, "the erased row's pages are a sparse share of its file: {outcome:?}");
+    let opens = opening_pages(&cell, &data).await;
+    let punctured = opens.iter().filter(|opens| !**opens).count();
+    assert!(punctured >= 1, "the page holding the erased row no longer opens: {opens:?}");
+    assert!(punctured as f64 <= rtdb_index::footprint::DENSE_SHARE * f64::from(data.pages), "{opens:?}");
+    assert!(opens[0] && opens[opens.len() - 1], "the schema and footer pages hold no value and still open: {opens:?}");
+
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(visible_docs(&reader).await, 4095, "every other row is read, through the file's successor");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn successors_resolve_per_page() {
+    let (cell, _writer, data) = one_row_of_many_erased().await;
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let opens = opening_pages(&cell, &data).await;
+    let successors = cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap();
+    let on: BTreeSet<u32> = successors.iter().map(|(page, _)| *page).collect();
+    let punctured: BTreeSet<u32> = (0..data.pages).filter(|page| !opens[*page as usize]).collect();
+    assert_eq!(on, punctured, "a successor is recorded on each page the erase reached, and on no other");
+    assert!(successors.iter().all(|(_, successor)| successor.scope == *DATABASE.as_bytes()));
+    let lineage = [*DATABASE.as_bytes()];
+    let (page, _) = cell.keyrings.object_successor(&data.key, data.seal, data.pages, &lineage).await.unwrap()
+        .expect("the issuer follows a successor of the file");
+    assert!(on.contains(&page));
+    assert_eq!(cell.keyrings.object_successor(&data.key, data.seal, data.pages, &[[9; 16]]).await.unwrap(), None,
+        "a database outside the scope reads the file itself");
+}
+
+#[tokio::test]
+async fn the_dense_path_rewrites_and_punctures_the_whole_object() {
+    let (cell, parent, _child) = erased_in_a_family().await;
+    let published = published_data(&parent).await;
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.replaced > 0 && outcome.punctured > 0, "{outcome:?}");
+    assert_eq!(outcome.sparse, 0, "a two-row file's one batch page is a dense share of its pages: {outcome:?}");
+    let mut whole = 0;
+    for data in &published {
+        let opens = opening_pages(&cell, data).await;
+        if opens.iter().all(|opens| !*opens) { whole += 1; }
+    }
+    assert!(whole > 0, "a file the erase reached densely is punctured on every page, its footer included");
+}
+
+#[tokio::test]
+async fn a_sketch_page_is_found_through_its_locator() {
+    use rtdb_index::footprint::{Locator as _, PageKind, Site, SketchLocator};
+    let (cell, _parent, child) = erased_in_a_family().await;
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let table = table();
+    let catalog = child.head().catalog.clone();
+    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: crate::head::database_id(DATABASE), position: Pos(position) };
+    let reached = SketchLocator.reach(&site, &subjects, &crate::domain::erasure::Unrouted).await.unwrap();
+    let oid = catalog.table_catalog().entry(&table).unwrap().oid;
+    assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
+        [(PageKind::Sketch, catalog.sketch_page_key(oid).unwrap())], "the child's sketch page may hold the erased row's values");
+
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let reader = cell.reader(CHILD).await;
+    let after = reader.head().catalog.clone();
+    let site = Site::Catalog { table: &table, catalog: &after, issuer: crate::head::database_id(DATABASE), position: Pos(position) };
+    assert!(SketchLocator.reach(&site, &subjects, &crate::domain::erasure::Unrouted).await.unwrap().is_empty()
+        || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
+        "once punctured, the child reads no sketch of the erased table");
+}
+
+#[tokio::test]
+async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones() {
+    use rtdb_storage::sealing::keyrings::{ObjectErasure, Puncture};
+    let (cell, writer, data) = one_row_of_many_erased().await;
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let descriptor = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
+    let holding = cell.storage.erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
+        .expect("the file has a page index");
+    assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
+
+    // Every batch page but the one holding the erased row punctured, as a wrong locator would leave them.
+    let wrong: BTreeSet<u32> = (1..data.pages - 1).filter(|page| !holding.contains(page)).collect();
+    let edit = ObjectErasure { object: data.key.clone(), seal: data.seal, successors: Vec::new(), puncture: Puncture::Pages(wrong) };
+    cell.keyrings.erase(data.seal.ring(), &[edit]).await.unwrap();
+    let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(audit.data_files > 0, "the page holding the erased row still opens: {audit:?}");
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    let opens = opening_pages(&cell, &data).await;
+    assert!(holding.iter().all(|page| !opens[*page as usize]), "the job punctured the leftover page: {opens:?}");
 }

@@ -860,8 +860,8 @@ impl DomainStorage {
             family.refresh(db_id).await?;
             if family.reaches(&key, None).await? {
                 kept = true;
-                if let Some(seal) = seals.get(&key)
-                    && let Some(erase_by) = super::erasure::condemned_until(store, self.units.keys(), self.domain.as_str(), &key, *seal).await?
+                if seals.contains_key(&key)
+                    && let Some(erase_by) = super::erasure::condemned_until(store, &self.units, self.domain.as_str(), &key).await?
                 {
                     if now > erase_by
                         && let Some(reader) = family.live_reader(&key).await?
