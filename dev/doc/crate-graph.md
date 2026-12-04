@@ -586,3 +586,11 @@ Its `MODULES` table starts from §7 and is the one to edit as modules move; a mo
 A line holds the maximum crate depth, the band inversions against §13, the unused normal edges, the dead top-level modules, the concept spread per concept, the stale references, the effects in pure crates and the node-clock reads in kernel crates.
 `trend.py` prints the curve as a table, oldest first; `--last N` keeps the newest N lines.
 The seed line is `14b03e9a62`: depth 17, 32 band inversions, 8 unused edges, 23 dead modules, 771 stale references, 122 effects in pure crates and 56 kernel clock reads.
+
+### 9.8 Upward edges
+
+`ideal.py --check` is the ratchet on §3's band order.
+It reads the declared normal and build dependencies between workspace crates from `cargo metadata`, ranks each crate by its band and sub-band in `ideal.py`'s `MAP`, and compares the edges that point up with `inversions.allow`.
+It fails on a crate `MAP` does not place, on an upward edge the allowlist lacks, and on an allowlist line that is no longer an upward edge, so a move that removes an inversion deletes its line in the same commit and the list only shrinks.
+Dev-dependencies and the test band are not checked.
+When it was added, after fix 1, the allowlist held 31 band inversions and 1 sub inversion (`auth → node`).

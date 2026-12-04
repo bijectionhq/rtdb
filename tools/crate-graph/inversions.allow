@@ -1,0 +1,36 @@
+# Today's crate edges that point up IDEAL §13's bands (tools/crate-graph/ideal.py's MAP), one `SRC DST` per line.
+# `ideal.py --check` fails on an inversion missing here and on a line here that is no longer an inversion,
+# so a move that removes an inversion deletes its line in the same commit, and the list only shrinks.
+# The fix that removes each is in dev/doc/crate-graph.md §4.
+rtdb-auth rtdb-node  # sub: serve -> serve
+rtdb-azure rtdb-format  # band: store -> fold
+rtdb-crypt rtdb-reclaim  # band: keys -> erasure
+rtdb-gcs rtdb-format  # band: store -> fold
+rtdb-java-date rtdb-storage  # band: base -> store
+rtdb-kafka rtdb-crypt  # band: log -> keys
+rtdb-kafka rtdb-expr  # band: log -> fold
+rtdb-kafka rtdb-fold  # band: log -> fold
+rtdb-kafka rtdb-format  # band: log -> fold
+rtdb-kafka rtdb-replication  # band: log -> writer
+rtdb-kafka rtdb-storage  # band: log -> store
+rtdb-kafka rtdb-tx  # band: log -> writer
+rtdb-metrics rtdb-kafka  # band: base -> log
+rtdb-metrics rtdb-maintenance  # band: base -> writer
+rtdb-metrics rtdb-pg-source  # band: base -> serve
+rtdb-metrics rtdb-plan  # band: base -> fold
+rtdb-metrics rtdb-storage  # band: base -> store
+rtdb-multi rtdb-adapter  # band: cell -> serve
+rtdb-multi rtdb-auth  # band: cell -> serve
+rtdb-multi rtdb-flight-sql  # band: cell -> serve
+rtdb-multi rtdb-node  # band: cell -> serve
+rtdb-multi rtdb-pgwire  # band: cell -> serve
+rtdb-multi rtdb-server  # band: cell -> process
+rtdb-s3 rtdb-format  # band: store -> fold
+rtdb-search rtdb-maintenance  # band: fold -> writer
+rtdb-spatial rtdb-maintenance  # band: fold -> writer
+rtdb-storage rtdb-crypt  # band: store -> keys
+rtdb-storage rtdb-format  # band: store -> fold
+rtdb-storage rtdb-reclaim  # band: store -> erasure; the store port carries erasure verbs, and removing them is the post-M4 store/erasure design change
+rtdb-store rtdb-crypt  # band: store -> keys
+rtdb-store rtdb-format  # band: store -> fold
+rtdb-vector rtdb-maintenance  # band: fold -> writer
