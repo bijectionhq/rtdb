@@ -48,7 +48,7 @@ fn build_batch_input_with_state(
             Some(state_reservation(&runtime, &execution)?)
         } else { None };
         let metadata_scan = matches!(relation.node(), RelationNode::Scan(scan) if
-            crate::inspection::is_inspection(&scan.table.name.table) || crate::system_schema::definition(&scan.table.name.table).is_some());
+            crate::inspection::is_inspection(&scan.table.name.table) || rtdb_query_system::definition(&scan.table.name.table).is_some());
         let Some((mut input, projected)) = build_batches_at(runtime, execution, pushdowns, output, count_join_rows, row_number_limit).await? else { return Ok(None); };
         if let Some(reservation) = reservation { input = crate::columnar::retain_batch_state(input, reservation); }
         let input = if !already_in_operator && !metadata_scan {
@@ -91,7 +91,7 @@ async fn build_batches_at(
         RelationNode::LiteralPages { .. } => {
             Ok(Some((Box::new(LiteralBatchCursor { relation, width: runtime.schema().len(), next: 0, execution }), false)))
         }
-        RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table) && crate::system_schema::definition(&scan.table.name.table).is_none() => {
+        RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table) && rtdb_query_system::definition(&scan.table.name.table).is_none() => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
             let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
@@ -1539,7 +1539,7 @@ impl ApplyReuse {
         loop {
             match dependent.node() {
                 RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table)
-                    && crate::system_schema::definition(&scan.table.name.table).is_none()
+                    && rtdb_query_system::definition(&scan.table.name.table).is_none()
                     && scan.matches.is_empty() && scan.top_k.is_none() && scan.ordered_top_k.is_none()
                     && matches!(scan.valid_time, TemporalFilter::Default | TemporalFilter::All)
                     && matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All) =>

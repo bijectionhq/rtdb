@@ -2,17 +2,17 @@ use rtdb_types::StructFields;
 use rtdb_plan::{QualifiedTable, TableBinding};
 use rtdb_types::{ListKind, LogicalType as L, ScalarType as S, TableRef, TimeUnit, pg_table_oid};
 
-pub(crate) struct Definition { pub schema: &'static str, pub name: &'static str, fields: &'static str }
-pub(crate) fn allocation_bound(database: &str) -> rtdb_types::Result<usize> {
+pub struct Definition { pub schema: &'static str, pub name: &'static str, fields: &'static str }
+pub fn allocation_bound(database: &str) -> rtdb_types::Result<usize> {
     DEFINITIONS.iter().try_fold(4096usize, |bytes, definition| {
         bytes.checked_add(definition.allocation_bound(database)?).ok_or_else(system_schema_size)
     })
 }
 fn system_schema_size() -> rtdb_types::Anomaly {
-    crate::invalid("catalog-size", "System schema allocation exceeds addressable memory")
+    rtdb_types::Anomaly::incorrect("rtdb.query/catalog-size", "System schema allocation exceeds addressable memory")
 }
 macro_rules! definition { ($schema:literal, $name:literal, $fields:literal) => { Definition { schema: $schema, name: $name, fields: $fields } }; }
-pub(crate) const DEFINITIONS: &[Definition] = &[
+pub const DEFINITIONS: &[Definition] = &[
     definition!("information_schema", "tables", "table_catalog:s table_schema:s table_name:s table_type:s"),
     definition!("information_schema", "columns", "table_catalog:s table_schema:s table_name:s column_name:s data_type:s udt_schema:s udt_name:s ordinal_position:i column_default:s? is_nullable:s is_identity:s is_generated:s generation_expression:s? character_maximum_length:i? character_octet_length:i? numeric_precision:i? numeric_scale:i? datetime_precision:i? numeric_precision_radix:i? character_set_catalog:s? character_set_schema:s? character_set_name:s? collation_catalog:s? collation_name:s? xt_type:s"),
     definition!("information_schema", "schemata", "catalog_name:s schema_name:s schema_owner:s"),
@@ -57,9 +57,9 @@ pub(crate) const DEFINITIONS: &[Definition] = &[
     definition!("xt", "replica_log_msgs", "msg_id:l log_offset:l log_timestamp:instant msg_type:s msg:s"),
 ];
 
-pub(crate) fn definition(table: &TableRef) -> Option<&'static Definition> { DEFINITIONS.iter().find(|entry| entry.schema == table.schema && entry.name == table.table) }
+pub fn definition(table: &TableRef) -> Option<&'static Definition> { DEFINITIONS.iter().find(|entry| entry.schema == table.schema && entry.name == table.table) }
 impl Definition {
-    pub(crate) fn allocation_bound(&self, database: &str) -> rtdb_types::Result<usize> {
+    pub fn allocation_bound(&self, database: &str) -> rtdb_types::Result<usize> {
         database.len().checked_add(self.schema.len()).and_then(|n| n.checked_add(self.name.len()))
             .and_then(|n| n.checked_add(self.fields.len())).and_then(|n| n.checked_mul(256))
             .and_then(|n| n.checked_add(4096)).ok_or_else(system_schema_size)
@@ -89,7 +89,7 @@ impl Definition {
         TableBinding { oid: Some(pg_table_oid(None, &table)), name: QualifiedTable { database: database.into(), table }, columns: self.columns() }
     }
 }
-pub(crate) fn instant() -> L { L::Scalar(S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
+pub fn instant() -> L { L::Scalar(S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 
 #[cfg(test)]
 mod tests {

@@ -465,7 +465,7 @@ fn exhausted() -> rtdb_types::Anomaly { rtdb_types::Anomaly::incorrect("xtdb/que
 /// Inspection and system tables are not read by the scan that evaluates such columns, so their MATCHes stay predicates.
 /// Returns whether it added any.
 fn evaluate_matches(scan: &mut rtdb_plan::Scan, ids: &mut Ids) -> Result<bool> {
-    if crate::inspection::is_inspection(&scan.table.name.table) || crate::system_schema::definition(&scan.table.name.table).is_some() { return Ok(false); }
+    if crate::inspection::is_inspection(&scan.table.name.table) || rtdb_query_system::definition(&scan.table.name.table).is_some() { return Ok(false); }
     let mut added = Vec::new();
     let mut failure = None;
     for predicate in &mut scan.predicates {

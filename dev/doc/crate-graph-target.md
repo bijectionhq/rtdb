@@ -140,6 +140,10 @@ flowchart TB
 - Search, vector and spatial implement query's extension trait and are registered by `rtdb-node`.
 - Protocols reach the kernel only through the session, and the session resolves names through the cell.
 
+### Query crates
+
+- `rtdb-query-system` owns system-table definitions, catalog bindings and allocation bounds.
+  Definitions and bindings are passive values.
 ## God objects and the primitives that replace them
 
 Measured at `813756eeed` by counting inherent methods, trait methods, struct fields and parameters outside test modules.

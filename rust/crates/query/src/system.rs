@@ -12,7 +12,8 @@ use rtdb_plan::{CatalogUser, Scan, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, pg_name_oid, pg_table_oid};
 
-use crate::{columnar::{BatchCursor, Column, ColumnBatch}, context::{Execution, QueryContext}, invalid, system_schema::{definition, instant}};
+use crate::{columnar::{BatchCursor, Column, ColumnBatch}, context::{Execution, QueryContext}, invalid};
+use rtdb_query_system::{definition, instant};
 
 type Tags = MapBuilder<StringBuilder, StringBuilder>;
 

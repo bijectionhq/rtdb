@@ -41,7 +41,6 @@ mod page_metadata;
 mod scan_tasks;
 mod spill;
 mod patch;
-mod system_schema;
 mod system;
 mod inspection;
 mod trace;

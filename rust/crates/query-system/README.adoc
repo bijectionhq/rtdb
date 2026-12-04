@@ -1,0 +1,3 @@
+= rtdb-query-system
+
+System-table definitions, catalog bindings and allocation bounds.
