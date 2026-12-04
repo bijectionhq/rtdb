@@ -9,7 +9,7 @@
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`]: the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
 //! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`]: a timer | a node of that pool | create only; delete once done |
 //! | `named/<cell>/<db>` | [`NamedRecord`]: the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
-//! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`]: one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry |
+//! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`]: one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry unless kept |
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`]: a retry record's expiry | the control plane | create only, before the record; delete once done |
 //!
 //! Layout as SPEC revision 4 (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §5.1. The pool leads every pool-written
@@ -857,10 +857,13 @@ impl Registers {
         Ok(due)
     }
 
-    /// A fired retry timer: the record first, then the timer. A crash between leaves the timer, which deletes
-    /// nothing the next time.
+    /// A fired retry timer: the record first, unless it is [`RetryRecord::kept`], then the timer. A crash between
+    /// leaves the timer, which deletes nothing the next time.
     pub async fn expire_retry(&self, timer: &RetryTimer) -> Result<()> {
-        self.store.delete(&timer.id.record_key(&timer.cell)?).await?;
+        let record = timer.id.record_key(&timer.cell)?;
+        if !self.read::<RetryRecord>(&record).await?.is_some_and(|observed| observed.value.kept) {
+            self.store.delete(&record).await?;
+        }
         self.store.delete(&timer.key()?).await
     }
 }
@@ -929,8 +932,12 @@ pub struct RetryRecord {
     /// The outcome once known, in the API's own encoding (hex). Absent while unfinished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
-    /// When the record's timer deletes it.
+    /// When the record's timer fires.
     pub expires_at: Millis,
+    /// The outcome is a decision kept for as long as what it made can exist: the timer leaves the record. Set in the
+    /// same write as the outcome.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 /// A retry record's expiry timer: `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Only the control process arms,
@@ -1217,7 +1224,7 @@ mod tests {
         assert_eq!(RetryTimer::parse(&timer.key().unwrap()).unwrap(), timer);
         registers.arm_retry(&timer, "control").await.unwrap();
         registers.arm_retry(&timer, "control").await.unwrap();
-        let record = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50 };
+        let record = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50, kept: false };
         registers.put_retry(&cell, &alice, None, &record).await.unwrap().applied().unwrap();
         assert_eq!(registers.put_retry(&cell, &alice, None, &record).await.unwrap(), Put::Conflict, "create-only");
         let observed = registers.retry(&cell, &alice).await.unwrap().unwrap();
@@ -1231,6 +1238,20 @@ mod tests {
         registers.expire_retry(&timer).await.unwrap();
         assert!(registers.retry(&cell, &alice).await.unwrap().is_none());
         assert!(registers.due_retries(&cell, alice.prefix(), i64::MAX, 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_kept_retry_record_outlives_its_timer() {
+        let registers = registers();
+        let cell = Cell::new("c");
+        let id = RetryId::new("alice", &[8; 16]);
+        let timer = RetryTimer { cell: cell.clone(), at: 50, id: id.clone() };
+        registers.arm_retry(&timer, "control").await.unwrap();
+        let kept = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: Some("0a".into()), expires_at: 50, kept: true };
+        registers.put_retry(&cell, &id, None, &kept).await.unwrap().applied().unwrap();
+        registers.expire_retry(&timer).await.unwrap();
+        assert_eq!(registers.retry(&cell, &id).await.unwrap().unwrap().value, kept, "the decision stays");
+        assert!(registers.due_retries(&cell, id.prefix(), i64::MAX, 10).await.unwrap().is_empty(), "the timer is gone");
     }
 
     #[tokio::test]

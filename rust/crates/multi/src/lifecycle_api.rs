@@ -35,6 +35,11 @@
 //! [`RETRY_FOR`]. Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotWriter`) are
 //! not recorded, so a retry drives the request again.
 //!
+//! **A fork's decision is kept.** A `Forked` outcome is recorded `kept`, in the same write: its timer leaves the
+//! record, which answers the key for as long as the child can exist. A `REPLAY_ONLY` fork changes nothing: it answers
+//! the decision its key holds, `NoDecision` when it holds none, `KeyConflict` when it holds another request's, and
+//! `Unavailable` while an earlier attempt may still be deciding. The mode is not part of the request's digest.
+//!
 //! **Outcomes.** `Created` is `Created`; `Redirect{writer}` is `Redirect` to the writer's member; `Elsewhere{pool}` is
 //! `Gone{MOVED, rescope.pool}`; `Gone` is `Gone{DROPPED}`, or `Gone{LOST, rescope.database_id = successor}` when the
 //! name binds the successor `named/<db>` records for a declared loss (another database bound to the name is
@@ -189,6 +194,17 @@ impl Request {
         }
     }
 
+    /// Whether the request only replays its key's decision; refuses `Unsupported{mode}` for a mode it does not know.
+    fn replays(&self) -> std::result::Result<bool, Reason> {
+        match self {
+            Self::Fork(request) => match proto::LifecycleMode::try_from(request.mode) {
+                Ok(mode) => Ok(mode == proto::LifecycleMode::ReplayOnly),
+                Err(_) => Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
+            },
+            Self::Create(_) | Self::Drop(_) | Self::Restore(_) => Ok(false),
+        }
+    }
+
     fn retry_key(&self) -> &[u8] {
         match self {
             Self::Create(request) => &request.retry_key,
@@ -223,7 +239,10 @@ impl Request {
         match &mut keyless {
             Self::Create(request) => request.retry_key = Bytes::new(),
             Self::Drop(request) => request.retry_key = Bytes::new(),
-            Self::Fork(request) => request.retry_key = Bytes::new(),
+            Self::Fork(request) => {
+                request.retry_key = Bytes::new();
+                request.mode = proto::LifecycleMode::Order.into();
+            }
             Self::Restore(request) => request.retry_key = Bytes::new(),
         }
         let mut hash = Sha256::new();
@@ -346,6 +365,7 @@ impl LifecycleApi {
     pub async fn serve(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
         let verb = request.verb();
         let id = RetryId::new(&caller.principal(principal), request.retry_key());
+        if request.replays()? { return self.replay(&id, &request).await; }
         let planned = request.plans().then(fresh);
         let (mut record, again) = match self.begin(&id, &request.digest(), planned).await {
             Ok(Begun::Recorded(outcome)) => {
@@ -368,12 +388,25 @@ impl LifecycleApi {
         }
         let reply = driven.unwrap_or_else(|error| Err(refusal(&error)));
         if decided(&reply) {
-            let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), ..record.value.clone() };
+            let kept = matches!(reply, Ok(Done::Forked(_)));
+            let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), kept, ..record.value.clone() };
             if let Err(error) = self.registers().put_retry(self.cell(), &id, Some(&record.tag), &value).await {
                 tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
             }
         }
         reply
+    }
+
+    /// The decision `id` holds for `request`, changing nothing.
+    async fn replay(&self, id: &RetryId, request: &Request) -> Reply<Done> {
+        let record = match self.registers().retry(self.cell(), id).await {
+            Ok(Some(record)) => record.value,
+            Ok(None) => return Err(Reason::NoDecision(Empty {})),
+            Err(_) => return Err(unavailable()),
+        };
+        if record.request != request.digest() { return Err(Reason::KeyConflict(Empty {})); }
+        let outcome = record.outcome.ok_or_else(unavailable)?;
+        unhex(&outcome).and_then(|bytes| decode_reply(request.verb(), &bytes)).unwrap_or_else(|| Err(unavailable()))
     }
 
     /// The retry record of `id`: the recorded outcome, an unfinished record to re-drive, or a new one, stored
@@ -394,7 +427,7 @@ impl LifecycleApi {
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { cell: self.cell().clone(), at: expires_at, id: id.clone() };
                     self.registers().arm_retry(&timer, &self.options.armed_by).await?;
-                    let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at };
+                    let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, kept: false };
                     match self.registers().put_retry(self.cell(), id, None, &value).await? {
                         Put::Applied(tag) => return Ok(Begun::Drive { record: Tagged { value, tag }, again: false }),
                         // A concurrent first attempt stored it: read it as a retry does.

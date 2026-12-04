@@ -96,7 +96,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     assert_eq!(registers.route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.tier, Tier::Standard, "born at the API's tier");
 
     let forked = backend.fork(proto::ForkRequest {
-        database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "orders-copy".into(), at: 5,
+        database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "orders-copy".into(), at: 5, ..Default::default()
     }).await.expect("fork");
     let child = db_of(&forked.database_id);
     assert_eq!(forked.at, Some(proto::Cut { database_id: created.database_id.clone(), position: 5, time_micros: cut_time_at(5) }));
@@ -138,7 +138,7 @@ async fn a_node_of_pool_q_is_refused_an_operation_on_a_pool_p_database() {
     let other = api.bind_for(Caller::Pool(pool("q")), "alice");
     let drop = proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(2) };
     assert_eq!(other.drop_database(drop.clone()).await, Err(Reason::Forbidden(Empty {})));
-    let fork = proto::ForkRequest { database_id: created.database_id.clone(), retry_key: retry_key(3), child_name: "copy".into(), at: 5 };
+    let fork = proto::ForkRequest { database_id: created.database_id.clone(), retry_key: retry_key(3), child_name: "copy".into(), at: 5, ..Default::default() };
     assert_eq!(other.fork(fork).await, Err(Reason::Forbidden(Empty {})));
     let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(4), to_micros: 10, keep_undone: None };
     assert_eq!(other.restore(restore).await, Err(Reason::Forbidden(Empty {})));
@@ -178,7 +178,7 @@ async fn a_fork_receipt_carries_the_parent_cut_time_on_every_retry() {
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
     super::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
     let fork = |key: u8, name: &str| proto::ForkRequest {
-        database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7,
+        database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7, ..Default::default()
     };
     let parent_cut = Some(proto::Cut { database_id: created.database_id.clone(), position: 7, time_micros: cut_time_at(7) });
 
@@ -190,6 +190,39 @@ async fn a_fork_receipt_carries_the_parent_cut_time_on_every_retry() {
     assert_eq!(api.bind("alice").fork(fork(3, "other")).await, Err(Reason::Unavailable(Empty {})));
     let redriven = api.bind("alice").fork(fork(3, "other")).await.expect("re-driven");
     assert_eq!(redriven.at, parent_cut, "a re-driven fork reads the same cut");
+}
+
+#[tokio::test]
+async fn a_fork_decision_outlives_its_retry_timer_and_replays_without_acting() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    super::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    let fork = |key: u8, name: &str, mode: proto::LifecycleMode| proto::ForkRequest {
+        database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7, mode: mode.into(),
+    };
+    let (order, replay) = (proto::LifecycleMode::Order, proto::LifecycleMode::ReplayOnly);
+
+    assert_eq!(api.bind("alice").fork(fork(2, "copy", replay)).await, Err(Reason::NoDecision(Empty {})));
+    assert!(registers.name(&pool("p"), "copy").await.unwrap().is_none(), "a replay acts on nothing");
+    let forked = api.bind("alice").fork(fork(2, "copy", order)).await.expect("fork");
+    assert_eq!(api.bind("alice").fork(fork(2, "copy", replay)).await, Ok(forked.clone()));
+    assert_eq!(api.bind("alice").fork(fork(2, "elsewhere", replay)).await, Err(Reason::KeyConflict(Empty {})), "a different decision");
+    assert_eq!(api.bind("bob").fork(fork(2, "copy", replay)).await, Err(Reason::NoDecision(Empty {})), "keys are per principal");
+
+    let later = now_ms() + crate::cell::lifecycle::millis(RETRY_FOR) + 1;
+    assert_eq!(api.expire_due(later).await.unwrap(), 2, "the create's timer and the fork's");
+    assert_eq!(api.bind("alice").fork(fork(2, "copy", replay)).await, Ok(forked.clone()), "the decision outlives its timer");
+    assert_eq!(api.bind("alice").fork(fork(2, "copy", order)).await, Ok(forked), "an ordered retry answers it too");
+    assert_eq!(api.bind("alice").create(create("orders", 1)).await.map(|_| ()), Err(Reason::NameTaken(NameTaken { name: "orders".into() })),
+        "a create's record expired");
+
+    local.fail_after_acting.store(1, Ordering::SeqCst);
+    assert_eq!(api.bind("alice").fork(fork(3, "other", order)).await, Err(Reason::Unavailable(Empty {})));
+    assert_eq!(api.bind("alice").fork(fork(3, "other", replay)).await, Err(Reason::Unavailable(Empty {})),
+        "an attempt that may have acted is not a missing decision");
+    let unknown = proto::ForkRequest { mode: 9, ..fork(4, "third", order) };
+    assert_eq!(api.bind("alice").fork(unknown).await, Err(Reason::Unsupported(rtdb_adapter::proto::refusal::Unsupported { feature: "mode".into() })));
 }
 
 #[tokio::test]
@@ -284,7 +317,7 @@ async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_
     // Even a stale hint naming D (as a crash in another order would leave) never resolves D to the name.
     registers.put_named(&cell, old, None, &NamedRecord::new("orders")).await.unwrap();
     assert_eq!(api.bind("bob").drop_database(drop_request(old, 3)).await, Err(gone_with(GoneCause::Rebound, None, Some(rebound))));
-    let fork = proto::ForkRequest { database_id: id, retry_key: retry_key(4), child_name: "copy".into(), at: 1 };
+    let fork = proto::ForkRequest { database_id: id, retry_key: retry_key(4), child_name: "copy".into(), at: 1, ..Default::default() };
     assert_eq!(api.bind("bob").fork(fork).await, Err(gone_with(GoneCause::Rebound, None, Some(rebound))));
     assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(rebound), "D′ untouched");
     assert!(registers.name(&pool("p"), "copy").await.unwrap().is_none());

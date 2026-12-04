@@ -514,14 +514,29 @@ message DropReply {
   }
 }
 
+// How a lifecycle request acts under its retry key. The mode is not part of
+// the request a retry key binds: an ordered request and its replay are the
+// same request.
+enum LifecycleMode {
+  // Decide the request, or answer the decision its retry key already holds.
+  LIFECYCLE_MODE_ORDER = 0;
+  // Change nothing: answer the decision the retry key holds; NoDecision when
+  // the key holds none; KeyConflict when it holds another request's; and
+  // Unavailable while an earlier attempt may still be deciding.
+  LIFECYCLE_MODE_REPLAY_ONLY = 1;
+}
+
 // rtdb.adapter.v1.fork. The child is born under child_name, reading the
-// parent's history as of the cut at position at.
+// parent's history as of the cut at position at. A fork's decision stays
+// under its retry key for as long as the child can exist: an identical
+// request, ordered or replayed, answers the same Forked however long after.
 message ForkRequest {
   bytes database_id = 1;
   bytes retry_key = 2;
   string child_name = 3;
   // A commit position of the parent within its restorable range.
   uint64 at = 4;
+  LifecycleMode mode = 5;
 }
 
 message Forked {
@@ -709,6 +724,8 @@ message Refusal {
     // holds another time. Nothing was applied; the request is invalid as sent.
     Empty hold_conflict = 37;
     NameTaken name_taken = 38;
+    // A replay found no decision under the retry key: nothing was decided.
+    Empty no_decision = 39;
   }
   // `Budget budget = 13` is retired in favour of `overloaded`.
   reserved 13;

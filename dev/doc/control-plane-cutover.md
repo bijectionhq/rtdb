@@ -582,6 +582,12 @@ the key is refused `rtdb.multi/retry-key-reused`, `KeyConflict` on the wire. Und
 5 minutes and deletes records whose timer is due, 24 hours after the request (`lifecycle_api::RETRY_FOR`): record
 first, then timer.
 
+**A fork's decision is kept.** A `Forked` reply is recorded with `kept: true` in the same CAS.
+A fired timer leaves a kept record and deletes only itself, so the key answers the same `Forked` (child id and parent cut with its time) for as long as the child can exist.
+`ForkRequest.mode = REPLAY_ONLY` changes nothing: it answers the decision the key holds, `NoDecision` when it holds none, `KeyConflict` when it holds another request's, and `Unavailable` while an earlier attempt may still be deciding.
+The mode is not part of the request's digest; an unknown mode is refused `Unsupported{mode}`.
+Kept records are not collected yet: one stays per fork.
+
 **Outcomes.** `Created` is `Created`. `Redirect{writer}` is `Redirect{node, addr}` of the writer's member.
 `Elsewhere{pool}` is `Gone{MOVED, rescope.pool}`. `Gone` reads the name: `Gone{LOST, rescope.database_id =
 successor}` when it binds the `lost_successor` that `named/` records (the hint counts only while the name confirms it;
