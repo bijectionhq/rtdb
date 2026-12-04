@@ -10,7 +10,7 @@ use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_index::{PartitionValue, read::Read};
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
-use rtdb_index_artefact::StagedDerived;
+use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking, staged_reader_sha256};
 use rtdb_index::artefact::ArtefactBuilder;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
@@ -105,7 +105,7 @@ impl ArtefactBuilder for SearchBuilder {
                 &self.memory, (self.clock)(), cancellation).await?;
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();
-            tokio::task::spawn_blocking(move || runtime.prepare_delta(&definitions, &write, &cancellation)).await.map_err(fault)?
+            stage_blocking(self.runtime.stager, move || runtime.prepare_delta(&definitions, &write, &cancellation)).await.map_err(fault)?
         }.await;
         match result {
             Err(error) if is_search_gap(&error, cancellation) => { self.runtime.record_serving_gap(); Ok(None) }
@@ -125,7 +125,7 @@ impl ArtefactBuilder for SearchBuilder {
         let runtime = Arc::clone(&self.runtime);
         let write = write.clone();
         let cancellation = cancellation.clone();
-        tokio::task::spawn_blocking(move || {
+        stage_blocking(self.runtime.stager, move || {
             let _reservation = reservation;
             runtime.install_delta(read.snapshot(), &write, delta, &cancellation).map(Some)
         }).await.map_err(fault)?
@@ -143,7 +143,7 @@ impl ArtefactBuilder for SearchBuilder {
             let public = self.runtime.definitions(&self.database, &database, &self.memory, now, cancellation).await?;
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();
-            tokio::task::spawn_blocking(move || runtime.prepare_serving_search(read.snapshot(), &public, &cancellation).map(Some))
+            stage_blocking(self.runtime.stager, move || runtime.prepare_serving_search(read.snapshot(), &public, &cancellation).map(Some))
                 .await.map_err(fault)?
         }.await;
         match result {
@@ -174,7 +174,7 @@ impl ArtefactBuilder for SearchBuilder {
         let definitions = self.runtime.definitions(&self.database, &self.read(partition)?, &self.memory,
             (self.clock)(), cancellation).await?;
         let (runtime, database, cancellation) = (Arc::clone(&self.runtime), self.database.clone(), cancellation.clone());
-        tokio::task::spawn_blocking(move || {
+        stage_blocking(self.runtime.stager, move || {
             for definition in definitions.iter() {
                 for segment in snapshot.iter_segments(&definition.table) {
                     for column in &definition.columns {
@@ -258,7 +258,7 @@ impl ArtefactBuilder for SearchBuilder {
 
 /// A search file written to local disk, before it is stored.
 pub(super) struct Staged {
-    _dir: tempfile::TempDir,
+    _dir: Box<dyn StagingDirectory>,
     file: std::path::PathBuf,
     sha256: Digest,
     length: u64,
@@ -266,8 +266,10 @@ pub(super) struct Staged {
 }
 
 impl Staged {
-    pub(super) fn new(dir: tempfile::TempDir, file: std::path::PathBuf, record: ArtefactRecord) -> Result<Self> {
-        let StagedDerived { sha256, length, record, .. } = StagedDerived::inspect(&file, record, fault)?;
+    pub(super) fn new(stager: &dyn ArtefactStager, dir: Box<dyn StagingDirectory>, file: std::path::PathBuf, record: ArtefactRecord) -> Result<Self> {
+        let mut reader = stager.open(&file).map_err(fault)?;
+        let length = reader.length().map_err(fault)?;
+        let sha256 = staged_reader_sha256(&mut reader)?;
         Ok(Self { _dir: dir, file, sha256, length, record })
     }
 }
@@ -280,12 +282,14 @@ impl SearchBuilder {
             if history { Some(crate::file::LOGICAL_FORMAT_VERSION) } else { format.parse::<i32>().ok() }
         }).filter(|format| matches!(*format, crate::file::FORMAT_VERSION | crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION))
             .ok_or_else(|| fault("Search artefact definition has an unsupported format"))?;
-        let record = |stats: Vec<u8>, size: u64| -> Result<ArtefactRecord> {
+        let record_id = definition.id.clone();
+        let record_version = definition.version;
+        let record = move |stats: Vec<u8>, size: u64| -> Result<ArtefactRecord> {
             Ok(ArtefactRecord {
                 kind: Some(KIND.into()),
-                definition_ordinal: Some(definition.id.ordinal),
-                encoding: Some(definition.id.encoding.clone()),
-                definition_version: Some(definition.version),
+                definition_ordinal: Some(record_id.ordinal),
+                encoding: Some(record_id.encoding),
+                definition_version: Some(record_version),
                 stats: Some(stats),
                 scope: None,
                 file_size: Some(i64::try_from(size).map_err(fault)?),
@@ -300,7 +304,8 @@ impl SearchBuilder {
         } };
         let entry = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| Anomaly::fault("rtdb.search/unknown-table", "Search job targets a table the catalog does not hold"))?;
         let identity = artefact_identity(entry.slug.as_str(), &job.owner, &definition.id, definition.version);
-        let workdir = tempfile::Builder::new().prefix("rtdb-search-").tempdir().map_err(fault)?;
+        let stager = self.runtime.stager;
+        let workdir = stager.directory("rtdb-search-").map_err(fault)?;
         let seal = match (&job.owner, source) {
             (ArtefactOwner::Trie(trie), rtdb_index_artefact::ArtefactSource::Local { .. })
                 if format == crate::file::PACKED_FORMAT_VERSION && trie.level() == 0 => {
@@ -343,9 +348,9 @@ impl SearchBuilder {
         };
         let ceiling = crate::file::ceiling_of(recency);
         let version = definition.version;
-        let recorded_stats = tokio::task::spawn_blocking(move || -> Result<_> {
+        let recorded_stats = stage_blocking(stager, move || -> Result<_> {
             let opened = inputs.into_iter().map(|input| open_search_input(input, &columns, &memory)).collect::<Result<Vec<_>>>()?;
-            let file = std::io::BufWriter::new(std::fs::File::create(&output).map_err(fault)?);
+            let file = std::io::BufWriter::new(stager.create(&output).map_err(fault)?);
             let members = opened.into_iter().map(|(reader, opening)| {
                 let mut rows = PageRows::new(reader, opening, Arc::clone(&memory), token.clone(), analyzer);
                 rows.seal = seal.clone();
@@ -360,16 +365,19 @@ impl SearchBuilder {
                     crate::file::encode_tree_stats(&sections, tree.encode().text)
                 }
                 crate::file::FORMAT_VERSION => {
-                    let mut file = std::fs::File::open(output).map_err(fault)?;
-                    let length = file.metadata().map_err(fault)?.len();
+                    let mut file = stager.open(&output).map_err(fault)?;
+                    let length = file.length().map_err(fault)?;
                     crate::file::encode_catalog_stats(&sections, Some(&crate::file::FooterLocator::read(&mut file, length)?))
                 }
                 _ => crate::file::encode_catalog_stats(&sections, None),
             }
         }).await.map_err(|error| Anomaly::fault("rtdb.search/build", error.to_string()))??;
         if cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search build cancelled")); }
-        let size = tokio::fs::metadata(&bundle).await.map_err(fault)?.len();
-        Staged::new(workdir, bundle, record(recorded_stats, size)?)
+        let staged = stage_blocking(stager, move || {
+            let size = stager.open(&bundle).and_then(|file| file.length()).map_err(fault)?;
+            Staged::new(stager, workdir, bundle, record(recorded_stats, size)?)
+        }).await.map_err(fault)??;
+        Ok(staged)
     }
 }
 

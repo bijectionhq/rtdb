@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, fs::File, io::BufWriter, sync::Arc};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, io::BufWriter, sync::Arc};
 
 use arrow_array::Array;
 use rtdb_format::term_directory;
@@ -8,7 +8,7 @@ use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
 use rtdb_index::{PartitionValue, Snapshot, TrieCatalog};
 use rtdb_index_catalog::Decision;
-use rtdb_index_artefact::StagedDerived;
+use rtdb_index_artefact::{StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index::artefact::{ArtefactPublisher, SnapshotSource};
 use rtdb_index_artefact::ArtefactDefinition;
@@ -75,7 +75,7 @@ impl UnmergeablePairs {
 
 /// A logical run's file, written to local disk and not yet stored.
 struct RunFile {
-    _dir: tempfile::TempDir,
+    _dir: Box<dyn StagingDirectory>,
     path: std::path::PathBuf,
 }
 
@@ -399,24 +399,26 @@ impl SearchBuilder {
     async fn build_logical(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, trie: TrieInput,
         seal: Option<(Snapshot, Arc<rtdb_index_live::LiveTable>)>, forward_owner: Option<[u8; 32]>,
         cancellation: &CancellationToken) -> Result<(PreparedLogicalRun, Option<ForwardFile>)> {
-        let TrieInput { source, input, size } = trie;
+        let TrieInput { source, path: input, directory: input_directory, size } = trie;
+        let stager = self.runtime.stager;
         let entry = snapshot.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;
-        let directory = tempfile::tempdir().map_err(fault)?;
+        let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
         let output = directory.path().join("postings.arrow");
         let file = output.clone();
         let blocks = vec![source.0 as i64];
-        let allocation = *uuid::Uuid::new_v4().as_bytes();
+        let allocation = self.runtime.stager.allocation_id();
         let identity = run_identity(&entry.slug, &index.id, index.version, &blocks, 0, &allocation);
         let (budget, token, columns, version, analyzer) = (Arc::clone(&self.memory), cancellation.clone(), columns.to_vec(), index.version, index.analyzer);
         let indexing = self.memory.reserve(indexing_allowance(size))?;
-        let (locator, digest, source_rows, has_erases, summaries, forward) = tokio::task::spawn_blocking(move || {
+        let (locator, digest, source_rows, has_erases, summaries, forward) = stage_blocking(stager, move || {
+            let _input_directory = input_directory;
             let build = |forward_owner: Option<[u8; 32]>, indexing| {
-                let forward = RefCell::new(forward_owner.and_then(|owner| ForwardOutput::new(owner, &budget).ok()));
-                let (reader, opening) = open_search_input(input.try_clone().map_err(fault)?, &columns, &budget)?;
+                let forward = RefCell::new(forward_owner.and_then(|owner| ForwardOutput::new(stager, owner, &budget).ok()));
+                let (reader, opening) = open_search_input(stager.open(&input).map_err(fault)?, &columns, &budget)?;
                 let mut pages = PageRows::new(reader, opening, Arc::clone(&budget), token.clone(), analyzer);
                 pages.mode = BuildMode::Postings;
                 pages.seal = seal.clone();
-                let mut output = FileDigestWriter::new(BufWriter::new(File::create(&file).map_err(fault)?));
+                let mut output = FileDigestWriter::new(BufWriter::new(stager.replace(&file).map_err(fault)?));
                 let mut source_rows = 0i64;
                 let mut has_erases = false;
                 let counted = pages.enumerate().map(|(number, page)| {
@@ -556,7 +558,7 @@ impl SearchBuilder {
         let hold = self.hold_logical_input(&snapshot).await?;
         let (root, basis, file) = IoRegion::reading(hold, async {
             let (root, basis) = self.prepare_term_directory(index, columns, &snapshot, DirectoryUpdate::Rebuild, cancellation).await?;
-            let directory = tempfile::tempdir().map_err(fault)?;
+            let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
             let path = directory.path().join("postings.arrow");
             download(self.store.as_ref(), &self.memory, &ObjectKey::new(run.object_key()?)?, &path, cancellation).await?;
             Ok::<_, rtdb_types::Anomaly>((root, basis, RunFile { _dir: directory, path }))
@@ -599,10 +601,11 @@ impl SearchBuilder {
             for trie in snapshot.trie_catalog().l0_source(&index.table, Pos(0), last)
                 .filter(|trie| !covered.contains(&trie.key.through())) {
                 if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
-                let directory = tempfile::tempdir().map_err(fault)?;
+                let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
                 let key = trie.data_key(&entry.slug)?;
-                let input = match download(self.store.as_ref(), &self.memory, &key, &directory.path().join("source.arrow"), cancellation).await {
-                    Ok(file) => file,
+                let path = directory.path().join("source.arrow");
+                match download(self.store.as_ref(), &self.memory, &key, &path, cancellation).await {
+                    Ok(_) => {},
                     Err(error) if error.is(AnomalyKind::MissingObject) => {
                         let blocks = vec![trie.key.through().0 as i64];
                         let recovered = self.recover_from_history(&index, &definition.columns, &snapshot, &blocks, None, cancellation).await;
@@ -621,8 +624,8 @@ impl SearchBuilder {
                         continue;
                     }
                     Err(error) => return Err(error),
-                };
-                let input = TrieInput { source: trie.key.through(), input, size: trie.data_file_size };
+                }
+                let input = TrieInput { source: trie.key.through(), path, directory, size: trie.data_file_size };
                 let prepared = match self.build_logical(&index, &definition.columns, &snapshot, input, None, None, cancellation).await {
                     Ok((run, _)) => run,
                     Err(error) if super::is_search_gap(&error, cancellation) => { self.runtime.record_serving_gap(); break; }
@@ -741,12 +744,12 @@ impl SearchBuilder {
         for &block in blocks {
             let trie = TrieKey::l0(Pos(u64::try_from(block).map_err(|_| fault("A search source precedes the log"))?))?;
             let key = catalog.trie(table, &trie).ok_or_else(|| fault("A search source block is not catalogued"))?.data_key(slug)?;
-            let directory = tempfile::tempdir().map_err(fault)?;
+            let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
             let input = download(self.store.as_ref(), &self.memory, &key, &directory.path().join("repair.arrow"), cancellation).await?;
             let memory = Arc::clone(&self.memory);
             let columns = columns.to_vec();
             let token = cancellation.clone();
-            (contents, charge, count) = tokio::task::spawn_blocking(move || {
+            (contents, charge, count) = stage_blocking(self.runtime.stager, move || {
                 let (mut reader, _opening) = open_search_input(input, if documents { &columns } else { &[] }, &memory)?;
                 for page in 0..reader.page_count() {
                     let batch = rtdb_index_io::read_page(&mut reader, page, &memory)?;
@@ -910,13 +913,14 @@ impl SearchBuilder {
             .chain(contents.erases.into_iter().map(|(iid, position)| MergedRow::Erase(iid, position))).collect();
         rows.sort_unstable_by_key(|row| std::cmp::Reverse(row.position()));
         rows.sort_by_key(|row| row.iid());
-        let directory = tempfile::tempdir().map_err(fault)?;
+        let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
         let output = directory.path().join("postings.arrow");
         let file = output.clone();
-        let allocation = *uuid::Uuid::new_v4().as_bytes();
+        let allocation = self.runtime.stager.allocation_id();
         let (identity, columns, version) = (run_identity(slug, &index.id, index.version, &blocks, rebuild, &allocation), columns.to_vec(), index.version);
-        let (locator, digest, summaries) = tokio::task::spawn_blocking(move || {
-            let mut output = FileDigestWriter::new(BufWriter::new(File::create(&file).map_err(fault)?));
+        let stager = self.runtime.stager;
+        let (locator, digest, summaries) = stage_blocking(stager, move || {
+            let mut output = FileDigestWriter::new(BufWriter::new(stager.replace(&file).map_err(fault)?));
             let (_, summaries, tree) = write_group_as(&columns, [[Ok(MergedRows(rows))]], FileSpec { identity: &identity, version: Some(version), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut output, Some(indexing), BuildMode::Postings)?;
             let tree = tree.ok_or_else(|| fault("Logical search run has no written root"))?;
             Ok::<_, rtdb_types::Anomaly>((tree.encode(), output.into_digest(), summaries))
@@ -939,7 +943,7 @@ impl SearchBuilder {
         }).collect::<Result<Vec<_>>>()?;
         let anchor = change.run.as_ref().and_then(|run| run.sources().max()).ok_or_else(|| fault("A logical search run has no source trie"))?;
         let base = planned.head()?.catalog.at();
-        let staged = super::Staged::new(file._dir, file.path, change.to_artefact()?)?;
+        let staged = super::Staged::new(self.runtime.stager, file._dir, file.path, change.to_artefact()?)?;
         let entry = planned.table_catalog().require_entry(&index.table)?;
         settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, catalog.as_ref(), entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires, None).await)
@@ -960,7 +964,8 @@ struct RunDocuments {
 /// The data file of the trie through `source` that a logical run indexes, of `size` bytes.
 struct TrieInput {
     source: Pos,
-    input: File,
+    path: std::path::PathBuf,
+    directory: Box<dyn StagingDirectory>,
     size: i64,
 }
 
@@ -1554,7 +1559,7 @@ mod tests {
     fn builder(store: Arc<dyn ObjectStore>) -> SearchBuilder {
         let budget = rtdb_types::MemoryBudget::new(64 << 20);
         SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20)), budget,
-            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20))
+            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index_io::LocalArtefactStager))
     }
 
     async fn write_run(builder: &SearchBuilder, index: &LogicalIndex, slug: &TableSlug, source: i64) -> Result<PreparedLogicalRun> {
@@ -1625,7 +1630,7 @@ mod tests {
             _owned: rtdb_columnar::OwnedBatch::new(batch, &memory)?, with_identity: false,
             seal: None, mode: BuildMode::Postings };
         let owner = [9; 32];
-        let forward = RefCell::new(Some(ForwardOutput::new(owner, &memory)?));
+        let forward = RefCell::new(Some(ForwardOutput::new(&rtdb_index_io::LocalArtefactStager, owner, &memory)?));
         let mut posting = PostingPage { page, number: 3, columns: columns.len(), forward: &forward,
             revisions: Vec::new(), _scratch: Some(memory.reserve(4096)?) };
         let indexed = posting.row(0, &columns)?;

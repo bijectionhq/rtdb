@@ -75,10 +75,10 @@ fn default_search(_format: SearchFileFormat) -> SearchServices {
     #[cfg(feature = "search")] {
         let bytes = 256 << 20;
         let runtime = match _format {
-            SearchFileFormat::Paged => rtdb_search::SearchRuntime::new(bytes),
-            SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes),
-            SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes),
-            SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes),
+            SearchFileFormat::Paged => rtdb_search::SearchRuntime::new(bytes, &rtdb_index_io::LocalArtefactStager),
+            SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes, &rtdb_index_io::LocalArtefactStager),
+            SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_index_io::LocalArtefactStager),
+            SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_index_io::LocalArtefactStager),
         };
         SearchServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()] }
     }

@@ -35,10 +35,10 @@ pub struct SearchAccelerator {
 
 impl SearchAccelerator {
     pub fn with_runtime(runtime: Arc<crate::SearchRuntime>) -> Self { Self { max_candidates: 100_000, max_unindexed_bytes: 64 * 1024 * 1024, runtime } }
-}
 
-impl Default for SearchAccelerator {
-    fn default() -> Self { Self::with_runtime(crate::SearchRuntime::new(256 << 20)) }
+    pub fn new(stager: &'static dyn rtdb_index_artefact::ArtefactStager) -> Self {
+        Self::with_runtime(crate::SearchRuntime::new(256 << 20, stager))
+    }
 }
 
 /// The column, query and analyzer of each MATCH conjunct, whether a predicate calls it or a column the scan evaluates holds it.

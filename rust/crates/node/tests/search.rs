@@ -191,7 +191,7 @@ impl rtdb_query::ScanAccelerator for Counting {
 #[tokio::test]
 async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_every_basis() {
     let options = options();
-    let counting = Arc::new(Counting { inner: rtdb_search::SearchAccelerator::default(), narrowed: Default::default() });
+    let counting = Arc::new(Counting { inner: rtdb_search::SearchAccelerator::new(&rtdb_index_io::LocalArtefactStager), narrowed: Default::default() });
     let services = NodeServices { scan_accelerators: vec![counting.clone()], ..services() };
     let placed = placed(options, services).await;
     let node = &placed.node;
@@ -656,8 +656,8 @@ async fn the_arrow_tree_resolves_and_reuses_winning_rows_after_live_replacements
 
 async fn verify_ranked_integer_ties(tree: bool) {
     let settings = options();
-    let runtime = if tree { rtdb_search::SearchRuntime::with_tree_files(64 << 20) }
-        else { rtdb_search::SearchRuntime::new(64 << 20) };
+    let runtime = if tree { rtdb_search::SearchRuntime::with_tree_files(64 << 20, &rtdb_index_io::LocalArtefactStager) }
+        else { rtdb_search::SearchRuntime::new(64 << 20, &rtdb_index_io::LocalArtefactStager) };
     let mut accelerator = rtdb_search::SearchAccelerator::with_runtime(Arc::clone(&runtime));
     accelerator.max_candidates = 2400;
     let recording = Arc::new(Recording { inner: Arc::new(accelerator), sizes: Default::default(), retained: Default::default() });
@@ -708,7 +708,7 @@ async fn verify_ranked_integer_ties(tree: bool) {
 #[tokio::test]
 async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     let settings = options();
-    let runtime = rtdb_search::SearchRuntime::new(16 << 20);
+    let runtime = rtdb_search::SearchRuntime::new(16 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { scan_accelerators: vec![runtime.accelerator()], artefact_kinds: vec![runtime.artefacts()], ..services() };
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -772,7 +772,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
 
     let settings = options();
-    let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20, &rtdb_index_io::LocalArtefactStager);
     let placed = placed(settings, NodeServices {
         artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services()
     }).await;
@@ -831,7 +831,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
 #[tokio::test]
 async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page() {
     let options = options();
-    let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], ..services() };
     let placed = placed(options, services).await;
     let node = &placed.node;
@@ -931,7 +931,7 @@ async fn randomized_ranked_windows_over_partitions_match_exhaustive_sql() {
         partitions.push(placed.head("xtdb").await.snapshot);
     }
     let frontier = Arc::new(FrontierProbe {
-        search: rtdb_search::SearchRuntime::new(64 << 20).accelerator(), opened: Default::default(), fallback: Default::default(),
+        search: rtdb_search::SearchRuntime::new(64 << 20, &rtdb_index_io::LocalArtefactStager).accelerator(), opened: Default::default(), fallback: Default::default(),
     });
     for (matching, scoring) in [("invoice", "invoice overdue"), ("overdue late", "late"), ("book", "book red paid")] {
         let query = format!("SELECT _id, payload, SEARCH_SCORE(body, '{scoring}') AS score FROM docs \
@@ -979,7 +979,7 @@ use rtdb_query_accelerate::FileMatches;
 #[tokio::test]
 async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_returns() {
     let options = options();
-    let answering = Arc::new(Answering { inner: Arc::new(rtdb_search::SearchAccelerator::default()), answered: Default::default() });
+    let answering = Arc::new(Answering { inner: Arc::new(rtdb_search::SearchAccelerator::new(&rtdb_index_io::LocalArtefactStager)), answered: Default::default() });
     let services = NodeServices { scan_accelerators: vec![answering.clone()], ..services() };
     let placed = placed(options, services).await;
     let node = &placed.node;
@@ -1151,7 +1151,7 @@ async fn packed_search_preserves_rank_across_commit_flush_correction_and_restart
     let statement = "SELECT _id, body, SEARCH_SCORE(body, 'report') AS score FROM docs WHERE MATCH(body, '\"audit report\"') ORDER BY score DESC, _id ASC LIMIT 1";
     let exhaustive = "SELECT _id, body, SEARCH_SCORE(body, 'report') AS score FROM docs WHERE MATCH(body, '\"audit report\"') OR _id = -99 ORDER BY score DESC, _id ASC LIMIT 1";
     let table = TableRef::new("public", "docs");
-    let runtime = rtdb_search::SearchRuntime::with_search_packs(16 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_search_packs(16 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
     for restart in [false, true] {
@@ -1194,7 +1194,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
     let oracle = "SELECT _id, body, SEARCH_SCORE(body, 'report') AS score FROM docs WHERE MATCH(body, '\"audit report\"') OR _id = -99 ORDER BY score DESC, _id ASC LIMIT 1";
     let point = "SELECT body FROM docs WHERE _id = 1";
     let table = TableRef::new("public", "docs");
-    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
     for restart in [false, true] {
@@ -1286,7 +1286,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     use rtdb_types::kernel::Pos;
 
     let settings = options();
-    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -1343,7 +1343,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
 #[tokio::test]
 async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     let settings = options();
-    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -1399,7 +1399,7 @@ fn a_missing_logical_run_becomes_gap_work_while_healthy_runs_keep_ranking() {
 async fn check_missing_logical_run_repair() {
 
     let settings = options();
-    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -1513,7 +1513,7 @@ impl rtdb_query::ScanAccelerator for NarrowingProbe {
 async fn gap_nomination_charges_only_uncovered_directory_rows() {
 
     let settings = options();
-    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
+    let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_index_io::LocalArtefactStager);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));

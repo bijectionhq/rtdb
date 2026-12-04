@@ -1,7 +1,7 @@
-use std::{fs::File, io::BufWriter, sync::Arc};
+use std::{io::BufWriter, sync::Arc};
 
 use rtdb_format::entity_history::{HistoryRoot, HistoryWriter, forward_owner};
-use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource, StagingFile};
 
 use super::*;
 
@@ -10,20 +10,20 @@ pub(crate) fn forward_id(definition: &SearchDefinition) -> rtdb_types::object_ke
 }
 
 pub(super) struct ForwardOutput {
-    writer: HistoryWriter<BufWriter<File>>,
-    directory: tempfile::TempDir,
+    writer: HistoryWriter<BufWriter<Box<dyn StagingFile>>>,
+    directory: Box<dyn StagingDirectory>,
 }
 
 pub(super) struct ForwardFile {
-    directory: tempfile::TempDir,
+    directory: Box<dyn StagingDirectory>,
     root: HistoryRoot,
     size: i64,
 }
 
 impl ForwardOutput {
-    pub(super) fn new(owner: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let directory = tempfile::tempdir().map_err(fault)?;
-        let sink = BufWriter::new(File::create(directory.path().join("forward.arrow")).map_err(fault)?);
+    pub(super) fn new(stager: &dyn ArtefactStager, owner: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let directory = stager.directory("rtdb-search-").map_err(fault)?;
+        let sink = BufWriter::new(stager.create(&directory.path().join("forward.arrow")).map_err(fault)?);
         Ok(Self { writer: HistoryWriter::new(sink, owner, memory)?, directory })
     }
 
@@ -35,7 +35,7 @@ impl ForwardOutput {
 
     pub(super) fn finish(self) -> Result<ForwardFile> {
         let (sink, root) = self.writer.finish()?;
-        let size = i64::try_from(sink.get_ref().metadata().map_err(fault)?.len()).map_err(fault)?;
+        let size = i64::try_from(sink.get_ref().length().map_err(fault)?).map_err(fault)?;
         Ok(ForwardFile { directory: self.directory, root, size })
     }
 }
@@ -46,10 +46,10 @@ impl ForwardFile {
     #[cfg(test)]
     pub(super) fn root_bytes(&self) -> Vec<u8> { self.root.encode() }
 
-    pub(super) fn staged(self, definition: &ArtefactDefinition) -> Result<super::Staged> {
+    pub(super) fn staged(self, stager: &dyn ArtefactStager, definition: &ArtefactDefinition) -> Result<super::Staged> {
         let record = self.record(definition);
         let file = self.path();
-        super::Staged::new(self.directory, file, record)
+        super::Staged::new(stager, self.directory, file, record)
     }
 
     fn record(&self, definition: &ArtefactDefinition) -> ArtefactRecord {
@@ -66,7 +66,8 @@ impl super::SearchBuilder {
         let entry = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| fault("Forward witness table has no slug"))?;
         let (columns, analyzer) = self.columns.lock().get(&(definition.table.clone(), definition.id.clone(), definition.version)).cloned()
             .ok_or_else(|| fault("Forward witness definition has no fields"))?;
-        let directory = tempfile::tempdir().map_err(fault)?;
+        let stager = self.runtime.stager;
+        let directory = stager.directory("rtdb-search-").map_err(fault)?;
         let input = match source.local_input() {
             Some((_, open)) => open().map_err(fault)?,
             None => {
@@ -80,9 +81,9 @@ impl super::SearchBuilder {
         let owner = forward_owner(&entry.slug, trie, &definition.id, definition.version);
         let token = cancellation.clone();
         let memory = Arc::clone(&self.memory);
-        let forward = tokio::task::spawn_blocking(move || {
+        let forward = stage_blocking(stager, move || {
             let (mut reader, _opening) = open_search_input(input, &columns, &memory)?;
-            let mut output = ForwardOutput::new(owner, &memory)?;
+            let mut output = ForwardOutput::new(stager, owner, &memory)?;
             for page in 0..reader.page_count() {
                 if token.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
                 let batch = read_page(&mut reader, page, &memory)?;
@@ -98,6 +99,6 @@ impl super::SearchBuilder {
             output.finish()
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
-        forward.staged(definition)
+        forward.staged(stager, definition)
     }
 }

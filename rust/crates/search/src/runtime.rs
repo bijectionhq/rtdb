@@ -1,5 +1,6 @@
 //! A node's shared search state: what scans and the lane reuse across queries, jobs and databases.
 
+use rtdb_index_artefact::{ArtefactStager, stage_blocking};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
@@ -689,6 +690,7 @@ pub struct SearchBuild<'a> {
 }
 
 pub struct SearchRuntime {
+    pub(crate) stager: &'static dyn ArtefactStager,
     write_format: i32,
     search_pages: Arc<crate::file::PageCache>,
     trees: Mutex<Bounded<OpenedTreeKey, OpenedTree>>,
@@ -713,25 +715,25 @@ impl SearchRuntime {
     /// `file_bytes` weights retained recorded files by whole-object or remote metadata size.
     /// Locally built files have half the allowance, and local mappings have 32 times the allowance.
     /// The format 14 page cache has one quarter of the allowance, and the opened tree cache has eight times the allowance for roots and mapped objects.
-    pub fn new(file_bytes: usize) -> Arc<Self> {
-        Self::with_format(file_bytes, crate::file::FORMAT_VERSION)
+    pub fn new(file_bytes: usize, stager: &'static dyn ArtefactStager) -> Arc<Self> {
+        Self::with_format(file_bytes, crate::file::FORMAT_VERSION, stager)
     }
 
-    pub fn with_tree_files(file_bytes: usize) -> Arc<Self> { Self::with_format(file_bytes, crate::file::TREE_FORMAT_VERSION) }
-    pub fn with_search_packs(file_bytes: usize) -> Arc<Self> { Self::with_format(file_bytes, crate::file::PACKED_FORMAT_VERSION) }
-    pub fn with_logical_search(file_bytes: usize) -> Arc<Self> { Self::with_format(file_bytes, crate::file::LOGICAL_FORMAT_VERSION) }
+    pub fn with_tree_files(file_bytes: usize, stager: &'static dyn ArtefactStager) -> Arc<Self> { Self::with_format(file_bytes, crate::file::TREE_FORMAT_VERSION, stager) }
+    pub fn with_search_packs(file_bytes: usize, stager: &'static dyn ArtefactStager) -> Arc<Self> { Self::with_format(file_bytes, crate::file::PACKED_FORMAT_VERSION, stager) }
+    pub fn with_logical_search(file_bytes: usize, stager: &'static dyn ArtefactStager) -> Arc<Self> { Self::with_format(file_bytes, crate::file::LOGICAL_FORMAT_VERSION, stager) }
 
-    pub(crate) fn for_query(memory: Arc<MemoryBudget>) -> Arc<Self> {
-        Self::with_admission(0, crate::file::FORMAT_VERSION, memory)
+    pub(crate) fn for_query(memory: Arc<MemoryBudget>, stager: &'static dyn ArtefactStager) -> Arc<Self> {
+        Self::with_admission(0, crate::file::FORMAT_VERSION, memory, stager)
     }
 
-    fn with_format(file_bytes: usize, write_format: i32) -> Arc<Self> {
-        Self::with_admission(file_bytes, write_format, MemoryBudget::new(file_bytes))
+    fn with_format(file_bytes: usize, write_format: i32, stager: &'static dyn ArtefactStager) -> Arc<Self> {
+        Self::with_admission(file_bytes, write_format, MemoryBudget::new(file_bytes), stager)
     }
 
-    fn with_admission(file_bytes: usize, write_format: i32, file_admission: Arc<MemoryBudget>) -> Arc<Self> {
+    fn with_admission(file_bytes: usize, write_format: i32, file_admission: Arc<MemoryBudget>, stager: &'static dyn ArtefactStager) -> Arc<Self> {
         let tree_admission = if file_admission.limit_bytes() == 0 { MemoryBudget::new(1 << 20) } else { Arc::clone(&file_admission) };
-        Arc::new(Self { write_format, search_pages: Arc::new(crate::file::PageCache::new(file_bytes / 4)),
+        Arc::new(Self { stager, write_format, search_pages: Arc::new(crate::file::PageCache::new(file_bytes / 4)),
             trees: Mutex::new(Bounded::new(file_bytes.saturating_mul(8))),
             routing: Mutex::new(Bounded::new(file_bytes / 16)),
             file_admission, tree_admission, serving_admission: MemoryBudget::new(LIVE_POSTING_BYTES.min(file_bytes)), serving_gaps: Default::default(),
@@ -1058,7 +1060,7 @@ impl SearchRuntime {
             let (indexed, token) = (columns.to_vec(), cancellation.clone());
             let input_memory = Arc::clone(memory);
             let built = share.then(|| Arc::clone(&self.built));
-            let (file, weight) = tokio::task::spawn_blocking(move || {
+            let (file, weight) = stage_blocking(self.stager, move || {
                 let pages = crate::lane::search_pages_from_buffer(
                     arrow_buffer::Buffer::from(bytes::Bytes::from_owner(lease)), &indexed, analyzer, token, input_memory)?;
                 crate::file::build_query_pages(&indexed, pages, ceiling, indexing,
@@ -1382,7 +1384,7 @@ mod tests {
         let rows = vec![crate::SearchRow { position: None, identity: None, iid: [1; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens("an overdue invoice"))] }];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a2f3-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &rows, "job").unwrap().into()).await.unwrap();
-        let runtime = SearchRuntime::new(1 << 20);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_index_io::LocalArtefactStager);
         let file = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
         assert_eq!(pool.retained_bytes(), 0, "nothing was read through the buffer pool");
         store.delete(&key).await.unwrap();
@@ -1408,7 +1410,7 @@ mod tests {
         };
         store.put(&data, data_file()).await.unwrap();
         let columns = vec!["body".to_string()];
-        let runtime = SearchRuntime::new(1 << 20);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_index_io::LocalArtefactStager);
         let trie: rtdb_types::object_keys::TrieKey = "l00-rc-b00".parse().unwrap();
         let build = || SearchBuild { trie: &trie, data: &data, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
         let (first, second) = tokio::join!(
@@ -1439,7 +1441,7 @@ mod tests {
         drop(matches);
         assert_eq!(runtime.built.lock().residency.used_bytes(), 0);
 
-        let small = SearchRuntime::new(2);
+        let small = SearchRuntime::new(2, &rtdb_index_io::LocalArtefactStager);
         let refused = MemoryBudget::new(1);
         assert!(matches!(small.built("xtdb", &pool, build(), &refused, &cancellation).await,
             Err(error) if error.code == "rtdb/memory-budget-exceeded"));
@@ -1471,7 +1473,7 @@ mod tests {
             values: vec![Some(rtdb_text::Analyzer::Simple.tokens(&format!("word{index} another{} overdue", index * 7)))] }).collect();
         let bytes = crate::build_search_file(&columns, &rows, "job").unwrap();
         let pool = Arc::new(BufferPool::new(store.clone(), bytes.len() * 2 + bytes.len() / 2));
-        let runtime = SearchRuntime::new(1 << 30);
+        let runtime = SearchRuntime::new(1 << 30, &rtdb_index_io::LocalArtefactStager);
         let keys: Vec<_> = (0..4).map(|index| ObjectKey::new(format!("tables/docs/artefacts/l02-rc-p{index}-b00/search/docs~a2f3-v1.bin")).unwrap()).collect();
         for key in &keys { store.put(key, bytes.clone().into()).await.unwrap(); }
         for key in &keys { assert!(runtime.file("xtdb", &pool, key, &columns).await.is_ok(), "{key}"); }
@@ -1485,7 +1487,7 @@ mod tests {
         let columns = vec!["body".to_string()];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a1f1-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &[], "job").unwrap().into()).await.unwrap();
-        let runtime = SearchRuntime::new(1 << 20);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_index_io::LocalArtefactStager);
         let first = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
         store.delete(&key).await.unwrap();
         pool.invalidate(&key).await.unwrap();
@@ -1511,7 +1513,7 @@ mod live_coverage_tests {
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
         use rtdb_query::LiveSearchTerms;
         let memory = MemoryBudget::new(8 << 20);
-        let runtime = SearchRuntime::new(4 << 20);
+        let runtime = SearchRuntime::new(4 << 20, &rtdb_index_io::LocalArtefactStager);
         let token = CancellationToken::new();
         let root = LiveTable::new(TableRef::new("public", "docs"), Default::default());
         let append = |table: &LiveTable, id: i64, body: &str| {
