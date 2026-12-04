@@ -324,12 +324,13 @@ mod tests {
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
     /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
-    /// record at 10, through `until`.
+    /// record at 10, which the head has folded, through `until`.
     async fn page_from_the_cap(until: u64) -> crate::serving::ChangePage {
         use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_index::fold_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
-        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
+        let head = HeadState { meta: Arc::new(meta), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None, recent: Recent::none() };
         let request = Changes {

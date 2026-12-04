@@ -15,7 +15,7 @@
         "rust/crates/node/src/serving/batches.rs"
       ],
       "require": {
-        "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read\\b.*?let current = head\\.cut\\(\\);.*?upper\\.min\\(current\\.basis\\.position\\(\\)\\).*?super::cut::read\\(head, current, &super::cut::Reads::Tables\\(tables\\.clone\\(\\)\\)\\)\\.await\\?",
+        "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read\\b.*?let current = head\\.cut\\(\\);.*?upper\\.min\\(current\\.basis\\.position\\(\\)\\).*?let scanned = super::cut::Reads::Tables\\(tables\\.clone\\(\\)\\);.*?super::cut::read\\(head, current, &scanned\\)\\.await\\?",
         "the selected position window bounds both stored events and the files opened for them": "(?s)Some\\(position\\) if position <= window\\.after \\|\\| position > window\\.upper => return Ok\\(\\(\\)\\),.*?snapshot\\.trie_entries_covering\\(&table, Pos\\(window\\.after\\), Pos\\(window\\.upper\\)\\)"
       }
     }
