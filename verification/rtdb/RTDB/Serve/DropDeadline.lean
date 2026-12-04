@@ -50,20 +50,37 @@ def withinMargin (stored margin : Int) (witnessUpper : Option Int) : Bool :=
   | none => true
   | some upper => decide (pagingFrom stored margin ≤ upper)
 
-def judged (pass : Pass) (stored : Option Int) (margin : Int) (witnessUpper : Option Int) : Pass × Bool :=
-  (pass, if pass = .gone then false else stored.any (fun due => withinMargin due margin witnessUpper))
+inductive DeadlineRead where
+  | found (deadline : Int)
+  | absent
+  | unreadable
 
-theorem judgement_preserves_the_pass (pass : Pass) (stored : Option Int) (margin : Int)
-    (witnessUpper : Option Int) : (judged pass stored margin witnessUpper).1 = pass := rfl
+def judged (pass : Pass) (read : DeadlineRead) (margin : Int) (witnessUpper : Option Int) : Pass × Bool :=
+  (pass, if pass = .gone then false else match read with
+    | .found due => withinMargin due margin witnessUpper
+    | .absent => false
+    | .unreadable => true)
 
-theorem gone_never_pages (stored : Option Int) (margin : Int) (witnessUpper : Option Int) :
-    (judged .gone stored margin witnessUpper).2 = false := by simp [judged]
+theorem judgement_preserves_the_pass (pass : Pass) (read : DeadlineRead) (margin : Int)
+    (witnessUpper : Option Int) : (judged pass read margin witnessUpper).1 = pass := rfl
+
+theorem gone_never_pages (read : DeadlineRead) (margin : Int) (witnessUpper : Option Int) :
+    (judged .gone read margin witnessUpper).2 = false := by simp [judged]
 
 theorem an_unfinished_pass_with_a_deadline_pages_at_its_margin {pass : Pass} (unfinished : pass ≠ .gone)
     (stored margin : Int) (witnessUpper : Option Int) :
-    (judged pass (some stored) margin witnessUpper).2 = true ↔
+    (judged pass (.found stored) margin witnessUpper).2 = true ↔
       witnessUpper = none ∨ ∃ upper, witnessUpper = some upper ∧ pagingFrom stored margin ≤ upper := by
-  cases witnessUpper <;> simp [judged, unfinished, withinMargin, Option.any]
+  cases witnessUpper <;> simp [judged, unfinished, withinMargin]
+
+theorem a_failed_register_read_pages_every_unfinished_outcome (pass : Pass) (margin : Int)
+    (witnessUpper : Option Int) :
+    (judged pass .unreadable margin witnessUpper).2 = true ↔ pass ≠ .gone := by
+  by_cases gone : pass = .gone <;> simp [judged, gone]
+
+theorem an_absent_drop_record_never_supplies_a_deadline (pass : Pass) (margin : Int)
+    (witnessUpper : Option Int) : (judged pass .absent margin witnessUpper).2 = false := by
+  by_cases gone : pass = .gone <;> simp [judged, gone]
 
 theorem widening_the_disposal_witness_can_only_page_earlier {stored margin lower wider : Int}
     (widened : lower ≤ wider) (pages : withinMargin stored margin (some lower) = true) :

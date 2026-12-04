@@ -196,8 +196,19 @@ class ShellTests(unittest.TestCase):
     def test_drop_paging_uses_the_keeper_margin(self):
         gate = "if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }"
         self.check_rejected_replacements(
-            "drop-deadline", "the disposal collector raises its incident only inside the paging margin",
+            "drop-deadline", "the disposal collector pages within the margin or with an unreadable deadline",
             gate, (gate.replace("if late", "if !late"), ""),
+        )
+
+    def test_disposal_pages_when_the_drop_register_is_unreadable(self):
+        self.check_rejected_replacements(
+            "drop-deadline", "a failed drop-register read pages with an unknown deadline",
+            "collector.page_unfinished_drop(db, None).await;", ("",),
+        )
+        unreadable = "None => true,"
+        self.check_rejected_replacements(
+            "drop-deadline", "the disposal collector pages within the margin or with an unreadable deadline",
+            unreadable, (unreadable.replace("true", "false"),),
         )
 
     def test_funded_terms_cannot_take_the_append_time(self):
