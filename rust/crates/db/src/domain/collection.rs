@@ -198,6 +198,7 @@ pub(crate) async fn registered_root(store: &dyn ObjectStore, db_id: Uuid, throug
 }
 
 /// Deregisters every root of the disposed `db_id`; a read still on one restarts on a live root when a file goes.
+#[cfg(test)]
 pub(crate) async fn unregister_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
     deregister_roots(store, db_id, &[]).await
 }
@@ -407,13 +408,13 @@ async fn current_roots(
     if super::disposed(store, member).await? {
         return Ok(true);
     }
-    if !births.contains_key(&member) {
+    if let std::collections::btree_map::Entry::Vacant(entry) = births.entry(member) {
         let birth = match crate::multi::roots::newest_cold(store, member).await? {
             Some(crate::ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
             Some(crate::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
             Some(crate::ColdRoot::Empty { .. }) | None => None,
         };
-        births.insert(member, birth);
+        entry.insert(birth);
     }
     roots.extend(births[&member]);
     Ok(false)
@@ -580,8 +581,8 @@ impl DomainStorage {
         for (key, seal) in deleted {
             if let Some(seal) = seal {
                 let ring = seal.ring();
-                if !names.contains_key(&ring) {
-                    names.insert(ring, self.units.keys().named_objects(ring).await?);
+                if let std::collections::btree_map::Entry::Vacant(entry) = names.entry(ring) {
+                    entry.insert(self.units.keys().named_objects(ring).await?);
                 }
                 let named = names[&ring].as_ref().and_then(|named| named.get(&u32::from(seal.object)))
                     .filter(|named| named.as_str() != key.as_str()).cloned();

@@ -25,7 +25,7 @@ use rtdb_maintenance::{
 use rtdb_storage::{HeldView, IoRegion, ObjectStore, sealing::keyrings::PublicationKeys};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, StorageEpoch, Timestamp, TransactionKey, TxId, kernel::{LineageId, ObjectRef, Pos},
+    Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey, TxId, kernel::{LineageId, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -181,6 +181,7 @@ pub(super) async fn partition_of(
 
 impl DomainStorage {
 
+    #[expect(clippy::too_many_arguments, reason = "the job's coordinates, each from a different source at the one caller")]
     async fn build_compaction(
         &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, table: &rtdb_types::TableRef, output: &str,
         store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,

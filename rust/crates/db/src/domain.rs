@@ -28,17 +28,19 @@ pub(crate) use tags::TenureTag;
 mod versioned;
 
 pub use collection::{Audit, Collected, DisposalProgress, MAX_FORK_FANOUT};
-pub use erasure::{ERASURE_INCIDENT, EraseAudit, EraseOutcome, ErasureIncident};
-pub(crate) use erasure::LineageSuccessors;
-pub use lineage::ForkEdges;
-pub use lineage::ForkEdge;
-pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
-pub(crate) use lineage_secrets::{record_birth, write_birth};
-pub(crate) use lineage::{Birth, close_edge, edge_key, edges as fork_edges, lineage as lineage_manifest, open_edge, record_child, root_edge};
-pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
-pub(crate) use collection::{RegisteredPin, RegisteredRoot, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement, unregister_roots};
+pub use erasure::ErasureIncident;
 #[cfg(test)]
-pub(crate) use collection::forget_roots;
+pub(crate) use erasure::{ERASURE_INCIDENT, EraseAudit};
+pub(crate) use erasure::LineageSuccessors;
+pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
+pub(crate) use lineage_secrets::record_birth;
+pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
+#[cfg(test)]
+pub(crate) use lineage::{edge_key, edges as fork_edges};
+pub(crate) use unrooted::record as record_unrooted;
+pub(crate) use collection::{RegisteredPin, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement};
+#[cfg(test)]
+pub(crate) use collection::{RegisteredRoot, forget_roots, unregister_roots};
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
 
@@ -198,9 +200,6 @@ impl DomainStorage {
         collection::object_names(&*self.options.lineage_secrets, db_id).await
     }
 
-    /// The secrets each database's lineage keys derive from.
-    pub(crate) fn lineage_secrets(&self) -> &dyn rtdb_types::LineageSecrets { &*self.options.lineage_secrets }
-
     #[cfg(test)]
     pub(crate) fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
 
@@ -271,6 +270,7 @@ impl DomainStorage {
     }
 
     /// The declared losses a lineage seeded with `seeds` crosses, by [`loss_links`].
+    #[cfg(test)]
     pub(crate) async fn loss_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
         loss_links(self.store.as_ref(), seeds).await
     }

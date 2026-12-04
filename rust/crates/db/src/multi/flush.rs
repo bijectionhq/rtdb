@@ -267,7 +267,7 @@ impl MultiDatabase {
     /// Begins a flush cut if policy calls for one, or resumes the one a `FlushCut` left unpublished, and returns its
     /// upload. A new cut appends `FlushCut` through the newest completed transaction, which seals the live index there:
     /// later writes apply to a new segment while the upload runs. Only an undecided timed write holds a cut back.
-    pub(crate) async fn begin_cut(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<CutUpload>> {
+    pub(super) async fn begin_cut(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<CutUpload>> {
         if self.state().cut.is_none() {
             let state = self.state();
             if state.transactions.recover_pending().is_some() {
@@ -310,7 +310,7 @@ impl MultiDatabase {
     /// live index absorbs at the last of them, then its `RootPublish` through the `FlushCut`. A keyring that fails to
     /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
-    pub(crate) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
+    pub(super) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
         let Some(cut) = self.state().cut.clone().filter(|cut| cut.at == uploaded.at) else { return Ok(None) };
         for keys in &uploaded.keys {
             keys.publish().await?;
@@ -673,7 +673,7 @@ impl MultiDatabase {
             return Ok(());
         }
         self.require_authority(tenure)?;
-        self.stream.drop_covered(tenure.epoch, &coverage).await.map_err(|error| self.mutation_failed(error))?;
+        self.stream.drop_covered(&coverage).await.map_err(|error| self.mutation_failed(error))?;
         self.refresh().await
     }
 }

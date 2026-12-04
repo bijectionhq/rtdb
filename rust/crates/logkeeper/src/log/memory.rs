@@ -663,7 +663,7 @@ impl Log for MemoryLogHandle {
             };
             let Some(segment) = head.head.segment() else { return Some(Ok(Fresh::Settled(head))) };
             match self.queried(&segment) {
-                Ok(query) if query.committed() => Some(Ok(Fresh::Hot { head, segment, query })),
+                Ok(query) if query.committed() => Some(Ok(Fresh::Hot { head: Box::new(head), segment, query })),
                 Ok(_) | Err(LogError::NotFound) => None,
                 Err(error) => Some(Err(error)),
             }

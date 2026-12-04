@@ -62,8 +62,6 @@ impl Holds {
             .any(|hold| blocks_trim(hold.from, hold.until, through, lower))
     }
 
-    pub(crate) fn get(&self, id: [u8; 16]) -> Option<Hold> { self.0.get(&id).cloned() }
-
     pub(crate) fn contains(&self, id: [u8; 16]) -> bool {
         self.0.contains_key(&id)
     }

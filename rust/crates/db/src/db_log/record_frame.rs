@@ -4,7 +4,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const COMPRESSED_RECORD_HEADER: &'static [u8; 6] = b"RTDBZ\x01";
+pub const COMPRESSED_RECORD_HEADER: &[u8; 6] = b"RTDBZ\x01";
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_DECODED_RECORD_BYTES: usize = 64 * 1024 * 1024;
 

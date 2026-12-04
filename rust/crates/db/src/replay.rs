@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::Arc};
 
-use rtdb_format::db_log::{Hold, Record, StoreHoldChange};
+use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnpublishedBudget},
     fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
@@ -65,12 +65,6 @@ pub(crate) enum ReplayError {
 }
 
 impl ReplayError {
-    pub(crate) fn anomaly(self) -> Anomaly {
-        match self {
-            Self::Regressed(error) | Self::Failed { error, .. } => error,
-        }
-    }
-
     fn failed(error: Anomaly, resume: Option<Committed>) -> Self {
         // A state with no records was never seeded from the log.
         let resume = resume.filter(|state| !state.records.is_empty()).map(Box::new);
@@ -282,10 +276,6 @@ impl Committed {
             witnesses: std::collections::BTreeMap::new(),
             tail: None,
         }
-    }
-
-    pub(crate) fn empty_for(database: Uuid, catalogs: &Catalogs, floor: Lsn) -> Self {
-        Self::over(crate::head::empty(database, catalogs), catalogs, floor, None)
     }
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the

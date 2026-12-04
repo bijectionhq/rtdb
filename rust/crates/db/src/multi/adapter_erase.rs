@@ -135,7 +135,7 @@ impl MultiDatabase {
                 (recorded.clone(), (recorded == selection).then_some(ids))
             }
         };
-        let unmatched: Vec<EraseKey> = requested.iter().cloned().filter(|key| selection.unmatched.contains(&key_iid(&iids, key))).collect();
+        let unmatched: Vec<EraseKey> = requested.iter().filter(|key| selection.unmatched.contains(&key_iid(&iids, key))).cloned().collect();
         let echoed: BTreeSet<Iid> = unmatched.iter().map(|key| key_iid(&iids, key)).collect();
         if echoed != selection.unmatched {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "The key belongs to an erase of other rows"));

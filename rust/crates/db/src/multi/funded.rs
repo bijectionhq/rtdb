@@ -25,7 +25,7 @@ use super::{Lsn, MultiDatabase, Tenure, no_writer};
 use crate::replay::LogCoordinates;
 
 pub(super) enum Ordered {
-    Published(Receipt),
+    Published(Box<Receipt>),
     Pending(PendingOriginal),
 }
 
@@ -68,7 +68,7 @@ impl MultiDatabase {
         managed: Option<&workload::ManagedAppointment>,
     ) -> Result<Receipt> {
         match self.order_funded(request, scope, owner, command, managed).await? {
-            Ordered::Published(receipt) => Ok(receipt),
+            Ordered::Published(receipt) => Ok(*receipt),
             Ordered::Pending(original) => self.settle_funded(original, request, scope).await,
         }
     }
@@ -123,7 +123,7 @@ impl MultiDatabase {
         let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
             .await?;
         let mut write = match plan(decision, tenure, coordinates)?.holding(held) {
-            Planned::Answer(receipt) => return self.project_receipt(receipt, scope).await.map(Ordered::Published),
+            Planned::Answer(receipt) => return self.project_receipt(receipt, scope).await.map(|receipt| Ordered::Published(Box::new(receipt))),
             Planned::Append(write) => write,
         };
         let original = match &write.entry.record {
@@ -146,7 +146,7 @@ impl MultiDatabase {
         let (witnessed, receipts) = self.commit_one(tenure, write).await?;
         if !original.needs_terminal() {
             return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope).await
-                .map(Ordered::Published);
+                .map(|receipt| Ordered::Published(Box::new(receipt)));
         }
         Ok(Ordered::Pending(PendingOriginal { at, tenure, coordinates, guarded: guard.is_some(), witnessed }))
     }

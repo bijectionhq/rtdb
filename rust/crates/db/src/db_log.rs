@@ -174,7 +174,6 @@ impl DbLog {
 
     /// The head by the one reader rule, or `Fenced` once a successor holds the log.
     pub(crate) async fn head(&self) -> DbLogResult<Lsn> {
-        let seat = self.seated_on()?;
         match self.fresh_head().await? {
             FreshHead::Held { head, .. } => Ok(head),
             FreshHead::Fenced => Err(log_error(rtdb_logkeeper::log::LogError::Fenced)),
@@ -209,10 +208,6 @@ impl DbLog {
 
     pub(crate) async fn read(&self, from: Lsn) -> DbLogResult<Page> {
         self.page(from, PAGE_SIZE).await
-    }
-
-    pub(crate) async fn read_record(&self, at: Lsn) -> DbLogResult<Page> {
-        self.page(at, 1).await
     }
 
     async fn page(&self, from: Lsn, limit: usize) -> DbLogResult<Page> {
@@ -285,9 +280,9 @@ impl DbLog {
         }
     }
 
-    /// Drops each fenced tail segment whose every record `coverage` covers, oldest first, under the tenure at `epoch`.
+    /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    pub(crate) async fn drop_covered(&mut self, epoch: Epoch, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
+    pub(crate) async fn drop_covered(&mut self, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
         let seat = self.seated_on()?;
         let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
         let mut dropped = 0;
@@ -332,17 +327,17 @@ impl DbLog {
         Ok((self.decode(lsn, bytes).await?, retained_charge(bytes.len())))
     }
 
-    /// The one append path: `append(epoch, at, records)` with `at` the position after the acknowledged head.
+    /// The one append path: `append(records)`, each at its position, the first after the acknowledged head.
     /// A group is split only at the log's record and byte limits. An error may leave a committed prefix: the
     /// caller reads the head, then resends the identical remainder or withdraws.
-    pub(crate) async fn append(&self, epoch: Epoch, records: Vec<(Lsn, DbLogRecord)>) -> DbLogResult<Lsn> {
-        self.append_witnessed(epoch, records).await.map(|(head, _)| head)
+    pub(crate) async fn append(&self, records: Vec<(Lsn, DbLogRecord)>) -> DbLogResult<Lsn> {
+        self.append_witnessed(records).await.map(|(head, _)| head)
     }
 
     /// As `append`, with the interval the keepers witnessed at it: across its groups, the least `lo` and the greatest
     /// `hi`, so `hi` bounds the instant the last of them was acknowledged.
     pub(crate) async fn append_witnessed(
-        &self, epoch: Epoch, records: Vec<(Lsn, DbLogRecord)>,
+        &self, records: Vec<(Lsn, DbLogRecord)>,
     ) -> DbLogResult<(Lsn, Option<rtdb_logkeeper::log::TimeWitness>)> {
         let mut witnessed: Option<rtdb_logkeeper::log::TimeWitness> = None;
         let seat = self.seated_on()?;

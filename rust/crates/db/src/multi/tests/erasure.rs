@@ -1,6 +1,7 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
 use super::*;
+use rtdb_types::kernel::Pos;
 
 /// A parent with rows 1 and 2, forked at its root into `CHILD`, which writes its own version of row 1 before the
 /// parent erases row 1. Returns the cell and both writers.

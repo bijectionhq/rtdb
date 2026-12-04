@@ -4,6 +4,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[expect(dead_code, reason = "verified by the hosted_replay_custody Verus area, which retires it with its mechanism (inventory.tsv)")]
 pub(crate) struct RetainedCut {
     pub head: u64,
     pub floor: u64,
@@ -19,6 +20,7 @@ pub(crate) struct RetainedCut {
         })
         && cut.head == observed.head && cut.floor == observed.floor && cut.checkpoint == observed.checkpoint),
 ))]
+#[expect(dead_code, reason = "verified by the hosted_replay_custody Verus area, which retires it with its mechanism (inventory.tsv)")]
 pub(crate) fn admits_publication(admitted: Option<RetainedCut>, observed: RetainedCut) -> bool {
     let Some(cut) = admitted else { return false; };
     if cut.floor == 0 || cut.floor - 1 > cut.head {

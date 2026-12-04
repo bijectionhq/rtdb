@@ -78,6 +78,7 @@ impl MultiDatabase {
     }
 
     /// Decides the authorization and its effect at the durable head, prefetching both requests' reads.
+    #[expect(clippy::too_many_arguments, reason = "the pair, the reads and admission it charges, and the decision's inputs are each the caller's own")]
     async fn preview_pair(
         &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
         claims: &rtdb_crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,

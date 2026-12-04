@@ -210,7 +210,7 @@ fn page(page: contract::Page) -> Page {
 
 fn fresh(fresh: contract::Fresh) -> Fresh {
     match fresh {
-        contract::Fresh::Hot { head, segment, query: answered } => Fresh::Hot { head: versioned(head), segment, query: query(answered) },
+        contract::Fresh::Hot { head, segment, query: answered } => Fresh::Hot { head: Box::new(versioned(head)), segment, query: query(answered) },
         contract::Fresh::Settled(head) => Fresh::Settled(versioned(head)),
     }
 }

@@ -212,7 +212,7 @@ impl Query {
 pub enum Fresh {
     /// Awake: answer at `query.target` once local state has applied it. `query` came from an all-unfenced quorum after
     /// the read began and shows `commit ≥ target`.
-    Hot { head: Versioned, segment: SegmentRef, query: Query },
+    Hot { head: Box<Versioned>, segment: SegmentRef, query: Query },
     /// Parked (answer at `through` from the root) or ended.
     Settled(Versioned),
 }

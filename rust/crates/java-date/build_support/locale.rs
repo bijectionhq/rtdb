@@ -17,7 +17,7 @@ fn octal(bytes: &[u8]) -> Result<usize> {
 }
 
 fn contents(bytes: &[u8]) -> Result<Vec<(String, &[u8])>> {
-    if bytes.len() > MAX_ARCHIVE_BYTES || bytes.len() % 512 != 0 { return Err("Locale archive exceeds its bound or lacks block alignment".into()); }
+    if bytes.len() > MAX_ARCHIVE_BYTES || !bytes.len().is_multiple_of(512) { return Err("Locale archive exceeds its bound or lacks block alignment".into()); }
     let mut entries = Vec::new();
     let mut names = BTreeSet::new();
     let mut position = 0usize;

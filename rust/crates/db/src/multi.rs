@@ -15,7 +15,7 @@ use rtdb_tx::transact::{
     Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
     TransactionRecord,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, kernel::Pos, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -296,7 +296,7 @@ impl LogBudget {
     fn admit(self, bytes: u64, append: LogAppend) -> Result<()> {
         let exceeds_bytes = self.byte_limit.is_some_and(|total| {
             let limit = append.limit(total, (total / 16).min(4_096));
-            let retained = self.retained_bytes.unwrap_or_else(|| match append {
+            let retained = self.retained_bytes.unwrap_or(match append {
                 LogAppend::Transaction => total,
                 _ => 0,
             });
@@ -349,7 +349,6 @@ impl Writer {
 }
 
 /// One serialized database residence: a writer when its residence was given a tenure, else a scratch reader.
-
 pub struct MultiDatabase {
     options: MultiOptions,
     stream: DbLog,
@@ -948,7 +947,7 @@ impl MultiDatabase {
         let charge = retained_charge(encoded.bytes.len());
         self.require_authority(tenure)?;
         self.log_budget().admit(charge, LogAppend::Settlement)?;
-        match self.stream.append(tenure.epoch, vec![(at, encoded)]).await {
+        match self.stream.append(vec![(at, encoded)]).await {
             Ok(head) if head == at => {}
             Ok(_) => {
                 self.writer = None;

@@ -213,6 +213,7 @@ pub(crate) async fn tree(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<
 }
 
 /// The open edges of `parent`.
+#[cfg(test)]
 pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }

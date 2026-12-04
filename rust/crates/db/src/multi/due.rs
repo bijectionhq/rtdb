@@ -32,10 +32,10 @@ impl MultiDatabase {
     /// - `Collect`: at each live pin's expiry, when the pin stops holding back collection.
     pub async fn due(&self, root_moved: bool) -> Result<Vec<Due>> {
         let now = (self.clock)();
-        let mut due: Vec<Due> = self.obligations().await?.obligations.into_iter().filter_map(|obligation| match obligation.reason {
-            ObligationReason::Erase => Some(Due { kind: DueKind::Erasure, at: obligation.at }),
-            ObligationReason::Collect => Some(Due { kind: DueKind::Collect, at: obligation.at }),
-            ObligationReason::Revoke => Some(Due { kind: DueKind::Sweep, at: obligation.at }),
+        let mut due: Vec<Due> = self.obligations().await?.obligations.into_iter().map(|obligation| match obligation.reason {
+            ObligationReason::Erase => Due { kind: DueKind::Erasure, at: obligation.at },
+            ObligationReason::Collect => Due { kind: DueKind::Collect, at: obligation.at },
+            ObligationReason::Revoke => Due { kind: DueKind::Sweep, at: obligation.at },
         }).collect();
         if !due.is_empty() {
             let micros = i64::try_from(SWEEP_EVERY.as_micros()).unwrap_or(i64::MAX);

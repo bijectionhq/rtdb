@@ -745,6 +745,7 @@ impl DomainStorage {
 
     /// The audit of each erase in `issuer`'s ledger as the domain stands now, by ledger position, past what earlier
     /// passes read clean; it records nothing.
+    #[cfg(test)]
     pub(crate) async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
         let domain = self.domain.as_str();
         let members = self.members(issuer).await?;

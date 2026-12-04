@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeSet, VecDeque},
-    net::IpAddr,
     sync::Arc,
 };
 
@@ -64,7 +63,7 @@ enum Command {
         managed: Option<Box<workload::ManagedAppointment>>,
         reply: Reply<Receipt>,
     },
-    Workload(workload::Request, Reply<workload::Reply>),
+    Workload(Box<workload::Request>, Reply<workload::Reply>),
     PrepareState(Reply<()>),
     Status(Vec<u8>, Reply<Receipt>),
     ConfirmRead(super::FreshCut, Reply<()>),
@@ -113,34 +112,6 @@ enum Command {
 /// Bypasses the ordered queue, so a shutdown is taken between append groups.
 enum Control {
     Shutdown { reply: Reply<()> },
-}
-
-impl Command {
-    fn reject(self, error: Anomaly) {
-        macro_rules! reject {
-            ($reply:expr) => { let _ = $reply.send(Err(error)); };
-        }
-        match self {
-            Self::Transact(work) => { reject!(work.reply); }
-            Self::Status(_, reply) => { reject!(reply); }
-            Self::Workload(_, reply) => { reject!(reply); }
-            Self::Funded { reply, .. } => { reject!(reply); }
-            Self::PrepareState(reply) | Self::ConfirmRead(_, reply)
-            | Self::PublishStorePurgeFloor { reply, .. } => { reject!(reply); }
-            Self::Shutdown { reply, .. } => { reject!(reply); }
-            Self::StoreVersionHold { reply, .. } => { reject!(reply); }
-            Self::EnterHeldStoreRead { reply, .. } => { reject!(reply); }
-            Self::FinishStoreWatch { .. } => {
-                tracing::warn!(code = %error.code, "Store watch recovery failed");
-            }
-            Self::Flush(reply) => { reject!(reply); }
-            Self::Park(reply) => { reject!(reply); }
-            Self::AdapterSubmit { reply, .. } => { reject!(reply); }
-            Self::TimedStore(_, reply) => { reject!(reply); }
-            Self::PublishDerived(_, reply) => { reject!(reply); }
-            Self::ReleaseHold { reply, .. } => { reject!(reply); }
-        }
-    }
 }
 
 struct Scope {
@@ -324,7 +295,7 @@ impl WritePipeline {
     }
 
     pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
-        self.request(|reply| Command::Workload(request, reply)).await
+        self.request(|reply| Command::Workload(Box::new(request), reply)).await
     }
 
     pub async fn transact_funded(
@@ -439,6 +410,7 @@ pub(super) struct Append {
     pub(super) entry: Entry,
     pub(super) admit_before: Option<Timestamp>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
+    #[expect(dead_code, reason = "held only for its drop, which releases the reservation")]
     pub(super) admission: Option<Admission>,
     /// What a `Settle` takes hold of, which its record doesn't name; `None` for every other record.
     pub(super) settled: Option<Vec<Effect>>,
@@ -551,7 +523,7 @@ impl Authority {
             })
         });
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
-        let (head, witnessed) = self.stream.append_witnessed(self.tenure.epoch, records).await.map_err(AttemptError::DbLog)?;
+        let (head, witnessed) = self.stream.append_witnessed(records).await.map_err(AttemptError::DbLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
         let cut = acknowledged::Cut { stream: self.stream.number(), epoch: self.tenure.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
@@ -674,7 +646,7 @@ async fn run(
                 let _ = work.reply.send(result);
             }
             Command::Workload(request, reply) => {
-                let result = Box::pin(async { database.lock().await.managed_workload(request).await }).await;
+                let result = Box::pin(async { database.lock().await.managed_workload(*request).await }).await;
                 let _ = reply.send(result);
             }
             Command::Funded { transaction, scope, owner, command, managed, reply } => {
@@ -1197,6 +1169,7 @@ async fn fail(
     }
 }
 
+#[expect(clippy::large_enum_variant, reason = "both variants are large, and a plan moves once from decision to append")]
 pub(super) enum Planned {
     Answer(Receipt),
     Append(Append),
@@ -1818,15 +1791,6 @@ impl MultiDatabase {
         if let Some(mut writer) = self.writer.take() {
             writer.pipeline.withdraw();
         }
-    }
-}
-
-impl Appended {
-    pub(super) fn into_single(self) -> Result<(Append, u64, [u8; 32])> {
-        let (_, writes, charges, tail) = self.accepted.into_parts();
-        let [write]: [Append; 1] = writes.try_into().map_err(|_| order_error("Expected one acknowledged append"))?;
-        let [charge]: [u64; 1] = charges.try_into().map_err(|_| order_error("Expected one acknowledged charge"))?;
-        Ok((write, charge, tail))
     }
 }
 
