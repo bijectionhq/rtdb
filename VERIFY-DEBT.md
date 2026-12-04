@@ -436,3 +436,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(index): the external source's binding and cursor are read through FoldMeta's source sub-fold` (eg-s5/foldmeta): not built; run `cargo check --locked -p rtdb-index -p rtdb-db --tests`, then `cargo test --locked -p rtdb-index fold_meta`, `cargo test --locked -p rtdb-db multi::tests::source`.
 - `docs: restore citations to archived RTDB and Logkeeper evidence` (codex-stalerefs): built: no; cargo check/test filters: none (documentation links only).
 - `docs: repair source paths in cutover notes and specs` (codex-stalerefs): built: no; cargo check/test filters: none (documentation and spec citations only).
+- `refactor(node): the SQL write path reads index tables through the definitions sub-fold` (eg-s5/foldmeta): not built; run `cargo check --locked -p rtdb-node --tests`.

@@ -291,7 +291,7 @@ async fn finish(database: &Database, batch: WriterBatch) -> Result<Vec<Op>> {
         ids.insert(table, found);
     }
     let meta = &base.head().meta;
-    let index_tables: BTreeMap<&str, &TableRef> = meta.tables(meta.head().basis)
+    let index_tables: BTreeMap<&str, &TableRef> = meta.definitions().tables(meta.head().basis)
         .flat_map(|(table, definition)| definition.indexes.keys().chain(definition.ranked_indexes.keys()).map(move |name| (name.as_str(), table)))
         .collect();
     session_ops(&staged, &ids, |name| index_tables.get(name).map(|table| (*table).clone()))
