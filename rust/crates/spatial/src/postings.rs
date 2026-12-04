@@ -136,7 +136,7 @@ impl Postings {
         Ok(())
     }
 
-    pub(crate) fn write<W: std::io::Write + std::io::Seek>(
+    pub(crate) fn write<W: Read + Write + Seek>(
         mut self,
         open_writer: impl FnOnce(&Schema, u64, &Arc<MemoryBudget>) -> Result<ArrowFileWriter<W>>,
         cancellation: &tokio_util::sync::CancellationToken,

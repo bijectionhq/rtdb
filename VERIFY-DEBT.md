@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `docs(ordered-index): specify the catalog's erase witness decision` (codex-ordered-inc): documentation only.
 
+- `fix(spatial): require readable Arrow posting sinks` (codex-purity-low). Built: no. Run `cargo check --locked -p rtdb-spatial --tests` and `cargo test --locked -p rtdb-spatial --lib postings::tests`.
 - `test(simulation): enable the cell scenarios in the test crate` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-simulation --tests` and `cargo test --locked -p rtdb-simulation --test cell`.
 
 - `fix(testkit): declare the moved source port dependency` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit --tests` and `cargo test --locked -p rtdb-testkit --lib cell::tests`.
