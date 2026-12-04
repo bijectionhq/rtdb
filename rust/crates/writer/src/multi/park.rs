@@ -88,7 +88,7 @@ impl SeatLifecycle<'_> {
 
     /// The old writer's half of a planned move: fences this writer's own segment and withdraws, returning the end the
     /// fence recovered. The head still names the segment; the new writer seals it with its own key at once (a fence of
-    /// a fenced segment is admitted for anyone) and takes the segment as the tail above its root ([`super::Won::failover`]).
+    /// a fenced segment is admitted for anyone) and takes the segment as the tail above its root ([`rtdb_index::placed_roots::recovery::Won::failover`]).
     pub async fn fence_for_move(&mut self) -> Result<Lsn> {
         self.database.refresh().await?;
         self.database.authority()?;

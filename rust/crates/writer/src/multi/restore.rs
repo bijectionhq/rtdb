@@ -134,7 +134,7 @@ impl Forks<'_> {
             };
             // A re-root leaves no checkpoint naming the parked segment, so one a crashed parker left is dropped here.
             if let Some(checkpoint) = head.value.checkpoint()
-                && let Some(segment) = super::seat::parked_undropped(log, checkpoint).await?
+                && let Some(segment) = rtdb_index::placed_roots::recovery::parked_undropped(log, checkpoint).await?
             {
                 log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
             }

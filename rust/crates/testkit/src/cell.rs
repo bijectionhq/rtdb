@@ -30,7 +30,8 @@ use logkeeper_contract::{
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_crypt::lineage::ChildBirth;
-use rtdb_writer::{Roll, Withdrawn};
+use rtdb_index::placed_roots::recovery::Withdrawn;
+use rtdb_writer::Roll;
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 

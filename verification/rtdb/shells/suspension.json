@@ -167,7 +167,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/index/src/placed_roots/recovery.rs"
       ],
       "require": {
         "either parked checkpoint retains a local undropped segment": "let\\s+\\(CheckpointEvidence::Sealed\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\s+\\|\\s+CheckpointEvidence::Committed\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\&checkpoint\\.evidence;[\\s\\S]*?if\\s+genesis\\.db\\s+!=\\s+log\\.db\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?Err\\(Refusal::Punctured\\)\\s+=>\\s+None,\\s+_\\s+=>\\s+Some\\(segment\\),"

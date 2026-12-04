@@ -13,7 +13,8 @@ use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE, address::db_ref};
 
 use super::*;
-use crate::multi::{ColdParked, Won, fork::{ForkFrom, adopt_child}};
+use rtdb_index::placed_roots::recovery::Won;
+use crate::multi::{ColdParked, fork::{ForkFrom, adopt_child}};
 
 const KEY: KeyDigest = [1; 32];
 

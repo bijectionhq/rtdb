@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, Reads, Sealed};
+use rtdb_index::placed_roots::recovery::Won;
 use rtdb_tx::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_types::ADAPTER_FENCED;
