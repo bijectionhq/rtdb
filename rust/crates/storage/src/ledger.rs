@@ -22,6 +22,8 @@ pub(crate) const LEDGER_KEY: &str = "reclaim-ledger";
 const MAGIC: &[u8] = b"RTDBRECLAIM\x01";
 #[cfg(feature = "remote")]
 mod remote;
+#[cfg(feature = "remote")]
+pub use remote::{RemoteLedgerExchange, RemoteLedgerVersion};
 
 pub trait CasObserver: Send {
     fn finished(&self, expected: u64, replacement: u64, result: &Result<bool>);
@@ -144,7 +146,7 @@ struct ObservedEntry {
 enum BackingVersion {
     Locked,
     #[cfg(feature = "remote")]
-    Remote(object_store::UpdateVersion),
+    Remote(RemoteLedgerVersion),
 }
 
 impl ObservedEntry {

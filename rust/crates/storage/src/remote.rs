@@ -27,6 +27,8 @@ pub use crate::valid_object_version;
 
 #[path = "remote_catalog.rs"]
 mod catalog;
+#[path = "remote_ledger.rs"]
+mod ledger_exchange;
 
 pub const S3_RETIREMENT_ATTRIBUTE: &str = "rtdb-retirement";
 
@@ -222,7 +224,8 @@ impl RemoteStore {
     pub fn reclamation_ledger(&self) -> rtdb_types::Result<crate::ledger::Ledger> {
         let key = crate::ledger::LEDGER_KEY;
         let path = self.objects.path_for(&format!(".tmp/{key}"))?;
-        crate::ledger::Ledger::remote(self.objects.client.clone(), path, self.io.clone())
+        let exchange = ledger_exchange::ObjectLedgerExchange::new(self.objects.client.clone(), path, ObjectKey::new(key)?);
+        Ok(Ledger::remote(Arc::new(exchange), self.io.clone()))
     }
 
     /// Supplies server-side offset pagination for the same provider allocation.

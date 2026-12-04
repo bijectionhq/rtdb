@@ -1,85 +1,56 @@
-use object_store::{
-    Error as ProviderError, ObjectStore as ProviderStore, ObjectStoreExt, PutMode, PutOptions,
-    UpdateVersion, path::Path,
-};
-
 use super::*;
-use rtdb_store::ObjectKey;
+
+/// The provider's conditional update identity returned by the same read as the bytes.
+pub struct RemoteLedgerVersion {
+    entity_tag: Option<String>,
+    version: Option<String>,
+}
+
+impl RemoteLedgerVersion {
+    pub fn new(entity_tag: Option<String>, version: Option<String>) -> Result<Self> {
+        if entity_tag.as_deref().is_none_or(str::is_empty)
+            && version.as_deref().is_none_or(str::is_empty)
+        {
+            return Err(ledger_error("The remote reclamation ledger has no conditional update identity"));
+        }
+        Ok(Self { entity_tag, version })
+    }
+
+    pub fn into_parts(self) -> (Option<String>, Option<String>) {
+        (self.entity_tag, self.version)
+    }
+}
+
+/// Reads and conditionally replaces the provider's raw reclamation ledger bytes.
+#[async_trait]
+pub trait RemoteLedgerExchange: Send + Sync {
+    async fn read(&self) -> Result<Option<(Bytes, RemoteLedgerVersion)>>;
+    async fn replace(&self, expected: Option<RemoteLedgerVersion>, replacement: Bytes) -> Result<bool>;
+}
 
 #[derive(Clone)]
 struct RemoteLedger {
-    client: Arc<dyn ProviderStore>,
-    path: Path,
-    key: ObjectKey,
+    exchange: Arc<dyn RemoteLedgerExchange>,
     io: Arc<IoRegion>,
 }
 
 impl Ledger {
-    pub(crate) fn remote(
-        client: Arc<dyn ProviderStore>,
-        path: Path,
-        io: Arc<IoRegion>,
-    ) -> Result<Self> {
-        Ok(Self(Arc::new(RemoteLedger {
-            client,
-            path,
-            key: ObjectKey::new(LEDGER_KEY)?,
-            io,
-        })))
+    pub fn remote(exchange: Arc<dyn RemoteLedgerExchange>, io: Arc<IoRegion>) -> Self {
+        Self(Arc::new(RemoteLedger { exchange, io }))
     }
 }
 
 impl RemoteLedger {
     async fn read_entry(&self) -> Result<Option<ObservedEntry>> {
-        let response = match self.client.get(&self.path).await {
-            Err(ProviderError::NotFound { .. }) => return Ok(None),
-            result => result.map_err(|error| self.error(error))?,
-        };
-        let version = UpdateVersion {
-            e_tag: response.meta.e_tag.clone(),
-            version: response.meta.version.clone(),
-        };
-        if version.e_tag.as_deref().is_none_or(str::is_empty)
-            && version.version.as_deref().is_none_or(str::is_empty)
-        {
-            return Err(ledger_error(
-                "The remote reclamation ledger has no conditional update identity",
-            ));
-        }
-        let bytes = response.bytes().await.map_err(|error| self.error(error))?;
-        Ok(Some(ObservedEntry {
-            entry: Entry::decode(bytes)?,
-            version: BackingVersion::Remote(version),
-        }))
+        let Some((bytes, version)) = self.exchange.read().await? else { return Ok(None); };
+        Ok(Some(ObservedEntry { entry: Entry::decode(bytes)?, version: BackingVersion::Remote(version) }))
     }
 
-    fn error(&self, error: ProviderError) -> Error {
-        crate::remote::provider_error(&self.key, error)
-    }
-
-    async fn replace(&self, expected: Option<ObservedEntry>, replacement: Entry) -> Result<bool> {
-        let mode = match expected {
-            None => PutMode::Create,
-            Some(ObservedEntry {
-                version: BackingVersion::Remote(version),
-                ..
-            }) => PutMode::Update(version),
-            Some(_) => return Err(ledger_error("The remote CAS lost its provider version")),
-        };
-        let options = PutOptions {
-            mode,
-            ..Default::default()
-        };
-        match self
-            .client
-            .put_opts(&self.path, replacement.encode().into(), options)
-            .await
-        {
-            Ok(_) => Ok(true),
-            Err(ProviderError::Precondition { .. } | ProviderError::AlreadyExists { .. }) => {
-                Ok(false)
-            }
-            Err(error) => Err(self.error(error).into()),
+    fn expected_version(expected: Option<ObservedEntry>) -> Result<Option<RemoteLedgerVersion>> {
+        match expected {
+            None => Ok(None),
+            Some(ObservedEntry { version: BackingVersion::Remote(version), .. }) => Ok(Some(version)),
+            Some(_) => Err(ledger_error("The remote CAS lost its provider version")),
         }
     }
 }
@@ -104,7 +75,10 @@ impl Backend for RemoteLedger {
             .run_async(async move {
                 let next = replacement.revision;
                 let expected_revision = revision(expected.as_ref());
-                let result = ledger.replace(expected, replacement).await;
+                let result = match RemoteLedger::expected_version(expected) {
+                    Ok(version) => ledger.exchange.replace(version, replacement.encode()).await,
+                    Err(error) => Err(error),
+                };
                 observe_cas(observer.as_deref(), expected_revision, next, &result);
                 Ok(result)
             })
@@ -114,8 +88,8 @@ impl Backend for RemoteLedger {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::ObjectStore as _;
-    use object_store::memory::InMemory;
+    use object_store::{ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path};
+    use rtdb_store::ObjectKey;
 
     use super::*;
     use crate::remote::RemoteStore;
