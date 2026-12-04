@@ -399,9 +399,9 @@ impl CellLifecycle {
     /// Self-seal (SPEC r4 §3.3, keeper loss; storage's `MultiDatabase::needs_reseal`): when a member fenced this node's
     /// segment of `db` (a failed fencer's partial fence, an append refused `Fenced`) or was lost, the writer seals onto
     /// fresh members with itself as writer and keeps serving:
-    /// 1. withdraw the residence writing the old segment;
+    /// 1. withdraw the writer of the old segment;
     /// 2. `Won::reseal(log, store, db)`: fence the segment as its writer, recover, and CAS `Hot{S, me} → Hot{S′, me}`;
-    /// 3. open a fresh residence on the returned `Won` (`open_writer`), and re-arm what its fold owes.
+    /// 3. open a fresh writer on the returned `Won` (`open_writer`), and re-arm what its fold owes.
     ///
     /// Checked on every writer tick and after an append error. Returns whether it resealed. A failure after step 1
     /// leaves the head `Hot{me}` with no writer here, which the next request self-seals through a wake, or the `awake`
@@ -844,7 +844,7 @@ impl CellLifecycle {
                 let writer = self.writer(db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restore", "The writer is not here"))?;
                 writer.restore_to(as_of_micros).await?
             }
-            // One CAS to a catalog-only root, done by storage on a residence with no writer (step 1c).
+            // One CAS to a catalog-only root, done by storage on an opened database with no writer (step 1c).
             Head::Cold { .. } => self.storage.cold_restore(db, Arc::clone(&self.own), as_of_micros).await?,
         };
         Ok((Outcome::Done, kept, mark))

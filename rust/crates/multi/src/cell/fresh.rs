@@ -2,7 +2,7 @@
 //!
 //! There is one reader rule, and [`FreshProbe::cut`] is it: a read answers only from a `Log::fresh` round sent after
 //! it was invoked, from a quorum that is all unfenced and shows `commit ≥ target`. Concurrent reads of one database on
-//! this node share rounds through the node's [`FreshProbes`], the writer's own residence included. A non-fresh read
+//! this node share rounds through the node's [`FreshProbes`], the writer's own reads included. A non-fresh read
 //! answers at the node's local position and reports it. Read-your-writes passes the position a write returned as a
 //! token: wait until local ≥ token, or go fresh.
 
@@ -46,7 +46,7 @@ pub enum Freshness {
 }
 
 /// Passive: the node's one probe per database, so that every fresh read of it on this node shares rounds. An entry
-/// lives as long as a reader or residence holds its probe.
+/// lives as long as a reader or writer holds its probe.
 pub struct FreshProbes {
     log: Arc<dyn Log>,
     probes: Mutex<HashMap<Db, WeakFreshProbe>>,

@@ -1857,7 +1857,7 @@ async fn an_orphan_timer_fences_a_silent_writers_segment_and_fails_it_over() {
 }
 
 /// A failed fencer fenced x's segment while x was briefly silent to the keepers: x's next append is refused `Fenced`.
-/// x withdraws, reseals the head onto fresh members with itself as writer, opens a fresh residence on it, and keeps
+/// x withdraws, reseals the head onto fresh members with itself as writer, opens a fresh writer on it, and keeps
 /// serving there.
 #[tokio::test]
 async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
@@ -1884,7 +1884,7 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
     assert!(matches!(after.head, Head::Hot { writer, .. } if writer == key(1)), "x is still the writer");
     assert_ne!(new.id, old.id, "on a fresh segment");
     assert_eq!(after.version, HeadVersion(before.version.0 + 1));
-    assert_eq!(x.lifecycle.version(db), Some(after.version), "the fresh residence holds the new head version");
+    assert_eq!(x.lifecycle.version(db), Some(after.version), "the fresh writer holds the new head version");
     assert_eq!(x.lifecycle.writing(), vec![db]);
     assert_eq!(x.log.append(&new, new.genesis.base, record()).await.map(|appended| appended.end), Ok(new.genesis.base), "x keeps serving");
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment needs no reseal");

@@ -192,9 +192,9 @@ pub trait Storage: Send + Sync {
     /// Storage builds `Won{log, db, version, segment, root, tail}` from these: on a wake `root` is `previous`'s, on a
     /// failover or move the newest root object and the fenced segments above it.
     fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Fut<'_, Arc<dyn Writer>>;
-    /// The self-seal's storage half, after the lifecycle withdrew the residence writing the old segment: storage's
+    /// The self-seal's storage half, after the lifecycle withdrew the writer of the old segment: storage's
     /// `Won::reseal(log, store, db)` seals the head, which names this node's segment, onto fresh members with this node
-    /// as writer, and a fresh residence opens on the returned `Won` (`open_writer`). Returns the head version the
+    /// as writer, and a fresh writer opens on the returned `Won` (`open_writer`). Returns the head version the
     /// reseal installed and the new writer.
     fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
     /// Whether `db`, whose `Cold` head root is `root`, may serve: a declared-loss successor (the parent its fold
@@ -202,8 +202,8 @@ pub trait Storage: Send + Sync {
     /// checked `End` names it as its lost successor (`DomainStorage::admits_cold_root`). A wake refuses
     /// `rtdb.multi/loss-undeclared` otherwise.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
-    /// Cold restore (step 1c, storage's `restore_cold`): on a residence with no writer, fold `Restored{cap: as_of}`
-    /// after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
+    /// Cold restore (step 1c, storage's `restore_cold`): on an opened database with no writer, fold
+    /// `Restored{cap: as_of}` after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
     /// Answers the restore's marker, as [`Writer::restore_to`] does.
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written

@@ -12,7 +12,7 @@
 //! | park | `Hot → Cold{root, through = E}` | folded obligations armed before the CAS |
 //! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `orphan` timer with the fenced segment's members and `awake` timer before the CAS |
 //! | adapter handoff | `Hot{old}@v → Hot{successor}@v+1` | the old writer withdraws (storage); the successor's seal expects `v` and covers itself as a takeover does |
-//! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw, `Won::reseal`, fresh residence |
+//! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw, `Won::reseal`, fresh writer |
 //! | drop | `→ End{}` | `dispose` timer before; name `Dropped` after |
 //! | pool move | `→ End{root, successor: B}` | B adopts the head from the `End`, binds the name; control updates the route |
 //! | fork | (parent's edge and root by storage) | `fork` timer before; child `Cold{ForkRoot}`; name; close the edge |
@@ -58,7 +58,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 pub trait Logs: Send + Sync {
     fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>>;
 
-    /// The root cache shared with the residences that open this log's forks.
+    /// The root cache shared with the opened databases that read this log's forks.
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
         None
     }
@@ -84,7 +84,7 @@ pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 /// safety.
 pub struct LogkeeperLogs {
     tier: Arc<LogTier>,
-    /// Every pool log's `RootFetch`: the domain's root objects once its residences give it their store
+    /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
     transport: Arc<dyn Transport>,

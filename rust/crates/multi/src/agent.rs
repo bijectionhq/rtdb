@@ -499,7 +499,7 @@ impl Agent {
         self.open_won(db, won).await
     }
 
-    /// Opens a fresh residence of `db` on `won` and attaches it to the serving node. A declared-loss successor whose
+    /// Opens a fresh writer of `db` on `won` and attaches it to the serving node. A declared-loss successor whose
     /// parent's checked `End` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
     /// `ForkRoot`, so this holds after the successor cut roots of its own).
     async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
@@ -750,7 +750,7 @@ impl Storage for NodeStorage {
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(LineageDbId(db.0)).await?;
-            // The scratch residence opens with no fold to count restores in: a restore that sealed a new head is new.
+            // The scratch opening has no fold to count restores in: a restore that sealed a new head is new.
             let before = log.head(DbId(db.0)).await.ok().map(|head| head.version);
             let (after, _) = database.restore_cold(log.as_ref(), DbId(db.0), Timestamp(as_of_micros)).await?;
             let restored = before != Some(after.version);
