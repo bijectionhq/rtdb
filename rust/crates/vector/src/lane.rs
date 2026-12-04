@@ -133,11 +133,12 @@ fn write_generation(source: impl Read + Seek + Send + 'static, definition: &Vect
     Ok(written)
 }
 
-pub fn stage_native_generation(source: std::fs::File, definition: &VectorDefinition,
-    memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<(std::fs::File, ArtefactRecord)> {
-    let mut source = source;
+pub fn stage_native_generation<W: Write>(
+    mut source: impl Read + Seek + Send + 'static, definition: &VectorDefinition,
+    memory: &Arc<MemoryBudget>, cancellation: &CancellationToken, open_target: impl FnOnce() -> std::io::Result<W>,
+) -> Result<(W, ArtefactRecord)> {
     source.rewind().map_err(fault)?;
-    let mut target = tempfile::tempfile().map_err(fault)?;
+    let mut target = open_target().map_err(fault)?;
     let written = write_generation(source, definition, memory, cancellation, &mut target)?;
     let artefact = definition.artefact();
     let record = ArtefactRecord {
@@ -169,3 +170,26 @@ fn read_indexed_rows(source: impl Read + Seek + Send + 'static, definition: &Vec
 }
 
 fn fault(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.vector/build", error.to_string()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_native_generation_writes_into_the_supplied_sink() -> Result<()> {
+        let definition = VectorDefinition {
+            name: "items_vector".into(), ordinal: 7, table: TableRef::new("public", "items"),
+            column: "vector".into(), partition: Vec::new(), dimensions: 2,
+            approximate: definition::Approximate::new(definition::Method::Ivf, 0.9)?, generation: 1,
+        };
+        let bytes = rtdb_format::ipc::write_file(&arrow_schema::Schema::empty(), &[])?;
+        let mut source = std::io::Cursor::new(bytes);
+        source.seek(std::io::SeekFrom::End(0)).map_err(fault)?;
+        let (output, record) = stage_native_generation(source, &definition, &MemoryBudget::new(4 << 20),
+            &CancellationToken::new(), || Ok(Vec::<u8>::new()))?;
+        assert_eq!(record.file_size, Some(output.len() as i64));
+        assert_eq!(record.definition_ordinal, Some(7));
+        assert!(!output.is_empty());
+        Ok(())
+    }
+}

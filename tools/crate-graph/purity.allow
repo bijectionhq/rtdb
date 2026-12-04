@@ -46,5 +46,5 @@ purity	rust/crates/search/src/runtime.rs	runtime	3
 purity	rust/crates/spatial/src/lane.rs	fs	3
 purity	rust/crates/spatial/src/lane.rs	runtime	1
 purity	rust/crates/spatial/src/postings.rs	fs	1
-purity	rust/crates/vector/src/lane.rs	fs	5
+purity	rust/crates/vector/src/lane.rs	fs	3
 purity	rust/crates/vector/src/lane.rs	runtime	1
