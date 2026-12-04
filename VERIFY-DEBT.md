@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `build(format): register the Verus cfg with Cargo` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --test term_sequence`.
 - `dev(verify): retire the resolved crypt, fold and plan lint sites` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-crypt -p rtdb-fold -p rtdb-plan --tests`, `cargo test --locked -p rtdb-crypt custody_read_proof_preserves_the_full_inventory_and_selected_generation`, `cargo test --locked -p rtdb-fold history::tests` and `cargo test --locked -p rtdb-plan --test binding projection_cannot_reference_a_column_outside_its_input`.
 
 - `dev(verification): re-point the shell rules and selftests the code moved under` (eg-s6/revoke3): ran `python3 verification/rtdb/shell_gate.py` (17 shells pass) and `--selftest` (OK); nothing else to run.
