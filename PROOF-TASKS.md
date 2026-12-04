@@ -390,7 +390,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: the area's existing controls; a binding that accepts a frame claiming the retired control record (re-adding `has_control` as `true` at the caller) must fail `a_chained_frame_carrying_the_retired_database_control_record_is_refused`.
 
 ## P29 Head evidence: the seal chain's continuity and its equivocation evidence
-- status: written
+- status: written 7b0d56bd68
 - claimed: codex-rtdb 2026-12-04T17:10:11+01:00
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
