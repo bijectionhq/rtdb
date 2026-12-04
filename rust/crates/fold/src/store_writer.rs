@@ -1,28 +1,7 @@
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff}};
 use serde::{Deserialize, Serialize};
 
 use crate::writer_fence;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreWriterFence {
-    pub epoch: u64,
-    pub writer: Option<[u8; 16]>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreWriterClaim {
-    pub fence: StoreWriterFence,
-    pub generation: u64,
-    pub claim: [u8; 16],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StoreWriterHandoff {
-    pub operation: [u8; 16],
-    pub predecessor: Option<[u8; 16]>,
-    pub successor: Option<[u8; 16]>,
-}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct StoreWriterState {

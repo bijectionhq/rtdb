@@ -3,7 +3,7 @@ use rtdb_format::db_log::{Record, StorePurgeClock};
 use rtdb_fold::store::{KeyRange, StoreView};
 use rtdb_fold::meta::store_rows::store_table;
 use rtdb_fold::table_catalog::Admission;
-use rtdb_fold::store_writer::StoreWriterClaim;
+use rtdb_types::store::writer::StoreWriterClaim;
 use rtdb_fold::persisted::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 

@@ -207,7 +207,7 @@ macro_rules! writer_case_helpers {
 
         /// Claims `writer`'s store writer and writes each of `keys` through it, one store append each.
         pub(super) async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
-            use rtdb_fold::store_writer::StoreWriterFence;
+            use rtdb_types::store::writer::StoreWriterFence;
             use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
             let database_id = writer.database_id();
             let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };

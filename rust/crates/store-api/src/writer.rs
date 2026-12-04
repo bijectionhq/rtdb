@@ -1,4 +1,4 @@
-use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterFence};
+use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterFence};
 use rtdb_native_api::error;
 use tonic::Status;
 

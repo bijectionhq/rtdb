@@ -22,7 +22,7 @@ use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactSource};
 use rtdb_fold::store::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
-use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
+use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_keys::storage::cache::BufferPool;

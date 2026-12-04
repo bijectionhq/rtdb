@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
-use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
+use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
 use rtdb_fold::store::{StoreChangedKeys, StoreChanges};
