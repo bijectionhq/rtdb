@@ -1,5 +1,5 @@
 {
- "format_version": 87,
+ "format_version": 88,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -2640,6 +2640,7 @@
    "xtdb.log.proto.Publication.Derivation.trie=1",
    "xtdb.log.proto.Publication.DerivedFile.metadata=2",
    "xtdb.log.proto.Publication.DerivedFile.object=1",
+   "xtdb.log.proto.Publication.DerivedFile.planned=3",
    "xtdb.log.proto.Publication.DerivedRetirement.definition_ordinal=5",
    "xtdb.log.proto.Publication.DerivedRetirement.encoding=6",
    "xtdb.log.proto.Publication.DerivedRetirement.file=4",
@@ -2663,6 +2664,9 @@
    "xtdb.log.proto.Publication.PhysicalObject.sealed=5",
    "xtdb.log.proto.Publication.PhysicalObject.sha256=2",
    "xtdb.log.proto.Publication.PhysicalObject.version=4",
+   "xtdb.log.proto.Publication.PlannedLedger.issuer=1",
+   "xtdb.log.proto.Publication.PlannedLedger.newest=2",
+   "xtdb.log.proto.Publication.PlannedMark.ledgers=1",
    "xtdb.log.proto.Publication.PositionRange.first=1",
    "xtdb.log.proto.Publication.PositionRange.last=2",
    "xtdb.log.proto.Publication.SealedUnder.keyring=2",
@@ -3160,6 +3164,8 @@
    "xtdb.log.proto.Publication.OverlaidPage",
    "xtdb.log.proto.Publication.PageOverlay",
    "xtdb.log.proto.Publication.PhysicalObject",
+   "xtdb.log.proto.Publication.PlannedLedger",
+   "xtdb.log.proto.Publication.PlannedMark",
    "xtdb.log.proto.Publication.PositionRange",
    "xtdb.log.proto.Publication.SealedUnder",
    "xtdb.log.proto.Publication.Summary",

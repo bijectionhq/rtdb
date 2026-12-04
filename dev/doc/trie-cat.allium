@@ -626,6 +626,7 @@ rule RemoveArtefact {
 
 value Derivation {
     -- The live trie a derived file extends, and the files added to it, each identified by its object name.
+    -- Each file records the erase ledgers its build was planned under, which the writer stamps as it appends the record and the erase job reads (rtdb-multi.allium: EraseCoversTheIssuerAndItsDescendants).
     trie: ObjectName
     files: List<ArtefactRecord>
 }

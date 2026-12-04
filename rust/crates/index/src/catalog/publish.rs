@@ -607,6 +607,7 @@ mod tests {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
             metadata: Some(rtdb_format::log::proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390 + trie as u32), encoding: Some("f3".into()),
                 definition_version: Some(version), ..Default::default() }),
+            planned: None,
         }
     }
     fn derive(base: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {

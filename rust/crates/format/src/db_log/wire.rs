@@ -295,7 +295,10 @@ impl TryFrom<&super::Record> for Record {
                 payload: payload.clone(),
                 objects: objects.iter().map(ToString::to_string).collect(),
             }),
-            Publish(record) => Kind::Publish(record.into()),
+            Publish(record) => {
+                record.check_planned()?;
+                Kind::Publish(record.into())
+            }
             RootPublish(root_publish) => Kind::RootPublish(root_publish.clone().try_into()?),
             Removed { names } => Kind::Removed(proto::Removed {
                 names: names.iter().copied().map(Into::into).collect(),
@@ -372,7 +375,11 @@ impl TryFrom<Record> for super::Record {
                         .map(|key| key.parse())
                         .collect::<Result<_>>()?,
                 },
-                Kind::Publish(publication) => Self::Publish(publication.try_into()?),
+                Kind::Publish(publication) => {
+                    let record: crate::PublishRecord = publication.try_into()?;
+                    record.check_planned()?;
+                    Self::Publish(record)
+                }
                 Kind::RootPublish(root_publish) => Self::RootPublish(root_publish.try_into()?),
                 Kind::Removed(removed) => Self::Removed {
                     names: rtdb_types::kernel::Removed::try_from(removed)?.names,

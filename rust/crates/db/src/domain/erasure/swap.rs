@@ -1,5 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_format::log::proto::publication;
 use rtdb_index::{
     CatalogTrie,
     catalog::NoSuccessors,
@@ -13,12 +14,12 @@ use rtdb_storage::{
         view::PageView,
     },
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, Value, kernel::{KeyringId, UnitSeal}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, kernel::{KeyringId, UnitSeal}};
 use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
 
 use super::{
-    EraseOutcome, data_object, follows,
+    EraseOutcome, data_object, follows, sealed_object,
     audit::{ContentAudit, Read},
     patch::{FileView, Patcher, WrittenPatch},
     plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
@@ -76,7 +77,8 @@ impl<'a> EraseSwap<'a> {
     /// Each file a member reads is patched as that member reads it, once a pass, and each page leaf it reads, a page of
     /// the file as stored or the patch page an earlier erase put in its place, is re-encoded once a pass. A file a
     /// database already reads through a patch, which a pass after a failed or unfinished audit reaches again, is read
-    /// first by `content`, and left as it is only where it was read whole and holds none.
+    /// first by `content`, and left as it is only where it was read whole and holds none and no derived file it carries
+    /// was planned before the erase.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
         &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
@@ -102,6 +104,7 @@ impl<'a> EraseSwap<'a> {
         let uploads = domain::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
+        let carried = self.carried(&reading, &tables).await?;
         for member in due {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage().id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
@@ -127,21 +130,25 @@ impl<'a> EraseSwap<'a> {
                         let trie = CatalogTrie::published(descriptor)?;
                         let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
                         if seen.contains(&view) || seen.contains(&metadata) { continue; }
+                        let artefacts = carried.get(&(view.clone(), metadata.clone())).cloned().unwrap_or_else(|| descriptor.artefacts.clone());
+                        let descriptor = &publication::File { artefacts, ..descriptor.as_ref().clone() };
                         let reached = footprint(&Site::File { table, file: descriptor }, subjects, &index).await?;
                         if reached.is_empty() { continue; }
                         seen.extend([view.clone(), metadata.clone()]);
-                        let runs_only = reached.iter().all(|object| object.kind == PageKind::SearchRun);
-                        // A run over blocks beyond its writer's is one object, so it is kept or punctured whole: the
-                        // writer is left as it is only where every run it carries was read whole and holds none.
-                        if runs_only && content.runs(table, &slug, descriptor).await?.iter().all(|(_, read)| *read == Read::Clean) {
-                            continue;
+                        if erased.held(descriptor, &reached)?.is_empty() {
+                            let runs_only = reached.iter().all(|object| object.kind == PageKind::SearchRun);
+                            // A run over blocks beyond its writer's is one object, so it is kept or punctured whole: the
+                            // writer is left as it is only where every run it carries was read whole and holds none.
+                            if runs_only && content.runs(table, &slug, descriptor).await?.iter().all(|(_, read)| *read == Read::Clean) {
+                                continue;
+                            }
+                            let skip = if published.contains(&view) {
+                                content.file_clean(table, &slug, descriptor).await?
+                            } else {
+                                content.data_file(table, &slug, descriptor).await? == Read::Clean
+                            };
+                            if skip { continue; }
                         }
-                        let skip = if published.contains(&view) {
-                            content.file_clean(table, &slug, descriptor).await?
-                        } else {
-                            content.data_file(table, &slug, descriptor).await? == Read::Clean
-                        };
-                        if skip { continue; }
                         let header = self.storage.units.header_of(&original).await?;
                         let reached_pages: BTreeSet<u32> = match reached.iter().find(|object| object.kind == PageKind::Data).map(|object| &object.reach) {
                             Some(Reach::Pages(pages)) => pages.clone(),
@@ -200,6 +207,30 @@ impl<'a> EraseSwap<'a> {
         uploads.name_all().await?;
         swapped?;
         Ok(outcome)
+    }
+
+    /// The derived files each file view carries, by its data and metadata keys, across every member of `reading` whose
+    /// view it is: one patch of the view is followed by all of them, so it drops what any of them shows, a derived file
+    /// a fork child published on a file it inherited included.
+    async fn carried(&self, reading: &[&Member], tables: &[TableRef]) -> Result<BTreeMap<(ObjectKey, ObjectKey), Vec<publication::DerivedFile>>> {
+        let plan = ErasePlan::over(&self.storage);
+        let mut carried: BTreeMap<(ObjectKey, ObjectKey), Vec<publication::DerivedFile>> = BTreeMap::new();
+        for member in reading {
+            for catalog in &plan.retained_catalogs(member).await? {
+                for table in tables {
+                    let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
+                    for descriptor in catalog.tries(table).await?.descriptors() {
+                        if sealed_object(descriptor.data.as_ref())?.is_none() { continue; }
+                        let trie = CatalogTrie::published(descriptor)?;
+                        let artefacts = carried.entry((trie.data_key(&slug)?, trie.metadata_key(&slug)?)).or_default();
+                        for artefact in &descriptor.artefacts {
+                            if !artefacts.contains(artefact) { artefacts.push(artefact.clone()); }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(carried)
     }
 
     /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness

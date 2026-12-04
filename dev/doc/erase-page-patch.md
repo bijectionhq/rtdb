@@ -1,6 +1,6 @@
 # Per-page erase patching
 
-Status: landed at FORMAT 80.
+Status: landed at FORMAT 80; the planned mark on derived files at FORMAT 88.
 The specs state it (`rtdb-multi.allium` `EraseCoversTheIssuerAndItsDescendants`, `db.allium`, `gc.allium`, `trie-cat.allium`).
 
 ## What the erase job does
@@ -43,6 +43,7 @@ Every page the erase did not reach stays readable, by everyone, under its origin
    A successor on page 0 rather than on the batch page keeps the lookup independent of the metadata's layout, and the whole metadata object is punctured anyway (point 7).
 5. The re-encoded metadata rebuilds each patched leaf's statistics from its re-encoded page alone, replaces each patched page's digest in the page directory, drops the column sketches, and carries every other leaf, node and digest byte for byte.
    No derived file of the view is carried: each one the view shows is recorded in the metadata patch as dropped, and punctured where only the subtree reads it.
+   The view is that of every database of the subtree reading the same data and metadata keys, so a derived file a fork child published on a file it inherited is dropped with the rest.
    A derived file published on the file after the patch, built over the patched view under a ledger mark the writer checks, is no derived file the patch saw, so `follow` keeps it and no artefact job rebuilds it for ever.
 6. Readers resolve successors per page.
    `Successors::follow` resolves, for each page of the data object and for the metadata batch page, the successor scoped to the nearest of the reader's lineage, transitively through the patch's own pages, and returns the file with a page overlay: each patched page read from the patch page that replaces it, and the metadata read from its replacement.
@@ -55,6 +56,10 @@ Every page the erase did not reach stays readable, by everyone, under its origin
    Every other page of `O` stays readable by everyone, under its original key.
 8. A file never empties: a page all of whose versions are erased is a page of slots, so `follow` returns a file for every file.
 9. A file the footprint reaches only through a search run, which holds an erased document, gets a metadata patch over no patched page: its derived files leave the view with it, and no data page is touched.
+10. Each derived file records `planned`, the mark of the erase ledgers its build was planned under (`DerivedFile.planned`), which the writer stamps on every derived file a `Publish` adds as it appends it, and a log record or job reply carrying a derived file without one is refused.
+    The writer's last ledger read before the append cannot fence an ancestor's erase, which lands in another log, so a derived file can be built before an erase and published after the erase's pass patched its file, over a view whose content reads clean.
+    A derived file the footprint reaches whose mark predates the erase is therefore held, of any kind and whatever its file's content reads: the pass patches the file again, over no data page if none holds an erased version, drops it and punctures it.
+    One planned at or after the erase was built masked by it and is left in the view.
 
 ### Composition across scopes
 
@@ -90,6 +95,7 @@ The audit reads per page.
 For each original only the subtree reads, every page holding an erased version must be punctured; an unpatched page may still open.
 Where an erase of the issuer's named a successor on the first page of an original's metadata, or of a metadata a patch put in its place, that metadata and every derived file that patch recorded as dropped must no longer open.
 The patch recorded them from the view it was built over, the one the reader followed, so the audit checks exactly what the patch punctured, and a derived file published since is read through the view like any other.
+A derived file a database of the subtree still reads that the footprint reaches and whose planned mark predates the erase fails the audit whatever it holds, since no content read covers write histories and other non-search derived files.
 For each file as a database reads it, through the overlay, every routed data page must hold no erased version: an erase slot is an erase, which the audit does not count.
 `lost_pages` is per page: a page is lost where it is punctured and no successor sits on that page, and the job refuses a file only for a lost page it reached and does not read through an overlay.
 

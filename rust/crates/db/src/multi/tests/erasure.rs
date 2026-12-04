@@ -2154,7 +2154,7 @@ async fn the_audit_reads_a_search_run_its_artefact_names_and_refuses_one_named_n
     };
     let record = SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
     let carrying = |object: Option<publication::PhysicalObject>| publication::File {
-        artefacts: vec![publication::DerivedFile { object, metadata: Some(record.clone()) }],
+        artefacts: vec![publication::DerivedFile { object, metadata: Some(record.clone()), planned: None }],
         ..Default::default()
     };
     let named = publication::PhysicalObject {
@@ -2662,4 +2662,111 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
     child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!((lists() - listed, reads() - read), (1, 2), "past L_KEY the parent's mark is read again, and its ledger listed once");
     assert_eq!(visible_docs(&child).await, 0, "past L_KEY the child reads the parent's erase");
+}
+
+/// A parent with rows 1 and 2, forked into `CHILD`, which flushes its own version of row 1, and the entity-history job
+/// the child's root then offers, built: no erase has been recorded yet.
+async fn a_childs_history_built_before_an_erase() -> (Cell, MultiDatabase, MultiDatabase, rtdb_maintenance::jobs::JobRequest, rtdb_format::PublishRecord) {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.writes().transact(&put(1, 1, "inherited")).await.unwrap();
+    parent.writes().transact(&put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.writes().transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let request = cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_format::entity_history::KIND))
+        .expect("the child's tries lack their entity history");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
+    (cell, parent, child, request, built)
+}
+
+/// The objects of the entity histories `db` reads of the table, through its successors.
+async fn history_objects(db: &MultiDatabase) -> BTreeSet<rtdb_storage::ObjectKey> {
+    let catalog = db.head().catalog.clone();
+    let tries = catalog.tries(&table()).await.unwrap();
+    tries.descriptors().iter().flat_map(|descriptor| descriptor.artefacts.iter())
+        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_format::entity_history::KIND))
+        .map(|artefact| {
+            let name: rtdb_types::kernel::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap()
+        })
+        .collect()
+}
+
+/// The parent erases row 1 and its pass patches every file of the subtree holding it: the erase's ledger position.
+async fn erased_and_patched(cell: &Cell, parent: &mut MultiDatabase) -> u64 {
+    cell.at(3_000);
+    parent.writes().transact(&erase(4, 1)).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
+    let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
+    let (position, first) = outcomes.into_iter().last().unwrap();
+    assert!(first.patched > 0 && first.audit == Some(EraseAudit::default()), "{first:?}");
+    position
+}
+
+#[tokio::test]
+async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_patch_fails_the_audit_until_the_next_pass_drops_and_punctures_it() {
+    let (cell, mut parent, mut child, request, built) = a_childs_history_built_before_an_erase().await;
+    let position = erased_and_patched(&cell, &mut parent).await;
+
+    // The entry out of every listing while the child publishes, as an entry recorded after the publish's last ledger read is.
+    let entry = rtdb_storage::ObjectKey::new(format!("data/test/erase-ledger/{}/{position:016x}", DATABASE.simple())).unwrap();
+    let recorded = cell.store.get(&entry).await.unwrap();
+    cell.store.delete(&entry).await.unwrap();
+    let published = child.flush_writer().publish_derived(built, request.ledger.clone()).await;
+    let rooted = child.forks().retained_root(None).await;
+    cell.store.put(&entry, recorded).await.unwrap();
+    assert_eq!(published.unwrap(), rtdb_index::catalog::Decision::Applied);
+    rooted.unwrap();
+    let histories = history_objects(&cell.reader(CHILD).await).await;
+    assert_eq!(histories.len(), 1, "the child reads the history past the patch of a file whose content now reads clean");
+
+    let audit = ErasureAudit::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!((audit.held_artefacts, audit.data_files, audit.search_runs), (1, 0, 0),
+        "no content read finds the history, and its mark below the erase fails the audit: {audit:?}");
+    assert!(audit.failed());
+
+    let second = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(second.audit, Some(EraseAudit::default()), "{second:?}");
+    assert!(second.patched > 0 && second.punctured > 0, "{second:?}");
+    assert!(history_objects(&cell.reader(CHILD).await).await.is_empty(), "the pass drops the history from the child's view");
+    for history in &histories {
+        assert!(cell.units().get_range(history, 0..1).await.is_err(), "and punctures it");
+    }
+}
+
+#[tokio::test]
+async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_next_pass() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let (cell, mut parent, mut child, _, _) = a_childs_history_built_before_an_erase().await;
+    let position = erased_and_patched(&cell, &mut parent).await;
+
+    child.forks().retained_root(None).await.unwrap();
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let request = cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_format::entity_history::KIND))
+        .expect("the child's tries lack their entity history");
+    assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job is planned under the erase");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
+    assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    child.forks().retained_root(None).await.unwrap();
+    let histories = history_objects(&cell.reader(CHILD).await).await;
+    assert_eq!(histories.len(), 1);
+
+    let next = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(next.audit, Some(EraseAudit::default()), "{next:?}");
+    assert_eq!(next.patched, 0, "{next:?}");
+    assert_eq!(history_objects(&cell.reader(CHILD).await).await, histories);
+    for history in &histories {
+        assert!(cell.units().get_range(history, 0..1).await.is_ok(), "the history planned under the erase still opens");
+    }
 }

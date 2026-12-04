@@ -78,6 +78,30 @@ fn record_kinds_round_trip_with_fixed_tags() {
     }
 }
 
+#[test]
+fn a_publish_adding_a_derived_file_with_no_planned_mark_is_refused() {
+    use crate::log::proto::{ArtefactRecord, publication};
+    let derived = publication::DerivedFile {
+        object: Some(publication::PhysicalObject { sealed: None, name: Some(name(40).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
+        metadata: Some(ArtefactRecord { kind: Some("entity-history".into()), ..Default::default() }),
+        planned: None,
+    };
+    let unplanned = crate::derived_publication(1, Pos(6), vec![(name(7), vec![derived])]).unwrap();
+    assert!(Record::Publish(unplanned.clone()).encode().is_err(), "a writer never appends a derived file with no mark");
+
+    let mut format87 = RECORD_HEADER.to_vec();
+    prost::encoding::message::encode(21, &crate::log::proto::Publication::from(&unplanned), &mut format87);
+    assert!(Record::decode(&format87).is_err(), "an erase could not tell such a file from one built after it");
+
+    let planned = Record::Publish(unplanned.planned_under(&[([3; 16], Some(5)), ([4; 16], None)]).unwrap());
+    assert_eq!(Record::decode(&planned.encode().unwrap()).unwrap(), planned);
+    let Record::Publish(record) = planned else { unreachable!() };
+    let (_, file) = &record.derivations()[0].artefacts()[0];
+    assert!(!file.planned_before([3; 16], 5) && file.planned_before([3; 16], 6), "planned at entry 5, before entry 6");
+    assert!(file.planned_before([4; 16], 0), "planned before any entry of a ledger it saw empty");
+    assert!(file.planned_before([5; 16], 0), "planned before any entry of a ledger it did not read");
+}
+
 fn name(seq: u64) -> kernel::ObjectName {
     kernel::ObjectName { database_id: DatabaseId([9; 32]), seq }
 }

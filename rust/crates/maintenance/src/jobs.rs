@@ -171,7 +171,7 @@ pub async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(
             },
         };
         let reply = match builder.build(&request, cancellation).await {
-            Ok(Some(record)) => WireReply::Built(Record::Publish(record).encode()?),
+            Ok(Some(record)) => WireReply::Built(Record::Publish(record.planned_under(&request.ledger.0)?).encode()?),
             Ok(None) => WireReply::NotOffered,
             Err(error) => WireReply::Failed(error),
         };

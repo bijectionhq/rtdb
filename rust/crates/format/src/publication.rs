@@ -400,6 +400,39 @@ impl PublishRecord {
 
     /// What replay folds: `CatalogEvent::Publish(publication, files)`.
     pub fn into_parts(self) -> (kernel::Publication, Vec<FileMeta>) { (self.publication, self.files) }
+
+    /// This record with every derived file it adds marked as planned under `ledgers`, the newest entry of each erase
+    /// ledger by issuer, in place of any mark it carried.
+    pub fn planned_under(self, ledgers: &[([u8; 16], Option<u64>)]) -> Result<Self> {
+        let planned = publication::PlannedMark {
+            ledgers: ledgers.iter().map(|(issuer, newest)| publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect(),
+        };
+        let mut wire = self.wire;
+        for artefact in wire.derivations.iter_mut().flat_map(|derivation| derivation.artefacts.iter_mut()) {
+            artefact.planned = Some(planned.clone());
+        }
+        Self::try_from(wire)
+    }
+
+    /// Refuses a record that adds a derived file with no planned mark: one of a format before the mark, whose files an
+    /// erase could not tell from those built after it.
+    pub(crate) fn check_planned(&self) -> Result<()> {
+        match self.derivations.iter().flat_map(Derivation::artefacts).find(|(_, file)| file.planned.is_none()) {
+            Some((name, _)) => Err(invalid_publication(format!("The derived file {name:?} records no ledger mark it was planned under"))),
+            None => Ok(()),
+        }
+    }
+}
+
+impl publication::DerivedFile {
+    /// Whether this file's build was planned before the entry at `position` of `issuer`'s erase ledger, so that the
+    /// erase may have reached the rows it read: its mark records an older newest entry of that ledger, none, or no
+    /// mark at all.
+    pub fn planned_before(&self, issuer: [u8; 16], position: u64) -> bool {
+        let Some(planned) = &self.planned else { return true };
+        let newest = planned.ledgers.iter().find(|ledger| ledger.issuer.as_deref() == Some(issuer.as_slice())).and_then(|ledger| ledger.newest);
+        newest.is_none_or(|newest| newest < position)
+    }
 }
 
 impl From<&PublishRecord> for proto::Publication {
@@ -648,6 +681,7 @@ mod tests {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
             metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("f3".into()), definition_version: Some(1),
                 ..Default::default() }),
+            planned: None,
         }
     }
 

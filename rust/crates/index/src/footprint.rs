@@ -389,7 +389,7 @@ mod tests {
         let (table, erased) = subjects();
         let mut history = file(50);
         let record = rtdb_format::log::proto::ArtefactRecord { kind: Some(rtdb_format::entity_history::KIND.into()), ..Default::default() };
-        history.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record) });
+        history.artefacts.push(publication::DerivedFile { object: Some(sealed(4, 9)), metadata: Some(record), planned: None });
         let site = Site::File { table: &table, file: &history };
         let reached = WriteHistoryLocator.reach(&site, &erased, &Routed(None)).await.unwrap();
         assert_eq!(reached.len(), 1);
@@ -408,7 +408,7 @@ mod tests {
             let record = rtdb_format::log::proto::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
             publication::File {
                 trie_key: Some(rtdb_format::keys::TrieKey::l0(Pos(through as u64)).unwrap().to_string()),
-                artefacts: vec![publication::DerivedFile { object: Some(sealed(1, 5)), metadata: Some(record) }],
+                artefacts: vec![publication::DerivedFile { object: Some(sealed(1, 5)), metadata: Some(record), planned: None }],
                 ..Default::default()
             }
         };

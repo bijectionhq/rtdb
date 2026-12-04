@@ -533,8 +533,10 @@ impl FlushWriter<'_> {
     /// A job's output, `planned` against the lineage chain's erase ledgers, is refused `rtdb/publish-ledger-overtaken`
     /// when a ledger holds a newer entry, read last before the append, after every other await. No fence at the append
     /// is possible, since an ancestor's ledger is another database's: an entry that lands after this read is covered
-    /// by this writer's next root, since an applied job's mark is kept unrooted.
+    /// by this writer's next root, since an applied job's mark is kept unrooted, and each derived file it adds carries
+    /// `planned`, by which that root's erase pass holds it whatever its file's content reads.
     pub async fn publish_derived(&mut self, record: PublishRecord, planned: rtdb_maintenance::jobs::LedgerMark) -> Result<Decision> {
+        let record = record.planned_under(&planned.0)?;
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {

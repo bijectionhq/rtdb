@@ -1185,6 +1185,7 @@ mod tests {
             let derived = publication::DerivedFile {
                 object: Some(publication::PhysicalObject { sealed: None, name: run.object.clone(), sha256: Some(vec![1; 32]), length: Some(8), version: None }),
                 metadata: Some(SearchRunChange { run: Some(run.clone()), ..Default::default() }.to_artefact().unwrap()),
+                planned: None,
             };
             let newest = usize::try_from(*run.blocks.last().unwrap()).unwrap();
             files.get_mut(table).unwrap()[newest].artefacts.push(derived);

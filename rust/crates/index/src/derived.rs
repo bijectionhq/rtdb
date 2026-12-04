@@ -64,6 +64,8 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: version.clone(),
         }),
         metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),
+        // The writer that appends the publication marks it with the ledgers the job was planned under.
+        planned: None,
     };
     let record = derived_retirement(entry.oid, base, retires.into_iter().map(Retirement::File).collect(),
         extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;

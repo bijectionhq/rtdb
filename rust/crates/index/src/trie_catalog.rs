@@ -729,7 +729,7 @@ mod published_tests {
         let descriptor = log_pb::publication::File {
             data: object(1), metadata: object(2),
             trie_key: Some(TrieKey::l0(Pos(4)).unwrap().to_string()),
-            artefacts: vec![log_pb::publication::DerivedFile { object: object(3), metadata: Some(record("entity-history")) }],
+            artefacts: vec![log_pb::publication::DerivedFile { object: object(3), metadata: Some(record("entity-history")), planned: None }],
             ..Default::default()
         };
         let trie = CatalogTrie::published(&descriptor).unwrap();
@@ -751,7 +751,7 @@ mod published_tests {
             locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
         };
         let record = log_pb::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
-        log_pb::publication::DerivedFile { object: object(10 + u64::from(digest)), metadata: Some(record) }
+        log_pb::publication::DerivedFile { object: object(10 + u64::from(digest)), metadata: Some(record), planned: None }
     }
 
     #[test]

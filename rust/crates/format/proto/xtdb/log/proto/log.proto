@@ -113,9 +113,23 @@ message Publication {
         SealedUnder sealed = 5;
     }
 
+    // `planned` is set by the writer that appends it: the erase ledgers its build was planned under, which that writer
+    // checked last before the append, so an erase recorded past it may have reached the rows the build read.
     message DerivedFile {
         PhysicalObject object = 1;
         ArtefactRecord metadata = 2;
+        PlannedMark planned = 3;
+    }
+
+    // The newest entry of each erase ledger of a lineage chain, by issuer, ascending.
+    message PlannedMark {
+        repeated PlannedLedger ledgers = 1;
+    }
+
+    // `newest` is unset where the ledger of the database `issuer`, 16 bytes, had no entry.
+    message PlannedLedger {
+        bytes issuer = 1;
+        uint64 newest = 2;
     }
 
     // Every custody group whose protected rows the file holds, each 16 bytes, ascending and at most

@@ -23,13 +23,18 @@ use crate::domain::{self, erase_ledger};
 /// reaches is read: the data pages its page index routes a subject to, and every document of each search run it
 /// carries. Each original file only the subtree reads is read as stored too, page by page, so a page holding an erased
 /// version that still opens fails the audit, and so does the metadata or a derived file of one the issuer's erases
-/// patched. No file summary or locator is trusted. The erase counts as complete only once the audit passes.
+/// patched. No file summary or locator is trusted to find what a file holds; a derived file the erase's footprint
+/// reaches whose build was planned before the erase fails the audit while a database reads it, whatever it holds. The
+/// erase counts as complete only once the audit passes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EraseAudit {
     /// Data files read whose pages hold a version at or below `t_e` of an erased iid.
     pub data_files: usize,
     /// Search runs read that hold a document of such a version.
     pub search_runs: usize,
+    /// Derived files a database of the subtree still reads that the erase's footprint reaches and whose builds were
+    /// planned before it, whatever their content: the erase pass drops and punctures each of them.
+    pub held_artefacts: usize,
     /// Objects of an original whose metadata an erase of the issuer's replaced, which still open where no root outside
     /// the subtree reaches them: the file's metadata and derived files, built over the rows its patches erased.
     pub replaced_objects: usize,
@@ -48,7 +53,7 @@ impl EraseAudit {
 
     /// Whether the audit found an erased version still reachable, rather than only running out of budget.
     pub fn failed(&self) -> bool {
-        self.data_files > 0 || self.search_runs > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
+        self.data_files > 0 || self.search_runs > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
             || self.value_bearing_records > 0
     }
 }
@@ -266,7 +271,7 @@ impl<'a> ErasureAudit<'a> {
     /// now: see [`EraseAudit`].
     pub(super) async fn audit_erased_content(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
-        let (mut files, mut runs, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut files, mut runs, mut held, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let (mut replaced, mut leftover) = (BTreeSet::new(), BTreeSet::new());
         let tables = erased.tables();
         let plan = ErasePlan::over(&self.storage);
@@ -307,6 +312,7 @@ impl<'a> ErasureAudit<'a> {
                             files.extend(data_key(descriptor, &slug)?);
                         }
                         runs.extend(content.holding_runs(table, &slug, descriptor).await?);
+                        held.extend(erased.held_artefacts(table, descriptor).await?);
                         if value_bearing(descriptor) {
                             bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
                         }
@@ -316,6 +322,7 @@ impl<'a> ErasureAudit<'a> {
         }
         audit.data_files = files.len();
         audit.search_runs = runs.len();
+        audit.held_artefacts = held.len();
         audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();
         audit.unfinished = content.unfinished;
