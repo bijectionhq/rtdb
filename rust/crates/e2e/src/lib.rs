@@ -548,6 +548,11 @@ impl Node {
         self.lifecycle().log().drop_segment(segment, coverage).await
     }
 
+    /// Reads `segment` from `from` through this node's log, as a reader of its records does.
+    pub async fn read_segment(&self, segment: &SegmentRef, from: Lsn) -> LogResult<()> {
+        self.lifecycle().log().read(segment, from, 1).await.map(|_| ())
+    }
+
     /// Forces a flush of `db` that publishes a checkpoint, and returns it.
     pub async fn checkpoint(&self, _db: Db) -> Result<Lsn> {
         todo!("a forced flush: no flush is reachable from the harness without a db accessor (the writer seam has none)")

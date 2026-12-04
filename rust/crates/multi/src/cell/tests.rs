@@ -15,7 +15,7 @@ use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, MemberReco
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{
     Appended, BoxFuture, Checkpoint, CheckpointEvidence, DbId, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion,
-    IdentityVerifier, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, RootFetch, SegmentId,
+    FetchedRoot, IdentityVerifier, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, RootFetch, SegmentId,
     SegmentRef, Versioned, Witnessed, WriterKey, root_digest,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -64,6 +64,35 @@ struct FakeWriter {
     flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
     /// The storage double's object store.
     objects: Arc<rtdb_storage::MemoryStore>,
+    /// The root objects storage writes, shared with the storage double.
+    roots: Arc<FakeRoots>,
+}
+
+/// The root objects storage writes, as the log's root fetch reads them: each flush's root, and the root each `Cold` or
+/// `End` head names, written by the park, move or fork that installs it.
+#[derive(Default)]
+struct FakeRoots(Mutex<HashMap<(DbRef, Digest32), FetchedRoot>>);
+
+impl FakeRoots {
+    fn put(&self, root: FetchedRoot) {
+        self.0.lock().insert((root.db.clone(), root_digest(&root.bytes)), root);
+    }
+
+    /// The root object `head`, of `db`, names, if it names one.
+    fn head(&self, db: DbRef, head: &Head) {
+        match head {
+            Head::Cold { root, through, chain, basis, .. } | Head::End { root: Some(root), end: through, chain, basis, .. } => {
+                self.put(FetchedRoot { bytes: root.clone(), db, through: *through, chain: *chain, basis: basis.clone() });
+            }
+            _ => {}
+        }
+    }
+}
+
+impl RootFetch for FakeRoots {
+    fn fetch_root(&self, db: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+        self.0.lock().get(&(db.clone(), *digest)).cloned()
+    }
 }
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
@@ -130,6 +159,10 @@ impl FakeWriter {
         let last_masking = self.log.query(&self.segment).await.map_err(error)?.last_masking;
         let root = root_at(appended.end);
         let checkpoint = self.log.checkpoint(&self.segment, appended.end, root_digest(&root), last_masking).map_err(error)?;
+        self.roots.put(FetchedRoot {
+            bytes: root.clone(), db: checkpoint.db.clone(), through: checkpoint.through, chain: checkpoint.chain,
+            basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+        });
         self.flushed.lock().insert(Db(self.db.0), Flushed { checkpoint: checkpoint.clone(), root });
         Ok(checkpoint)
     }
@@ -231,6 +264,8 @@ struct FakeStorage {
     /// Where birth roots, birth records and lineage manifests live, written through storage's own functions: what a
     /// never-flushed database's loss reads and writes.
     objects: Arc<rtdb_storage::MemoryStore>,
+    /// The root objects storage writes, which every node's log fetches checkpoint roots from.
+    roots: Arc<FakeRoots>,
 }
 
 const LOSS: &str = "loss:";
@@ -242,6 +277,7 @@ impl FakeStorage {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
+            roots: Arc::clone(&self.roots),
         })
     }
 
@@ -398,6 +434,8 @@ struct Hooked {
     inner: Arc<dyn Log>,
     before_seal: Mutex<Option<BeforeSeal>>,
     forge: Mutex<Option<Forge>>,
+    /// Where the root of each `Cold` or `End` head this log installs is written, as storage writes it.
+    roots: Option<Arc<FakeRoots>>,
 }
 
 /// What a [`Hooked`] log runs before its next seal.
@@ -405,8 +443,22 @@ type BeforeSeal = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
 
 impl Hooked {
     fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self {
-            inner, before_seal: Mutex::new(None), forge: Mutex::new(None),
+            inner, before_seal: Mutex::new(None), forge: Mutex::new(None), roots: None,
         }) }
+
+    /// `inner`, fetching checkpoint roots from `roots` and writing there the root of each `Cold` or `End` head it installs.
+    fn rooted(inner: Arc<dyn Log>, roots: Arc<FakeRoots>) -> Arc<Self> {
+        inner.set_root_fetch(Arc::clone(&roots) as Arc<dyn RootFetch>);
+        Arc::new(Self { inner, before_seal: Mutex::new(None), forge: Mutex::new(None), roots: Some(roots) })
+    }
+
+    /// Writes `installed`'s root, as the storage that installed it does.
+    fn installed(&self, db: DbId, installed: LogResult<Versioned>) -> LogResult<Versioned> {
+        if let (Some(roots), Ok(installed)) = (&self.roots, &installed) {
+            roots.head(self.inner.db_ref(db), &installed.head);
+        }
+        installed
+    }
 
     fn before_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) { *self.before_seal.lock() = Some(Box::new(hook)); }
 
@@ -448,11 +500,13 @@ impl Log for Hooked {
             Ok(read)
         })
     }
-    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
+    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> {
+        Box::pin(async move { self.installed(db, self.inner.create(db, root).await) })
+    }
     fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
         -> BoxFuture<'_, LogResult<Versioned>>
     {
-        self.inner.adopt(db, root, through, chain, basis, last_masking, after)
+        Box::pin(async move { self.installed(db, self.inner.adopt(db, root, through, chain, basis, last_masking, after).await) })
     }
     fn verifier(&self) -> &dyn IdentityVerifier { self.inner.verifier() }
     fn set_root_fetch(&self, roots: Arc<dyn RootFetch>) { self.inner.set_root_fetch(roots) }
@@ -462,7 +516,7 @@ impl Log for Hooked {
         let hook = self.before_seal.lock().take();
         Box::pin(async move {
             if let Some(hook) = hook { hook().await; }
-            self.inner.seal(db, expected, next).await
+            self.installed(db, self.inner.seal(db, expected, next).await)
         })
     }
 
@@ -510,6 +564,8 @@ struct Node {
 }
 
 fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, Arc<dyn Log>)>, name: &str, me: WriterKey) -> Node {
+    let logs: Vec<(Pool, Arc<dyn Log>)> = logs.into_iter()
+        .map(|(pool, log)| (pool, Hooked::rooted(log, Arc::clone(&storage.roots)) as Arc<dyn Log>)).collect();
     let pool = logs[0].0.clone();
     let log = Arc::clone(&logs[0].1);
     storage.heads.lock().get_or_insert_with(|| Arc::clone(&log));

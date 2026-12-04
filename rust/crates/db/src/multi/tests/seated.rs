@@ -316,32 +316,24 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_basis_naming_the_paren
 }
 
 #[tokio::test]
-async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_is_refused_at_open() {
+async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_is_refused_at_adoption() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "inherited")).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
 
     let (forked, basis) = cell.storage.scratch(DATABASE).await.unwrap()
         .fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
-    let RootBasis::Fork { parent, cap } = basis else { panic!("a fork is born on a Fork basis") };
+    let RootBasis::Fork { parent, cap } = basis.clone() else { panic!("a fork is born on a Fork basis") };
     let other = RootBasis::Fork { parent: Box::new(Checkpoint { root: [9; 32], ..*parent }), cap };
-    adopt_child(&handle, DbId(CHILD), forked.root.clone(), other).await.unwrap();
-
-    let cold = handle.head(DbId(CHILD)).await.unwrap();
-    let Head::Cold { root, through, last_masking, basis, .. } = cold.head.clone() else { panic!("the child is born parked") };
-    let won = handle.seal(DbId(CHILD), cold.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
-    let segment = won.head.segment().expect("the wake installs a Hot head");
-    let mut woken = cell.storage.residence(CHILD).await.unwrap();
-    let refused = woken.open_writer(Won {
-        log: Arc::new(handle.clone()), db: DbId(CHILD), version: won.version, segment,
-        root: ColdImage::of_head(root, basis, through, last_masking), tail: Vec::new(),
-    }).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::seat::FORK_BASIS);
+    assert_eq!(adopt_child(&handle, DbId(CHILD), forked.root.clone(), other).await.unwrap_err(), rtdb_logkeeper::log::LogError::RootUnavailable,
+        "the log fetches the parent root a fork basis names from the store, and no root object has a forged digest");
+    assert_eq!(handle.head(DbId(CHILD)).await.unwrap_err(), rtdb_logkeeper::log::LogError::NotFound, "nothing was adopted");
+    adopt_child(&handle, DbId(CHILD), forked.root.clone(), basis).await.expect("the basis naming the parent's root is adopted");
 }
 
 /// Wakes database `id` from its `Cold` head in `handle`'s log and returns its seated writer.

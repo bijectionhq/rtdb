@@ -470,7 +470,7 @@ impl CellLifecycle {
         }.await;
         self.release(db).await;
         if let (Ok(parked), Some(segment)) = (&parked, &segment) {
-            self.drop_parked_segment(db, segment, parked).await;
+            self.drop_parked_segment(segment, parked).await?;
         }
         parked
     }
@@ -478,19 +478,14 @@ impl CellLifecycle {
     /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Cold` head is confirmed,
     /// Logkeeper's `drop_segment` deletes the segment's `K_S`, then the keepers' bytes, under the park's own checkpoint
     /// as coverage, whose `through` is the segment's recovered end. A wake continues from that checkpoint's end and
-    /// chain, never from the segment's bytes. The drop fails closed: a refusal (`Needed`, or anything else) leaves the
-    /// segment to the next writer's drop sweep or the collector, and is only logged, never retried here. Nothing is
-    /// dropped after a failed or ambiguous seal, since no `Cold` head is confirmed.
-    async fn drop_parked_segment(&self, db: Db, segment: &SegmentRef, parked: &Versioned) {
-        let Head::Cold { .. } = &parked.head else { return };
-        let Some(coverage) = parked.head.checkpoint() else {
-            tracing::warn!(target: "rtdb_multi::cell", %db, "A parked head carries no checkpoint; its segment is left for later");
-            return;
-        };
-        if let Err(error) = self.own.drop_segment(segment, coverage).await {
-            tracing::warn!(target: "rtdb_multi::cell", %db, segment = ?segment.id, ?error,
-                "The parked segment's drop was refused; the next writer or the collector drops it");
-        }
+    /// chain, never from the segment's bytes. The drop fails closed and its refusal is the park's: the head stays
+    /// `Cold`, and the next writer's drop sweep or the collector drops the segment. Nothing is dropped after a failed or
+    /// ambiguous seal, since no `Cold` head is confirmed.
+    async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned) -> Result<()> {
+        let Head::Cold { .. } = &parked.head else { return Ok(()) };
+        let coverage = parked.head.checkpoint()
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
+        self.own.drop_segment(segment, coverage).await.map_err(log_error)
     }
 
     /// Ends this node's writing of `db`: out of the map, then closed. Called after any seal that moves the head away

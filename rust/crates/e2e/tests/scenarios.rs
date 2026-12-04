@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rtdb_directory::{Db, DueKind, DueMarker};
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, segment_members};
-use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Predecessor};
+use rtdb_logkeeper::log::{DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
 use rtdb_multi::cell::lifecycle::{LossEvidence, Outcome};
 use rtdb_multi::cell::seam::ChildWindow;
 use rtdb_multi::peer::Verdict;
@@ -143,6 +143,34 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "parked"), (2, "woken")]));
     first.kill().await;
     second.kill().await;
+}
+
+// Park drop.
+// Setup: one cell, one node, the production root fetch (root objects read from the domain store) and nothing remembered
+// by hand.
+// Actions and assertions:
+// 1. Create D, write (1,"parked"): `Hot { S1 }`, v=2.
+// 2. Park D: `Cold` at v=3, its basis the fence's `Sealed` checkpoint `c` through E(S1). The parker drops S1 under `c`:
+//    Logkeeper verifies `c` by fetching its root object from the store, then deletes `keys/e2e/seg/<S1>`.
+// 3. A read of S1 through the log is `Punctured`; a wake reads `{1:"parked"}` from the root.
+// Must NOT happen: the drop refused `RootUnavailable`; S1's K_S surviving the park.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parks_drop_verifies_its_checkpoint_against_the_stored_root_and_erases_the_segment_key() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "parked")]).await.unwrap();
+    let (Head::Hot { segment: s1, genesis, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    assert!(matches!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Present(_)));
+
+    node.park(db).await.unwrap();
+    assert!(matches!(node.head_version(db).await.unwrap(), (Head::Cold { .. }, HeadVersion(3))), "the park sealed a Cold head");
+    assert_eq!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Retired, "the park's drop deleted S1's K_S");
+    assert_eq!(node.read_segment(&SegmentRef::new(genesis), Lsn(1)).await, Err(LogError::Punctured));
+
+    let session = node.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "parked")]));
+    node.kill().await;
 }
 
 // Fork at a past cut.
