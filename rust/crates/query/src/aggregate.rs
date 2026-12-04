@@ -1191,7 +1191,7 @@ pub(crate) fn project_group_keys(
     for group in &mut groups { project(&mut group.expr)?; }
     if fields.len() == schema.len() { return Ok((input, schema, groups)); }
     let output = Schema::new(fields)?;
-    let scalar_fallback = !expressions.iter().all(crate::columnar::projection::shaped);
+    let scalar_fallback = !expressions.iter().all(rtdb_query_functions::projection::shaped);
     let input = crate::columnar::BatchExpressions::new(input, schema, expressions, execution.clone()).validating_input(scalar_fallback);
     Ok((Box::new(input), output, groups))
 }

@@ -1055,6 +1055,14 @@ impl ApplyArguments {
 }
 
 impl Execution {
+    pub fn projection_inputs(&self) -> rtdb_query_functions::ProjectionInputs<'_> {
+        rtdb_query_functions::ProjectionInputs {
+            parameters: &self.parameters,
+            work: self.context.as_ref(),
+            session: self.context.function_session(),
+        }
+    }
+
     pub fn in_operator(mut self) -> Self {
         if self.context.operator_root.is_none() && (self.analysis.is_some() || self.context.tracing.parent.is_some()) {
             self.context = self.context.operator_scope();

@@ -1,3 +1,4 @@
+use crate::ProjectionInputs;
 use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, NullArray, StructArray};
@@ -6,7 +7,7 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, from_field, to_f
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{LogicalType, Result, Value};
 
-use {rtdb_query_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, arrow_cell_is_null, pack_evaluated_column, stable_read_layout}, super::{ProjectionInput, size_error}};
+use {rtdb_query_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, arrow_cell_is_null, pack_evaluated_column, stable_read_layout}, super::{projection::ProjectionInput, size_error}};
 
 #[derive(Clone, Copy)]
 struct Record<'a> {
@@ -81,11 +82,11 @@ fn uniform_record<'a>(column: &'a Column, owner: &'a Arc<MemoryReservation>) -> 
     }
 }
 
-pub(super) fn merge_expression(
-    args: &[Expr], schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, context: &crate::QueryContext,
+pub fn patch_column(
+    args: &[Expr], schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, context: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let [left, right] = args else { return Ok(None); };
-    let memory = &context.memory;
+    let memory = context.work.memory();
     if matches!(left, Expr::Column { .. }) && matches!(right, Expr::Column { .. }) {
         return merge(args, schema, batch, memory);
     }
@@ -115,7 +116,7 @@ pub(super) fn merge_expression(
     })();
     match merged {
         Ok(merged) => Ok(merged),
-        Err(_) => { context.check_cancelled()?; Ok(None) }
+        Err(_) => { context.work.check_cancelled()?; Ok(None) }
     }
 }
 

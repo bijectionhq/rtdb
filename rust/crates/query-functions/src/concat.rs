@@ -8,8 +8,7 @@ use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, SelectedRows, owned_projection_bytes, plain_scalar}, super::size_error};
-use crate::{QueryContext};
-use rtdb_query_set_keys::ScalarColumn;
+use rtdb_query_columnar::BatchWork;
 
 #[derive(Clone, Copy)]
 enum TextSource<'a> {
@@ -47,9 +46,11 @@ impl<'a> TextSource<'a> {
                 &inferred
             }
         };
-        match ScalarColumn::bind(array, field, Some(logical))? {
-            ScalarColumn::Text(array) => Some(Self::Text(array)),
-            ScalarColumn::Null => Some(Self::Null(array.len())),
+        if array.data_type() != field.data_type() || !field.metadata().is_empty() { return None; }
+        let logical = match logical { LogicalType::Maybe(inner) => inner, logical => logical };
+        match (array.data_type(), logical) {
+            (DataType::Utf8, LogicalType::Scalar(ScalarType::Utf8)) => Some(Self::Text(array.as_any().downcast_ref()?)),
+            (DataType::Null, LogicalType::Null) if field.is_nullable() => Some(Self::Null(array.len())),
             _ => None,
         }
     }
@@ -187,16 +188,16 @@ fn bind_operands<'a>(
     })
 }
 
-pub(super) fn utf8_column(
-    expression: &Expr, schema: &Schema, batch: &ColumnBatch, context: &QueryContext,
+pub fn concat_column(
+    expression: &Expr, schema: &Schema, batch: &ColumnBatch, context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     if batch.len == 0 || !matches!(expression, Expr::Binary { op: BinaryOp::Concat, .. }) { return Ok(None); }
     let count = operand_count(expression).ok_or_else(size_error)?;
     let bytes = count.checked_mul(size_of::<TextInput<'_>>())
         .and_then(|bytes| bytes.checked_add(batch.len.div_ceil(8) + 64)).ok_or_else(size_error)?;
-    let Ok(_input_owner) = context.memory.reserve(bytes) else { return Ok(None); };
+    let Ok(_input_owner) = context.memory().reserve(bytes) else { return Ok(None); };
     let mut inputs = Vec::with_capacity(count);
-    if !bind_operands(expression, schema, batch, &context.memory, &mut inputs)?
+    if !bind_operands(expression, schema, batch, context.memory(), &mut inputs)?
         || !inputs.iter().any(TextInput::has_arrow)
     {
         return Ok(None);
@@ -232,9 +233,9 @@ pub(super) fn utf8_column(
     let (array, logical): (ArrayRef, LogicalType);
     let reserve_output = |bytes| {
         if inputs.iter().any(|input| matches!(input, TextInput::Coalesce { .. })) {
-            Ok(context.memory.try_reserve(bytes))
+            Ok(context.memory().try_reserve(bytes))
         } else {
-            context.memory.reserve(bytes).map(Some)
+            context.memory().reserve(bytes).map(Some)
         }
     };
     let mut owner;

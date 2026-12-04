@@ -7,14 +7,14 @@ use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, UriParts, Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, plain_scalar}, super::binary::Input, super::text};
-use crate::context::Execution;
+use crate::ProjectionInputs;
 
-pub(super) fn column(
+pub fn tagged_text_column(
     expr: &Expr,
     output: &LogicalType,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     if batch.len == 0 {
         return Ok(None);
@@ -32,7 +32,7 @@ fn component(
     expr: &Expr,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Expr::Call { name, args, .. } = expr else {
         return Ok(None);
@@ -76,7 +76,7 @@ fn component(
     ) else {
         return Ok(None);
     };
-    text::project_slices(batch.len, &execution.context, &ScalarType::Utf8, |row| {
+    text::project_slices(batch.len, execution.work, &ScalarType::Utf8, |row| {
         let Some(value) = tagged_text(&input, row, &scalar)? else {
             return Some(None);
         };
@@ -89,7 +89,7 @@ fn construct(
     output: &ScalarType,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let (source, cast) = match expr {
         Expr::Cast { expr, target } => {
@@ -116,7 +116,7 @@ fn construct(
     let Some(source) = text::TextInput::bind_text(source, schema, batch, execution) else {
         return Ok(None);
     };
-    text::project_slices(batch.len, &execution.context, output, |row| {
+    text::project_slices(batch.len, execution.work, output, |row| {
         let Some(mut value) = source.text(row)? else {
             return Some(None);
         };

@@ -15,7 +15,8 @@ use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
 use rtdb_types::{AnomalyKind, ListKind, LogicalType, Result, ScalarType, Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar}, super::binary::{Input, SignedInput}, super::concat::operand_count, super::size_error};
-use crate::{QueryContext, context::Execution};
+use rtdb_query_columnar::BatchWork;
+use crate::ProjectionInputs;
 
 pub(super) type TextInput<'a> = Input<'a, &'a str>;
 
@@ -24,7 +25,7 @@ impl<'a> Input<'a, &'a str> {
         expr: &'a Expr,
         schema: &Schema,
         batch: &'a ColumnBatch,
-        execution: &'a Execution,
+        execution: &'a ProjectionInputs<'a>,
     ) -> Option<Self> {
         Self::bind(
             expr,
@@ -61,7 +62,7 @@ impl<'a> TextPart<'a> {
         expr: &'a Expr,
         schema: &Schema,
         batch: &'a ColumnBatch,
-        execution: &'a Execution,
+        execution: &'a ProjectionInputs<'a>,
     ) -> Option<Self> {
         let mut expr = expr;
         while let Expr::Cast {
@@ -251,12 +252,12 @@ impl Spans<'_> {
 }
 
 /// Projects a prepared expression, with declined layouts, sizes and reservations retried by the row evaluator.
-pub(super) fn column(
+pub fn text_column(
     expr: &Expr,
     output: &LogicalType,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     if batch.len == 0 {
         return Ok(None);
@@ -317,7 +318,7 @@ fn parse_ident(
     output: &LogicalType,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let [source] = args else {
         return Ok(None);
@@ -335,7 +336,7 @@ fn parse_ident(
         return Ok(None);
     };
 
-    let context = &execution.context;
+    let context = execution.work;
     let mut present = 0;
     let mut items = 0usize;
     let mut payload = 0usize;
@@ -363,7 +364,7 @@ fn parse_ident(
     }
 
     if present == 0 {
-        let charge = context.memory.reserve(1024)?;
+        let charge = context.memory().reserve(1024)?;
         return finish(observed_scalar_column(NullArray::new(batch.len))?, charge).map(Some);
     }
     let bound = batch
@@ -374,7 +375,7 @@ fn parse_ident(
         .and_then(|bytes| bytes.checked_add(payload))
         .and_then(|bytes| bytes.checked_add(batch.len.div_ceil(8) + 1024))
         .ok_or_else(size_error)?;
-    let charge = context.memory.reserve(bound)?;
+    let charge = context.memory().reserve(bound)?;
     let logical = if present == batch.len {
         output.clone()
     } else {
@@ -427,12 +428,12 @@ fn parse_integers(
     target: &ScalarType,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Some(source) = TextInput::bind_text(source, schema, batch, execution) else {
         return Ok(None);
     };
-    let context = &execution.context;
+    let context = execution.work;
     match target {
         ScalarType::I8 => parse_into::<Int8Type>(&source, target, batch.len, context),
         ScalarType::I16 => parse_into::<Int16Type>(&source, target, batch.len, context),
@@ -446,7 +447,7 @@ fn parse_into<T: ArrowPrimitiveType>(
     source: &TextInput<'_>,
     target: &ScalarType,
     rows: usize,
-    context: &QueryContext,
+    context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>>
 where
     T::Native: TryFrom<i128>,
@@ -455,7 +456,7 @@ where
         .checked_mul(size_of::<T::Native>())
         .and_then(|bytes| bytes.checked_add(rows.div_ceil(8) + 1024))
         .ok_or_else(size_error)?;
-    let charge = context.memory.reserve(bound)?;
+    let charge = context.memory().reserve(bound)?;
     let mut builder = PrimitiveBuilder::<T>::with_capacity(rows);
     for row in 0..rows {
         context.check_cancelled_at(row)?;
@@ -501,7 +502,7 @@ fn concatenate<'a>(
     input: impl Fn(&'a Expr) -> Option<&'a Expr>,
     schema: &Schema,
     batch: &'a ColumnBatch,
-    execution: &'a Execution,
+    execution: &'a ProjectionInputs<'a>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let _inputs = reserve_operands(args.len(), execution)?;
     let mut operands = Vec::with_capacity(args.len());
@@ -537,7 +538,7 @@ fn concat_operator<'a>(
     expr: &'a Expr,
     schema: &Schema,
     batch: &'a ColumnBatch,
-    execution: &'a Execution,
+    execution: &'a ProjectionInputs<'a>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let count = operand_count(expr).ok_or_else(size_error)?;
     let _inputs = reserve_operands(count, execution)?;
@@ -568,7 +569,7 @@ fn bind_concat_operands<'a>(
     expr: &'a Expr,
     schema: &Schema,
     batch: &'a ColumnBatch,
-    execution: &'a Execution,
+    execution: &'a ProjectionInputs<'a>,
     operands: &mut Vec<Operand<'a>>,
 ) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
@@ -603,13 +604,13 @@ enum Operand<'a> {
     Computed(&'a Expr),
 }
 
-fn reserve_operands(count: usize, execution: &Execution) -> Result<Arc<MemoryReservation>> {
+fn reserve_operands(count: usize, execution: &ProjectionInputs<'_>) -> Result<Arc<MemoryReservation>> {
     let bytes = size_of::<Operand<'_>>()
         .checked_add(size_of::<TextPart<'_>>())
         .and_then(|bytes| bytes.checked_add(size_of::<(Column, Arc<MemoryReservation>)>()))
         .and_then(|bytes| bytes.checked_mul(count))
         .ok_or_else(size_error)?;
-    execution.context.memory.reserve(bytes)
+    execution.work.memory().reserve(bytes)
 }
 
 /// The operand beneath its fixed text casts, when that is neither a column, a parameter nor a literal.
@@ -633,7 +634,7 @@ fn compute_operands(
     operands: &[Operand<'_>],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<Vec<(Column, Arc<MemoryReservation>)>>> {
     let mut columns = Vec::new();
     for operand in operands {
@@ -653,7 +654,7 @@ fn computed_text(
     expr: &Expr,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let output = expr.data_type();
     if plain_scalar(&output) != Some(&ScalarType::Utf8) || super::projection::has_clock(expr) {
@@ -665,8 +666,8 @@ fn computed_text(
     if written.is_some() {
         return Ok(written);
     }
-    let memory = &execution.context.memory;
-    match rtdb_query_functions::column(
+    let memory = execution.work.memory();
+    match crate::column(
         expr,
         schema,
         batch,
@@ -680,7 +681,7 @@ fn computed_text(
         Ok(None) => Ok(None),
         // The row evaluator skips an operand after a null one, so whether this error is raised at all is its call.
         Err(_) => {
-            execution.context.check_cancelled()?;
+            execution.work.check_cancelled()?;
             Ok(None)
         }
     }
@@ -707,7 +708,7 @@ fn transform(
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let bind = |expr| TextInput::bind_text(expr, schema, batch, execution);
     match args {
@@ -803,7 +804,7 @@ fn transform(
             let Some(source) = bind(source) else {
                 return Ok(None);
             };
-            reverse(source, batch.len, &execution.context)
+            reverse(source, batch.len, execution.work)
         }
         [source]
             if name.eq_ignore_ascii_case("quote_ident")
@@ -861,7 +862,7 @@ pub(super) fn record_reverse(
     schema: &Schema,
     batch: &ColumnBatch,
     parameters: rtdb_expr::Parameters<'_>,
-    context: &QueryContext,
+    context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let accepts = |logical: &LogicalType| {
         *logical == LogicalType::Null || plain_scalar(logical) == Some(&ScalarType::Utf8)
@@ -892,7 +893,7 @@ pub(super) fn record_reverse(
 fn reverse(
     source: TextInput<'_>,
     rows: usize,
-    context: &QueryContext,
+    context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     project_with_context(rows, context, &ScalarType::Utf8, |row| {
         Some(source.text(row)?.map(Spans::Reverse))
@@ -901,15 +902,15 @@ fn reverse(
 
 fn project<'a>(
     rows: usize,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
     read: impl Fn(usize) -> Option<Option<Spans<'a>>>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    project_with_context(rows, &execution.context, &ScalarType::Utf8, read)
+    project_with_context(rows, execution.work, &ScalarType::Utf8, read)
 }
 
 pub(super) fn project_slices<'a>(
     rows: usize,
-    context: &QueryContext,
+    context: &dyn BatchWork,
     output: &ScalarType,
     read: impl Fn(usize) -> Option<Option<&'a str>>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
@@ -923,7 +924,7 @@ pub(super) fn project_slices<'a>(
 
 fn project_with_context<'a>(
     rows: usize,
-    context: &QueryContext,
+    context: &dyn BatchWork,
     output: &ScalarType,
     read: impl Fn(usize) -> Option<Option<Spans<'a>>>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
@@ -951,7 +952,7 @@ fn project_with_context<'a>(
         .and_then(|bytes| bytes.checked_add(payload))
         .and_then(|bytes| bytes.checked_add(rows.div_ceil(8) + 1024))
         .ok_or_else(size_error)?;
-    let charge = context.memory.reserve(bound)?;
+    let charge = context.memory().reserve(bound)?;
     let mut builder = StringBuilder::with_capacity(rows, payload);
     for row in 0..rows {
         context.check_cancelled_at(row)?;

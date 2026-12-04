@@ -10,7 +10,7 @@ use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
 use rtdb_types::{AnomalyKind, LogicalType, Result, ScalarType, Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar}, super::size_error};
-use crate::context::Execution;
+use crate::ProjectionInputs;
 
 pub(super) enum Input<'a, T> {
     Column(&'a Column),
@@ -23,7 +23,7 @@ impl<'a, T: Copy> Input<'a, T> {
         expr: &'a Expr,
         schema: &Schema,
         batch: &'a ColumnBatch,
-        execution: &'a Execution,
+        execution: &'a ProjectionInputs<'a>,
         accepts: impl FnOnce(&LogicalType) -> bool,
         literal: impl FnOnce(&'a Expr) -> Option<T>,
     ) -> Option<Self> {
@@ -85,7 +85,7 @@ impl<'a> Input<'a, &'a [u8]> {
         expr: &'a Expr,
         schema: &Schema,
         batch: &'a ColumnBatch,
-        execution: &'a Execution,
+        execution: &'a ProjectionInputs<'a>,
     ) -> Option<Self> {
         Self::bind(
             expr,
@@ -115,7 +115,7 @@ impl<'a> Input<'a, i64> {
         expr: &'a Expr,
         schema: &Schema,
         batch: &'a ColumnBatch,
-        execution: &'a Execution,
+        execution: &'a ProjectionInputs<'a>,
     ) -> Option<Self> {
         Self::bind(
             expr,
@@ -149,12 +149,12 @@ impl<'a> Input<'a, i64> {
     }
 }
 
-pub(super) fn column(
+pub fn binary_column(
     expr: &Expr,
     output: &LogicalType,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let result = match (plain_scalar(output), expr) {
         (
@@ -213,7 +213,7 @@ fn entity_sort_key(
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     match args {
         [Expr::Column { id, .. }] => {
@@ -243,10 +243,10 @@ fn entity_sort_key(
     }
 }
 
-fn bound_entity_sort_key_id(
+fn bound_entity_sort_key_id<'a>(
     index: usize,
-    execution: &Execution,
-) -> Option<Option<EntityIdRef<'_>>> {
+    execution: &ProjectionInputs<'a>,
+) -> Option<Option<EntityIdRef<'a>>> {
     execution.parameters.arrow_input(index)?;
     let cell = execution.parameters.evaluator().arrow_cell(index)?;
     let tagged = !cell.field.metadata().is_empty();
@@ -255,7 +255,7 @@ fn bound_entity_sort_key_id(
             return None;
         }
         let bytes = cell.field.size().checked_mul(4)?.checked_add(1024)?;
-        Some(execution.context.memory.try_reserve(bytes)?)
+        Some(execution.work.memory().try_reserve(bytes)?)
     } else {
         None
     };
@@ -296,10 +296,10 @@ fn entity_sort_key_type(field: &Field) -> Option<LogicalType> {
 
 fn write_entity_sort_keys<'a>(
     len: usize,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
     read: impl Fn(usize) -> Option<Option<EntityIdRef<'a>>>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let context = &execution.context;
+    let context = execution.work;
     let mut payload = 0usize;
     for row in 0..len {
         context.check_cancelled_at(row)?;
@@ -325,7 +325,7 @@ fn write_entity_sort_keys<'a>(
         .and_then(|bytes| bytes.checked_add(payload))
         .and_then(|bytes| bytes.checked_add(len.div_ceil(8) + 1024))
         .ok_or_else(size_error)?;
-    let charge = context.memory.reserve(bound)?;
+    let charge = context.memory().reserve(bound)?;
     let mut builder = BinaryBuilder::with_capacity(len, payload);
     for row in 0..len {
         context.check_cancelled_at(row)?;
@@ -351,7 +351,7 @@ fn concat(
     right: &Expr,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let bind = |expr| BinaryInput::bind_binary(expr, schema, batch, execution);
     let (Some(left), Some(right)) = (bind(left), bind(right)) else {
@@ -369,7 +369,7 @@ fn substring(
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let (input, position, length) = match args {
         [input, position] => (input, position, None),
@@ -416,7 +416,7 @@ fn overlay(
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let [source, replacement, start, count] = args else {
         return Ok(None);
@@ -473,7 +473,7 @@ fn trim(
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let (leading, trailing) = if name.eq_ignore_ascii_case("trim") {
         (true, true)
@@ -522,7 +522,7 @@ fn nullif(
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let [left, right] = args else {
         return Ok(None);
@@ -544,7 +544,7 @@ fn extremum(
     order: Ordering,
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Some((first, rest)) = args.split_first() else {
         return Ok(None);
@@ -557,7 +557,7 @@ fn extremum(
         .len()
         .checked_mul(size_of::<BinaryInput<'_>>())
         .ok_or_else(size_error)?;
-    let _inputs = execution.context.memory.reserve(bytes)?;
+    let _inputs = execution.work.memory().reserve(bytes)?;
     let mut inputs = Vec::with_capacity(rest.len());
     for arg in rest {
         let Some(input) = bind(arg) else {
@@ -594,16 +594,16 @@ fn extreme_at<'a>(
 
 fn project<'a, const N: usize>(
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
     mut read: impl FnMut(usize) -> Option<Result<Option<[&'a [u8]; N]>>>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let len = batch.len;
-    let context = &execution.context;
+    let context = execution.work;
     let slots = len
         .checked_mul(size_of::<Option<[&[u8]; N]>>())
         .and_then(|bytes| bytes.checked_add(512))
         .ok_or_else(size_error)?;
-    let _slots = context.memory.reserve(slots)?;
+    let _slots = context.memory().reserve(slots)?;
     let mut rows = Vec::with_capacity(len);
     let mut payload = 0usize;
     for row in 0..len {
@@ -628,7 +628,7 @@ fn project<'a, const N: usize>(
         .and_then(|bytes| bytes.checked_add(payload))
         .and_then(|bytes| bytes.checked_add(len.div_ceil(8) + 1024))
         .ok_or_else(size_error)?;
-    let charge = context.memory.reserve(bound)?;
+    let charge = context.memory().reserve(bound)?;
     let mut builder = BinaryBuilder::with_capacity(len, payload);
     for (row, value) in rows.into_iter().enumerate() {
         context.check_cancelled_at(row)?;
@@ -652,7 +652,7 @@ fn octets(
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
-    execution: &Execution,
+    execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let (input, haystack) = match args {
         [input]
@@ -677,12 +677,12 @@ fn octets(
         return Ok(None);
     };
     let len = batch.len;
-    let context = &execution.context;
+    let context = execution.work;
     let bound = len
         .checked_mul(size_of::<i32>())
         .and_then(|bytes| bytes.checked_add(len.div_ceil(8) + 1024))
         .ok_or_else(size_error)?;
-    let charge = context.memory.reserve(bound)?;
+    let charge = context.memory().reserve(bound)?;
     let mut builder = Int32Builder::with_capacity(len);
     for row in 0..len {
         context.check_cancelled_at(row)?;

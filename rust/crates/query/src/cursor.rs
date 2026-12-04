@@ -592,7 +592,7 @@ fn project_bound_columns(
     let parameters = ColumnBatch::from_owned(arguments.slice(0, 1)?)?;
     // A shape the native evaluator doesn't take declines the projection; any error it raises is the query's.
     let bound_column = |expr: &Expr, schema: &Schema, input: &[Column]| -> Result<Option<Column>> {
-        if let Some(column) = crate::columnar::projection::bound_column(expr, schema, input, &parameters.columns) { return Ok(Some(column)); }
+        if let Some(column) = rtdb_query_functions::projection::bound_column(expr, schema, input, &parameters.columns) { return Ok(Some(column)); }
         rtdb_query_functions::bound_column(expr, schema, input, &parameters.columns, context.function_session(), &context.memory)
     };
     let mut layers = Vec::new();
@@ -670,7 +670,7 @@ fn uses_row_batch_limit(relation: &Relation) -> bool {
             }
             RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. }
             | RelationNode::Extend { expressions, .. } => expressions.iter().any(|named| {
-                !crate::columnar::projection::shaped(&named.expr)
+                !rtdb_query_functions::projection::shaped(&named.expr)
             }),
             _ => false,
         };
@@ -706,7 +706,7 @@ fn fills_row_batches(relation: &Relation) -> bool {
                     || !direct_join(left, right, condition),
                 RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
                 | RelationNode::Extend { input, expressions } => !matches!(input.node(), RelationNode::Scan(_))
-                    && expressions.iter().any(|named| !crate::columnar::projection::shaped(&named.expr)),
+                    && expressions.iter().any(|named| !rtdb_query_functions::projection::shaped(&named.expr)),
                 _ => false,
             };
             row_batched || relation.children().into_iter().any(|child| uses_rows(child, true))

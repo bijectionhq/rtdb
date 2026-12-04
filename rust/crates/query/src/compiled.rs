@@ -288,9 +288,9 @@ impl PartialEq for Projections {
 
 impl Projections {
     pub(crate) fn new(schema: Arc<Schema>, expressions: Arc<[Expr]>, scalar_fallback: bool) -> Self {
-        let has_clock = expressions.iter().any(crate::columnar::projection::has_clock);
+        let has_clock = expressions.iter().any(rtdb_query_functions::projection::has_clock);
         let functions = expressions.iter().map(|expression| {
-            (!crate::columnar::projection::has_clock(expression))
+            (!rtdb_query_functions::projection::has_clock(expression))
                 .then(|| rtdb_query_functions::Projection::bind(expression, &schema))
                 .flatten()
         }).collect();

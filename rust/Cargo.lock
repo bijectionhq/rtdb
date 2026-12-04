@@ -6604,6 +6604,7 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
+ "arrow-select",
  "half",
  "parking_lot",
  "rtdb-columnar",
@@ -6612,6 +6613,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query-columnar",
  "rtdb-query-cursor",
+ "rtdb-text",
  "rtdb-types",
  "stacker",
 ]

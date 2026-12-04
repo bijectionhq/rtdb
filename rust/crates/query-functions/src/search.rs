@@ -13,7 +13,7 @@ use rtdb_text::{Query, Scorer, stored_length};
 use rtdb_types::{Anomaly, LogicalType, Result, Value, text_pair_fingerprint};
 
 use rtdb_query_columnar::{Column, ColumnBatch};
-use crate::QueryContext;
+use rtdb_query_columnar::BatchWork;
 
 #[derive(Clone, Copy)]
 enum Cell<'a> {
@@ -141,7 +141,7 @@ impl<'a> Input<'a> {
 }
 
 #[derive(Default)]
-pub(crate) struct TextTypes<'a>(HashMap<usize, (&'a Field, LogicalType)>);
+pub struct TextTypes<'a>(HashMap<usize, (&'a Field, LogicalType)>);
 
 impl<'a> TextTypes<'a> {
     fn infer(&mut self, field: &'a Field) -> Result<&LogicalType> {
@@ -153,7 +153,7 @@ impl<'a> TextTypes<'a> {
         Ok(&entry.1)
     }
 
-    pub(crate) fn text(&mut self, column: &'a Column, row: usize) -> Result<TextCell<'a>> {
+    pub fn text(&mut self, column: &'a Column, row: usize) -> Result<TextCell<'a>> {
         Input::Column(column).row(row).text(self)
     }
 }
@@ -186,7 +186,7 @@ impl Function {
     }
 }
 
-pub(super) fn shaped(expr: &Expr) -> bool {
+pub fn shaped(expr: &Expr) -> bool {
     matches!(expr, Expr::Call { name, args, .. } if Function::of(name, args.len()).is_some() && args.iter().all(operand))
 }
 
@@ -253,17 +253,17 @@ fn output_column(name: &str, array: ArrayRef) -> Result<Column> {
     Ok(Column::Arrow { array, field, logical })
 }
 
-pub(super) fn column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Parameters<'_>, context: &QueryContext) -> Result<Option<Column>> {
+pub fn column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Parameters<'_>, context: &dyn BatchWork) -> Result<Option<Column>> {
     Ok(funded_column(expr, schema, batch, params, context)?.map(|(column, _)| column))
 }
 
-pub(super) fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Parameters<'_>, context: &QueryContext)
+pub fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Parameters<'_>, context: &dyn BatchWork)
     -> Result<Option<(Column, Arc<rtdb_columnar::MemoryReservation>)>> {
     let Expr::Call { name, args, .. } = expr else { return Ok(None) };
     let Some(function) = Function::of(name, args.len()) else { return Ok(None) };
     let analyzer = rtdb_plan::call_analyzer(name, args)?;
     let args = &args[..rtdb_plan::analyzer_index(name, args.len()).unwrap_or(args.len())];
-    let mut retained = context.memory.reserve(4096usize.saturating_add(batch.len.saturating_mul(16)))?;
+    let mut retained = context.memory().reserve(4096usize.saturating_add(batch.len.saturating_mul(16)))?;
     let mut computed = Vec::with_capacity(args.len());
     for arg in args {
         if matches!(arg, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) {
@@ -275,7 +275,7 @@ pub(super) fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, p
         } else {
             match super::projection::column(arg, schema, batch, params)? {
                 Some(value) => Some(value),
-                None => rtdb_query_functions::column(arg, schema, batch, params, &context.memory)?,
+                None => crate::column(arg, schema, batch, params, context.memory())?,
             }
         };
         let Some(value) = value else { return Ok(None); };
@@ -305,7 +305,7 @@ pub(super) fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, p
             Function::Match | Function::Score | Function::TermMatches => {
                 let query = if null { None } else { cell(1).str(&mut types)? };
                 let outcome = query.map(|query| {
-                    let _scratch = context.memory.reserve(256usize.saturating_add(query.len().saturating_mul(32))
+                    let _scratch = context.memory().reserve(256usize.saturating_add(query.len().saturating_mul(32))
                         .saturating_add(first.map_or(0, |text| text.len().saturating_mul(32))))?;
                     let varying;
                     let query = if matches!(inputs[1], Input::Constant(_)) {
@@ -356,7 +356,7 @@ pub(super) fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, p
             }
             Function::Length | Function::TokenCount => {
                 let count = first.map(|text| {
-                    let _scratch = context.memory.reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
+                    let _scratch = context.memory().reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
                     let count = analyzer.count_tokens(text).len();
                     Ok::<_, Anomaly>(if matches!(function, Function::Length) { i64::from(stored_length(count)) } else { count as i64 })
                 }).transpose()?;
@@ -397,19 +397,19 @@ pub(super) fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, p
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::Instant;
-    use rtdb_types::{ScalarType, Timestamp};
-    use tokio_util::sync::CancellationToken;
+    use rtdb_types::ScalarType;
+
+    struct Work(Arc<rtdb_columnar::MemoryBudget>);
+
+    impl BatchWork for Work {
+        fn memory(&self) -> &Arc<rtdb_columnar::MemoryBudget> { &self.0 }
+        fn check_cancelled(&self) -> Result<()> { Ok(()) }
+    }
 
     #[test]
     fn arrow_search_scoring_borrows_arrow_text_and_produces_a_nullable_arrow_score() {
         let memory = rtdb_columnar::MemoryBudget::new(1 << 24);
-        let storage = Arc::new(rtdb_cache::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20));
-        let catalog = crate::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([
-            ("xtdb".into(), crate::DatabaseSnapshot::without_partitions(storage)),
-        ]), false).unwrap();
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Instant::from(Timestamp(0)), "UTC",
-            crate::QueryOptions::default(), &CancellationToken::new()).unwrap();
+        let context = Work(Arc::clone(&memory));
         let logical = LogicalType::Scalar(ScalarType::Utf8).maybe();
         let field = rtdb_plan::Field {
             id: rtdb_plan::ColumnId(0), name: "text".into(), qualifier: None,
@@ -433,7 +433,7 @@ mod tests {
         let arguments = fields.iter().map(from_field).collect::<Result<Vec<_>>>().unwrap();
         let record = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), arrays).unwrap();
         let input = rtdb_columnar::OwnedBatch::new(record, &memory).unwrap();
-        let bound = rtdb_query_functions::parameters::BoundParameters::from_arrow(input, 0, arguments.clone(), &memory).unwrap();
+        let bound = crate::parameters::BoundParameters::from_arrow(input, 0, arguments.clone(), &memory).unwrap();
         let params = bound.evaluator();
         let mut types = TextTypes::default();
         assert!(matches!(types.text(&batch.columns[0], 1).unwrap(), TextCell::Utf8("invoice paid")));

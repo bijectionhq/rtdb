@@ -12,3 +12,31 @@ pub use calendar_input::{CalendarInput, CalendarType};
 pub use evaluator::{
     Predicate, Projection, Session, bound_column, bound_lowerable, column, funded_record_case, lowerable, truth,
 };
+
+mod binary;
+mod concat;
+mod lists;
+mod patch;
+pub mod projection;
+pub mod search;
+mod tagged_text;
+mod text;
+
+use rtdb_query_columnar::size_error;
+
+pub use binary::binary_column;
+pub use concat::concat_column;
+pub use lists::{list_column, list_call};
+pub use patch::patch_column;
+pub use tagged_text::tagged_text_column;
+pub use text::text_column;
+
+pub struct ProjectionInputs<'a> {
+    pub parameters: &'a parameters::BoundParameters,
+    pub work: &'a dyn rtdb_query_columnar::BatchWork,
+    pub session: Session<'a>,
+}
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+}

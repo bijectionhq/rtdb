@@ -581,7 +581,7 @@ fn template_mismatch() -> rtdb_types::Anomaly { invalid("operator-template", "Op
 
 /// What `runtime`'s node alone decides about its operator.
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
-    let shaped = |expressions: &[NamedExpr]| expressions.iter().all(|named| crate::columnar::projection::shaped(&named.expr));
+    let shaped = |expressions: &[NamedExpr]| expressions.iter().all(|named| rtdb_query_functions::projection::shaped(&named.expr));
     Ok(match runtime.relation().node() {
         RelationNode::Scan(scan) => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates) },
         RelationNode::Filter { predicate, .. } => {
@@ -1256,7 +1256,7 @@ impl rtdb_query_columnar::BatchCursor for BatchUnnest {
             } else {
                 let constructed = match crate::columnar::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
                     Some(column) => Some(column),
-                    None => crate::columnar::lists::column_constructor(&self.expr, &self.schema, &batch, &self.execution)?,
+                    None => rtdb_query_functions::list_column(&self.expr, &self.schema, &batch, &self.execution.projection_inputs())?,
                 };
                 if let Some((column, owner)) = constructed {
                     let expanded = batch.expand_list_column((&column, &owner), ordinality, self.outer, &context)?;

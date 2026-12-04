@@ -1804,7 +1804,7 @@ impl ScanVerifier<'_> {
             None => None,
         };
         let mut verified = Vec::new();
-        let mut types = crate::columnar::search::TextTypes::default();
+        let mut types = rtdb_query_functions::search::TextTypes::default();
         for (position_in_batch, row) in rows.into_iter().enumerate() {
             self.execution.context.check_cancelled_at(position_in_batch)?;
             if selection.as_ref().is_some_and(|selection| !selection.contains(position_in_batch)) { continue; }
@@ -1875,7 +1875,7 @@ impl ScanVerifier<'_> {
                 Some(predicate) => Some(crate::columnar::predicate_selection(&batch, predicate, &schema, self.execution).await?),
                 None => None,
             };
-            let mut types = crate::columnar::search::TextTypes::default();
+            let mut types = rtdb_query_functions::search::TextTypes::default();
             for row in 0..batch.len {
                 if selection.as_ref().is_some_and(|selection| !selection.contains(row)) { continue; }
                 let PutText::Utf8(text) = types.text(&batch.columns[position], row)? else { continue; };
@@ -4952,7 +4952,7 @@ mod tests {
             name: "mod".into(), args: vec![value.expression(), Expr::Literal(Value::I64(2))],
             return_type: LogicalType::Scalar(ScalarType::I64),
         };
-        assert!(crate::columnar::projection::shaped(&remainder));
+        assert!(rtdb_query_functions::projection::shaped(&remainder));
         let named = |id, name: &str, expr: Expr| NamedExpr {
             field: Field { id: ColumnId(id), name: name.into(), data_type: expr.data_type(), ..value.clone() },
             expr,
