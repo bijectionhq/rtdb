@@ -1594,3 +1594,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): hold custody inventory behind the captured head` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib response_terminal_recovers_after_fence_lost_reply_and_registry_removal` and `cargo test --locked -p rtdb-flight-sql --lib scoped_occurrence_wire_keeps_the_projected_basis_and_exact_inventory_bytes`.
 - `fix(cell): bound routing and lineage caches` (routing-control): built: no. Run `cargo test --locked -p rtdb-types --lib least_recent_entries`, `cargo test --locked -p rtdb-writer --lib parent_roots` and `cargo test --locked -p rtdb-keys --lib lineage_secrets`.
+
+- `refactor(cell): inspect Store watch cursors against retained history` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head` and `cargo test --locked -p rtdb-session --lib store_watch_and_read_delivery_are_fenced_by_multi_purge`.

@@ -6,7 +6,8 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 
 use async_trait::async_trait;
 use crate::{StoreChangedKeys, StoreChanges};
-use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
+use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, WorkloadFeed, WorkloadReadCut, Writer, change_page};
+use rtdb_cell::store_reads::StoreWatchResult;
 use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::{

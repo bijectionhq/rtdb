@@ -106,7 +106,7 @@ mod follower_read;
 pub use follower_read::{FollowerStoreDelivery, MultiFollowerProgress, read_follower_store_batch};
 
 mod store_watch;
-pub use store_watch::{StoreWatch, StoreWatchResult};
+pub use store_watch::StoreWatch;
 
 mod expression_effects;
 pub use expression_effects::{install_expression_effects, install_host_expression_environment};

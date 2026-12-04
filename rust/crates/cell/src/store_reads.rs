@@ -5,15 +5,15 @@ use rtdb_fold::{
     meta::store_rows::{StoreReads, store_table},
     persisted::{ReadKey, ReadSet},
     store::{
-        StoreView,
+        StoreView, store_watch_window,
         closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check},
         sizes::{StorageSizes, store_sizes_table},
-        watch::{StoreTouch, StoreWatchIndex},
+        watch::StoreWatchIndex,
     },
 };
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{
-    Anomaly, Iid, MemoryBudget, Result, TableRef,
+    Anomaly, AnomalyCategory, Iid, MemoryBudget, Result, TableRef,
     applied_cut::{Cut, RestoreMark},
     rtdb_v1::Basis,
     store::read::{KeyRange, StorePage, StoreRead},
@@ -137,9 +137,46 @@ pub struct StoreTouches {
 }
 
 impl StoreTouches {
-    pub fn first_touch(&self, ranges: &[KeyRange], after: u64) -> Result<Option<StoreTouch>> {
-        self.index.first_touch(ranges, after)
+    fn inspect(&self, ranges: &[KeyRange], after: Basis, floor: Basis, through: Basis) -> Result<StoreWatchResult> {
+        if floor.database_id() != through.database_id() {
+            return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch floor belongs to another database id"));
+        }
+        let same_database_id = after.database_id() == through.database_id();
+        let after = after.position();
+        match store_watch_window::cursor(same_database_id, after, floor.position(), through.position()) {
+            store_watch_window::Cursor::Expired => {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The Store watch cursor is below the retained floor"));
+            }
+            store_watch_window::Cursor::Ahead => {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
+            }
+            store_watch_window::Cursor::Retained => (),
+        }
+        let Some(touch) = self.index.first_touch(ranges, after)? else {
+            return Ok(StoreWatchResult { touched: None, through, matched_ranges: Vec::new(), restored: None });
+        };
+        if !store_watch_window::admits_touch(after, through.position(), touch.position) {
+            return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch touch is outside the inspected history"));
+        }
+        let touched = Basis::new(through.database_id(), touch.position);
+        Ok(StoreWatchResult { touched: Some(touched), through: touched, matched_ranges: touch.matched_ranges, restored: None })
     }
+
+    /// The watch over one feed page: what [`StoreTouches::inspect`] finds in it, carrying the page's restore marker.
+    pub fn inspect_page(&self, ranges: &[KeyRange], after: Basis, floor: Basis) -> Result<StoreWatchResult> {
+        let result = self.inspect(ranges, after, floor, self.through)?;
+        Ok(StoreWatchResult { restored: self.restored, ..result })
+    }
+}
+
+#[derive(Debug)]
+pub struct StoreWatchResult {
+    pub touched: Option<Basis>,
+    pub through: Basis,
+    pub matched_ranges: Vec<usize>,
+    /// The restore the watch's cursor crosses, reported ahead of any touch: every version after its cap up to its
+    /// record reads as never written. A cursor at the cap watches on without a rebuild.
+    pub restored: Option<RestoreMark>,
 }
 
 pub fn store_touches_from_batches(batches: &[AppliedBatch], through: Basis, restored: Option<RestoreMark>) -> StoreTouches {
@@ -159,4 +196,34 @@ pub async fn read_store_changes(
     let bound = head.meta.lineage().feed_bound(after.position(), upper.max(after.position()))?;
     let batches = read_applied_batches(head, storage, memory, &BTreeSet::from([store_table()]), after.position(), bound.through).await?;
     Ok(RetainedStoreChanges { batches, through: Basis::new(head.cut().basis.database_id(), bound.through), restored: bound.restored })
+}
+
+#[test]
+fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
+    let database_id = [1; 16];
+    let ranges = [KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+    let after = Basis::new(database_id, 7);
+    let head = Basis::new(database_id, 9);
+    let cut = rtdb_types::applied_cut::Cut { basis: Basis::new(database_id, 10), system_time: rtdb_types::Timestamp(0) };
+    let watches = store_touches_from_batches(&[
+        AppliedBatch {
+            cut, previous: cut,
+            writes: vec![crate::retained_batches::BatchWrite {
+                table: rtdb_fold::meta::store_rows::store_table(),
+                id: rtdb_types::EntityId::Binary(b"a".to_vec()),
+                event: rtdb_format::data::StoredEvent {
+                    iid: rtdb_types::Iid::MIN, entity_key: None, position: None, origin: None,
+                    system_from: cut.system_time, valid_time: rtdb_types::Interval::ALL, commit_position: 0,
+                    operation: rtdb_format::data::StoredOperation::Delete, recency: None,
+                },
+            }],
+        }
+    ], cut.basis, None);
+    let expired = watches.inspect(&ranges, after, Basis::new(database_id, 8), head).unwrap_err();
+    assert_eq!(expired.category, AnomalyCategory::NotFound);
+    let invalid = watches.inspect(&ranges, after, after, head).unwrap_err();
+    assert_eq!(invalid.category, AnomalyCategory::Fault);
+    let result = watches.inspect(&ranges, after, after, Basis::new(database_id, 10)).unwrap();
+    assert_eq!(result.touched, Some(Basis::new(database_id, 10)));
+    assert_eq!(result.matched_ranges, vec![0]);
 }
