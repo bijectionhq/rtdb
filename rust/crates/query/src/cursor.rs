@@ -816,10 +816,6 @@ impl ColumnOutput {
     }
 }
 
-tokio::task_local! { static ENCODING_ORDERED_BATCH: (); }
-
-/// An ordered scan can borrow its hosted page buffers during synchronous wire encoding.
-pub fn encoding_ordered_batch() -> bool { ENCODING_ORDERED_BATCH.try_with(|_| ()).is_ok() }
 #[derive(Clone, Copy)]
 enum Batching { Rows, Pages, Columns, ColumnRows }
 
@@ -894,13 +890,7 @@ impl QueryCursor {
     /// Encodes one batch before returning to the transport. The encoder must
     /// return detached wire data and must not retain the borrowed Arrow buffers.
     pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&OwnedBatch) -> T) -> Result<Option<T>> {
-        let answer = if matches!(self.input, Some(QueryInput::Ordered(_))) {
-            ENCODING_ORDERED_BATCH.scope((), async {
-                self.next_batch().await.map(|batch| batch.as_ref().map(encode))
-            }).await?
-        } else {
-            self.next_batch().await?.as_ref().map(encode)
-        };
+        let answer = self.next_batch().await?.as_ref().map(encode);
         self.delivery_grant().await?;
         Ok(answer)
     }
