@@ -13,7 +13,7 @@
 
 use rtdb_store::ObjectStore as _;
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
-use rtdb_storage::ReservedReads;
+use rtdb_storage::{ReservedReads, upload_tags::UploadTag};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -137,14 +137,6 @@ struct Leased {
 
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
-
-/// What a unit writer records before it uploads a published object or a catalog page: the writer epoch the bytes are written
-/// for, so collection keeps them until a root reaches them or that writer epoch is known to have ended (SPEC r4 §6.3), and
-/// the keyring `ring` they are sealed under, so collection retires it once it deletes them unpublished.
-#[async_trait]
-pub trait UploadTag: Send + Sync {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()>;
-}
 
 /// The publication a writer seals under, and the tag it records each upload with.
 #[derive(Clone)]

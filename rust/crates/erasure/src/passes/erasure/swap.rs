@@ -107,7 +107,7 @@ impl<'a> EraseSwap<'a> {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage().id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
-            let sealing = self.storage.units().sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_unit_store::UploadTag>);
+            let sealing = self.storage.units().sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::upload_tags::UploadTag>);
             let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
             let follows = follows(member.database, &member.chain);
             let mut written: Vec<WrittenPatch> = Vec::new();

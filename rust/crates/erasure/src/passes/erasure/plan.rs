@@ -339,7 +339,7 @@ impl<'a> ErasePlan<'a> {
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
         let sealing = self.storage.units().sealing(Arc::clone(&marks),
-            rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::UploadTag>);
+            rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_storage::upload_tags::UploadTag>);
         let predicate = self.open_predicate(issuer, position, request).await?;
         let iids = match members.iter().find(|member| member.database == database) {
             Some(member) => self.predicate_iids(member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,

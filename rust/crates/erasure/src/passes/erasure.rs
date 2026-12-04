@@ -560,7 +560,7 @@ impl Collector {
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
-            rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::UploadTag>);
+            rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_storage::upload_tags::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = rtdb_crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);

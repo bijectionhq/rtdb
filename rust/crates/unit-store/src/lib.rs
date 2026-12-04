@@ -3,4 +3,4 @@
 pub mod plaintext_cache;
 mod unit_store;
 
-pub use unit_store::{LineageStore, SealedUnit, UnitStore, UploadTag};
+pub use unit_store::{LineageStore, SealedUnit, UnitStore};

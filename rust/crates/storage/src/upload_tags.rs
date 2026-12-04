@@ -17,13 +17,20 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_store::Error as StorageError;
 use crate::sealing::Passthrough;
-use rtdb_unit_store::UploadTag;
 use rtdb_store::ObjectKey;
 use crate::ObjectStore;
 use rtdb_types::{Result, kernel::{KeyringId, LineageId}};
 use uuid::Uuid;
 
 const TAGS: &str = "tags";
+
+/// What a unit writer records before it uploads a published object or a catalog page: the writer epoch the bytes are written
+/// for, so collection keeps them until a root reaches them or that writer epoch is known to have ended (SPEC r4 §6.3), and
+/// the keyring `ring` they are sealed under, so collection retires it once it deletes them unpublished.
+#[async_trait]
+pub trait UploadTag: Send + Sync {
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_store::Result<()>;
+}
 
 /// The tag every upload for `database` under writer epoch `epoch` carries; with no writer epoch, every upload is refused.
 pub struct WriterUploadTag {
