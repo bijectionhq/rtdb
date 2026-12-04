@@ -727,7 +727,7 @@ async fn held_unique_window_projects_plain_binary_keys_and_complete_typed_occupa
 
     let held = session.open_owned_read().await.unwrap();
     let valid = Interval::at(written.tx_key().system_time).unwrap();
-    let (pages, column, witness) = held.unique_window(&relation, &path, Some(key), valid, held.system_time(), None, 1).await.unwrap();
+    let (pages, column, witness) = held.rows().unique_window(&relation, &path, Some(key), valid, held.system_time(), None, 1).await.unwrap();
     assert_eq!(column, "canonical");
     assert!(witness.is_none());
     let [page] = pages.as_slice() else { panic!("Expected one held window page"); };
@@ -784,13 +784,13 @@ async fn ordered_owned_unique_groups_swaps_and_refuses_conflicts() {
     assert_eq!(key[0][1], Value::Binary(vec![1]));
     let path = OwnedRelation::new("order-key").unwrap();
     let valid = held.system_time();
-    let hit = held.unique(&relation, &path, &[1], valid).await.unwrap().unwrap();
+    let hit = held.rows().unique(&relation, &path, &[1], valid).await.unwrap().unwrap();
     assert_eq!(
         rtdb_query::owned_row_revision(hit.row.batch(), 0, &EntityId::Integer(2), node.memory()).unwrap(),
         hit.revision,
     );
-    assert!(held.unique(&relation, &path, &[3], valid).await.unwrap().is_none());
-    let future = held.unique(&relation, &path, &[1], valid.next().unwrap()).await.unwrap().unwrap();
+    assert!(held.rows().unique(&relation, &path, &[3], valid).await.unwrap().is_none());
+    let future = held.rows().unique(&relation, &path, &[1], valid.next().unwrap()).await.unwrap().unwrap();
     assert_eq!(
         rtdb_query::owned_row_revision(future.row.batch(), 0, &EntityId::Integer(2), node.memory()).unwrap(),
         hit.revision,
@@ -803,9 +803,9 @@ async fn ordered_owned_unique_groups_swaps_and_refuses_conflicts() {
     ).await.unwrap();
     assert!(bounded.committed(), "{:?}", bounded.error());
     let held = session.open_owned_read().await.unwrap();
-    assert!(held.unique(&relation, &path, &[4], bounded.tx_key().system_time).await.unwrap().is_some());
-    assert!(held.unique(&relation, &path, &[4], end).await.unwrap().is_none());
-    assert!(held.unique(&relation, &path, &[2], end).await.unwrap().is_some());
+    assert!(held.rows().unique(&relation, &path, &[4], bounded.tx_key().system_time).await.unwrap().is_some());
+    assert!(held.rows().unique(&relation, &path, &[4], end).await.unwrap().is_none());
+    assert!(held.rows().unique(&relation, &path, &[2], end).await.unwrap().is_some());
     drop(held);
     let release = TxOp::OwnedDelete {
         relation: relation.clone(), id: EntityId::Integer(2), valid_from: None, valid_to: None,
@@ -5699,14 +5699,14 @@ async fn derived_owned_root_points_use_the_visible_marker_and_a_closed_scope() {
     assert_eq!(rows(version.timeline).await.len(), 1);
 
     let cut = old.system_time();
-    let keys = old.identity_page(&facts, cut, cut, &OwnedIdentityScan::text(None), 1).await.unwrap();
+    let keys = old.rows().identity_page(&facts, cut, cut, &OwnedIdentityScan::text(None), 1).await.unwrap();
     assert_eq!(keys.keys, vec![fact.clone()]);
     assert!(keys.more);
-    let keys = old.identity_page(&facts, cut, cut, &OwnedIdentityScan::seek(keys.keys.last().unwrap()).unwrap(), 1).await.unwrap();
+    let keys = old.rows().identity_page(&facts, cut, cut, &OwnedIdentityScan::seek(keys.keys.last().unwrap()).unwrap(), 1).await.unwrap();
     assert_eq!(keys.keys, vec![second_key]);
     assert!(!keys.more);
-    assert!(old.identity_page(&facts, cut, Timestamp::MIN, &OwnedIdentityScan::text(None), 2).await.unwrap().keys.is_empty());
-    assert!(old.identity_page(&other, cut, cut, &OwnedIdentityScan::text(None), 1).await.is_err());
+    assert!(old.rows().identity_page(&facts, cut, Timestamp::MIN, &OwnedIdentityScan::text(None), 2).await.unwrap().keys.is_empty());
+    assert!(old.rows().identity_page(&other, cut, cut, &OwnedIdentityScan::text(None), 1).await.is_err());
 
     drop(old);
     drop(session);
@@ -5764,7 +5764,7 @@ async fn root_identity_output_pages_keep_the_typed_order_and_hold_fences() {
             (OwnedIdentityScan::seek(&keys[1]).unwrap(), &keys[2..], false),
         ] {
             for read in [&held, &current] {
-                let output = read.identity_page_output(relation, cut, cut, &bound, 1).await.unwrap();
+                let output = read.rows().identity_page_output(relation, cut, cut, &bound, 1).await.unwrap();
                 let OwnedIdentityPageOutput::Arrow(page) = output else { panic!("Expected funded Arrow keys"); };
                 assert_eq!(page.more, more);
                 assert_eq!(page.ids().data_type(), &ty);
@@ -5772,12 +5772,12 @@ async fn root_identity_output_pages_keep_the_typed_order_and_hold_fences() {
                 let actual = (0..page.ids().len()).map(|row| read_owned_entity_id(&field, page.ids().as_ref(), row).unwrap().into_owned())
                     .collect::<Vec<_>>();
                 assert_eq!(actual, expected);
-                let owned = read.identity_page(relation, cut, cut, &bound, 1).await.unwrap();
+                let owned = read.rows().identity_page(relation, cut, cut, &bound, 1).await.unwrap();
                 assert_eq!((owned.keys.as_slice(), owned.more), (expected, more));
             }
         }
         for limit in [0, 129] {
-            let error = held.identity_page_output(relation, cut, cut, &after, limit).await.err().unwrap();
+            let error = held.rows().identity_page_output(relation, cut, cut, &after, limit).await.err().unwrap();
             assert_eq!(error.code, "rtdb.owned/identity-page");
         }
     }
@@ -5790,8 +5790,8 @@ async fn root_identity_output_pages_keep_the_typed_order_and_hold_fences() {
     let error = after_erase.check_point_purge_floor(&binary, &binary_keys[0], cut).await.unwrap_err();
     assert_eq!(error.code, "rtdb.owned/read-purged");
     let scan = OwnedIdentityScan::binary(None);
-    let original = after_erase.identity_page(&binary, cut, cut, &scan, 2).await;
-    let output = after_erase.identity_page_output(&binary, cut, cut, &scan, 2).await;
+    let original = after_erase.rows().identity_page(&binary, cut, cut, &scan, 2).await;
+    let output = after_erase.rows().identity_page_output(&binary, cut, cut, &scan, 2).await;
     match (original, output) {
         (Ok(original), Ok(OwnedIdentityPageOutput::Arrow(page))) => {
             let ids = page.ids().as_any().downcast_ref::<arrow_array::BinaryArray>().unwrap();
@@ -5804,7 +5804,7 @@ async fn root_identity_output_pages_keep_the_typed_order_and_hold_fences() {
         _ => panic!("The historical output must follow the owned page API"),
     }
     clock.monotonic.store(60_000_000, Ordering::Relaxed);
-    let error = held.identity_page_output(&text, cut, cut, &OwnedIdentityScan::text(None), 1).await.err().unwrap();
+    let error = held.rows().identity_page_output(&text, cut, cut, &OwnedIdentityScan::text(None), 1).await.err().unwrap();
     assert_eq!(error.code, "rtdb.owned/read-expired");
     drop((current, after_erase, held, session));
     stop(&node, driver).await;
@@ -5854,14 +5854,14 @@ async fn all_valid_arrow_identity_pages_reseek_after_repeated_valid_slices() {
             (OwnedIdentityScan::seek(&keys[1]).unwrap(), 1, &keys[2..], false),
         ] {
             for read in [&held, &current] {
-                let output = read.identity_page_all_valid_output(relation, cut, &bound, limit).await.unwrap();
+                let output = read.rows().identity_page_all_valid_output(relation, cut, &bound, limit).await.unwrap();
                 let OwnedIdentityPageOutput::Arrow(page) = output else { panic!("Expected funded Arrow keys"); };
                 assert_eq!(page.ids().data_type(), &ty);
                 let actual = (0..page.ids().len()).map(|row| {
                     read_owned_entity_id(&field, page.ids().as_ref(), row).unwrap().into_owned()
                 }).collect::<Vec<_>>();
                 assert_eq!((actual.as_slice(), page.more), (expected, more));
-                let owned = read.identity_page_all_valid(relation, cut, &bound, limit).await.unwrap();
+                let owned = read.rows().identity_page_all_valid(relation, cut, &bound, limit).await.unwrap();
                 assert_eq!((owned.keys.as_slice(), owned.more), (expected, more));
             }
         }
@@ -5901,18 +5901,18 @@ async fn binary_owned_history_keeps_original_positions_and_refuses_duplicate_cre
 
     let held = writer.open_owned_read().await.unwrap();
     let cut = first.tx_key().system_time;
-    let first_page = held.identity_page_all_valid(&relation, cut, &OwnedIdentityScan::Binary(None), 1).await.unwrap();
+    let first_page = held.rows().identity_page_all_valid(&relation, cut, &OwnedIdentityScan::Binary(None), 1).await.unwrap();
     assert_eq!(first_page.keys, [short.clone()]);
     assert!(first_page.more);
-    let output = held.identity_page_all_valid_output(&relation, cut, &OwnedIdentityScan::binary(None), 1).await.unwrap();
+    let output = held.rows().identity_page_all_valid_output(&relation, cut, &OwnedIdentityScan::binary(None), 1).await.unwrap();
     let OwnedIdentityPageOutput::Arrow(output) = output else { panic!("Expected historical Arrow keys"); };
     let ids = output.ids().as_any().downcast_ref::<arrow_array::BinaryArray>().unwrap();
     assert_eq!(ids.iter().collect::<Vec<_>>(), [Some(&[0_u8, 255][..])]);
     assert_eq!(output.more, first_page.more);
-    let next_page = held.identity_page_all_valid(&relation, cut, &OwnedIdentityScan::seek(&short).unwrap(), 1).await.unwrap();
+    let next_page = held.rows().identity_page_all_valid(&relation, cut, &OwnedIdentityScan::seek(&short).unwrap(), 1).await.unwrap();
     assert_eq!(next_page.keys, [long.clone()]);
     assert!(!next_page.more);
-    assert!(held.identity_page(&relation, cut, Timestamp(22), &OwnedIdentityScan::text(None), 2).await.is_err());
+    assert!(held.rows().identity_page(&relation, cut, Timestamp(22), &OwnedIdentityScan::text(None), 2).await.is_err());
 
     let mut original = held.open_root_cut_point(&relation, &short, first.tx_key(), Timestamp(22), false)
         .await.unwrap().unwrap();

@@ -5,7 +5,7 @@ use rtdb_columnar::{EntityIdRef, MemoryReservation, estimate_read_value_bytes, r
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, OwnedIdentityScan, OwnedRelation, OwnedSchema, PlacedAttemptScope, Result,
     SEALED_SEARCH_UNIT_ROWS, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix, Timestamp, sealed_search_inventory_row};
 
-use super::{OwnedRangeWitness, OwnedReadSession};
+use super::{OwnedRangeWitness, OwnedRowReader};
 
 const MAX_PAGE_ROWS: usize = 128;
 const MAX_PAGE_BYTES: usize = 8 << 20;
@@ -140,20 +140,20 @@ fn checked_binary_prefix(
     Ok(page)
 }
 
-impl OwnedReadSession {
+impl OwnedRowReader<'_> {
     /// Observe existence over the complete valid extent without opening ciphertext.
     pub async fn protected_row_carrier_exists(
         &self, relation: &OwnedRelation, id: &EntityId, scope: rtdb_types::PlacedAttemptScope,
     ) -> Result<bool> {
-        self.require_unscoped_root()?;
-        self.admit_read().await?;
-        if self.witness_scope != Some(scope) || !is_protected_row_carrier(relation, id) {
+        self.held.require_unscoped_root()?;
+        self.held.admit_read().await?;
+        if self.held.witness_scope != Some(scope) || !is_protected_row_carrier(relation, id) {
             return Err(protected_page_unavailable());
         }
-        let context = self.relation_context(relation)?;
+        let context = self.held.relation_context(relation)?;
         let mut present = false;
         if let Some(mut rows) = rtdb_query::open_owned_point(
-            context, &self.owner, relation, id, Some(rtdb_types::Interval::ALL), Some(&["_id"]),
+            context, &self.held.owner, relation, id, Some(rtdb_types::Interval::ALL), Some(&["_id"]),
         ).await? {
             while let Some(batch) = rows.next_batch().await? {
                 if batch.batch().num_rows() != 0 {
@@ -162,7 +162,7 @@ impl OwnedReadSession {
                 }
             }
         }
-        self.check_live_point_relation(relation)?;
+        self.held.check_live_point_relation(relation)?;
         Ok(present)
     }
 
@@ -185,7 +185,7 @@ impl OwnedReadSession {
         let witness = if page.more {
             None
         } else {
-            Some(self.relation_witness(relation)?.ok_or_else(protected_page_unavailable)?)
+            Some(self.held.relation_witness(relation)?.ok_or_else(protected_page_unavailable)?)
         };
         Ok((page, witness))
     }
@@ -193,9 +193,9 @@ impl OwnedReadSession {
     pub async fn sealed_search_unit_rows_page(
         &self, relation: &OwnedRelation, prefix: &[u8; 32], after: Option<&[u8]>, limit: usize, scope: PlacedAttemptScope,
     ) -> Result<(OwnedIdentityArrowPage, Option<OwnedRangeWitness>, impl Fn() -> Result<()> + Send + Sync + use<>)> {
-        self.require_unscoped_root()?;
-        self.admit_read().await?;
-        if self.witness_scope != Some(scope) || relation.name() != SEALED_SEARCH_UNIT_ROWS {
+        self.held.require_unscoped_root()?;
+        self.held.admit_read().await?;
+        if self.held.witness_scope != Some(scope) || relation.name() != SEALED_SEARCH_UNIT_ROWS {
             return Err(sealed_search_unit_unavailable());
         }
         if !(1..=PROTECTED_PAGE_ROWS).contains(&limit)
@@ -203,18 +203,18 @@ impl OwnedReadSession {
         {
             return Err(Anomaly::incorrect("rtdb.owned/sealed-search-unit", "Invalid sealed search unit prefix, continuation or limit"));
         }
-        let context = self.relation_context(relation)?;
+        let context = self.held.relation_context(relation)?;
         let expected = OwnedSchema::from_json(br#"{"fields":[]}"#)?;
-        if !rtdb_query::read_owned_relation_schema(context, &self.owner, relation).await?
+        if !rtdb_query::read_owned_relation_schema(context, &self.held.owner, relation).await?
             .is_some_and(|(schema, _)| schema == expected)
         {
             return Err(sealed_search_unit_unavailable());
         }
-        let original = self.original_inventory_provider_guard(scope).await?;
+        let original = self.held.original_inventory_provider_guard(scope).await?;
         let page = self.read_identity_prefix(relation, prefix, after, limit).await?;
         let page = checked_binary_prefix(page, |id| sealed_search_inventory_row(prefix, id).is_some(), sealed_search_unit_unavailable)?;
         let witness = if page.more { None } else {
-            Some(self.relation_witness(relation)?.ok_or_else(sealed_search_unit_unavailable)?)
+            Some(self.held.relation_witness(relation)?.ok_or_else(sealed_search_unit_unavailable)?)
         };
         original()?;
         Ok((page, witness, original))
@@ -230,30 +230,30 @@ impl OwnedReadSession {
         scope: rtdb_types::PlacedAttemptScope,
     ) -> Result<([u8; 72], OwnedRangeWitness)> {
         self.admit_shared_column_carriers(relation, scope).await?;
-        let witness = self.relation_witness(relation)?.ok_or_else(protected_page_unavailable)?;
-        let database = self.context.catalog.database(&self.database)?;
+        let witness = self.held.relation_witness(relation)?.ok_or_else(protected_page_unavailable)?;
+        let database = self.held.context.catalog.database(&self.held.database)?;
         let [snapshot] = database.partitions() else {
             return Err(protected_page_unavailable());
         };
-        let purge = snapshot.relation_event_frontier(&relation.purge_table(&self.owner))?;
-        let current = self.node.attached_database(&self.database, Some(&self.attachment))?;
+        let purge = snapshot.relation_event_frontier(&relation.purge_table(&self.held.owner))?;
+        let current = self.held.node.attached_database(&self.held.database, Some(&self.held.attachment))?;
         let mut coverage = [0; 72];
         coverage[..40].copy_from_slice(&scope.encode());
         coverage[40..56].copy_from_slice(current.protected_equality_epoch.as_bytes());
         coverage[56..64].copy_from_slice(&witness.frontier.to_be_bytes());
         coverage[64..].copy_from_slice(&purge.to_be_bytes());
-        self.check_relation(relation)?;
+        self.held.check_relation(relation)?;
         Ok((coverage, witness))
     }
 
     async fn admit_shared_column_carriers(&self, relation: &OwnedRelation, scope: PlacedAttemptScope) -> Result<()> {
-        self.require_unscoped_root()?;
-        self.admit_read().await?;
-        if self.witness_scope != Some(scope) || relation.name() != SHARED_COLUMN_CARRIERS {
+        self.held.require_unscoped_root()?;
+        self.held.admit_read().await?;
+        if self.held.witness_scope != Some(scope) || relation.name() != SHARED_COLUMN_CARRIERS {
             return Err(protected_page_unavailable());
         }
-        let context = self.relation_context(relation)?;
-        if !rtdb_query::read_owned_relation_schema(context, &self.owner, relation).await?
+        let context = self.held.relation_context(relation)?;
+        if !rtdb_query::read_owned_relation_schema(context, &self.held.owner, relation).await?
             .is_some_and(|(schema, _)| schema.is_opaque_root_carrier())
         {
             return Err(protected_page_unavailable());
@@ -266,14 +266,14 @@ impl OwnedReadSession {
         &self, world: rtdb_types::Iid, relation: &OwnedRelation, valid: Timestamp,
         after: &OwnedIdentityScan<'_>, fetch: usize,
     ) -> Result<rtdb_query::OwnedIdentityCandidates> {
-        self.world_identity_candidates_at(world, relation, self.present.system_time, valid, after, fetch).await
+        self.world_identity_candidates_at(world, relation, self.held.present.system_time, valid, after, fetch).await
     }
 
     pub async fn world_identity_candidates_in_prefix(
         &self, world: rtdb_types::Iid, relation: &OwnedRelation, valid: Timestamp,
         after: Option<&str>, fetch: usize, prefix: &str,
     ) -> Result<rtdb_query::OwnedIdentityCandidates> {
-        self.world_identity_candidates_on(world, relation, self.present.system_time, valid, &OwnedIdentityScan::text(after), fetch, Some(prefix)).await
+        self.world_identity_candidates_on(world, relation, self.held.present.system_time, valid, &OwnedIdentityScan::text(after), fetch, Some(prefix)).await
     }
 
     pub(super) async fn world_identity_candidates_at(
@@ -289,7 +289,7 @@ impl OwnedReadSession {
     ) -> Result<rtdb_query::OwnedIdentityCandidates> {
         let (context, relation, _charge) = self.world_identity_context(world, relation).await?;
         let range = rtdb_query::OwnedIdentityRange {
-            owner: &self.owner, relation: &relation, system, valid, after, prefix: prefix.map(EntityIdRef::String),
+            owner: &self.held.owner, relation: &relation, system, valid, after, prefix: prefix.map(EntityIdRef::String),
         };
         let page = rtdb_query::owned_identity_candidates(Arc::clone(&context), range, fetch).await?;
         context.check_cancelled()?;
@@ -301,7 +301,7 @@ impl OwnedReadSession {
         &self, world: rtdb_types::Iid, relation: &OwnedRelation, valid: Timestamp,
         after: &OwnedIdentityScan<'_>, limit: usize,
     ) -> Result<OwnedIdentityPageOutput> {
-        self.world_identity_page_output_at(world, relation, self.present.system_time, valid, after, limit).await
+        self.world_identity_page_output_at(world, relation, self.held.present.system_time, valid, after, limit).await
     }
 
     pub(super) async fn world_identity_page_output_at(
@@ -310,16 +310,16 @@ impl OwnedReadSession {
     ) -> Result<OwnedIdentityPageOutput> {
         if !(1..=MAX_PAGE_ROWS).contains(&limit) { return Err(rtdb_types::OwnedWorld::unavailable()); }
         let (context, relation, _registration) = self.world_identity_context(world, relation).await?;
-        collect_world_identity_page(&context, &self.owner, &relation, system, valid, after, limit).await
+        collect_world_identity_page(&context, &self.held.owner, &relation, system, valid, after, limit).await
     }
 
     async fn world_identity_context(
         &self, world: rtdb_types::Iid, relation: &OwnedRelation,
     ) -> Result<(Arc<rtdb_query::QueryContext>, OwnedRelation, Arc<MemoryReservation>)> {
-        let (admitted, charge) = self.world_registration(world).await?
-            .filter(|(world, _)| !world.dropped && world.until > self.present.system_time)
+        let (admitted, charge) = self.held.world_registration(world).await?
+            .filter(|(world, _)| !world.dropped && world.until > self.held.present.system_time)
             .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
-        let context = self.relation_context(relation)?;
+        let context = self.held.relation_context(relation)?;
         let relation = relation.in_world(admitted.id)?;
         Ok((context, relation, charge))
     }
@@ -376,9 +376,9 @@ impl OwnedReadSession {
                 "An identity page must request between 1 and 128 keys",
             ));
         }
-        let at_head = self.admit_root_system(relation, system).await?;
-        let context = self.relation_context(relation)?;
-        let mut charge = self.context.memory.reserve(FETCH * 128)?;
+        let at_head = self.held.admit_root_system(relation, system).await?;
+        let context = self.held.relation_context(relation)?;
+        let mut charge = self.held.context.memory.reserve(FETCH * 128)?;
         let count = limit + 1;
         let mut keys = PageKeys::new(arrow.then_some(after), count);
         let mut remaining = MAX_PAGE_BYTES;
@@ -389,7 +389,7 @@ impl OwnedReadSession {
             let cursor = {
                 let seek = reseek.then(|| keys.seek_after_last()).transpose()?;
                 rtdb_query::open_owned_identity_page_all_valid(
-                    Arc::clone(&context), &self.owner, relation, system, seek.as_ref().unwrap_or(after), FETCH as i64,
+                    Arc::clone(&context), &self.held.owner, relation, system, seek.as_ref().unwrap_or(after), FETCH as i64,
                 ).await?
             };
             let Some(mut cursor) = cursor else { break; };
@@ -420,7 +420,7 @@ impl OwnedReadSession {
                     Arc::get_mut(&mut charge).expect("Identity page owns its reservation")
                         .grow_to(FETCH * 128 + MAX_PAGE_BYTES - remaining)?;
                     if !at_head {
-                        self.point_purge_guard(relation, key, system, false).await?;
+                        self.held.point_purge_guard(relation, key, system, false).await?;
                     }
                     keys.push(key, count);
                 }
@@ -437,7 +437,7 @@ impl OwnedReadSession {
     async fn read_identity_prefix(
         &self, relation: &OwnedRelation, prefix: &[u8], after: Option<&[u8]>, limit: usize,
     ) -> Result<OwnedIdentityPageOutput> {
-        let at = self.present.system_time;
+        let at = self.held.present.system_time;
         self.read_identity_page(relation, at, at, &OwnedIdentityScan::binary(after), limit,
             Some(EntityIdRef::Binary(prefix)), true).await
     }
@@ -452,21 +452,21 @@ impl OwnedReadSession {
                 "An identity page must request between 1 and 128 keys",
             ));
         }
-        let at_head = self.admit_root_system(relation, system).await?;
-        let context = self.relation_context(relation)?;
+        let at_head = self.held.admit_root_system(relation, system).await?;
+        let context = self.held.relation_context(relation)?;
         let count = limit + 1;
-        let mut charge = self.context.memory.reserve(count * 128)?;
+        let mut charge = self.held.context.memory.reserve(count * 128)?;
         let mut keys = PageKeys::new(arrow.then_some(after), count);
         let mut remaining = MAX_PAGE_BYTES;
         let mut more = false;
         let bound = identity_bound(after);
         let cursor = match prefix {
             Some(prefix) if at_head && valid == system => rtdb_query::open_owned_identity_prefix(
-                Arc::clone(&context), &self.owner, relation, system, after, prefix, count as i64,
+                Arc::clone(&context), &self.held.owner, relation, system, after, prefix, count as i64,
             ).await?,
             Some(_) => return Err(invalid_page()),
             None => rtdb_query::open_owned_identity_page(
-                Arc::clone(&context), &self.owner, relation, system, valid, after, count as i64,
+                Arc::clone(&context), &self.held.owner, relation, system, valid, after, count as i64,
             ).await?,
         };
         if let Some(mut cursor) = cursor {
@@ -495,7 +495,7 @@ impl OwnedReadSession {
                         return Err(invalid_page());
                     }
                     if !at_head {
-                        self.point_purge_guard(relation, key, system, false).await?;
+                        self.held.point_purge_guard(relation, key, system, false).await?;
                     }
                     keys.push(key, count);
                 }

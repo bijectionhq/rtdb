@@ -43,6 +43,7 @@ pub use multi_serving::{FollowerStoreDelivery, ManagedCheckpointRead, MultiFollo
 #[cfg(all(feature = "multi", any(test, feature = "testing")))]
 pub use multi_serving::cell::TestCell;
 pub use rtdb_tx::{ArchivedWorldConstraints, AssertionFenceClaim, AssertionFenceWorldWinner, HostedControlWrite, WorldConstraintArchive};
+pub use node::OwnedRowReader;
 pub use node::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
 pub use node::{OwnedStorageUsage, ExpiryCandidate, ExpiryCandidatePage, OwnedIdentityArrowPage, OwnedIdentityPage, OwnedIdentityPageOutput, OwnedReplayWorld, OwnedValidHistory, OwnedVersion, OwnedVersionOrder, OwnedVersionPage, OwnedVersionRequest};
 pub use node::{TypedExpiryCandidate, TypedExpiryCandidatePage};

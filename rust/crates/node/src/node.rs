@@ -1,3 +1,5 @@
+mod owned_rows;
+pub use owned_rows::OwnedRowReader;
 mod historical_owned_read;
 mod hosted_control;
 pub use hosted_control::{AssertionFenceStatus, CurrentAssertionFamilyRead, OriginalAssertionFamilyReader, RetiredOriginalFamilyRead, RetiredOriginalFamilySource, RootCatalogRead};
@@ -1671,6 +1673,12 @@ pub struct OwnedReplayWorld {
     pub source_cut: Timestamp,
     pub destination_parent: TransactionKey,
     _reservation: Arc<rtdb_columnar::MemoryReservation>,
+}
+
+impl OwnedReadSession {
+    pub fn rows(&self) -> OwnedRowReader<'_> {
+        OwnedRowReader { held: self }
+    }
 }
 
 impl OwnedReadSession {
@@ -3395,13 +3403,13 @@ impl OwnedWorldAcceptedCut<'_> {
     pub async fn overlay_identities(
         &self, valid: Timestamp, after: &rtdb_types::OwnedIdentityScan<'_>, fetch: usize,
     ) -> Result<rtdb_query::OwnedIdentityCandidates> {
-        self.held.world_identity_candidates_at(self.world, self.relation, self.system, valid, after, fetch).await
+        self.held.rows().world_identity_candidates_at(self.world, self.relation, self.system, valid, after, fetch).await
     }
 
     pub async fn overlay_identity_page_output(
         &self, valid: Timestamp, after: &rtdb_types::OwnedIdentityScan<'_>, limit: usize,
     ) -> Result<OwnedIdentityPageOutput> {
-        self.held.world_identity_page_output_at(self.world, self.relation, self.system, valid, after, limit).await
+        self.held.rows().world_identity_page_output_at(self.world, self.relation, self.system, valid, after, limit).await
     }
 
     pub async fn shadow(

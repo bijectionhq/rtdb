@@ -4,9 +4,9 @@ use rtdb_columnar::EntityIdRef;
 use rtdb_query::OwnedUniqueHit;
 use rtdb_types::{Anomaly, AnomalyCategory, Interval, OwnedRelation, Result, Timestamp, TransactionKey};
 
-use super::{OwnedRangeWitness, OwnedReadSession};
+use super::{OwnedRangeWitness, OwnedRowReader};
 
-impl OwnedReadSession {
+impl OwnedRowReader<'_> {
     /// Resolve one complete unique key or authoritative absence.
     pub async fn unique(
         &self,
@@ -15,7 +15,7 @@ impl OwnedReadSession {
         key: &[u8],
         valid: Timestamp,
     ) -> Result<Option<OwnedUniqueHit>> {
-        self.admit_read().await?;
+        self.held.admit_read().await?;
         if relation.world().is_some() || relation.is_world_catalog() {
             return Err(Anomaly::incorrect(
                 "rtdb.owned/unique-scope",
@@ -29,24 +29,24 @@ impl OwnedReadSession {
                 "The held unique path cannot prove its complete occupancy",
             )
         };
-        let database = self.context.catalog.database(&self.database)?;
+        let database = self.held.context.catalog.database(&self.held.database)?;
         let [snapshot] = database.partitions() else {
             return Err(unavailable());
         };
-        if snapshot.tx_basis() != Some(self.present) {
+        if snapshot.tx_basis() != Some(self.held.present) {
             return Err(unavailable());
         }
-        let frontier = snapshot.relation_event_frontier(&relation.table(&self.owner))?;
-        let context = self.relation_context(relation)?;
+        let frontier = snapshot.relation_event_frontier(&relation.table(&self.held.owner))?;
+        let context = self.held.relation_context(relation)?;
         let policy =
-            rtdb_query::read_owned_unique_policy(Arc::clone(&context), &self.owner, relation).await?;
+            rtdb_query::read_owned_unique_policy(Arc::clone(&context), &self.held.owner, relation).await?;
         if policy.through_events != frontier {
             return Err(unavailable());
         }
         let column = policy.paths.get(path).ok_or_else(unavailable)?;
         let hit = rtdb_query::lookup_owned_unique(
             Arc::clone(&context),
-            &self.owner,
+            &self.held.owner,
             relation,
             path,
             column,
@@ -76,15 +76,15 @@ impl OwnedReadSession {
         if !relation.is_root_data() || !(1..=1024).contains(&limit) {
             return Err(unavailable());
         }
-        let at_head = self.admit_root_system(relation, system).await?;
+        let at_head = self.held.admit_root_system(relation, system).await?;
         let retained = mask.map_or(system, |(commit, _)| system.min(commit.system_time));
         if let Some((commit, _)) = mask {
-            if commit.system_time > self.present.system_time { return Err(unavailable()); }
-            self.certify_historical_cut(relation, retained).await?;
+            if commit.system_time > self.held.present.system_time { return Err(unavailable()); }
+            self.held.certify_historical_cut(relation, retained).await?;
         }
-        let guard = self.relation_release_guard([relation])?;
-        let context = self.relation_context(relation)?.with_owned_read_guard(Arc::clone(&guard));
-        let schema = rtdb_query::read_owned_relation_schema(Arc::clone(&context), &self.owner, relation)
+        let guard = self.held.relation_release_guard([relation])?;
+        let context = self.held.relation_context(relation)?.with_owned_read_guard(Arc::clone(&guard));
+        let schema = rtdb_query::read_owned_relation_schema(Arc::clone(&context), &self.held.owner, relation)
             .await?;
         let Some((schema, _charge)) = schema else {
             return Err(unavailable());
@@ -92,13 +92,13 @@ impl OwnedReadSession {
         if schema.has_opaque_columns() || schema.lifetime_micros().is_some() {
             return Err(unavailable());
         }
-        let policy = rtdb_query::read_owned_unique_policy(Arc::clone(&context), &self.owner, relation).await?;
+        let policy = rtdb_query::read_owned_unique_policy(Arc::clone(&context), &self.held.owner, relation).await?;
         let column = policy.paths.get(path).ok_or_else(unavailable)?;
         let mut pages = Vec::new();
         let mut len = 0usize;
         let mut remaining = 8usize << 20;
         if let Some(mut cursor) = rtdb_query::open_owned_unique_window(
-            Arc::clone(&context), &self.owner, relation, column, key, valid, system, mask, limit + 1,
+            Arc::clone(&context), &self.held.owner, relation, column, key, valid, system, mask, limit + 1,
         ).await? {
             while let Some(page) = cursor.next_batch().await? {
                 let batch = page.batch();
@@ -126,13 +126,13 @@ impl OwnedReadSession {
                         }
                     };
                     rtdb_query::owned_row_revision_for(batch, row, id, &context.memory)?;
-                    self.point_purge_guard(relation, id, retained, false).await?;
+                    self.held.point_purge_guard(relation, id, retained, false).await?;
                 }
                 pages.push(page);
             }
         }
         guard()?;
-        let witness = if at_head && mask.is_none() { self.relation_witness(relation)? } else { None };
+        let witness = if at_head && mask.is_none() { self.held.relation_witness(relation)? } else { None };
         Ok((pages, column.clone(), witness))
     }
 
@@ -145,7 +145,7 @@ impl OwnedReadSession {
         valid: Timestamp,
     ) -> Result<(Option<OwnedUniqueHit>, OwnedRangeWitness)> {
         let hit = self.unique(relation, path, key, valid).await?;
-        let witness = self.relation_witness(relation)?.ok_or_else(|| {
+        let witness = self.held.relation_witness(relation)?.ok_or_else(|| {
             Anomaly::new(
                 AnomalyCategory::Unavailable,
                 "rtdb.owned/unique-uncovered",
