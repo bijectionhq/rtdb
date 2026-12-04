@@ -65,3 +65,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(search): SearchRuntime's repair queue and resident caches are objects of their own` (w5-qgod): not built; run `cargo check --locked -p rtdb-search -p rtdb-node --tests`, `cargo test --locked -p rtdb-search runtime` and `cargo test --locked -p rtdb-search logical`.
 - `refactor(query): a query's tracing is one value on QueryContext` (w5-qgod): not built; run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query trace`.
 - `refactor(db): the pure decisions of a predicate erase that reaches forks` (w5-perase): not built; run `cargo check --locked -p rtdb-db --tests` and `cargo test --locked -p rtdb-db domain::erase_predicate`.
+- `refactor(query): what a partition scan reads is a value it is opened with` (w5-qgod): not built; run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query scan`.

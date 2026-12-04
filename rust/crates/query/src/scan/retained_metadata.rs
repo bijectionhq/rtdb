@@ -27,11 +27,11 @@ impl PartitionScan {
     pub(super) async fn retained_transaction_metadata(
         &mut self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-        if !is_projected(&self.scan) || !has_sidecar(&self.snapshot) { return Ok(None); }
-        let Some(head) = self.snapshot.tx_basis() else { return Ok(None); };
-        let memory = Arc::clone(&self.execution.context.memory);
+        if !is_projected(&self.read.scan) || !has_sidecar(&self.read.snapshot) { return Ok(None); }
+        let Some(head) = self.read.snapshot.tx_basis() else { return Ok(None); };
+        let memory = Arc::clone(&self.read.execution.context.memory);
         let mut inventory = reserve_rows(&memory, rows.len(), 256)?;
-        let snapshot = self.snapshot.clone().with_system_time_cap(Some(head.system_time))?;
+        let snapshot = self.read.snapshot.clone().with_system_time_cap(Some(head.system_time))?;
         let time = if let Some(time) = &self.metadata_time {
             time.clone()
         } else {
@@ -138,8 +138,8 @@ impl PartitionScan {
         &mut self, snapshot: &Snapshot, table: TableRef, iids: Option<BTreeSet<Iid>>,
         names: &[&str], valid_time: TemporalFilter,
     ) -> Result<Option<ScanCursor>> {
-        let qualified = QualifiedTable { database: self.scan.table.name.database.clone(), table };
-        let Some(table) = self.execution.context.catalog.table(&qualified)? else { return Ok(None); };
+        let qualified = QualifiedTable { database: self.read.scan.table.name.database.clone(), table };
+        let Some(table) = self.read.execution.context.catalog.table(&qualified)? else { return Ok(None); };
         let columns = names.iter().enumerate().map(|(index, name)| Field {
             id: ColumnId(index as u32), name: (*name).to_owned(),
             qualifier: None, qualified_only: false, unnamed: false, data_type: table.scan_column_type(name),
@@ -148,7 +148,7 @@ impl PartitionScan {
             table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: false,
             iids, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
         };
-        Box::pin(ScanCursor::over(scan, self.execution.clone(), None, std::slice::from_ref(snapshot), &self.storage, false)).await.map(Some)
+        Box::pin(ScanCursor::over(scan, self.read.execution.clone(), None, std::slice::from_ref(snapshot), &self.read.storage, false)).await.map(Some)
     }
 }
 
