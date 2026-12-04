@@ -1398,3 +1398,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(erasure): run reclamation tests in their owning crate` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-erasure --lib passes::collection::tests`.
 
 - `refactor(types): share provisioned tenant access with session` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib tenant_access` and `cargo test --locked -p rtdb-host --features hosted --lib lifecycle_api`.
+
+- `refactor(plan): bind ranked index definition reads directly` (cut-query): built: no. Run `cargo test --locked -p rtdb-plan --lib native_definition_scan_filters_the_source_id`, `cargo test --locked -p rtdb-search --lib definitions::tests`, and `cargo test --locked -p rtdb-vector --lib definition::tests`.

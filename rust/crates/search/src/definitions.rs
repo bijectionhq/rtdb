@@ -5,9 +5,9 @@ use std::sync::Arc;
 use arrow_array::{BooleanArray, Int64Array};
 use rtdb_columnar::{MemoryBudget, TextCell, from_field, selected_cell, text_cell, utf8_list};
 use rtdb_types::object_keys::ArtefactId;
-use rtdb_plan::Catalog;
+use rtdb_plan::{Catalog, IndexDefinitionRead, index_definitions_relation};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_types::{Anomaly, Result, TableRef, Value};
 use rtdb_types::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -33,6 +33,7 @@ impl SearchDefinition {
 }
 
 pub const DEFINITIONS: (&str, &str) = ("xt", "search_indexes");
+const DEFINITION_FIELDS: &[&str] = &["schema_name", "table_name", "columns", "version", "history", "analyzer"];
 
 
 /// The definitions in force in `read`, as of `now` in valid time.
@@ -41,8 +42,7 @@ pub async fn definitions_in(database: &str, read: DatabaseSnapshot, memory: Arc<
     if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    let sql = "SELECT _id, schema_name, table_name, columns, version, history, analyzer, _id AS row_id FROM xt.search_indexes";
-    read_public_definitions(context, sql, Vec::new()).await
+    read_catalog_definitions(context, &table, IndexDefinitionRead::Declared, Vec::new()).await
 }
 
 pub(crate) async fn native_build_definitions(
@@ -52,11 +52,8 @@ pub(crate) async fn native_build_definitions(
     if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    read_public_definitions(context, NATIVE_BUILD_DEFINITIONS, Vec::new()).await
+    read_native_definitions(context, &table, None).await
 }
-
-const NATIVE_BUILD_DEFINITIONS: &str = "SELECT index_name || '~native' AS name, schema_name, table_name,
-    columns, version, history, analyzer, _id AS row_id FROM xt.native_search_builds WHERE history IS NOT NULL AND analyzer IS NOT NULL";
 
 pub(crate) async fn committed_native_definition(
     context: Arc<QueryContext>, table: &TableRef, name: &str,
@@ -68,16 +65,21 @@ pub(crate) async fn committed_native_definition(
         return Ok(None);
     }
     let id = rtdb_types::rtdb_v1::ranked_build_id(table, name);
-    let sql = format!("{NATIVE_BUILD_DEFINITIONS} AND _id = $1");
-    let mut definitions = read_public_definitions(context, &sql, vec![rtdb_types::Value::Utf8(id)]).await?;
+    let mut definitions = read_native_definitions(context, &catalog, Some(id)).await?;
     Ok(definitions.pop().filter(|definition| definitions.is_empty()
         && &definition.table == table && definition.name == format!("{name}~native")))
 }
 
-async fn read_public_definitions(context: Arc<QueryContext>, sql: &str, arguments: Vec<rtdb_types::Value>) -> Result<Vec<SearchDefinition>> {
-    let memory = Arc::clone(&context.memory);
-    let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), &memory)?;
-    let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(Arc::clone(&context), arguments).await?;
+async fn read_native_definitions(context: Arc<QueryContext>, table: &TableRef, id: Option<String>) -> Result<Vec<SearchDefinition>> {
+    let read = IndexDefinitionRead::Native { required: &["history", "analyzer"], by_id: id.is_some() };
+    read_catalog_definitions(context, table, read, id.into_iter().map(Value::Utf8).collect()).await
+}
+
+async fn read_catalog_definitions(
+    context: Arc<QueryContext>, table: &TableRef, read: IndexDefinitionRead<'_>, arguments: Vec<Value>,
+) -> Result<Vec<SearchDefinition>> {
+    let relation = index_definitions_relation(&context.catalog, table, DEFINITION_FIELDS, read)?;
+    let cursor = PreparedQuery::new_in(relation, &context.memory)?.execute(Arc::clone(&context), arguments).await?;
     read_definitions(&context, cursor).await
 }
 

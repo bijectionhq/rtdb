@@ -9,7 +9,7 @@ use rtdb_fold::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
 use rtdb_types::Instant;
-use rtdb_plan::Catalog;
+use rtdb_plan::{Catalog, IndexDefinitionRead, index_definitions_relation};
 use tokio_util::sync::CancellationToken;
 
 use crate::shortlist::admit_growth;
@@ -18,8 +18,7 @@ use crate::shortlist::admit_growth;
 pub const KIND: &str = "vector";
 /// The catalog relation holding vector index definitions (vector.allium: VectorIndexDefinition).
 pub const DEFINITIONS: (&str, &str) = ("xt", "vector_indexes");
-const NATIVE_DEFINITIONS: &str = "SELECT index_name || '~native' AS name, schema_name, table_name, column_name,
-    partition_columns, dimensions, method, recall, version, _id AS row_id FROM xt.native_vector_builds";
+const DEFINITION_FIELDS: &[&str] = &["schema_name", "table_name", "column_name", "partition_columns", "dimensions", "method", "recall", "version"];
 /// The generation file layout; it participates in every artefact address.
 pub(crate) const FILE_VERSION: u32 = 1;
 
@@ -137,7 +136,7 @@ pub async fn definitions_in(
     cancellation: &CancellationToken,
 ) -> Result<Definitions> {
     let mut definitions = Definitions::new(&memory)?;
-    visit_sql_definitions(database, read, &memory, now, cancellation,
+    visit_declared_definitions(database, read, &memory, now, cancellation,
         |row, allocation| definitions.push(row.own(allocation)?)).await?;
     definitions.sort(&memory)?;
     Ok(definitions)
@@ -185,20 +184,17 @@ async fn open_native_definitions(context: Arc<QueryContext>, id: Option<String>)
     {
         return Ok(None);
     }
-    let (sql, arguments) = match id {
-        Some(id) => (Cow::Owned(format!("{NATIVE_DEFINITIONS} WHERE _id = $1")), vec![Value::Utf8(id)]),
-        None => (Cow::Borrowed(NATIVE_DEFINITIONS), Vec::new()),
-    };
-    let memory = Arc::clone(&context.memory);
-    let prepared = rtdb_sql::prepare_in(&sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), &memory)?;
-    PreparedQuery::from_prepared(prepared, &memory)?.execute(context, arguments).await.map(Some)
+    let read = IndexDefinitionRead::Native { required: &[], by_id: id.is_some() };
+    let relation = index_definitions_relation(&context.catalog, &table, DEFINITION_FIELDS, read)?;
+    let query = PreparedQuery::new_in(relation, &context.memory)?;
+    query.execute(context, id.into_iter().map(Value::Utf8).collect()).await.map(Some)
 }
 
-pub(crate) async fn sql_definition_for(
+pub(crate) async fn declared_definition_for(
     context: &rtdb_query::ScanRequest<'_>, table: &TableRef, column: &str,
 ) -> Result<Option<CatalogDefinition>> {
     let mut found: Option<CatalogDefinition> = None;
-    visit_sql_definitions(context.database, context.read.clone(), context.memory,
+    visit_declared_definitions(context.database, context.read.clone(), context.memory,
         context.current_time, context.cancellation, |row, allocation| {
             if row.schema.as_ref() == table.schema.as_str() && row.table.as_ref() == table.table.as_str()
                 && row.column.as_ref() == column && found.as_ref().is_none_or(|previous| {
@@ -211,7 +207,7 @@ pub(crate) async fn sql_definition_for(
     Ok(found)
 }
 
-async fn visit_sql_definitions(
+async fn visit_declared_definitions(
     database: &str, read: DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: impl Into<Instant>,
     cancellation: &CancellationToken, visit: impl FnMut(SqlRow<'_>, Arc<MemoryReservation>) -> Result<()>,
 ) -> Result<()> {
@@ -219,9 +215,8 @@ async fn visit_sql_definitions(
     if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    let sql = "SELECT _id, schema_name, table_name, column_name, partition_columns, dimensions, method, recall, version, _id AS row_id FROM xt.vector_indexes";
-    let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), memory)?;
-    let cursor = PreparedQuery::from_prepared(prepared, memory)?.execute(Arc::clone(&context), Vec::new()).await?;
+    let relation = index_definitions_relation(&context.catalog, &table, DEFINITION_FIELDS, IndexDefinitionRead::Declared)?;
+    let cursor = PreparedQuery::new_in(relation, memory)?.execute(Arc::clone(&context), Vec::new()).await?;
     visit_sql_rows(&context, cursor, memory, visit).await
 }
 

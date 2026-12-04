@@ -100,6 +100,7 @@ This is the function boundary recorded by `cut-query` in `73b329c932`.
 `rtdb-query-columnar` owns funded batch layouts and selections, `rtdb-query-aggregate` owns grouping, aggregation, sort and windows, `rtdb-query-operators` owns physical operators and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query` executes plans over captured snapshots and drives injected scan ports.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
+The search and vector plug-ins read their definition catalogs through fixed plans supplied by `rtdb-plan`.
 `rtdb-resolve` owns SQL submission checks and DML resolution over the transaction's captured read view.
 
 **Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL and XTQL syntax confined to binding and request resolution.
@@ -254,7 +255,6 @@ The `path` row gives the source file and the file it mounts.
 | normal | `rtdb-query` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-query-operators` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-reclaim` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
-| normal | `rtdb-search` | `rtdb-sql` | `cut-query` | Bind the stored index query above the plug-in and pass a plan. |
 | normal | `rtdb-session` | `rtdb-fold` | `cut-wiring` | Capture the read view through a database handle from the cell. |
 | normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | Delegate storage and custody access to the cell-owned database handle. |
 | normal | `rtdb-session` | `rtdb-log` | `cut-wiring` | Get log evidence and witnessed cuts through the cell-owned database handle. |
@@ -262,7 +262,6 @@ The `path` row gives the source file and the file it mounts.
 | normal | `rtdb-session` | `rtdb-writer` | `cut-wiring` | Acquire writer capabilities through a cell-owned database handle. |
 | normal | `rtdb-store-api` | `rtdb-fold` | `cut-wiring` | Move Store validation and fencing to the owning operation port. |
 | normal | `rtdb-store-api` | `rtdb-tx` | `cut-wiring` | Move Store append and receipt translation to the owning operation port. |
-| normal | `rtdb-vector` | `rtdb-sql` | `cut-query` | Bind the stored index query above the plug-in and pass a plan. |
 | normal | `rtdb-writer` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | path | `rust/crates/writer/src/lib.rs` | `rust/crates/erasure/src/passes/mod.rs` | `cut-wiring` | Move the white-box tests to erasure or share their fixtures through testkit. |
 

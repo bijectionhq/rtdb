@@ -40,7 +40,6 @@ normal rtdb-pgwire rtdb-sql # cut-wiring Put binding, parameters and execution b
 normal rtdb-query rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
 normal rtdb-query-operators rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
 normal rtdb-reclaim rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
-normal rtdb-search rtdb-sql # cut-query Bind the stored index query above the plug-in and pass a plan.
 normal rtdb-session rtdb-fold # cut-wiring Capture the read view through a database handle from the cell.
 normal rtdb-session rtdb-keys # cut-wiring Delegate storage and custody access to the cell-owned database handle.
 normal rtdb-session rtdb-log # cut-wiring Get log evidence and witnessed cuts through the cell-owned database handle.
@@ -48,6 +47,5 @@ normal rtdb-session rtdb-tx # cut-wiring Submit and observe transactions through
 normal rtdb-session rtdb-writer # cut-wiring Acquire writer capabilities through a cell-owned database handle.
 normal rtdb-store-api rtdb-fold # cut-wiring Move Store validation and fencing to the owning operation port.
 normal rtdb-store-api rtdb-tx # cut-wiring Move Store append and receipt translation to the owning operation port.
-normal rtdb-vector rtdb-sql # cut-query Bind the stored index query above the plug-in and pass a plan.
 normal rtdb-writer rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
 path rust/crates/writer/src/lib.rs rust/crates/erasure/src/passes/mod.rs # cut-wiring Move the white-box tests to erasure or share their fixtures through testkit.

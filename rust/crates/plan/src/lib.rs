@@ -10,6 +10,8 @@ mod statement;
 mod runtime;
 mod control;
 mod inspection;
+mod index_definitions;
+pub use index_definitions::{IndexDefinitionRead, index_definitions_relation};
 mod temporal;
 mod period;
 mod search;

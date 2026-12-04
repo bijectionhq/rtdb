@@ -90,7 +90,7 @@ impl VectorAccelerator {
         let (Some(probe), Some(limit)) = (request.constants.constant(probe).await?, request.constants.constant(limit).await?) else { return Ok(None) };
         let Some(limit) = row_count(&limit) else { return Ok(None) };
         let table = &scan.table.name.table;
-        let definition = definition::sql_definition_for(request, table, column).await?;
+        let definition = definition::declared_definition_for(request, table, column).await?;
         let Some(definition) = definition else { return Ok(None) };
         let Some(probe) = UnitProbe::from_value(&probe, definition.dimensions, request.memory)? else { return Ok(None) };
         Ok(Some(Asked { definition, probe, limit }))
