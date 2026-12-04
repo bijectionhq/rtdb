@@ -311,15 +311,24 @@ impl EncryptingStore {
         self.crypt(key, UnitOperation::OpenRetained(sealed)).await?.bytes()
     }
 
+    /// The plaintext the object at `key` opens to, for a retry's comparison, opened in memory and never cached.
+    /// Only an object sealed under this store's own keys can read as identical: one stored unsealed, under keys
+    /// retired or destroyed, or that does not open refuses with an incident ([`refused_retry`]), and one sealed for
+    /// another publication origin is a conflict.
     async fn existing_for_put(&self, key: &ObjectKey) -> crate::Result<Option<Bytes>> {
-        if matches!(self.inner.head_fresh(key).await, Err(Error::MissingObject(_))) {
-            return Ok(None);
+        let sealed = match self.inner.get_fresh(key).await {
+            Ok(sealed) => sealed,
+            Err(Error::MissingObject(_)) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if let Some(publication) = self.publication(key) {
+            match publication.sealed_here(&sealed) {
+                Some(true) => {}
+                Some(false) => return Err(Error::ConflictingObject(key.to_string())),
+                None => return Err(refused_retry(key, Error::CorruptUnit { key: key.to_string(), reason: "no publication envelope".into() })),
+            }
         }
-        match self.get_fresh(key).await {
-            Ok(existing) => Ok(Some(existing)),
-            Err(Error::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error),
-        }
+        self.open(key, sealed).await.map(Some).map_err(|error| refused_retry(key, error))
     }
 
     async fn seal_missing(&self, key: &ObjectKey, bytes: Bytes) -> crate::Result<Option<Bytes>> {
@@ -379,9 +388,13 @@ impl EncryptingStore {
             result => result?,
         };
         let matches = match publication {
-            Some(publication) => publication.matches_sealed(key, existing, sealed).await?,
-            None => self.crypt(key, UnitOperation::CompareSealed { existing, expected: sealed }).await?.matches()?,
-        };
+            Some(publication) => match publication.sealed_here(&existing) {
+                Some(true) => publication.matches_sealed(key, existing, sealed).await,
+                Some(false) => Ok(false),
+                None => Err(Error::CorruptUnit { key: key.to_string(), reason: "no publication envelope".into() }),
+            },
+            None => self.crypt(key, UnitOperation::CompareSealed { existing, expected: sealed }).await.and_then(|output| output.matches()),
+        }.map_err(|error| refused_retry(key, error))?;
         if !matches {
             return written;
         }
@@ -532,6 +545,31 @@ fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> crate:
     let wanted = plaintext.get(start..end).ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
     Ok(Bytes::copy_from_slice(wanted))
 }
+
+/// `error`, met opening the object a retry compares against: a provider failure stands, and anything else means the
+/// object is not one this store sealed, so the retry refuses with an incident rather than skip the write. Keys
+/// retired or destroyed are `KeyringRetired`; an object stored unsealed or that does not open is `Unsealed`, the
+/// erasure incident of that name.
+fn refused_retry(key: &ObjectKey, error: Error) -> Error {
+    match error {
+        Error::Remote { .. } | Error::Io { .. } | Error::Closed(_) | Error::PermissionDenied { .. }
+        | Error::ReadLeaseExpired { .. } | Error::MemoryLimit { .. } | Error::IoLaneFull | Error::ReadQueueFull
+        | Error::ReadTransferLimit { .. } | Error::MissingObject(_) => error,
+        Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => {
+            tracing::error!(incident = RETRY_KEYRING_RETIRED, object = %key,
+                "A retried write found its key holding an object sealed under keys retired or destroyed");
+            Error::KeyPunctured { key: key.to_string() }
+        }
+        error => {
+            tracing::error!(incident = RETRY_UNSEALED, object = %key, %error,
+                "A retried write found its key holding an object stored unsealed or not sealed under this store's keys");
+            Error::CorruptUnit { key: key.to_string(), reason: "the existing object is not sealed under this store's keys".into() }
+        }
+    }
+}
+
+pub const RETRY_UNSEALED: &str = "Unsealed";
+pub const RETRY_KEYRING_RETIRED: &str = "KeyringRetired";
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
@@ -925,16 +963,6 @@ impl ObjectStore for EncryptingStore {
             None => self.get_reserved_scan_range_with_length(key, length, range, reservation).await,
         }
     }
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> crate::Result<()> {
-        let sealed = match self.seal_missing(key, bytes.clone()).await? {
-            Some(sealed) => sealed,
-            None => return Ok(()),
-        };
-        match self.inner.put(key, sealed).await {
-            Err(Error::ConflictingObject(_)) if self.existing_for_put(key).await?.as_ref() == Some(&bytes) => Ok(()),
-            written => written,
-        }
-    }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
         if object::framed(key) {
             return self.put_framed_file(key, source, false).await.map(|_| ());
@@ -1091,6 +1119,59 @@ mod tests {
             }
             Ok(result)
         }
+    }
+
+    struct RetirableCipher {
+        cipher: Cipher,
+        retired: std::sync::atomic::AtomicBool,
+    }
+
+    #[async_trait]
+    impl ObjectCipher for RetirableCipher {
+        async fn operate(&self, name: &ObjectKey, operation: UnitOperation) -> crate::Result<UnitOutput> {
+            if self.retired.load(Ordering::Relaxed) && !operation.provisions() {
+                return Err(Error::KeyPunctured { key: name.to_string() });
+            }
+            operation.apply(&self.cipher, name)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_retried_put_of_identical_plaintext_under_the_same_keys_writes_nothing() {
+        let raw = Arc::new(MemoryStore::default());
+        let store = EncryptingStore::new(raw.clone(), &[7; 32]).unwrap();
+        let key = ObjectKey::new("tables/data").unwrap();
+        store.put(&key, Bytes::from_static(b"plaintext")).await.unwrap();
+        let stored = raw.get(&key).await.unwrap();
+
+        store.put(&key, Bytes::from_static(b"plaintext")).await.unwrap();
+        assert_eq!(raw.get(&key).await.unwrap(), stored, "the retry keeps the first sealed bytes");
+        assert!(matches!(store.put(&key, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn a_retried_put_over_an_object_stored_unsealed_refuses_rather_than_skip() {
+        let raw = Arc::new(MemoryStore::default());
+        let store = EncryptingStore::new(raw.clone(), &[7; 32]).unwrap();
+        let key = ObjectKey::new("tables/data").unwrap();
+        raw.put(&key, Bytes::from_static(b"plaintext")).await.unwrap();
+
+        assert!(matches!(store.put(&key, Bytes::from_static(b"plaintext")).await, Err(Error::CorruptUnit { .. })));
+        assert_eq!(raw.get(&key).await.unwrap(), Bytes::from_static(b"plaintext"));
+    }
+
+    #[tokio::test]
+    async fn a_retried_put_over_an_object_whose_keys_are_retired_refuses_rather_than_skip() {
+        let raw = Arc::new(MemoryStore::default());
+        let cipher = Arc::new(RetirableCipher { cipher: Cipher::new(&[7; 32]).unwrap(), retired: Default::default() });
+        let store = EncryptingStore::with_units(raw.clone(), cipher.clone());
+        let key = ObjectKey::new("tables/data").unwrap();
+        store.put(&key, Bytes::from_static(b"plaintext")).await.unwrap();
+        let stored = raw.get(&key).await.unwrap();
+        cipher.retired.store(true, Ordering::Relaxed);
+
+        assert!(matches!(store.put(&key, Bytes::from_static(b"plaintext")).await, Err(Error::KeyPunctured { .. })));
+        assert_eq!(raw.get(&key).await.unwrap(), stored);
     }
 
     #[tokio::test]

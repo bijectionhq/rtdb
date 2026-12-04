@@ -158,6 +158,11 @@ impl PublicationSealing {
         }).await?.bytes()
     }
 
+    /// Whether `sealed` was sealed for this sealing's publication origin; `None` when it carries no publication envelope.
+    pub(super) fn sealed_here(&self, sealed: &[u8]) -> Option<bool> {
+        ServingPublication::from_prefix(sealed).map(|publication| publication != ServingPublication::ARCHIVE && publication.origin == self.origin)
+    }
+
     pub(super) async fn matches_sealed(
         &self, name: &ObjectKey, existing: Bytes, expected: Bytes,
     ) -> Result<bool> {
