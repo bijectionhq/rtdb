@@ -16,7 +16,7 @@ from branch_index_store_put import ROOT, TX, require_in_order, section
 CLOSE = 'rust/crates/tx/src/transact/address_close.rs'
 ENCODING = 'rust/crates/tx/src/transact/encoding.rs'
 PIPELINE = 'rust/crates/tx/src/transact/pipeline.rs'
-REPLAY = 'rust/crates/db/src/replay.rs'
+REPLAY = 'rust/crates/writer/src/replay.rs'
 RTDB = (CLOSE, ENCODING, PIPELINE, REPLAY, TX)
 DEPENDENCIES = {
     'bincode': ('1.3.3', ('src/config/mod.rs', 'src/config/int.rs', 'src/ser/mod.rs', 'src/de/mod.rs', 'src/internal.rs')),

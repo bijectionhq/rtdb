@@ -98,7 +98,7 @@ pub enum Act {
         retry_key: Vec<u8>,
         source: SourceDeclaration,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        cursor: Option<rtdb_db::SourceCursor>,
+        cursor: Option<rtdb_index::fold_meta::SourceCursor>,
     },
     /// Stop the external source on the writer (waking a parked database), as its own `UnbindSource` under `retry_key`.
     UnbindSource { name: String, retry_key: Vec<u8> },
@@ -219,7 +219,7 @@ pub struct Acted {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalAnswer>,
     /// For a fork at a position, and a terminal seal that this decision stands for, the exact seal of the batch holding
-    /// its cut with its segment genesis (`rtdb_db::WriterSeal::bytes`), where one was had.
+    /// its cut with its segment genesis (`rtdb_log::WriterSeal::bytes`), where one was had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<Vec<u8>>,
     /// For a suspend or a resume that reached its register, the answer.

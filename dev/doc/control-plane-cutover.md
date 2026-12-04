@@ -94,7 +94,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   After `open_writer` and `attach_multi` succeed in `Agent::install`, the agent calls `serving.run_jobs(dispatcher, pacing, demand)`, with `pacing.every` from `domainStorage.jobInterval` (`AgentOptions::job_every`, 30 seconds by default) and `pacing.backstop` twenty times it.
   The loop passes at once, then when the writer tick finds a new root and notifies `demand` (`Agent::plan_jobs`), never twice within `every`, and otherwise only at the backstop.
   A `run_jobs` error is logged and does not fail the install.
-  The node builds one `rtdb_db::JobDispatcher::new(storage.clone(), RosterWorkers::new(table), worker_client_tls(&identity)?)` in `Agent::new` and shares it (`Arc`) across all holdings.
+  The node builds one `rtdb_writer::JobDispatcher::new(storage.clone(), RosterWorkers::new(table), worker_client_tls(&identity)?)` in `Agent::new` and shares it (`Arc`) across all holdings.
   The worker's job service only serves jobs (`DomainStorage::serve_jobs`).
 - **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_server::multi::domain_storage(configuration, scope, stamps, memory)`.
   That function reads the `domainStorage:` section (`{bucket, prefix, domain, collectionInterval, jobInterval, keyService}`).
@@ -118,7 +118,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
     It is only the value a create, fork or window change uses when its request gives none. The resolved value is always written to the item, so only an item written before the field reads `None` (and takes the default).
   - **Create, fork and restore.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`.
     A fork uses the request's window, else its parent's, else the default. A restore keeps the log's own window. A salvage keeps the item's window, so the successor keeps `from`'s: every transition but `Creating` and `Live → Live` keeps it (`names::admits`).
-  - **Validated before any intent.** A window over `rtdb_db::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
+  - **Validated before any intent.** A window over `rtdb_index::fold_meta::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
   - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Salvaged` (`Salvaging → Live(to)`) only once it has applied the item's window to the new database id.
     To apply it, the drive activates the database id and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
     A redirect sends the request to the new database id's writer. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
@@ -290,10 +290,10 @@ A database that commits an `Erase` and then scales to zero must still meet its l
 A parked database runs nothing, so the control plane wakes it. This pass wires the storage ports landed in `54acf2aa68`, `30d026b686`, `500fa4c301` and `ca461f956e`.
 
 - **Owed items.** [`Obligation::Owed{pool, reason, through, exact}`](https://github.com/bijectionhq/rtdb/blob/a45caca9b4df2613809e298dd054104e0c2a8711/rust/crates/directory/src/lib.rs#L432) is a P4 due item, `due#<domain>#<bucket>#<db_id>#<reason>`.
-  - `through` is the log position of the head the obligations were folded at (`rtdb_db::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
+  - `through` is the log position of the head the obligations were folded at (`rtdb_writer::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
   - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, writer epoch end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
-  - `OwedReason` mirrors `rtdb_db::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
+  - `OwedReason` mirrors `rtdb_writer::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
   - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so a database id holds at most one item per reason. Storage reports at most one obligation per reason.
   - The deadlines class maps all four to `Act::Activate` in `pool`, as it does detach, erase pull, flush and erase.
   - The writer owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
@@ -410,7 +410,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 - A declared-loss successor serves only once `lost/<parent>` names it: `may_serve` reads the parent from the `Cold`
   head's `ForkRoot` before the wake's CAS, and the opened fold's `MultiDatabase::lost_parent()` again after
   `open_writer`; both refuse `rtdb.multi/loss-undeclared` unless `DomainStorage::lost_successor(parent) == Some(db)`.
-- A fork child's birth root is put (`rtdb_db::put_birth_root`) before its `Log::create`, on the hot path, the cold
+- A fork child's birth root is put (`rtdb_writer::put_birth_root`) before its `Log::create`, on the hot path, the cold
   path and a restore's kept fork; `loss_successor_root` gets it from `fork_lost`.
 - A drain moves databases to their `rank` successors, most unflushed bytes first (§9 Q7,
   `MultiDatabase::unflushed_bytes`).
@@ -456,8 +456,8 @@ process writes.
 - `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_directory::registers::route::Tier`, `free` or `standard`), register
   format 1. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
   predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
-- Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_db::MAX_HISTORY_WINDOW`) for
-  `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_db::DEFAULT_HISTORY_WINDOW`).
+- Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_index::fold_meta::MAX_HISTORY_WINDOW`) for
+  `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW`).
 - A database is born with its history window: the window rides in its birth root (`Storage::empty_root(db, window)`
   for a create, `ForkRoot{.., window}` for a fork), so it holds from the first record. There is no second step: a
   create or fork either exists with its window or does not exist. Storage refuses a window of 0 or past 35 days
@@ -503,7 +503,7 @@ process writes.
 - In the test-cell pass: `LogHandle` with its claim and release, `Keepers::{create, log}`, and storage's claim-based
   hooks (`DomainStorage::{claimed_writer_database, scratch_on, obligations}`, `MultiDatabase::open_from_root`,
   `begin_fork`, `Stream`'s keepers log).
-  Every test cell runs on `MemoryLog` through `rtdb_db::test_support::LogCell` (feature `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
+  Every test cell runs on `MemoryLog` through `rtdb_writer::test_support::LogCell` (feature `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
 - In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers log connection and renewal hook
   (`Keepers::connect` in `rtdb-multi node`). A writer appends through the head register's `Log`; `--log` and the
   cell limit flags are still accepted, unread, until the r4 `Log` adapter takes them. `KeeperWitnesses`/`NoWitnesses` left
@@ -649,7 +649,7 @@ The control plane calls storage only through these names.
 Those marked *new* do not exist yet.
 
 ```rust
-// rtdb_db::MultiDatabase
+// rtdb_writer::MultiDatabase
 pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-writer-cutover.md §6
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;         // §6.1
 pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
@@ -665,7 +665,7 @@ pub fn retained_roots(&self) -> Vec<RetainedRoot>;                            //
 pub struct RetainedRoot { pub through: u64, pub root: rtdb_lineage::Digest, pub t_through: Timestamp, pub kind: RetainedKind }   // new
 pub enum RetainedKind { Head, Recovery, Held }                                // new: the newest RootPublish, a recovery root, kept only by a Hold
 
-// rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
+// rtdb_writer::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
 pub fn domain(&self) -> DomainId;                                                                 // = rtdb_crypt::StorageDomain
 pub async fn writer_database(&self, db_id: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
@@ -677,11 +677,11 @@ pub async fn collect_disposed(&self, db_id: Uuid) -> Result<DisposalProgress>;  
 pub async fn collect(&self) -> Result<Collected>;                                                 // run on nodes; duplicate-safe
 pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> Result<()>;   // workers
 
-// rtdb_db::JobDispatcher (landed): one per node
+// rtdb_writer::JobDispatcher (landed): one per node
 pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self;
 
 // rtdb_server::multi (landed): the ledger cipher is derived inside storage, from the domain KeyService
-pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>) -> Result<rtdb_db::DomainStorage>;
+pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>) -> Result<rtdb_writer::DomainStorage>;
 
 // rtdb_node::MultiServing (landed)
 pub fn database(&self) -> &Arc<tokio::sync::Mutex<MultiDatabase>>;

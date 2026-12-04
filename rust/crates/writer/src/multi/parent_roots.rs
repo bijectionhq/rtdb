@@ -103,11 +103,11 @@ impl ParentRoots {
         match received.recv_timeout(STORE_BOUND) {
             Ok(Ok(found)) => found,
             Ok(Err(error)) => {
-                tracing::warn!(target: "rtdb_db::parent_roots", code = %error.code, "A root object was not read");
+                tracing::warn!(target: "rtdb_writer::parent_roots", code = %error.code, "A root object was not read");
                 None
             }
             Err(_) => {
-                tracing::warn!(target: "rtdb_db::parent_roots", "A root object read did not finish in time");
+                tracing::warn!(target: "rtdb_writer::parent_roots", "A root object read did not finish in time");
                 None
             }
         }
@@ -116,7 +116,7 @@ impl ParentRoots {
     fn read(&self, parent: &DbRef, digest: &Digest32) -> Option<FetchedRoot> {
         let read = self.read.as_ref()?;
         if tokio::runtime::Handle::try_current().is_ok_and(|current| current.runtime_flavor() == RuntimeFlavor::CurrentThread) {
-            tracing::warn!(target: "rtdb_db::parent_roots", "A parent root was missed on a current-thread runtime, which cannot read it");
+            tracing::warn!(target: "rtdb_writer::parent_roots", "A parent root was missed on a current-thread runtime, which cannot read it");
             return None;
         }
         let log = (read.logs)(parent)?;
@@ -240,7 +240,7 @@ mod tests {
     #[tokio::test]
     async fn a_root_object_in_the_store_is_fetched_by_its_digest_and_none_before_the_store_is_given() {
         let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-        let image = ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap();
+        let image = ColdImage::empty(rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
         crate::multi::roots::put_birth_root(store.as_ref(), db, &image).await.unwrap();
         let roots = ParentRoots::cached();
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn a_remembered_root_object_is_fetched_with_the_chain_its_basis_derives() {
         let roots = ParentRoots::cached();
-        let image = ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap();
+        let image = ColdImage::empty(rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).unwrap();
         roots.remember_object(parent(), &image);
 
         let fetched = roots.fetch_root(&parent(), &root_digest(&image.root)).unwrap();

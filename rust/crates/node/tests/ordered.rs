@@ -188,7 +188,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
         parent.forks().fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
         (at, root)
     };
-    placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_writer::ForkCut::Head, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     let serving = Arc::new(MultiServing::new(placed.cell.writer(child_id, 1).await, Arc::clone(&placed.cell.memory)));
     let permit = placed.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
     let placement = ApplicationPlacement { installation: child_id, directory_epoch: 1_000, segment: 0 };

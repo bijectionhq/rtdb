@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/db/src/log_ended.rs"
+        "rust/crates/writer/src/log_ended.rs"
       ],
       "require": {
         "the loss witness requires a checked loss naming a successor": "impl\\s+LostEnd\\s+\\{[\\s\\S]*?match\\s+head\\s+\\{\\s+Head::End\\s+\\{\\s+cause:\\s+EndCause::Lost\\s+\\{\\s+successor:\\s+Some\\(successor\\)\\s+\\},\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(Self\\s+\\{\\s+db,\\s+successor:\\s+rtdb_log::address::successor\\(successor\\)\\.1\\s+\\}\\)\\s+\\}\\s+_\\s+=>\\s+Err\\(Anomaly::incorrect\\(NOT_LOST,"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/root_registry.rs"
+        "rust/crates/writer/src/domain/root_registry.rs"
       ],
       "require": {
         "the successor witness uses a live registration in its own registry": "pub\\s+async\\s+fn\\s+has_registered_root\\(store:\\s+\\&dyn\\s+ObjectStore,\\s+db_id:\\s+Uuid\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+let\\s+Some\\(bytes\\)\\s+=\\s+registry\\(db_id\\)\\.read\\(store\\)\\.await\\?\\.bytes\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+Ok\\(!decode_registry\\(\\&bytes\\)\\?\\.live\\.is_empty\\(\\)\\)",
@@ -42,7 +42,7 @@
         "rust/crates/multi/src/agent.rs"
       ],
       "require": {
-        "the collector locates the declared predecessor and obtains its checked log witness": "checked\\(\\&log,\\s+\\&head\\)\\?;\\s+Ok\\(rtdb_db::LostEnd::checked\\(db,\\s+\\&head\\)\\.ok\\(\\)\\)[\\s\\S]*?let\\s+Some\\(lost\\)\\s+=\\s+reclamation\\.lost_predecessor\\(db\\.0\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+Some\\(ended\\)\\s+=\\s+agent\\.lost_end\\(lost\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+match\\s+reclamation\\.release_lost\\(ended\\)\\.await\\s+\\{"
+        "the collector locates the declared predecessor and obtains its checked log witness": "checked\\(\\&log,\\s+\\&head\\)\\?;\\s+Ok\\(rtdb_writer::LostEnd::checked\\(db,\\s+\\&head\\)\\.ok\\(\\)\\)[\\s\\S]*?let\\s+Some\\(lost\\)\\s+=\\s+reclamation\\.lost_predecessor\\(db\\.0\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+Some\\(ended\\)\\s+=\\s+agent\\.lost_end\\(lost\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+match\\s+reclamation\\.release_lost\\(ended\\)\\.await\\s+\\{"
       }
     }
   ]

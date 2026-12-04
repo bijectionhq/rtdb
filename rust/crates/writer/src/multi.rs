@@ -209,7 +209,6 @@ impl ExactQuorumMirror {
     }
 }
 
-pub use rtdb_index::fold_meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW};
 
 /// How long an adapter receipt answers a retry in a deployment that names none
 /// (`MultiOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
@@ -479,7 +478,7 @@ impl MultiDatabase {
     pub fn token_authority(&self) -> TokenAuthority { self.custody.tokens().clone() }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
-    /// current files, from the record this appends on; refuses a window past [`MAX_HISTORY_WINDOW`].
+    /// current files, from the record this appends on; refuses a window past [`rtdb_index::fold_meta::MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
         self.require_admitted(false)?;
         let writer_epoch = self.authority()?;

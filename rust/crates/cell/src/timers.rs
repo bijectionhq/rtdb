@@ -3,7 +3,7 @@
 //! **The deadline property.** An obligation that has a deadline (an erasure's puncture by `erase_by − L_key`, and the
 //! rest of `DueKind`) reaches a marker by one of three routes, so no crash loses it:
 //! 1. **At commit, before the acknowledgement.** Storage hands a commit's full obligation set to the
-//!    [`TimerSink`] (`rtdb_db::ObligationSink`) once the commit is durable and before it replies; the sink creates the
+//!    [`TimerSink`] (`rtdb_writer::ObligationSink`) once the commit is durable and before it replies; the sink creates the
 //!    markers and returns only once they are durable. An erase is therefore never acknowledged without its marker.
 //! 2. **On every open and before every park**, the writer's folded obligations are re-armed ([`arm_owed`] from
 //!    `CellLifecycle::install` and `CellLifecycle::park`). This is the crash cover: a crash between the durable commit
@@ -118,16 +118,16 @@ impl TimerSink {
     }
 
     /// The timers an obligation set needs, in milliseconds.
-    pub fn owed(set: &rtdb_db::ObligationSet) -> Vec<Owed> {
+    pub fn owed(set: &rtdb_writer::ObligationSet) -> Vec<Owed> {
         let mut owed: Vec<Owed> = set.obligations.iter().map(|obligation| {
             let at = obligation.at.0.div_euclid(1_000);
             match obligation.reason {
-                rtdb_db::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
+                rtdb_writer::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
                 // A sweep runs a reclaim pass on the writer, which destroys every revoked key still readable.
-                rtdb_db::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
+                rtdb_writer::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
                 // A sweep wakes the database, whose writer tick advances the scan.
-                rtdb_db::ObligationReason::Closure => Owed { kind: DueKind::Sweep, at },
-                rtdb_db::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
+                rtdb_writer::ObligationReason::Closure => Owed { kind: DueKind::Sweep, at },
+                rtdb_writer::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
             }
         }).collect();
         owed.sort();
@@ -140,8 +140,8 @@ impl std::fmt::Debug for TimerSink {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("TimerSink") }
 }
 
-impl rtdb_db::ObligationSink for TimerSink {
-    fn arm(&self, database: Uuid, set: &rtdb_db::ObligationSet) -> Fut<'_, ()> {
+impl rtdb_writer::ObligationSink for TimerSink {
+    fn arm(&self, database: Uuid, set: &rtdb_writer::ObligationSet) -> Fut<'_, ()> {
         let owed = Self::owed(set);
         Box::pin(async move { arm_owed(&self.registers, &self.pool, Db(database), &owed, &self.armed_by).await })
     }
@@ -155,7 +155,7 @@ pub trait Requests: Send + Sync {
     /// `unbound` or `fork`: end `db`'s head unless `name` binds it.
     fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome>;
     /// `dispose`: storage's disposal by reachability. `Some(at)`: files remain, fire again at `at`.
-    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>>;
+    fn dispose(&self, ended: rtdb_writer::LogEnded) -> Fut<'_, Option<Millis>>;
     /// `erasure`: `db`'s erase job over itself and every descendant, touching only domain storage and keyrings.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
@@ -186,7 +186,7 @@ impl Requests for LocalRequests {
         Box::pin(async move { self.lifecycle.end_unbound(db, name.as_deref()).await })
     }
 
-    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>> { self.storage.dispose(ended) }
+    fn dispose(&self, ended: rtdb_writer::LogEnded) -> Fut<'_, Option<Millis>> { self.storage.dispose(ended) }
 
     fn collect(&self, db: Db) -> Fut<'_, ()> { self.storage.collect(db) }
 
@@ -328,7 +328,7 @@ impl Runner {
                 // marker.
                 match self.head(db).await? {
                     Some(head @ Head::End { cause: EndCause::Terminal { .. }, .. }) => {
-                        let ended = rtdb_db::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
+                        let ended = rtdb_writer::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
                         if let Some(at) = self.requests.dispose(ended).await? {
                             self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                         }

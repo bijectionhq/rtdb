@@ -26,19 +26,19 @@
       }
     },
     {
-      "paths": ["rust/crates/db/src/domain.rs"],
+      "paths": ["rust/crates/writer/src/domain.rs"],
       "require": {
         "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<MultiDatabase> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_types::kernel::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let db_log = DbLog::new\\(db_id\\);\\s*MultiDatabase::open\\(options, db_log, Arc::clone\\(&self\\.options\\.clock\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/db/src/multi.rs"],
+      "paths": ["rust/crates/writer/src/multi.rs"],
       "require": {
         "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,\\s*db_log: DbLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_storage::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
       }
     },
     {
-      "paths": ["rust/crates/db/src/multi/pipeline.rs"],
+      "paths": ["rust/crates/writer/src/multi/pipeline.rs"],
       "require": {
         "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<'_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\),"
       }
@@ -82,7 +82,7 @@
         "the Multi query head role takes the admitted head path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query_head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.open_query_head\\(at, now, cancellation\\)\\.await",
         "the Multi writer submits the request through the routed writer": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: Transact,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*self\\.transact_routed\\(request, None, cancellation\\)\\.await",
         "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await",
-        "the Multi workload watches the database applied head": "(?s)impl Workload for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> rtdb_db::AppliedWatch \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.watch_applied\\(\\)"
+        "the Multi workload watches the database applied head": "(?s)impl Workload for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> rtdb_writer::AppliedWatch \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.watch_applied\\(\\)"
       }
     },
     {

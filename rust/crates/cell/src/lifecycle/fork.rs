@@ -86,7 +86,7 @@ impl CellLifecycle {
     /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the point's `RootBasis::Fork`, its name, and
     /// the adopt's head re-check.
     async fn settle_child(&self, child: &str, db: Db, point: ForkPoint) -> Result<()> {
-        let created = match rtdb_db::adopt_child(&self.db_log(db), point.fork_root, point.basis).await {
+        let created = match rtdb_writer::adopt_child(&self.db_log(db), point.fork_root, point.basis).await {
             Ok(created) => created,
             // The create-only adopt may have landed with its answer lost: the head it left, if any, is this one's.
             Err(error @ WriteError::Unknown(_)) => {
@@ -121,12 +121,12 @@ impl CellLifecycle {
     /// checkpoint carries when that batch holds the cut ([`CellLifecycle::parked_seal_at`]). `None` at position zero,
     /// which no batch holds, and at an older cut inside a dropped segment, which nothing anchors after the drop
     /// (SEALREC-v1).
-    pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_db::WriterSeal>> {
+    pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_log::WriterSeal>> {
         if position == 0 { return Ok(None); }
         let Ok((db, _)) = self.bound(parent).await? else { return Ok(None) };
         let at = logkeeper_contract::Lsn(position);
         if let Some((genesis, seal)) = self.db_log(db).seal_holding(at).await.map_err(rtdb_log::log_error)? {
-            return Ok(Some(rtdb_db::WriterSeal { genesis, seal: Some(seal) }));
+            return Ok(Some(rtdb_log::WriterSeal { genesis, seal: Some(seal) }));
         }
         let Some(head) = self.head(db).await? else { return Ok(None) };
         self.parked_seal_at(db, &head.value, at).await

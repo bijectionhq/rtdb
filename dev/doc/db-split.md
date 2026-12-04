@@ -30,7 +30,7 @@ A passive value or service runs on its caller's task.
 An Active Object selects among ready events or owns the task that does.
 A Monitor Object holds progress that another task can wait on and re-read after a wake.
 
-| Source under `rust/crates/db/src` | Destination | §12 name and role |
+| Source under `rust/crates/writer/src` | Destination | §12 name and role |
 |---|---|---|
 | `lib.rs` | Delete when the writer moves | Crate façade. Define each surviving surface in its owning crate and switch callers at the same commit as the move. |
 | `acknowledged.rs` | `rtdb-writer` | Passive acknowledged cut and its writes, retained charges and tail. |
@@ -83,6 +83,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `multi/parent_roots.rs` | `rtdb-writer` | Passive parent roots, fork fetch and cache. |
 | `multi/park.rs` | `rtdb-writer` | Passive park protocol and cold parked value. |
 | `multi/pipeline.rs` | `rtdb-writer` | Active write pipeline choosing write, control and upload events. Passive admission, views, publication capabilities and the state the loop advances. |
+| `multi/quarantine.rs` | `rtdb-writer` | Passive quarantine record, writer withdrawal and verified recovery bound. |
 | `multi/reclaim.rs` | `rtdb-writer` | Passive follow-through for a writer's committed erase-ledger entries, receipts and owed custody destroys. |
 | `multi/restore.rs` | `rtdb-writer` | Passive restore and the retained cut it opens. |
 | `multi/roots.rs` | `rtdb-writer` | Passive root objects, checkpoints and cold images. |
@@ -97,6 +98,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `multi/tests.rs` | `rtdb-writer` tests; concrete erasure cases with `rtdb-erasure` | Writer and collection scenarios. The erasure lane owns the split of shared fixtures and erasure cases. |
 | `multi/tests/adapter.rs` | `rtdb-writer` tests; adapter erase cases with `rtdb-erasure` | Adapter receipts, seals and erase retries. |
 | `multi/tests/erasure.rs` | `rtdb-erasure` tests for concrete erasure | Erase footprint, predicate resolution, patches and audit scenarios. |
+| `multi/tests/reclamation.rs` | `rtdb-writer` tests | Versioned disposal and released-lineage reclamation scenarios. |
 | `multi/tests/seated.rs` | `rtdb-writer` tests | Writer seat, roll, replay and parked history scenarios. |
 | `multi/tests/source.rs` | `rtdb-writer` tests | Source ingest scenarios. |
 | `multi/tests/suspension.rs` | `rtdb-writer` tests | Suspension fence, segment read and resume scenarios. |
@@ -109,6 +111,11 @@ The writer’s Multi white-box tests mount the erasure pass sources under `cfg(t
 Inline tests and doctests follow their definitions.
 The current crate graph still contains inversions through lower-band storage and crypt dependencies on `rtdb-reclaim`.
 Those existing edges are separate from the requirement that the writer use the new erasure implementation through the writer's ports.
+
+The final writer move carries log-ended witnesses, terminal ordering and head opening with the connected component.
+The erasure pass sources share a writer mount in unit tests and in the erasure crate.
+Moving the shared writer-facing surfaces together lets both mounts switch at once.
+The existing erasure job implementations and test bodies keep their paths.
 
 ## Verification mounts for P7
 
@@ -164,7 +171,7 @@ The reference projection uses `modgraph.whatif` over offline Cargo metadata with
 The Cargo projection preserves the measured normal edges, adds the direct dependencies of split modules and their consumers, and redirects the remaining `rtdb-db` edges to `rtdb-writer` in the final row.
 For each cumulative projection, run `python3 -I tools/crate-graph/whatif.py OUT` over its projected `crates.json` and use the `today` depth, which includes optional normal edges.
 Count strongly connected components with more than one crate and compare upward edges using the bands from `ideal.py`.
-The simulation leaves an isolated `rtdb-db` report row at the final cut because the current script displays that row unconditionally.
+The original simulation leaves an isolated `rtdb-db` report row at the final cut because the report displayed that row unconditionally at the time.
 The isolated row contributes no edges or depth.
 The erasure projection assumes its concrete services consume writer ports and that test-only callers use dev dependencies.
 
@@ -178,6 +185,14 @@ The erasure projection assumes its concrete services consume writer ports and th
 | 4 · terminal order | 0 / 0 | 0 | 5 | 15 |
 | 5 · head opening | 0 / 0 | 0 | 5 | 15 |
 | 6 · writer component and old crate deletion | 0 / 0 | 0 | 5 | 15 |
+
+The measurements taken during the moves include any concurrent upstream changes in each move's base.
+
+| Landed cut | Crate cycles | Band inversions | Max Cargo depth |
+|---|---:|---:|---:|
+| Acknowledged cut | 0 | 4 | 15 |
+| Flush publication | 0 | 3 | 14 |
+| Connected writer and old crate deletion | 0 | 2 | 13 |
 
 The existing-band simulation still forms a cycle on the fetched tree.
 The historical scenario in §9.2 reported 31 crates; the current simulation reports seven after intervening changes.

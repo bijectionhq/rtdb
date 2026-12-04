@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-#[path = "../../../rust/crates/db/src/multi/store_hold/admission.rs"]
+#[path = "../../../rust/crates/writer/src/multi/store_hold/admission.rs"]
 mod admission;
 #[path = "../../../rust/crates/flight-sql/src/server/egress_gate.rs"]
 mod egress_gate;

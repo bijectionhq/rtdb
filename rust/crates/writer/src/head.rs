@@ -306,7 +306,7 @@ pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
 #[cfg(test)]
 mod tests {
     use rtdb_index::{catalog::pages::read::PageCache, fold_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits}, head::Cut};
-    use rtdb_writer::flush_cut::write_root;
+    use crate::flush_cut::write_root;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
 

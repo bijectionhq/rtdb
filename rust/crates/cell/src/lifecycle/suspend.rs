@@ -18,7 +18,7 @@ fn unsealed() -> Anomaly {
 
 /// The resume's refusal of a suspension whose record at `position` a reading found not to be erasure.
 fn non_erase(name: &str, position: u64) -> Anomaly {
-    Anomaly::fault(rtdb_db::SUSPENSION_NON_ERASE_RECORD, format!("{name}: the record at {position} past the suspension's fence is not erasure"))
+    Anomaly::fault(rtdb_writer::SUSPENSION_NON_ERASE_RECORD, format!("{name}: the record at {position} past the suspension's fence is not erasure"))
         .with_context("position", position.into())
 }
 
@@ -104,7 +104,7 @@ impl CellLifecycle {
     /// park reads the tail its writer has not read, as every suspended park does. It reads nothing more itself: it moves
     /// the register to `Resuming` only once the verified head is the parked one, applying its own park's reading where
     /// that park could not record it, and retires every epoch through the head version read before clearing. A record any reading
-    /// found not to be erasure refuses [`rtdb_db::SUSPENSION_NON_ERASE_RECORD`] with its position, and a tail the park
+    /// found not to be erasure refuses [`rtdb_writer::SUSPENSION_NON_ERASE_RECORD`] with its position, and a tail the park
     /// could not read refuses the retryable [`super::SUSPENSION_UNREAD`]: either way the suspension stands. It then wakes
     /// the database here, and records `Resumed` with the epoch that wake installed.
     pub async fn resume(&self, name: &str, writer_epoch: u64, retry_key: Vec<u8>) -> Result<(Outcome, Option<SuspensionAnswer>)> {

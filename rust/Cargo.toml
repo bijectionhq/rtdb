@@ -60,7 +60,6 @@ rtdb-sql = { path = "crates/sql" }
 rtdb-tx = { path = "crates/tx" }
 rtdb-resolve = { path = "crates/resolve" }
 rtdb-maintenance = { path = "crates/maintenance" }
-rtdb-db = { path = "crates/db" }
 rtdb-writer = { path = "crates/writer" }
 rtdb-erasure = { path = "crates/erasure" }
 rtdb-log = { path = "crates/log" }

@@ -28,7 +28,7 @@ verus! {
 
 impl<W> Acknowledged<W> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.write_values()))]
-    pub fn writes(&self) -> &[W] {
+    pub(crate) fn writes(&self) -> &[W] {
         &self.writes
     }
 
@@ -36,7 +36,7 @@ impl<W> Acknowledged<W> {
         ensures out.0 == self.cut_value(), out.1@ == self.write_values(),
             out.2@ == self.charge_values(), out.3@ == self.tail_bytes(),
     ))]
-    pub fn into_parts(self) -> (Cut, Vec<W>, Vec<u64>, [u8; 32]) {
+    pub(crate) fn into_parts(self) -> (Cut, Vec<W>, Vec<u64>, [u8; 32]) {
         (self.cut, self.writes, self.charges, self.tail)
     }
 }
@@ -44,7 +44,7 @@ impl<W> Acknowledged<W> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (next as int + offset as int == at as int && writer_epoch == entry_epoch),
 ))]
-pub fn admits_entry(next: u64, offset: usize, at: u64, writer_epoch: u64, entry_epoch: u64) -> bool {
+pub(crate) fn admits_entry(next: u64, offset: usize, at: u64, writer_epoch: u64, entry_epoch: u64) -> bool {
     next.checked_add(offset as u64) == Some(at) && writer_epoch == entry_epoch
 }
 
@@ -54,7 +54,7 @@ pub fn admits_entry(next: u64, offset: usize, at: u64, writer_epoch: u64, entry_
         out matches Some(accepted) ==> accepted.cut_value() == cut && accepted.write_values() == writes@
             && accepted.charge_values() == charges@ && accepted.tail_bytes() == tail@,
 ))]
-pub fn bind<W>(
+pub(crate) fn bind<W>(
     cut: Cut, observed: u64, writes: Vec<W>, charges: Vec<u64>, tail: [u8; 32],
 ) -> Option<Acknowledged<W>> {
     if observed != cut.through || writes.is_empty() || writes.len() != charges.len() {
@@ -66,7 +66,7 @@ pub fn bind<W>(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (cut.log_number == log_number && cut.epoch == epoch),
 ))]
-pub fn belongs_to(cut: &Cut, log_number: u128, epoch: u64) -> bool {
+pub(crate) fn belongs_to(cut: &Cut, log_number: u128, epoch: u64) -> bool {
     cut.log_number == log_number && cut.epoch == epoch
 }
 

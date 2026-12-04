@@ -16,7 +16,7 @@ STATE = 'rust/crates/tx/src/transact/state.rs'
 WRITER = 'rust/crates/tx/src/transact/db_writer.rs'
 VISIBILITY = 'rust/crates/index/src/visibility.rs'
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
-REPLAY = 'rust/crates/db/src/replay.rs'
+REPLAY = 'rust/crates/writer/src/replay.rs'
 INPUTS = (STORE, KEY, STATE, WRITER, VISIBILITY, PUBLICATION, REPLAY)
 
 POSITION = 'Some(receipt.basis.position()) != expected'

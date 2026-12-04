@@ -264,7 +264,7 @@ Every lane uses these paths; the catalog lane creates them.
 
 ## 6. Entry points for park and wake
 
-Other lanes call storage only through these names on `MultiDatabase` (`rust/crates/db`).
+Other lanes call storage only through these names on `MultiDatabase` (`rust/crates/writer`).
 
 ```rust
 /// Runs flush cuts until image_complete holds at the head, then appends a second RootPublish at the same `through`.
@@ -406,7 +406,7 @@ It is the default erase issued by the lineage root, whose descendants are the wh
 
 No history pin outlives `W_max`, the 35-day maximum history window; the fold refuses a longer one with `rtdb/pin-out-of-window`.
 Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
-A fork edge is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/db/src/replay.rs:201`, reads history pins alone).
+A fork edge is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/writer/src/replay.rs:201`, reads history pins alone).
 In substance it is the child's data.
 It lasts as long as the child needs it, until the child's own registered root takes over the reference or the child is disposed.
 Erasure reaches it: the parent's erases by descent, the child's own by the child's condemnation of the inherited files its rewrite supersedes.
@@ -461,7 +461,7 @@ The one deletion of something a current root names is an erase's condemned copy,
 
 A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
 `rtdb_directory::registers::member::records_format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
-`rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `rtdb_cell::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
+`rtdb_writer::FormatGate::pool_reads()` is the port a writer asks, `rtdb_cell::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the writer epoch `rtdb.fold/format-gate-closed` (Busy).
 Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
 The register of formats:
@@ -553,7 +553,7 @@ The register of formats:
 | 82 | a CBOR metadata patch `….meta` records, beside the file holding the rebuilt metadata, a file holding the derived files of the view it was built over (`MetadataPatch.dropped`), and a reader that follows it drops exactly those, keeping a derived file published on the patched file since, where a format 81 reader dropped every derived file of a patched file; the erase audit reads what each patch of the issuer's dropped rather than the original's derived files (`dev/doc/erase-page-patch.md`); a format 81 node decodes a format 82 patch as an 81 one and drops derived files readers must read, and a format 82 node cannot decode a format 81 patch; refused. |
 | 83 | a session's SQL and document writes to a Multi database are decided by its writer as `rtdb.v1.Transact` requests, and `DROP INDEX` / `DROP SEARCH INDEX` record a `Declaration::DropIndex`, a new declaration variant appended after every other, which removes the table's ordered or ranked index of that name; a format 82 node cannot decode the drop; refused. |
 | 84 | The format crate drops the unused Arrow IPC point-value index and its two Prost message types. The writer refuses earlier format floors. |
-| 85 | a lineage manifest (format 2) records a fork child's birth with its cut, `Birth::Fork { at, as_of }`, which `seal_terminal` reads to check that its successor is a direct fork at the expected cut wherever the successor is placed (`rtdb_db::child_birth`); a format 84 node writes and reads format 1 manifests, whose fork birth names no cut, and a format 85 node refuses them `rtdb/lineage-manifest-format`; refused. |
+| 85 | a lineage manifest (format 2) records a fork child's birth with its cut, `Birth::Fork { at, as_of }`, which `seal_terminal` reads to check that its successor is a direct fork at the expected cut wherever the successor is placed (`rtdb_writer::child_birth`); a format 84 node writes and reads format 1 manifests, whose fork birth names no cut, and a format 85 node refuses them `rtdb/lineage-manifest-format`; refused. |
 | 86 | the classic engine is gone, and its persisted names with it: the replication crate's error codes and `crashes/` keys, the classic node's codes, and ATTACH and DETACH DATABASE, whose source-log `attach_database` and `detach_database` records, resolved transaction `db_op`, chained `control` kernel record and messages are reserved, and whose `FoldMetaEffect::{AttachDatabase,DetachDatabase}` and catalog attached databases are dropped; a chained frame carrying the retired `control` record is refused; a format 84 node can still hold attached databases in its catalog and fold their records; refused. |
 | 87 | Removes owner-scoped relation operations, registries, worlds, overlays, proposal settlement and hosted Root controls; reserves replica field 1002, `tables_retired`; a resolved transaction targeting the retired owner namespace is refused before Arrow decode; a format 86 history is below the readable floor. |
 | 88 | each derived file a `Publish` adds records `planned` (`Publication.DerivedFile.planned`, a `PlannedMark` of the erase ledgers its build was planned under, newest entry by issuer), which the writer stamps as it appends the record and a job's worker as it replies, and a log record or job reply adding a derived file without one is refused (`a_publish_adding_a_derived_file_with_no_planned_mark_is_refused`); the erase pass holds a derived file its footprint reaches whose mark predates the erase, whatever its file's content reads, and its audit fails while a database of the subtree still reads one (`dev/doc/erase-page-patch.md`); a format 87 node neither writes nor reads the mark, so an artefact built before an ancestor's erase and published after its patch is never covered; refused. |
@@ -662,7 +662,7 @@ A pass over `db`:
 A deletion of a missing object succeeds, and each collector re-checks the lineage before each deletion, so two collectors of one database each delete only what they found unreachable.
 The keyring step, puncturing the keys of the deleted objects and deleting a keyring once its objects are gone, is the hook `DomainStorage::puncture_retired`, a no-op until `eg-w4/keyring` lands.
 
-Root objects are retired by `rtdb_db::multi::roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
+Root objects are retired by `rtdb_writer::multi::roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
 It keeps the newest published root's object and the one before it, every object above the newest published, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any published after the restore floor, and the newest published at or below it.
 A root object is tagged for its writer epoch before it is written, so one whose `RootPublish` never landed leaves once that writer epoch has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.

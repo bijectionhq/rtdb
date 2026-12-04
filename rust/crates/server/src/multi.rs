@@ -7,7 +7,7 @@ pub use storage::domain_storage;
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_db::{DomainOptions, DomainStorage, KeyHomeLineageSecrets};
+    use rtdb_writer::{DomainOptions, DomainStorage, KeyHomeLineageSecrets};
     use rtdb_erasure::ByReachability;
     use rtdb_index::{catalog::Limits, erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight}, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
@@ -69,10 +69,10 @@ mod storage {
             plaintext_cache: plaintext_cache(settings, memory)?,
             lineage_secrets,
             adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
-            erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
-            erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
-            erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
-            adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
         };
         DomainStorage::new(domain, store, Arc::new(keys), keyrings, options, Arc::new(ByReachability))

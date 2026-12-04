@@ -12,7 +12,7 @@ use rtdb_index::read_set::{ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 pub use rtdb_log::LogId;
-pub use rtdb_db::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::{At, Basis, Claim, ClaimScope, Layer},
@@ -453,8 +453,8 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
 }
 
-pub use rtdb_db::AppliedWatch;
-pub use rtdb_db::{StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+pub use rtdb_writer::AppliedWatch;
+pub use rtdb_writer::{StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
 
 /// The byte-table adapter's exchange with a database: ranged reads, the feed of touches after a cursor, and submits and
@@ -474,23 +474,23 @@ pub trait Adapter: Send + Sync {
     async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;
 
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter>;
+    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterWriter>;
 
     /// The adapter's submit, under the writer epoch its exchange bound.
     /// With `exact`, an applied submission's seal of the batch it ends, signed before any later write.
     async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_db::WriterSeal>)>;
+    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_log::WriterSeal>)>;
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff>;
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterHandoff>;
 
     /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_db::WriterSeal>>;
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
 
     /// The writer's seal of the batch that ends at `position`; `None` where this node cannot sign it.
-    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_db::WriterSeal>>;
+    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
 
     /// Admits a call bound to `writer_epoch`: refuses `Gone` for an epoch a resume retired, and `rtdb/suspended` for any
     /// while the database is suspended.
@@ -530,7 +530,7 @@ pub trait Lifecycle: Send + Sync {
     ) -> Result<()>;
 
     /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
-        async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys>;
+        async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_writer::ReclaimedKeys>;
 }
 
 /// The refusal of a purge floor by an attachment without the Lifecycle capability.

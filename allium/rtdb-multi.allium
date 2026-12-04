@@ -69,7 +69,7 @@ config {
 }
 
 contract DomainCollection {
-    -- See: erasure/src/passes/collection.rs, db/src/multi/reclaim.rs
+    -- See: erasure/src/passes/collection.rs, writer/src/multi/reclaim.rs
 
     @invariant RootsRegisteredBeforePublished
         -- Each writer registers its newest root, and the roots its fork children pin, under its database id before it publishes a new one; no older root is current, so a read on one restarts on the newest once a file it needs has gone.
@@ -1140,7 +1140,7 @@ rule CellLimitsComeFromTheNode {
 rule UnsetCellLimitsFailClosed {
     -- A log that reports no limits, or a q of zero, has no cell limits.
     -- A database on such a log refuses every funded write and timed Store append as unavailable with `rtdb/cell-limits-unset`, and advertises neither kind of write.
-    -- See: db/src/multi/funded.rs (order_funded), db/src/multi/timed_store.rs (order_timed_store)
+    -- See: writer/src/multi/funded.rs (order_funded), writer/src/multi/timed_store.rs (order_timed_store)
     when: LimitedWrite(database, write)
 
     requires: database.seat.log.limits is unset
@@ -1155,7 +1155,7 @@ rule FreshReadAnswersByOneRule {
     -- A writer's self-seal is hygiene and never a second reader rule.
     -- Concurrent fresh reads of one database on one node share rounds: a read joins the round not yet sent, or sends one when none is in flight, and never joins a round already in flight.
     -- A round runs outside the writer's command queue and its database lock, so reads waiting on one round never queue behind each other.
-    -- See: db/src/multi/fresh.rs (FreshProbe), db/src/multi/pipeline.rs (confirm_read), cell/src/fresh.rs (FreshProbes)
+    -- See: writer/src/multi/fresh.rs (FreshProbe), writer/src/multi/pipeline.rs (confirm_read), cell/src/fresh.rs (FreshProbes)
     when: FreshReadInvoked(read, database)
 
     ensures: AnsweredFromRoundSentAfter(read, database)
@@ -1187,7 +1187,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- The current authority admits acceptance when the fenced end and chain equal the bound, and otherwise retains quarantine.
     -- An explicit drop ends the quarantined database without opening a writer or folding its tail.
     -- A rootless drop retains log disposal as an obligation, and an active quarantine refuses a deployment erasure receipt.
-    -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
+    -- See: adapter/src/seal_evidence.rs, writer/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)
 
     requires: seal.signed_by = database.segment.genesis.segment_key
@@ -1235,7 +1235,7 @@ rule WriterTickVisitsOnlyTheDatabasesDue {
     -- Every collection pass judges each folded pin, scoped hold and Store hold against a keeper witness it fetches itself, so one past its expiry keeps no root object, nor the files only that root reaches, though the fold has not dropped it yet; with no witness it retires late, never early.
     -- A visit that finds the writer published a root since its job loop last planned asks the loop for a pass: planning reads a root's catalog, so only a new root offers new work.
     -- The loop plans when the writer opens and when asked, at most once per job interval, and otherwise twenty job intervals after its last pass, so a database plans nothing between its flushes until then.
-    -- See: multi/src/agent/watch.rs (run_writer_tick, plan_jobs), multi/src/agent/deadlines.rs, db/src/domain/dispatch.rs (JobDispatcher::run)
+    -- See: multi/src/agent/watch.rs (run_writer_tick, plan_jobs), multi/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
     when: WriterDeadlineDue(node, database)
 
     ensures: VisitedDueDatabase(node, database)
@@ -1291,7 +1291,7 @@ rule ForkOnHead {
 rule ForkEdgeClosesFromTheManifest {
     -- A fork edge closes, once the child's own pin or its abort settled the fork, by an edit of the parent's lineage manifest alone, followed by a collection of the parent.
     -- No writer of the parent takes part, so a parked parent stays parked and its `fork_edge` timer wakes nothing.
-    -- See: db/src/multi/fork.rs (close_fork_edge), cell/src/timers.rs (LocalRequests::close_fork_edge)
+    -- See: writer/src/multi/fork.rs (close_fork_edge), cell/src/timers.rs (LocalRequests::close_fork_edge)
     when: ForkEdgeSettled(parent, child)
 
     ensures:
@@ -1304,7 +1304,7 @@ rule IngestCommitsRowsAndCursorTogether {
     -- The writer ingests a batch as one transaction of the rows the folded cursor admits and an `AdvanceSource` to the batch's end, so the rows and the cursor commit in one record or neither does.
     -- A batch wholly below the cursor appends nothing; a batch read under a binding a later bind replaced is refused `rtdb/source-rebound`.
     -- Upstream is acknowledged only through the cursor an appended record carries, and a successor seeks upstream from the cursor in the fold it opens, so no upstream row commits twice.
-    -- See: dev/doc/multi-external-sources.md, db/src/multi/ingest.rs
+    -- See: dev/doc/multi-external-sources.md, writer/src/multi/ingest.rs
     when: SourceBatchRead(database, batch)
 
     requires: database.head is Hot
@@ -1319,7 +1319,7 @@ rule ReplayOverAnEraseResurrectsNothing {
     -- Each erase ledger entry records its issuer's source cursor, and the fold keeps the furthest cursor any binding of the source read, which a rebind never lowers and a fork child inherits.
     -- A row below that furthest cursor is a replay: ingest drops a replayed put that an erase of the lineage chain removed, by keyed iid or by its predicate, when the row lies below that erase's recorded cursor, and keeps every other.
     -- A rebind at an explicit cursor sets where reading starts, never whether the filter applies.
-    -- See: db/src/multi/ingest.rs (SourceIngest::lineage_erases), db/src/domain/erase_ledger.rs (Entry::source_cursor)
+    -- See: writer/src/multi/ingest.rs (SourceIngest::lineage_erases), writer/src/domain/erase_ledger.rs (Entry::source_cursor)
     when: SourceBatchRead(database, batch)
 
     requires: BatchReplaysBelowFurthestCursor(database, batch)
@@ -1334,7 +1334,7 @@ rule SnapshotOverAnEraseResurrectsNothing {
     -- Ingest drops a snapshot-phase put whose entity an erase of the lineage chain removed, by key or by predicate, whatever that erase's cursor, unless a stream-phase put of the entity was ingested after that erase.
     -- The fold keeps, per entity, the erases a stream-phase put superseded; a stream put that the writer's cached erasures did not yet show erased records nothing, so the filter fails closed.
     -- An RTDB erase does not erase upstream: the source still holds the row, and the customer erases it there too.
-    -- See: db/src/multi/ingest.rs (SourceIngest::ingest), index/src/fold_meta/source.rs (source_phase, source_reinstated)
+    -- See: writer/src/multi/ingest.rs (SourceIngest::ingest), index/src/fold_meta/source.rs (source_phase, source_reinstated)
     when: SourceBatchRead(database, batch)
 
     requires: BatchHoldsSnapshotRows(database, batch)
@@ -1373,7 +1373,7 @@ rule RebindReplacesTheRunningSource {
     -- A BindSource on a database that runs a source replaces the binding under a new bound_at, so a batch read under the old one is refused; an UnbindSource stops the source.
     -- Either way the replaced binding's cursor joins the furthest cursor any binding read, so a later binding replays below it through the erase filter.
     -- A driver that cannot resume a snapshot it lost restarts the same way, from upstream's start, rather than resuming against a different snapshot.
-    -- See: index/src/fold_meta/source.rs (Source::bind, Source::unbind), db/src/multi/ingest.rs (SourceIngest::restart_source)
+    -- See: index/src/fold_meta/source.rs (Source::bind, Source::unbind), writer/src/multi/ingest.rs (SourceIngest::restart_source)
     when: SourceRebound(database)
 
     requires: SourceRunsOn(database)
@@ -1500,7 +1500,7 @@ rule NoCommitAfterASuspensionReceipt {
     -- A call naming a retired epoch is `Gone`.
     -- A matching suspend retry answers the same receipt while `Suspended`, and answers `Gone` once `Resuming` retires the scope.
     -- A matching resume retry answers its decided receipt while the decision is retained.
-    -- See: directory/src/registers/suspension.rs, cell/src/lifecycle/suspend.rs, cell/src/lifecycle.rs (park_settled), db/src/multi/suspension.rs, flight-sql/src/adapter.rs (bound_scope), PROOF-TASKS.md P35
+    -- See: directory/src/registers/suspension.rs, cell/src/lifecycle/suspend.rs, cell/src/lifecycle.rs (park_settled), writer/src/multi/suspension.rs, flight-sql/src/adapter.rs (bound_scope), PROOF-TASKS.md P35
     when: CommitAdmitted(database, record)
 
     requires: not SuspendedSinceReceipt(database) or ErasesOnlyUnderTheEraseAuthority(record)
@@ -1514,7 +1514,7 @@ rule SourceCredentialIsDereferencedFromTheKeyHome {
     -- The source factory dereferences it each time it opens the binding's driver or polls upstream for a parked database; nothing else holds the secret, and no node configuration, remote alias or lifecycle request carries it.
     -- Settings that name a remote are refused, and a reference that names no entry refuses `rtdb/source-credential`.
     -- The operator provisions and rotates an entry with the key home's write role, out of band.
-    -- See: db/src/domain/source_credentials.rs (KeyHomeSourceCredentials), node/src/postgres.rs, node/src/kafka_connect.rs, multi/src/main.rs (source-credential)
+    -- See: writer/src/domain/source_credentials.rs (KeyHomeSourceCredentials), node/src/postgres.rs, node/src/kafka_connect.rs, multi/src/main.rs (source-credential)
     when: SourceOpenedOrPolled(database, binding)
 
     requires: SourceRunsOn(database)

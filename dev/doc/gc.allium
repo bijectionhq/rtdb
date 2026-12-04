@@ -92,7 +92,7 @@ entity ForkEdge {
     -- The parent's log holds each root the fork reads, by a hold that never lapses, and closing the edge releases it.
     -- Closed once the child's pin or its abort settles the fork; a disposal sweeps its parent's manifest.
     -- A `fork_edge` timer naming the parent is armed before the edge opens and cleared when the fork closes it; past the bind bound it closes an edge the fork left open, whose child is absent, ended, or bound with only the close failed, waking the parent when the hold needs its writer.
-    -- See: db/src/domain/lineage.rs, db/src/multi/fork.rs (fork_root), cell/src/timers.rs (ForkEdge)
+    -- See: writer/src/domain/lineage.rs, writer/src/multi/fork.rs (fork_root), cell/src/timers.rs (ForkEdge)
     parent: Bytes
     child: String
     newest: RootRef?
@@ -104,7 +104,7 @@ entity RootObject {
     -- A root a writer cut is tagged for its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
     -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
     -- A lost database's release retires the rest in its final `RetirementRecord`, which settles by reachability.
-    -- See: db/src/multi/roots.rs, erasure/src/passes/collection/root_objects.rs
+    -- See: writer/src/multi/roots.rs, erasure/src/passes/collection/root_objects.rs
     database: Bytes
     through: Integer
     root: RootRef?
@@ -121,7 +121,7 @@ entity LineageManifest {
     -- That pair of manifests, both written before the successor exists, both naming it, and both kept while it exists, is the only loss link storage reads; erasure, compaction's erase scope and reads take their loss chains from it, and no `lost/` object exists.
     -- A database holds at most `MAX_FORK_FANOUT` (256) children: recording one more is refused by the compare-and-swap that would add it, and the child's side is withdrawn.
     -- A disposed database's manifest stays while it has a child; the last child's disposal removes it.
-    -- See: db/src/domain/lineage.rs, db/src/multi/roots.rs (put_birth_root)
+    -- See: writer/src/domain/lineage.rs, writer/src/multi/roots.rs (put_birth_root)
     database: Bytes
     parent: Bytes?
     born_as: ForkBirth?
@@ -138,7 +138,7 @@ entity BirthRecord {
     -- A destroyed lineage refuses `rtdb/lineage-destroyed` and is never created again.
     -- A create checks the marker before and after its write, a key already stored included, and on finding it refuses and deletes the key it may have written.
     -- The destruction reads the key again after its delete and deletes it again, so a create that read no marker and wrote after the delete leaves no key either way.
-    -- See: db/src/domain/lineage_secrets.rs (record_birth, forget_birth), erasure/src/passes/collection.rs (forget_ended)
+    -- See: writer/src/domain/lineage_secrets.rs (record_birth, forget_birth), erasure/src/passes/collection.rs (forget_ended)
     database: Bytes
     parent: Bytes
 }
@@ -149,7 +149,7 @@ entity RetirementRecord {
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
     -- It is computed from the writer's committed catalog, so it is true whether or not the `RootPublish` lands.
     -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them, before its tombstone.
-    -- See: db/src/domain/retirements.rs, db/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
+    -- See: writer/src/domain/retirements.rs, writer/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
     database: Bytes
     at: Integer
     root: Bytes
@@ -162,7 +162,7 @@ entity OwedCustodyDestroy {
     -- The origin's writer writes it create-only before its revocation is acknowledged, so no move, drop, loss or disposal of any database discards it (rtdb-multi.allium: CustodyKeysInTheKeyHome).
     -- Collection executes it once a fresh read of the origin's masking mark names `revocation`, the position of the revocation that owes it: it tombstones the key in the key home, drops its node's plaintext of the group, then deletes the record.
     -- Before that a pass leaves it owed, so a reader never meets the missing key before the revocation explaining it is visible (rtdb-multi.allium: MissingKeyNeedsAnExplanation).
-    -- See: db/src/domain/custody_due.rs, db/src/domain.rs (discharge_custody_destroys), db/src/multi/reclaim.rs (owe_committed_revocations)
+    -- See: writer/src/domain/custody_due.rs, writer/src/domain.rs (discharge_custody_destroys), writer/src/multi/reclaim.rs (owe_committed_revocations)
     lineage: Bytes
     origin: Bytes
     group: Bytes
@@ -174,7 +174,7 @@ entity UnrootedPublication {
     -- Objects a `Publish` names, recorded with the position the record takes before the writer appends it.
     -- Collection keeps them until a root of the database reaches that position, then drops the entry: that root names them, or a later publication retired them, or the append never landed.
     -- A database left cold after a fenced writer epoch's last `Publish` keeps them however long it stays cold.
-    -- See: db/src/domain/unrooted.rs, db/src/multi/flush.rs (publish_derived)
+    -- See: writer/src/domain/unrooted.rs, writer/src/multi/flush.rs (publish_derived)
     database: Bytes
     at: Integer
     objects: Set<StoredObject>
@@ -185,7 +185,7 @@ entity UploadTag {
     -- A pass removes the tag of an object a published root's `RetirementRecord` adds, or that a current root reaches; from then on reachability alone governs the object, and a retired file never reappears.
     -- A disposal sweeps its database's tags.
     -- A tag names the keyring its object is sealed under, so a pass finds the keyring of an upload that was never published.
-    -- See: db/src/domain/tags.rs, storage/src/sealing/unit_store.rs (UploadTag)
+    -- See: writer/src/domain/tags.rs, storage/src/sealing/unit_store.rs (UploadTag)
     object: StoredObject
     database: Bytes
     epoch: Integer
@@ -195,7 +195,7 @@ entity UploadTag {
 rule WriterRegistersRoots {
     -- A writer registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
     -- A registration from an earlier writer epoch than the one stored is dropped, so a superseded writer can never shrink its successor's roots.
-    -- See: db/src/domain/root_registry.rs (register_roots), db/src/multi/flush.rs (publish_root)
+    -- See: writer/src/domain/root_registry.rs (register_roots), writer/src/multi/flush.rs (publish_root)
     when: WriterRegistersRoots(database id, epoch, roots)
 
     let registration = RootRegistration{database id}
@@ -209,7 +209,7 @@ rule WriterRegistersRoots {
 rule WriterRecordsRetirement {
     -- The order a root cut writes in: the retirement record, then the registration naming the root as pending, then the tagged root object, then the `RootPublish`.
     -- A root cut that retired anything arms its database's `collect` timer.
-    -- See: db/src/multi/flush.rs (publish_root), db/src/multi/park.rs (cut_root)
+    -- See: writer/src/multi/flush.rs (publish_root), writer/src/multi/park.rs (cut_root)
     when: WriterCutsRoot(database, previous, root)
 
     ensures:
@@ -364,7 +364,7 @@ rule TombstoneCollection {
     -- The `End` head stays in the log, whose contract deletes no head, so a create that claims the id still answers `Gone` from it (rtdb-multi.allium: DeploymentAdministrationIsTheLifecycleApi).
     -- A finished disposal leaves the `End` head and, for a founder, the key home's `lineage/<l>/destroyed` marker.
     -- A drop's `dropped/` record stays through its legal deadline plus the lifecycle retry window (rtdb-multi.allium: CollectDropDeadline).
-    -- See: db/src/domain.rs (forget_left_child, forget_tombstones), erasure/src/passes/collection.rs (Disposal, forget_ended, finish_disposal), db/src/multi/fork.rs (release_forks)
+    -- See: writer/src/domain.rs (forget_left_child, forget_tombstones), erasure/src/passes/collection.rs (Disposal, forget_ended, finish_disposal), writer/src/multi/fork.rs (release_forks)
     when: DatabaseLeftLineage(database)
 
     requires: disposed(database)
@@ -396,7 +396,7 @@ rule ReleaseLostRoots {
     -- Once the last child and edge are gone, collection writes the disposal tombstone over the release's final retirement and runs the same reachability sweep as a dropped database.
     -- The sweep collects its prefixes, manifest and BirthRecord, then the release marker and the observed tombstones.
     -- If a late pass still has work for the released predecessor after the last child leaves, that child's disposal timer keeps retrying it.
-    -- See: erasure/src/passes/collection.rs (release_lost), db/src/log_ended.rs (LostEnd), multi/src/agent.rs (NodeStorage::collect)
+    -- See: erasure/src/passes/collection.rs (release_lost), writer/src/log_ended.rs (LostEnd), multi/src/agent.rs (NodeStorage::collect)
     when: ReleaseLostRoots(database)
 
     requires: lost_to(database) = successor
@@ -427,7 +427,7 @@ rule CollectionAudit {
 
 deferred kept_root_object
     -- Whether one of the rules above keeps the root object: the newest published or the one before it, above the newest published, named by `named_root`, published after `restore_floor`, or the newest published at or below it.
-    -- See: db/src/multi/roots.rs (retired)
+    -- See: writer/src/multi/roots.rs (retired)
 
 deferred restore_floor
     -- A database's read floor at its newest published root, lowered to the oldest scoped hold, Store hold and pin that root's fold metadata carries.
@@ -502,7 +502,7 @@ invariant RetainedRootsAreComplete {
 
 deferred lineage_destroyed
     -- Whether the fork family's lineage key is destroyed: its create-only `lineage/<l>/destroyed` marker exists in the key home (BirthRecord).
-    -- See: db/src/domain/lineage_secrets.rs (KeyHomeLineageSecrets::destroy)
+    -- See: writer/src/domain/lineage_secrets.rs (KeyHomeLineageSecrets::destroy)
 
 deferred reachable_pages
     -- The pages a root reaches: its top page, then its schema, stats and sketch pages and every table, leaf and fold-metadata page it names, each read once and authenticated against the digest its parent recorded.

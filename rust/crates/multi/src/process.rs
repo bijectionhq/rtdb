@@ -109,7 +109,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         let storage = rtdb_server::multi::domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache()).await?;
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
-            timer_sink as Arc<dyn rtdb_db::ObligationSink>, settings.logs.parent_roots(), own_log,
+            timer_sink as Arc<dyn rtdb_writer::ObligationSink>, settings.logs.parent_roots(), own_log,
         ))
     }.await;
     let databases = match opened {

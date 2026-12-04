@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/suspension.rs"
+        "rust/crates/writer/src/multi/suspension.rs"
       ],
       "require": {
         "the retired floor is checked before suspended scope": "if\\s+writer_epoch\\s+<=\\s+admission\\.retired_through\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::gone[\\s\\S]*?match\\s+admission\\s+\\{\\s+WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
@@ -83,7 +83,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
         "transaction admission requires erase only operations": "self\\.database\\.require_admitted\\(request\\.erasure_only\\(\\)\\)\\?;",
@@ -112,7 +112,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/flush.rs"
+        "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
         "dropping covered segments honours suspension retention": "self\\.database\\.db_log\\.drop_covered\\(\\&coverage,\\s+self\\.database\\.drop_limit\\(\\)\\)\\.await"
@@ -128,7 +128,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/restore.rs"
+        "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
         "the cold restore refuses a head changed since admission": "pub\\s+async\\s+fn\\s+restore_cold\\(\\&mut\\s+self,\\s+log:\\s+\\&DatabaseLog,\\s+time:\\s+Timestamp,\\s+expected:\\s+HeadVersion\\)[\\s\\S]*?let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+if\\s+head\\.version\\s+!=\\s+expected\\s+\\{[\\s\\S]*?log\\.heads\\.seal\\(\\&log\\.db,\\s+head\\.version,\\s+root\\.reroot\\("
@@ -152,7 +152,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/seat.rs"
+        "rust/crates/writer/src/multi/seat.rs"
       ],
       "require": {
         "either parked checkpoint retains a local undropped segment": "let\\s+\\(CheckpointEvidence::Sealed\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\s+\\|\\s+CheckpointEvidence::Committed\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\&checkpoint\\.evidence;[\\s\\S]*?if\\s+genesis\\.db\\s+!=\\s+log\\.db\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?Err\\(Refusal::Punctured\\)\\s+=>\\s+None,\\s+_\\s+=>\\s+Some\\(segment\\),"
@@ -168,7 +168,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/terminal.rs"
+        "rust/crates/writer/src/terminal.rs"
       ],
       "require": {
         "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.suspensions\\(\\)\\.admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(\\)\\?;[\\s\\S]*?log\\.heads\\.seal\\(\\&log\\.db,\\s+head\\.version,\\s+next\\)"
@@ -184,7 +184,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/terminal.rs"
+        "rust/crates/writer/src/terminal.rs"
       ],
       "require": {
         "a terminal seal checks admission after rereading the head": "let\\s+head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*terminal::replayed\\(memo,\\s*expected_end,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(\\)\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(terminal::decision\\(expected_end,\\s*memo\\.encode\\(\\)\\)\\);\\s*match\\s+log\\.heads\\.seal\\(&log\\.db,\\s*head\\.version,\\s*next\\)\\.await"

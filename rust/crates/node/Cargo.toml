@@ -48,7 +48,7 @@ rtdb-expr.workspace = true
 rtdb-query.workspace = true
 rtdb-tx.workspace = true
 rtdb-resolve.workspace = true
-rtdb-db.workspace = true
+rtdb-writer.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-kafka = { workspace = true, optional = true }
@@ -73,7 +73,6 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-rtdb-writer.workspace = true
 rtdb-query-accelerate.workspace = true
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true

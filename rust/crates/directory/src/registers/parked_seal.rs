@@ -12,7 +12,7 @@ use crate::Cell;
 use crate::store::{ConditionalStore, Put};
 use rtdb_base::Result;
 
-/// The value of `parked-seal/<cell>/<db>`: a writer seal with its segment genesis, as `rtdb_db::WriterSeal::bytes`
+/// The value of `parked-seal/<cell>/<db>`: a writer seal with its segment genesis, as `rtdb_log::WriterSeal::bytes`
 /// encodes them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParkedSeal {

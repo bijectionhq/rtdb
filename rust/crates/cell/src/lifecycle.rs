@@ -25,7 +25,8 @@ use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::route::Tier;
 use rtdb_directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
-use rtdb_db::{ReadTo, SegmentReading, WriterSeal};
+use rtdb_writer::{ReadTo, SegmentReading};
+use rtdb_log::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -446,7 +447,7 @@ impl CellLifecycle {
     /// Keeps `seal`, the writer's seal at the end a park recovered with the genesis of the segment the park is about to
     /// drop, at `parked-seal/<cell>/<db>`. A failure is the park's, as a failed drop is: the head stays `Cold`, the
     /// segment stays, and the next park or writer drops it.
-    async fn keep_parked_seal(&self, db: Db, seal: &rtdb_db::WriterSeal) -> Result<()> {
+    async fn keep_parked_seal(&self, db: Db, seal: &rtdb_log::WriterSeal) -> Result<()> {
         let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A parked seal carries no seal"))?;
         let kept = rtdb_directory::registers::parked_seal::ParkedSeal { sealed };
         match self.registers.parked_seals().keep_parked_seal(&self.options.cell, db, &kept).await? {
@@ -460,11 +461,11 @@ impl CellLifecycle {
     /// own, with the genesis its parker kept or the keepers still hold, or, where the parked segment held no batch, the
     /// one an earlier park kept for that same end and chain. `None` for an awake head, a checkpoint whose evidence is the
     /// keepers' fence certificate, a cut that batch does not hold, or a segment whose genesis is gone with no seal kept.
-    pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_db::WriterSeal>> {
+    pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_log::WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
         let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
         if let Some(kept) = self.registers.parked_seals().parked_seal(&self.options.cell, db).await? {
-            let kept = rtdb_db::WriterSeal::decode(&kept.sealed)
+            let kept = rtdb_log::WriterSeal::decode(&kept.sealed)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
             if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
                 return Ok(Some(kept));
@@ -474,7 +475,7 @@ impl CellLifecycle {
             return Ok(None);
         }
         match self.db_log(db).reads.genesis(header.id(), &header.members).await {
-            Ok(segment) => Ok(Some(rtdb_db::WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) })),
+            Ok(segment) => Ok(Some(rtdb_log::WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) })),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
             Err(refusal) => Err(log_error(refusal)),
         }
@@ -526,7 +527,7 @@ impl CellLifecycle {
     /// database: the binding is the writer's own logged `BindSource`, under `retry_key`. Answers the position of the
     /// record that bound it.
     pub async fn bind_source(
-        &self, name: &str, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>,
+        &self, name: &str, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_index::fold_meta::SourceCursor>,
     ) -> Result<(Outcome, Option<u64>)> {
         let writer = match self.on_writer(name).await? {
             Ok(writer) => writer,
@@ -662,7 +663,7 @@ impl CellLifecycle {
                 let child = self.db_log(successor);
                 match point.basis {
                     RootBasis::Empty => child.heads.create(&child.db, point.fork_root).await.map(drop).map_err(write_error)?,
-                    basis => rtdb_db::adopt_child(&child, point.fork_root, basis).await.map(drop).map_err(write_error)?,
+                    basis => rtdb_writer::adopt_child(&child, point.fork_root, basis).await.map(drop).map_err(write_error)?,
                 }
             }
             Some(Versioned { value: Head::Cold { .. }, .. }) => {}
@@ -788,10 +789,10 @@ pub fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_millis()
 
 pub use rtdb_log::{FENCE_CERTIFICATE, ROOT_UNSETTLED};
 
-/// [`rtdb_db::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
+/// [`rtdb_writer::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
 /// storage, checks it the same way.
 pub fn checked(log: &DatabaseLog, head: &Head) -> Result<()> {
-    rtdb_db::checked_head(log, head)
+    rtdb_writer::checked_head(log, head)
 }
 
 fn not_writing() -> Anomaly {
@@ -811,10 +812,10 @@ fn name_taken(name: &str) -> Anomaly {
 /// segment's genesis, which the park then drops. `None` when the checkpoint's evidence is the keepers' fence
 /// certificate, or the segment held no batch, whose empty beacon holds no position: an earlier park's seal of the same
 /// end stays kept.
-fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_db::WriterSeal> {
+fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_log::WriterSeal> {
     match &parked.checkpoint()?.evidence {
         CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id && batch_seal.previous_last < batch_seal.last => {
-            Some(rtdb_db::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
+            Some(rtdb_log::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
         }
         CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
     }

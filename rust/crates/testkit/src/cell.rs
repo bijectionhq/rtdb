@@ -28,7 +28,7 @@ use logkeeper_contract::{
     Versioned, Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
-use rtdb_db::{ChildBirth, Roll, Withdrawn};
+use rtdb_writer::{ChildBirth, Roll, Withdrawn};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -114,14 +114,14 @@ pub struct SuspendedReads {
     /// Each database's head through which its segments were read: what may drop.
     pub read_through: Mutex<HashMap<Db, u64>>,
     /// The ends of every reading, in order, by database.
-    pub readings: Mutex<HashMap<Db, Vec<rtdb_db::SegmentReading>>>,
+    pub readings: Mutex<HashMap<Db, Vec<rtdb_writer::SegmentReading>>>,
 }
 
 /// A source the writer double bound: what the database's fold would hold.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoundSource {
     pub source: SourceDeclaration,
-    pub cursor: Option<rtdb_db::SourceCursor>,
+    pub cursor: Option<rtdb_index::fold_meta::SourceCursor>,
 }
 
 /// What the databases' folds hold of their sources, as the writer double appends source commands: each database's
@@ -187,7 +187,7 @@ impl RootFetch for FakeRoots {
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
 fn birth_window(window: Duration) -> Result<Duration> {
-    if window.is_zero() || window > rtdb_db::MAX_HISTORY_WINDOW {
+    if window.is_zero() || window > rtdb_index::fold_meta::MAX_HISTORY_WINDOW {
         return Err(Anomaly::incorrect("rtdb.multi/history-window", "birth window out of bounds"));
     }
     Ok(window)
@@ -220,11 +220,11 @@ async fn born_child(
     born.lock().insert(child, resolved);
     let cap = from.through;
     let basis = RootBasis::Fork { parent: Box::new(from), cap };
-    let root = rtdb_db::ColdRoot::Fork(rtdb_db::ForkRoot {
-        parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_db::ForkCut::Head, depth: 1, window: resolved,
+    let root = rtdb_writer::ColdRoot::Fork(rtdb_writer::ForkRoot {
+        parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_writer::ForkCut::Head, depth: 1, window: resolved,
     });
-    let cold = rtdb_db::ColdImage::of(&root, basis.clone())?;
-    rtdb_db::put_birth_root(objects, child.0, &cold).await?;
+    let cold = rtdb_writer::ColdImage::of(&root, basis.clone())?;
+    rtdb_writer::put_birth_root(objects, child.0, &cold).await?;
     Ok(ForkPoint { fork_root: cold.root, basis })
 }
 
@@ -346,7 +346,7 @@ impl Writer for FakeWriter {
         Box::pin(async move {
             let set = *self.window.lock();
             let parent = if set.is_zero() {
-                self.born.lock().get(&self.db).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)
+                self.born.lock().get(&self.db).copied().unwrap_or(rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW)
             } else {
                 set
             };
@@ -360,7 +360,7 @@ impl Writer for FakeWriter {
         *self.window.lock() = window;
         ok(())
     }
-    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>) -> Fut<'_, u64> {
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_index::fold_meta::SourceCursor>) -> Fut<'_, u64> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
             if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_tx::external_source::unknown_source_kind(&source.kind)); }
@@ -394,17 +394,17 @@ impl Writer for FakeWriter {
     fn close(&self) -> Fut<'_, ()> { ok(()) }
     /// As storage reads: every record the double appends is erasure, but the one `non_erase_at` plants, and a reading
     /// fails while `unavailable` is set.
-    fn read_suspended(&self, to: rtdb_db::ReadTo) -> Fut<'_, Option<rtdb_db::SegmentReading>> {
-        use rtdb_db::SegmentReading;
+    fn read_suspended(&self, to: rtdb_writer::ReadTo) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
+        use rtdb_writer::SegmentReading;
         Box::pin(async move {
             if !matches!(self.admission, WriterAdmission::Suspended { fence: Some(_), .. }) { return Ok(None) }
             let from = *self.read_from.lock();
             let end = match to {
-                rtdb_db::ReadTo::Rolled => match self.rolled.lock().last().copied().filter(|end| *end > from) {
+                rtdb_writer::ReadTo::Rolled => match self.rolled.lock().last().copied().filter(|end| *end > from) {
                     Some(end) => end,
                     None => return Ok(None),
                 },
-                rtdb_db::ReadTo::Head => self.log.reads.query(&self.segment()).await.map_err(log_error)?.commit.0.max(from),
+                rtdb_writer::ReadTo::Head => self.log.reads.query(&self.segment()).await.map_err(log_error)?.commit.0.max(from),
             };
             let planted = self.suspended.non_erase_at.lock().filter(|at| (from + 1..=end).contains(at));
             let reading = match planted {
@@ -441,7 +441,7 @@ impl Writer for FakeWriter {
                 Some(seal) => Some(seal),
                 None => self.log.reads.seal_holding(&segment, at).await.ok(),
             };
-            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_db::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
+            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_log::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
         })
     }
 }
@@ -558,8 +558,8 @@ impl Storage for FakeStorage {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
         Box::pin(async move {
-            let cold = rtdb_db::ColdImage::empty(window?)?;
-            rtdb_db::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
+            let cold = rtdb_writer::ColdImage::empty(window?)?;
+            rtdb_writer::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
     }
@@ -589,7 +589,7 @@ impl Storage for FakeStorage {
     /// `DeclaredLoss` names it as its parent (or, for the fake's checkpointed successors, a `loss:` root); the successor
     /// serves once that parent's checked lost `End` names it.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let parent = match rtdb_db::ColdRoot::decode(root) {
+        let parent = match rtdb_writer::ColdRoot::decode(root) {
             Ok(root) if root.lost().is_some() => root.lost().map(Db),
             _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
                 .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
@@ -615,7 +615,7 @@ impl Storage for FakeStorage {
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW);
+            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW);
             birth_window(window.of(parent_window))?;
             let Some(from) = self.newest(parent).await? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
@@ -627,7 +627,7 @@ impl Storage for FakeStorage {
     fn cold_cut_time(&self, _db: Db, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
 
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
-        Box::pin(async move { rtdb_db::child_birth(self.objects.as_ref(), parent.0, child.0).await })
+        Box::pin(async move { rtdb_writer::child_birth(self.objects.as_ref(), parent.0, child.0).await })
     }
 
     /// The newest checkpoint, else the birth basis and birth root, as storage's `durable_point` reads them.
@@ -636,7 +636,7 @@ impl Storage for FakeStorage {
             if let Some(flushed) = self.newest(db).await? {
                 return Ok(Some(Durable { point: DurablePoint::Checkpoint(Box::new(flushed.checkpoint)), root: flushed.root }));
             }
-            Ok(rtdb_db::durable_point(self.objects.as_ref(), db.0).await?.map(|(point, root)| Durable { point, root }))
+            Ok(rtdb_writer::durable_point(self.objects.as_ref(), db.0).await?.map(|(point, root)| Durable { point, root }))
         })
     }
 
@@ -649,7 +649,7 @@ impl Storage for FakeStorage {
                 let cap = durable.through;
                 return Ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } });
             }
-            let (cold, basis) = rtdb_db::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
+            let (cold, basis) = rtdb_writer::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }
@@ -664,7 +664,7 @@ impl Storage for FakeStorage {
         ok(())
     }
 
-    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>> {
+    fn dispose(&self, ended: rtdb_writer::LogEnded) -> Fut<'_, Option<Millis>> {
         self.disposed.lock().push(Db(ended.db()));
         ok(None)
     }
@@ -1009,7 +1009,7 @@ pub async fn head(log: &PoolLog, db: Db) -> Versioned<Head> { log.database(db.0)
 
 #[cfg(test)]
 async fn created(node: &Node, name: &str) -> Db {
-    match node.lifecycle.create(name, rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
+    match node.lifecycle.create(name, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.expect("create") {
         Outcome::Created { db } => db,
         other => panic!("create answered {other:?}"),
     }

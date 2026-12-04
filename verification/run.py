@@ -1342,7 +1342,7 @@ def main():
         "rust/crates/tx/src/transact/decide.rs",
         "rust/crates/tx/src/transact/funding.rs",
         "rust/crates/tx/src/transact/funding/appointment.rs",
-        "rust/crates/db/src/multi/tests.rs",
+        "rust/crates/writer/src/multi/tests.rs",
         "rust/crates/node/src/sql_write.rs",
         "rust/crates/azure/src/copy.rs",
         "rust/crates/azure/src/lib.rs",

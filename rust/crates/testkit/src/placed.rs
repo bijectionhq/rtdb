@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
+use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_index::{artefact::ArtefactKind, catalog::Limits};
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::{L_KEY, ManualClock, UnitKeyrings}};
@@ -76,10 +76,10 @@ impl TestCell {
             plaintext_cache: None,
             lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
             adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
-            erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
-            erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
-            erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
-            adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(ManualClock::default());

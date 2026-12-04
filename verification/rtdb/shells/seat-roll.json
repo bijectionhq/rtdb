@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/seat.rs"
+        "rust/crates/writer/src/multi/seat.rs"
       ],
       "require": {
         "database roll passes the current segment and its checkpoint to the seat": "if\\s+!seat\\.writer\\.unfenced\\(seat\\.log\\.reads\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+return\\s+Ok\\(Roll::Fenced\\);\\s+\\}\\s+let\\s+from\\s+=\\s+seat\\.segment\\(\\)\\.id;\\s+let\\s+checkpoint\\s+=\\s+super::roots::newest_checkpoint_in\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+from\\)\\.await\\?;\\s+match\\s+seat\\.writer\\.roll\\(from,\\s+checkpoint\\)\\.await\\s+\\{",
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/fresh.rs"
+        "rust/crates/writer/src/multi/fresh.rs"
       ],
       "require": {
         "confirming a different hot cut waits for the roll to settle": "let own = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if \\*segment != seat\\.segment\\(\\)\\.id => Some\\(seat\\.writer\\.settled\\(\\)\\.await\\.segment\\.id\\),\\s*\\(seat, _\\) => seat\\.map\\(\\|seat\\| seat\\.segment\\(\\)\\.id\\),\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ segment, target, \\.\\. \\} if Some\\(segment\\) == own"
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/park.rs"
+        "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
         "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = WriterEpoch \\{ epoch: rtdb_log::db_log::Epoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.heads\\.seal\\(&seat\\.log\\.db, version, parked\\.root\\.park\\(parked\\.chain\\)\\?\\)\\.await"
@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
         "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.database\\.seat_state\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*self\\.database\\.seat_state\\.seating = Seating::HandedOff;\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer \\}\\)"
@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/fork.rs"
+        "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
         "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(super::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.coordinates\\.position\\(end\\)\\?\\),\\s*\\(from, _\\) => from,"

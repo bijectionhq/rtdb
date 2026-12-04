@@ -83,7 +83,7 @@ def main():
     print('CLOSURES (workspace crates each build resolves; production + feature lines):')
     for label in labels:
         print(f'  {label:34} {len(res[label]):3} crates {sum(prod.get(n, 0) for n in res[label]):8} lines'
-              f'  rtdb-db {"in" if "rtdb-db" in res[label] else "out"}')
+              f'  rtdb-writer {"in" if "rtdb-writer" in res[label] else "out"}')
     deltas = {}
     for label, a, b in DELTAS:
         added = sorted(set(res[b]) - set(res[a]))
@@ -91,11 +91,11 @@ def main():
         print(f'\n{label}: +{len(added)} crates, +{sum(prod.get(n, 0) for n in added)} lines: '
               + ', '.join(f'{n.replace("rtdb-", "")} ({prod.get(n, 0)})' for n in added))
     if unresolved: print(f'\n(all features leaves out what the offline cache cannot resolve: {", ".join(unresolved)})')
-    only_db = [label for label in labels if 'rtdb-db' in res[label]]
-    print(f'\nrtdb-db ({prod.get("rtdb-db", 0)} lines) is in: {", ".join(only_db)}')
-    print('  workspace edges into rtdb-db: ' + ', '.join(
+    writer_configs = [label for label in labels if 'rtdb-writer' in res[label]]
+    print(f'\nrtdb-writer ({prod.get("rtdb-writer", 0)} lines) is in: {", ".join(writer_configs)}')
+    print('  workspace edges into rtdb-writer: ' + ', '.join(
         f'{n.replace("rtdb-", "")}{"?" if d.get("optional") else ""}'
-        for n, c in sorted(crates.items()) for d in c.pkg['dependencies'] if d['name'] == 'rtdb-db' and (d['kind'] or 'normal') == 'normal')
+        for n, c in sorted(crates.items()) for d in c.pkg['dependencies'] if d['name'] == 'rtdb-writer' and (d['kind'] or 'normal') == 'normal')
         + '   (? = optional)')
     tf = test_feature_code(crates)
     print(f'\nPRODUCTION CODE ONLY A TEST-SUPPORT FEATURE COMPILES ({", ".join(sorted(TEST_FEATURES))}): '

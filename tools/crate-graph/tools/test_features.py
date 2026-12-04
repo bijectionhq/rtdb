@@ -24,7 +24,7 @@ rtdb-types v0.1.0 (/w/rust/crates/types)
 checks = [
     ('test-feature modules and items are counted, other features are not', dict(tf.get('rtdb-alpha', {})) == {'fake': 3, 'real': 4, '<root>': 2}, tf),
     ('cargo tree output gives the workspace crates once each',
-     features.parse_tree(TREE, {'rtdb-server', 'rtdb-node', 'rtdb-types', 'rtdb-db'}) == ['rtdb-node', 'rtdb-server', 'rtdb-types'], None),
+     features.parse_tree(TREE, {'rtdb-server', 'rtdb-node', 'rtdb-types', 'rtdb-writer'}) == ['rtdb-node', 'rtdb-server', 'rtdb-types'], None),
 ]
 failed = [(n, x) for n, ok, x in checks if not ok]
 for n, x in failed: print('FAIL:', n, x if x is not None else '')

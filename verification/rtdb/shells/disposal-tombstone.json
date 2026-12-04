@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain.rs"
+        "rust/crates/writer/src/domain.rs"
       ],
       "require": {
         "only the observed immutable tombstone version is deleted": "let\\s+version\\s*=\\s*Passthrough::tombstone\\(db,\\s*Uuid::new_v4\\(\\)\\)\\?;\\s*store\\.write\\(version\\.key\\(\\),\\s*bytes::Bytes::copy_from_slice\\(parent\\.unwrap_or\\(db\\)\\.as_bytes\\(\\)\\),\\s*rtdb_storage::Precondition::Absent\\)\\.await\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+delete\\(self,\\s*store:\\s*&dyn\\s+ObjectStore\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*versioned::delete_missing_ok\\(store,\\s*&self\\.key\\)\\.await\\s*\\}",

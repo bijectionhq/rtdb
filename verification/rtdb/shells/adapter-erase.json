@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/erase_port.rs"
+        "rust/crates/writer/src/multi/erase_port.rs"
       ],
       "require": {
         "the scan budget is 65536 records": "const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;",

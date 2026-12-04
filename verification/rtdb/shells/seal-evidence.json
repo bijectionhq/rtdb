@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
         "exact submit retries read the kept seal before asking the writer or keepers": "if\\s+let\\s+Some\\(bytes\\)\\s+=\\s+receipt_seals::seal\\(store,\\s+domain,\\s+database,\\s+receipt\\.system_time,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+kept\\(bytes\\)\\.map\\(Some\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(seal\\)\\s+=\\s+self\\.exact_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?\\s+else",
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/receipt_seals.rs"
+        "rust/crates/writer/src/domain/receipt_seals.rs"
       ],
       "require": {
         "the last expired hour ends no later than the expiry cut": "u64::try_from\\(expired_before\\.0\\.div_euclid\\(HOUR_MICROS\\)\\)\\.ok\\(\\)\\?\\.checked_sub\\(1\\)",
@@ -106,12 +106,12 @@
         "rust/crates/cell/src/lifecycle/terminal.rs"
       ],
       "require": {
-        "the terminal lifecycle looks up evidence at the observed head's cut": "let\\s+parked_seal\\s*=\\s*self\\.parked_seal_at\\(db,\\s*&current\\.value,\\s*current\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let\\s+reply\\s*=\\s*rtdb_db::seal_terminal\\(&self\\.registers,\\s*&self\\.options\\.cell,\\s*&self\\.db_log\\(db\\),\\s*decision,\\s*TerminalMode::Order,\\s*parked_seal\\.as_ref\\(\\)\\)\\.await\\?;"
+        "the terminal lifecycle looks up evidence at the observed head's cut": "let\\s+parked_seal\\s*=\\s*self\\.parked_seal_at\\(db,\\s*&current\\.value,\\s*current\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let\\s+reply\\s*=\\s*rtdb_writer::seal_terminal\\(&self\\.registers,\\s*&self\\.options\\.cell,\\s*&self\\.db_log\\(db\\),\\s*decision,\\s*TerminalMode::Order,\\s*parked_seal\\.as_ref\\(\\)\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/db/src/terminal.rs"
+        "rust/crates/writer/src/terminal.rs"
       ],
       "require": {
         "the terminal decider keeps the seal before settling the decision": "keep_seal\\(registers,\\s+cell,\\s+log,\\s+\\&decision,\\s+parked\\)\\.await\\?;\\s+settle\\(registers,\\s+cell,\\s+db,\\s+\\&deciding,\\s+deciding\\.value\\.sealed\\(\\)\\)\\.await\\?;",

@@ -254,7 +254,7 @@ impl AdapterErase<'_> {
         let store = self.site.store.as_ref();
         let (domain, database) = (&self.site.domain, self.site.database);
         if let Some(kept) = super::erase_progress::seal(store, domain, database, key).await? {
-            return crate::erasure_writer::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+            return rtdb_log::WriterSeal::decode(&kept).map(EraseSeal::Exact)
                 .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"));
         }
         let Some(bytes) = self.db.write_view().exact_seal(position).await?.and_then(|seal| seal.bytes()) else {
@@ -265,7 +265,7 @@ impl AdapterErase<'_> {
         publication.keys.publish().await?;
         let kept = super::erase_progress::seal(store, domain, database, key).await?
             .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not read back"))?;
-        crate::erasure_writer::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+        rtdb_log::WriterSeal::decode(&kept).map(EraseSeal::Exact)
             .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"))
     }
 }

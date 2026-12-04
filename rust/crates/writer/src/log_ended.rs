@@ -27,7 +27,7 @@ pub enum EndWitness<'a> {
 /// no caller can dispose a database whose log has not ended.
 ///
 /// ```compile_fail
-/// let ended = rtdb_db::LogEnded { db: uuid::Uuid::nil(), end: logkeeper_contract::Lsn(0) };
+/// let ended = rtdb_writer::LogEnded { db: uuid::Uuid::nil(), end: logkeeper_contract::Lsn(0) };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogEnded {
@@ -70,7 +70,7 @@ impl LogEnded {
 /// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
 ///
 /// ```compile_fail
-/// let lost = rtdb_db::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil() };
+/// let lost = rtdb_writer::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil() };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LostEnd {

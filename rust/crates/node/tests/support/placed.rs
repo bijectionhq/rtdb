@@ -10,7 +10,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_db::{DomainId, JobDispatcher, WorkerDirectory};
+use rtdb_writer::{DomainId, JobDispatcher, WorkerDirectory};
 use rtdb_identity::NodeId;
 use rtdb_index::{HeadState, TrieCatalog, artefact::ArtefactKind, catalog::Decision};
 use rtdb_log::{SignedTime, WitnessSource};

@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/ingest.rs"
+        "rust/crates/writer/src/multi/ingest.rs"
       ],
       "require": {
         "the writer refreshes before checking role and exact binding": "self\\.database\\.refresh\\(\\)\\.await\\?;\\s*if !matches!\\(self\\.database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*let meta = self\\.database\\.head\\(\\)\\.meta;\\s*let binding = meta\\.running_source\\(\\)\\.ok_or_else\\(not_running\\)\\?;\\s*if binding\\.bound_at != batch\\.bound_at",
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
         "the write pipeline serializes each batch through the database writer": "Command::Ingest\\(batch, reply\\) => \\{\\s*let result = Box::pin\\(async \\{ database\\.lock\\(\\)\\.await\\.source_ingest\\(\\)\\.ingest\\(\\*batch\\)\\.await \\}\\)\\.await;\\s*let _ = reply\\.send\\(result\\);"

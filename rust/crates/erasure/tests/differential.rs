@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
+use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
 use rtdb_erasure::ByReachability;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{HeadState, page_reader::visit_full_trie_events};
@@ -76,10 +76,10 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         plaintext_cache: None,
         lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
         adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
-        erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
-        erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
-        erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
-        adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+        erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+        erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+        erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+        adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
     };
     let storage = DomainStorage::new(

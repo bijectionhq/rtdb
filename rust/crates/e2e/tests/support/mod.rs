@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_db::{ColdImage, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
+use rtdb_writer::{ColdImage, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};
@@ -233,7 +233,7 @@ impl Cell {
         });
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
-        let parent_roots = Arc::new(rtdb_db::ParentRoots::cached());
+        let parent_roots = Arc::new(rtdb_writer::ParentRoots::cached());
         let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell.clone(), LIMITS.quiet_ms, config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
@@ -434,10 +434,10 @@ impl Cell {
             plaintext_cache: None,
             lineage_secrets,
             adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
-            erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
-            erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
-            erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
-            adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
+            adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
         };
         Ok((DomainStorage::new(domain, store, Arc::new(keys), Arc::clone(&keyrings), options, Arc::new(ByReachability))?, keyrings))
@@ -486,7 +486,7 @@ struct TierLogs {
     tier: LogTier,
     cell: CellId,
     verifier: Arc<logkeeper_testkit::TestIdentities>,
-    parent_roots: Arc<rtdb_db::ParentRoots>,
+    parent_roots: Arc<rtdb_writer::ParentRoots>,
 }
 
 impl Logs for TierLogs {
@@ -497,7 +497,7 @@ impl Logs for TierLogs {
         Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, Some(LIMITS), scope))
     }
 
-    fn parent_roots(&self) -> Option<Arc<rtdb_db::ParentRoots>> {
+    fn parent_roots(&self) -> Option<Arc<rtdb_writer::ParentRoots>> {
         Some(Arc::clone(&self.parent_roots))
     }
 }
@@ -601,7 +601,7 @@ struct DomainDatabases {
 impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.writer_database(db_id.0).await }
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.reader_database(db_id.0).await }
-    async fn dispose(&self, ended: rtdb_db::LogEnded) -> Result<()> { Collector::over(&self.storage).dispose(ended).await }
+    async fn dispose(&self, ended: rtdb_writer::LogEnded) -> Result<()> { Collector::over(&self.storage).dispose(ended).await }
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }
@@ -758,7 +758,7 @@ impl Node {
 
     /// Creates the database `name`, born parked.
     pub async fn create(&self, name: &str) -> Result<Db> {
-        match self.lifecycle().create(name, rtdb_db::DEFAULT_HISTORY_WINDOW).await? {
+        match self.lifecycle().create(name, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await? {
             Outcome::Created { db } => Ok(db),
             other => Err(unexpected("create", &other)),
         }

@@ -68,7 +68,6 @@ MAP = {
     'rtdb-tx': ('writer', 1, 'transaction admission and the resolution port'),
     'rtdb-resolve': ('writer', 2, 'SQL submission pre-check and transaction resolution'),
     'rtdb-writer': ('writer', 3, 'one database writer: admission, append, flush and replay'),
-    'rtdb-db': ('writer', 3, 'one database: domain, multi pipeline, fork, restore'),
     'rtdb-erasure': ('erasure', 1, 'collection, disposal, erase planning, patching and audit'),
     'rtdb-reclaim': ('erasure', 0, 'reachability, ledger, disposal, erase decisions'),
     'rtdb-cell': ('cell', 0, 'names, routes, members, timers, lifecycle decisions and acts, peer protocol'),

@@ -24,10 +24,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{
-    ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded,
-    MultiDatabase, ResealRefused, Roll, SourceBinding, SourceCursor, Withdrawn, Won,
-};
+use rtdb_writer::{ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, ResealRefused, Roll, Withdrawn, Won};
+use rtdb_index::fold_meta::{SourceBinding, SourceCursor};
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
@@ -549,11 +547,11 @@ impl Agent {
     /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
     /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
     async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
-        Ok(self.lost_end(parent).await?.map(rtdb_db::LostEnd::successor))
+        Ok(self.lost_end(parent).await?.map(rtdb_writer::LostEnd::successor))
     }
 
     /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
-    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_db::LostEnd>> {
+    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_writer::LostEnd>> {
         let log = self.log.database(db);
         let head = match log.head().await {
             Ok(versioned) => versioned.value,
@@ -561,7 +559,7 @@ impl Agent {
             Err(error) => return Err(log_error(error)),
         };
         checked(&log, &head)?;
-        Ok(rtdb_db::LostEnd::checked(db, &head).ok())
+        Ok(rtdb_writer::LostEnd::checked(db, &head).ok())
     }
 
     /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's
@@ -847,7 +845,7 @@ impl Agent {
             key_digest: writer_digest(self.writer_key),
             peer_cache: self.options.peer_cache.clone(),
             cache: self.options.cache.clone(),
-            reads_up_to: rtdb_db::FormatFloor::READ.v as u32,
+            reads_up_to: rtdb_writer::FormatFloor::READ.v as u32,
             draining: self.is_draining(),
             utilization: (held as f64 / self.options.admission.max_open.max(1) as f64).min(1.0),
             expires_at: SystemClock.unix_millis() + self.options.member_ttl.as_millis() as i64,
@@ -857,7 +855,7 @@ impl Agent {
 
 /// A heads read asks a writer here for its tip without holding the database, so the read keeps none of them awake.
 impl crate::heads::LocalTips for Agent {
-    fn tip(&self, db: Db) -> Fut<'_, Option<rtdb_db::WriterSeal>> {
+    fn tip(&self, db: Db) -> Fut<'_, Option<rtdb_log::WriterSeal>> {
         Box::pin(async move {
             let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
             let Some(serving) = serving else { return Ok(None) };
@@ -945,7 +943,7 @@ pub(crate) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Opt
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
 
-fn owed(owing: &rtdb_db::Owing) -> Vec<Owed> {
+fn owed(owing: &rtdb_writer::Owing) -> Vec<Owed> {
     rtdb_cell::due::due(owing).into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
 }
 
@@ -988,7 +986,7 @@ impl Storage for NodeStorage {
             let cold = ColdImage::empty(window)?;
             // Before `Log::create`: a failover finds the birth window only in this object.
             let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_db::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
+            rtdb_writer::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
     }
@@ -1055,7 +1053,7 @@ impl Storage for NodeStorage {
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
             let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
+            rtdb_writer::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })
     }
@@ -1072,7 +1070,7 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
-            rtdb_db::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
+            rtdb_writer::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
         })
     }
 
@@ -1081,7 +1079,7 @@ impl Storage for NodeStorage {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
             let store = buffers.object_store();
-            Ok(rtdb_db::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| rtdb_cell::seam::Durable { point, root }))
+            Ok(rtdb_writer::durable_point(store.as_ref(), db.0).await?.map(|(point, root)| rtdb_cell::seam::Durable { point, root }))
         })
     }
 
@@ -1095,7 +1093,7 @@ impl Storage for NodeStorage {
                     let agent = self.agent()?;
                     let buffers = agent.databases.storage().buffers();
                     let store = buffers.object_store();
-                    rtdb_db::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
+                    rtdb_writer::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
                 }
             };
             Ok(ForkPoint { fork_root: cold.root, basis })
@@ -1115,7 +1113,7 @@ impl Storage for NodeStorage {
     /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            rtdb_db::close_fork_edge(self.agent()?.databases.storage(), parent.0, child.0).await
+            rtdb_writer::close_fork_edge(self.agent()?.databases.storage(), parent.0, child.0).await
         })
     }
 
@@ -1256,7 +1254,7 @@ impl Writer for NodeWriter {
             // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes
             // through here too.
             let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
+            rtdb_writer::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })
     }
@@ -1341,10 +1339,10 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn read_suspended(&self, to: rtdb_db::ReadTo) -> Fut<'_, Option<rtdb_db::SegmentReading>> {
+    fn read_suspended(&self, to: rtdb_writer::ReadTo) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
         Box::pin(async move {
             let reading = self.serving.database().lock().await.write_view().read_suspended(to).await?;
-            if let Some(rtdb_db::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
+            if let Some(rtdb_writer::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
                 let agent = self.agent()?;
                 rtdb_erasure::raise_if_suspended_segment_late(agent.databases.storage(), self.db_id.0, end, erase_by).await;
             }

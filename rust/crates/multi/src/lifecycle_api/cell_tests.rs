@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
-use rtdb_db::CredentialRef;
+use rtdb_index::fold_meta::CredentialRef;
 use rtdb_directory::{Cell, Db, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::retry::RetryId;
@@ -251,7 +251,7 @@ async fn bind_source_and_unbind_source_reach_the_databases_writer() {
     };
     let bound = backend.bind_source(bind.clone()).await.expect("bind");
     assert_eq!(bound.database_id, created.database_id);
-    let at = rtdb_db::SourceCursor::Pg(rtdb_db::PgPosition::Stream { lsn: 7 });
+    let at = rtdb_index::fold_meta::SourceCursor::Pg(rtdb_index::fold_meta::PgPosition::Stream { lsn: 7 });
     assert_eq!(storage.source_fold.lock().bound.get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: Some(at) }));
     assert_eq!(backend.bind_source(bind).await, Ok(bound), "a retried bind answers its recorded outcome");
 
@@ -663,7 +663,7 @@ async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_
     assert!(registers.named_records().named(&cell, old).await.unwrap().is_none(), "named/ follows the bind, and the crash came between");
     // The name is dropped and rebound to D′ outside the API.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
-    let rebound = match local.node.lifecycle.create("orders", rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
+    let rebound = match local.node.lifecycle.create("orders", rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.expect("create") {
         rtdb_cell::decide::Outcome::Created { db } => db,
         other => panic!("create answered {other:?}"),
     };

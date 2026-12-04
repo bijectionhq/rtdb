@@ -1,6 +1,6 @@
 //! The writer seam: what the cell lifecycle needs from storage, as a narrow port.
 //!
-//! The storage lane implements it over `rtdb_db::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
+//! The storage lane implements it over `rtdb_writer::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
 //! `restore_to`, `fork_root`/`cold_fork_point`/`close_fork_edge`, `fork_lost`); the lifecycle never touches storage otherwise. Every
 //! method that writes through the log does so only through the `DatabaseLog` it is handed, and a writer appends only
 //! through the `Writer` capability the seal of the `Hot` head this node's CAS installed returned.
@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_db::{ChildBirth, CredentialRef, Roll, SourceCursor, Withdrawn};
+use rtdb_writer::{ChildBirth, Roll, Withdrawn};
+use rtdb_index::fold_meta::{CredentialRef, SourceCursor};
 use rtdb_directory::{Db, Millis};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::named::SurvivingCut;
@@ -25,7 +26,7 @@ use serde::{Deserialize, Serialize};
 pub struct SettledHead {
     pub position: u64,
     pub frame: [u8; 32],
-    pub sealed: Option<rtdb_db::WriterSeal>,
+    pub sealed: Option<rtdb_log::WriterSeal>,
 }
 
 /// Where a parked database's external source stands, as its `source` timer polls it.
@@ -67,7 +68,7 @@ pub struct Owed {
 pub struct ForkPoint {
     /// The child's head root: `ForkRoot{parent, at, root, cut, depth, window}`, encoded by storage.
     pub fork_root: Bytes,
-    /// What the child's head is adopted on (`rtdb_db::adopt_child`): `RootBasis::Fork { parent, cap }`, where `parent`
+    /// What the child's head is adopted on (`rtdb_writer::adopt_child`): `RootBasis::Fork { parent, cap }`, where `parent`
     /// is the checkpoint of the parent root object the child inherits and `cap` its `through` (IDEAL §0.2).
     pub basis: RootBasis,
 }
@@ -236,7 +237,7 @@ pub trait Writer: Send + Sync {
     /// the end of the newest segment it rolled past or through its head (storage's `WriteView::read_suspended`), raising
     /// the incident of a record that is not erasure, or of a failed reading within the margin of an open erase's
     /// deadline. `None` under no decided suspension, or with no rolled segment unread.
-    fn read_suspended(&self, to: rtdb_db::ReadTo) -> Fut<'_, Option<rtdb_db::SegmentReading>>;
+    fn read_suspended(&self, to: rtdb_writer::ReadTo) -> Fut<'_, Option<rtdb_writer::SegmentReading>>;
     /// Lets the segments ending at or below `through` drop once a root covers them (storage's
     /// `SeatLifecycle::release_segments`).
     fn release_segments(&self, through: u64) -> Fut<'_, ()>;
@@ -282,7 +283,7 @@ pub trait Storage: Send + Sync {
     /// [`Writer::cut_time`] of a parked database, read over its newest root.
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
     /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
-    /// placed and whether or not either is awake (`rtdb_db::child_birth`).
+    /// placed and whether or not either is awake (`rtdb_writer::child_birth`).
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth>;
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.
@@ -302,7 +303,7 @@ pub trait Storage: Send + Sync {
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Disposal by reachability of the database whose log `ended`. `Some(at)`: files remain, try again at `at`.
-    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>>;
+    fn dispose(&self, ended: rtdb_writer::LogEnded) -> Fut<'_, Option<Millis>>;
     /// `collect`: storage's collection pass for `db`, `Reclamation::collect_db`. Needs no writer.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// `source`: where upstream stands against the cursor in `db`'s newest root, asked of upstream's offsets or

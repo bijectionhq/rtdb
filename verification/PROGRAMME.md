@@ -192,7 +192,7 @@ The 35-day bound applies to history pins.
 A fork edge retains the child's borrowed files until it registers its own root or is disposed, while the parent can advance its history floor. [Pin scope decision](kernel/6-erasure.md)
 The CBOR manifest carries the read cap, the table definitions at that time, the current sealed file identities and key generations, and the observed erase position.
 Opening the manifest checks the source, live pin and current file identities, and reports `rtdb/export-superseded` for a file replaced since export.
-The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/db/src/multi/backup.rs)
+The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/writer/src/multi/backup.rs)
 G8.5 still needs offline restore through the exact cap into a fresh incarnation and a typed `rtdb/backup-erased` refusal when a required sealing generation has been erased. [Recovery contract](../dev/doc/rtdb-kernel-guarantees.adoc)
 
 Multi exposes `set_history_window` and `restore_points` as writer acts and wakes a parked database to serve either request.
@@ -212,7 +212,7 @@ A cursor at the cap can continue after the marker. A cursor that consumed undone
 The release gate needs the corresponding Bijection descriptor and a native exchange that derives the marker from the same admitted view as the page. [Published RTDB proto](https://github.com/bijectionhq/rtdb/commit/396a8616d8) · [Adapter takeover reply](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
 The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval.
 The ordinary-page control needs an applied head beyond the requested end to distinguish the observed head from the inspected positions.
-The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter Changes](../rust/crates/node/src/serving/adapter_changes.rs)
+The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/writer/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter Changes](../rust/crates/node/src/serving/adapter_changes.rs)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
 Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
 Bijection's pinned restore checks keep the original cursor when the acknowledgement is at a later position.
@@ -448,7 +448,7 @@ Multi plans horizon compactions under the minimum of the read floor and the floo
 The checkpoint carries both kinds of holds in its fold metadata so a follower reopening from that image can recover the floor of a hold admitted before the checkpoint.
 The publication records the job's horizon, and the holder and replay compare it to their folded horizon.
 Horizon pruning keeps the version in force at the horizon, along with erase markers and their corresponding occurrences. [Hold and publication rules](../dev/doc/db.allium) · [Merge rules](../dev/doc/compaction.allium)
-Verification remains open for horizon advancement after hold release, admitted historical answers after empty-output retirement, and replay checks across checkpoint installation. [Horizon fold](../rust/crates/db/src/replay.rs) · [Merge path](../rust/crates/maintenance/src/merge.rs)
+Verification remains open for horizon advancement after hold release, admitted historical answers after empty-output retirement, and replay checks across checkpoint installation. [Horizon fold](../rust/crates/writer/src/replay.rs) · [Merge path](../rust/crates/maintenance/src/merge.rs)
 
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
 Lean covered overlay routing, row occurrence coverage and same-time normalization.
@@ -518,7 +518,7 @@ The G12 completion path still needs to join the exact unit seals, surviving fork
 The Multi erase entry records the subjects and legal deadline before acknowledgement, and a successor writer can recover a pending entry from the folded erasure.
 The pool's erase job writes replacement patches, registers scoped successors and punctures objects that its outside-scope reachability walk did not find.
 It protects the newest root, the pending publication root and roots pinned by fork edges.
-A late puncture raises a typed erasure incident and increments `rtdb_erasure_puncture_late_total`. [Writer's erase ledger](../rust/crates/db/src/multi/erase_ledger.rs) · [Current roots](https://github.com/bijectionhq/rtdb/commit/34002a376e422ae20dd7f83770bf08c48278b157) · [Puncture incident](https://github.com/bijectionhq/rtdb/commit/c99e1a0395af319f68f6c3f11855e6a913a2c7a9)
+A late puncture raises a typed erasure incident and increments `rtdb_erasure_puncture_late_total`. [Writer's erase ledger](../rust/crates/writer/src/multi/erase_ledger.rs) · [Current roots](https://github.com/bijectionhq/rtdb/commit/34002a376e422ae20dd7f83770bf08c48278b157) · [Puncture incident](https://github.com/bijectionhq/rtdb/commit/c99e1a0395af319f68f6c3f11855e6a913a2c7a9)
 The release receipt needs a cold held view's first provider open before the deadline and a late-disclosure refusal after the keyring lease, including a keyring change made on another node. [Historical cold held view and late disclosure preview](rtdb/evidence/W7-cold-hold-controls.md)
 Unit opens can use a cached keyring for at most 30 seconds on the boot-time clock.
 The local plaintext cache expires an entry at the end of the keyring lease that opened it.
@@ -532,7 +532,7 @@ The current Multi cases expect the erased row to be absent in a successful older
 An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erasure laws](kernel/6-erasure.md)
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
-The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/db/src/domain/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
+The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/writer/src/domain/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
 An erase reaches every version at or below its `t_e` in the issuer and its descendants, a descendant's own versions written before it included, and nothing written after it (ER-12).
 The Multi rewrite uses the issuer's admission time, so a child-only write after `t_e` survives and one before it does not. [Scoped rewrite](../rust/crates/erasure/src/passes/erasure.rs) · [Erasure laws](kernel/6-erasure.md)
 The composed path still needs coverage for that boundary, lateness judged by a keeper witness (ER-11) and preservation of unaffected answers after rewrite. [Erasure laws](kernel/6-erasure.md)
@@ -557,7 +557,7 @@ The ordered erasure model preserves a confirmed pending deadline when it applies
 The forget-on-advance mutation exposes the lost deadline. [Pending deadline control](https://github.com/bijectionhq/rtdb/commit/5e9acb429ac05592f9a30b5f21dceb9959de3926)
 At the same position, the exact deadline recorded during park takes priority over a serving holder's covering wake time.
 An arming failure is logged and leaves the next reclaim pass or control-plane reconciliation to retry.
-The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
+The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Commit-time sink](../rust/crates/writer/src/multi/obligation_sink.rs)
 
 For `Exactly` and `AtLeast`, the mirror checks the last masking position in the same quorum probe as the head.
 The fast path checks the captured root's own history floor and classifies later window changes and announcements as nonmasking.
@@ -569,7 +569,7 @@ The pin re-enables the successor-writer mirror tests and still needs a clean nat
 The head-register probe refuses a terminal `End`, and a fresh writer query refuses once its segment is fenced.
 The exact mirror fallback queries its seated segment and projects its position and masking watermark.
 The native gate needs a same-position `End` through the mirror and confirmed paths, including a mirror with only the seated fallback.
-The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/log_entry.rs) · [Logkeeper adapter](../rust/crates/logkeeper/src/lib.rs)
+The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/writer/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/writer/src/log_entry.rs) · [Logkeeper adapter](../rust/crates/logkeeper/src/lib.rs)
 Fresh Multi reads share a keeper round only while it is still unsent.
 The round must follow each participating invocation and return an unfenced quorum whose committed position covers the target.
 A writer confirms the result only when its own segment and applied head cover the returned cut.
@@ -598,7 +598,7 @@ The child's log and fold use the same positions.
 The earlier split-root position mapping remains in the historical result. [Format 50 source](https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c) · [Earlier position mapping](https://github.com/bijectionhq/rtdb/commit/829cb8554fa2b34bb50359bff05c6c18284a20f9)
 The parent-root fetch helper remembers a verified root by database and digest when it is available during fork creation or child open.
 On a cache miss the helper reads the parent's current Cold head.
-A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/db/src/multi/parent_roots.rs)
+A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/writer/src/multi/parent_roots.rs)
 The version 13 inclusion verifier takes the caller's minimum position and checks the sealed ciphertext and its masking class.
 RTDB's held Read must use the same captured cut to authenticate the opened RTDB frame and its row origins. [Version 13 proof source](https://github.com/bijectionhq/logkeeper/blob/06678a901957e2f762e3f56547fe21ac05350863/history/src/proof.rs)
 The release case needs a valid frame proof below the captured floor that refuses `HistoryWindow`, and a retained frame exactly at that floor that verifies. [Caller read floor](../dev/doc/rtdb-kernel-guarantees.adoc)

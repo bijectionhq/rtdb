@@ -1,13 +1,13 @@
 //! Where a node's databases come from: the storage domain of its pool (SPEC
 //! §2 P2, P5). Everything here is glue from the control plane's ports to the
-//! storage entry points (`rtdb_db::DomainStorage`, which the process opens
+//! storage entry points (`rtdb_writer::DomainStorage`, which the process opens
 //! with `rtdb_server::multi::domain_storage`), which own objects, keys, install
 //! and disposal. A writer's seat comes from its own CAS on the head register
 //! (`SeatLifecycle::open_writer(Won)`), never from a keeper grant.
 
 use std::sync::Arc;
 
-use rtdb_db::{ColdImage, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
+use rtdb_writer::{ColdImage, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
@@ -27,7 +27,7 @@ pub trait WriterDatabases: Send + Sync {
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
     /// Disposal by reachability of the database whose log `ended`. Idempotent.
     async fn dispose(&self, ended: LogEnded) -> Result<()>;
-    /// The newest root object of `db_id` (`rtdb_db::newest_root`), from which a failover or a move opens.
+    /// The newest root object of `db_id` (`rtdb_writer::newest_root`), from which a failover or a move opens.
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
     fn storage(&self) -> &DomainStorage;
@@ -57,7 +57,7 @@ pub trait JobService: Send + Sync {
 /// roots go without waking it.
 pub fn writer_databases(
     storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
-    obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
+    obligation_sink: Arc<dyn rtdb_writer::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: rtdb_log::PoolLog,
 ) -> Arc<dyn WriterDatabases> {
@@ -138,7 +138,7 @@ impl JobService for Jobs {
 /// How long a node reuses its pool's worker list before listing `member/` again.
 const WORKERS_FRESH: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// The pool's workers as `member/<pool>/` holds them, read for `rtdb_db::JobDispatcher` and for the format gate
+/// The pool's workers as `member/<pool>/` holds them, read for `rtdb_writer::JobDispatcher` and for the format gate
 /// (`format_gate::PoolFormatGate`), cached for `WORKERS_FRESH`. Member keys do not name a role, so it is the one reader
 /// of the whole pool, and the node's job dispatch and format gate share it. A worker belongs to one pool and serves
 /// that pool's storage domain, so the domain a dispatch names is the pool's. The list is a hint: two writers may route
@@ -175,9 +175,9 @@ impl MemberWorkers {
 }
 
 #[async_trait::async_trait]
-impl rtdb_db::WorkerDirectory for MemberWorkers {
+impl rtdb_writer::WorkerDirectory for MemberWorkers {
     /// The workers serving and unexpired by this node's clock.
-    async fn workers(&self, _domain: &rtdb_db::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
+    async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
         let now = SystemClock.unix_millis();
         Ok(self.records().await?
             .into_iter()

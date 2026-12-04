@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_db::AppliedWatch;
+use rtdb_writer::AppliedWatch;
 use rtdb_directory::Db;
 use rtdb_identity::Standing;
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -300,7 +300,7 @@ mod tests {
     use rtdb_cell::decide::Outcome;
     use rtdb_cell::seam::{Fut, SourcePoll};
     use rtdb_cell::timers::{Requests, Runner, TimerSink};
-    use rtdb_db::{LogEnded, Obligation, ObligationReason, ObligationSet, ObligationSink};
+    use rtdb_writer::{LogEnded, Obligation, ObligationReason, ObligationSet, ObligationSink};
     use rtdb_directory::registers::due::{DueKind, DueMarker};
     use rtdb_directory::{FileStore, Millis, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
@@ -409,7 +409,7 @@ use rtdb_identity::{Clock as _, SystemClock};
         assert_eq!(writer_tick(second, Duration::ZERO), Duration::from_millis(100));
     }
 
-    /// A pass within `DEADLINE_MARGIN` fails with its incident raised (rtdb-db's
+    /// A pass within `DEADLINE_MARGIN` fails with its incident raised (rtdb-writer's
     /// `an_idle_writers_erase_pass_failing_within_the_margin_raises_its_incident_from_the_timers_act_and_appends_nothing`):
     /// its marker stays armed and fires on each timer pass while it fails, with no wake and no append.
     #[tokio::test]

@@ -11,7 +11,7 @@ from branch_index_store_put import BRANCH, TX, pinned_sources, require_in_order,
 
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
 HISTORICAL_REVISION = '37da47c1d92896938e63ddea8311f7232a7fda22'
-REPLAY = 'rust/crates/db/src/replay.rs'
+REPLAY = 'rust/crates/writer/src/replay.rs'
 INPUTS = (TX, PUBLICATION, BRANCH, REPLAY)
 
 CANDIDATE_PREPARATION = '''        let mut candidate = self.index.clone();

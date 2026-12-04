@@ -21,24 +21,24 @@ import collections, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
-BIG = ['rtdb-db', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-storage', 'rtdb-index',
+BIG = ['rtdb-writer', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-storage', 'rtdb-index',
        'rtdb-ordered-index', 'rtdb-server', 'rtdb-flight-sql']
-DEPTH2 = {'rtdb-db': ('multi', 'domain')}
+DEPTH2 = {'rtdb-writer': ('multi', 'domain')}
 
 # Each scenario: {target crate: [module prefixes 'crate::a::b' or 'crate::<bin:name>']}, plus crate edges assumed cut.
 SCENARIOS = {
-    'dissolve rtdb-db into new band crates (crate-graph.md §7)': dict(moves={
+    'check the writer and erasure boundary (crate-graph.md §7)': dict(moves={
         # The writer takes the `multi` and `domain` parents and every module not named below.
-        'w-writer': ['rtdb-db'],
+        'w-writer': ['rtdb-writer'],
         'rtdb-erasure': ['rtdb-erasure'],
-        'w-test': ['rtdb-db::multi::test_support'],
+        'w-test': ['rtdb-writer::multi::test_support'],
     }, cut=[]),
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.
-SCENARIOS['dissolve rtdb-db into the existing band crates (crate-graph.md §7)'] = dict(moves={
+SCENARIOS['merge the writer and erasure into existing band crates (crate-graph.md §7)'] = dict(moves={
     {'w-writer': 'rtdb-tx', 'rtdb-erasure': 'rtdb-reclaim',
      'w-test': 'rtdb-simulation'}[k]: v
-    for k, v in SCENARIOS['dissolve rtdb-db into new band crates (crate-graph.md §7)']['moves'].items()}, cut=[])
+    for k, v in SCENARIOS['check the writer and erasure boundary (crate-graph.md §7)']['moves'].items()}, cut=[])
 
 PATH = re.compile(rf'(?<![A-Za-z0-9_:])(?:::)?({cg.IDENT}(?:\s*::\s*{cg.IDENT})+)')
 USE = re.compile(r'(?<![A-Za-z0-9_])(pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]*);')

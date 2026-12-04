@@ -2,14 +2,13 @@
 
 usage: cyclegate.py [--meta META]   (exit 1 on a cycle, or on a scenario prefix that names no module)
 
-The gated scenario is the dissolution of `rtdb-db` into new band crates, which no longer closes a cycle; a reference
-that brings one back fails here before it can land. Nothing is built: the references are modgraph.py's static ones.
+The gated scenario checks the writer and erasure boundary with shared fixtures in the test band. Nothing is built: the references are modgraph.py's static ones.
 """
 import argparse, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg, modgraph
 
-GATED = 'dissolve rtdb-db into new band crates (crate-graph.md §7)'
+GATED = 'check the writer and erasure boundary (crate-graph.md §7)'
 
 
 def main(argv=None, loaded=None):

@@ -8,9 +8,9 @@
   ],
   "min_verified_functions": 10,
   "required_functions": {
-    "proof::admission::admits_request": "rust/crates/db/src/multi/store_hold/admission.rs",
-    "proof::admission::admits_retained_span": "rust/crates/db/src/multi/store_hold/admission.rs",
-    "proof::admission::admits_delivery": "rust/crates/db/src/multi/store_hold/admission.rs",
+    "proof::admission::admits_request": "rust/crates/writer/src/multi/store_hold/admission.rs",
+    "proof::admission::admits_retained_span": "rust/crates/writer/src/multi/store_hold/admission.rs",
+    "proof::admission::admits_delivery": "rust/crates/writer/src/multi/store_hold/admission.rs",
     "proof::egress_gate::admits_egress": "rust/crates/flight-sql/src/server/egress_gate.rs",
     "proof::egress_gate::admits_restrict": "rust/crates/flight-sql/src/server/egress_gate.rs",
     "proof::held_read_uses_the_declared_version": "verification/verus/retained_store_delivery/proof.rs",
@@ -23,14 +23,14 @@
     "exact_read_accepts_later_version": {
       "mutate": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "find": "        Some(at) => same_database_id && match mode {\n            HeldReadMode::Exact => at == retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}",
           "replace": "        Some(at) => same_database_id && match mode {\n            HeldReadMode::Exact => at >= retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "function": "admits_request",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
     "floor_checks_only_selected_version": {
       "mutate": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "find": "    same_database_id && floor <= retained_from && retained_from <= selected\n}",
           "replace": "    same_database_id && floor <= selected && retained_from <= selected\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "function": "admits_retained_span",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
     "ignore_admitted_writer_epoch": {
       "mutate": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "find": "    basis_matches && epoch == admitted_epoch\n        && fence == admitted_fence && ordered && registered\n}",
           "replace": "    basis_matches && fence == admitted_fence && ordered && registered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "function": "admits_delivery",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
     "ignore_application_writer_fence": {
       "mutate": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "find": "        && fence == admitted_fence && ordered && registered\n}",
           "replace": "        && ordered && registered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "function": "admits_delivery",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
     "ignore_ordered_turn": {
       "mutate": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "find": "        && fence == admitted_fence && ordered && registered\n}",
           "replace": "        && fence == admitted_fence && registered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "file": "rust/crates/writer/src/multi/store_hold/admission.rs",
           "function": "admits_delivery",
           "category": "postcondition not satisfied"
         }

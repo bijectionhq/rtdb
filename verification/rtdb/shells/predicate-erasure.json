@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/db/src/domain/erase_predicate.rs"
+        "rust/crates/writer/src/domain/erase_predicate.rs"
       ],
       "require": {
         "a root resolves completely only at or after admission": "Self::Writer\\s+=>\\s+true,\\s+Self::Root\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+cut\\s+>=\\s+t_e,",
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erase_ledger.rs"
+        "rust/crates/writer/src/domain/erase_ledger.rs"
       ],
       "require": {
         "the entry subjects include the union of recorded resolutions": "if\\s+entry\\.predicate\\.is_some\\(\\)\\s+\\{\\s+let\\s+table\\s+=\\s+predicate_table\\(\\&entry\\)\\?;\\s+let\\s+subjects\\s+=\\s+tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\);\\s+for\\s+iid\\s+in\\s+resolutions\\(store,\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?\\.all\\(\\)\\s+\\{\\s+subjects\\.insert\\(iid,\\s+RESOLVED_ORDINAL\\);\\s+\\}\\s+\\}\\s+let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+tables\\s+\\};",
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/erase_ledger.rs"
+        "rust/crates/writer/src/multi/erase_ledger.rs"
       ],
       "require": {
         "the entry captures admission time predicate scope and configured bound": "let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(crate::domain::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);\\s+let\\s+source_cursor\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.source\\(\\)\\.cursor\\(\\)\\.cloned\\(\\);\\s+let\\s+publication\\s+=\\s+self\\.database\\.flush_read\\(\\)\\.publications\\(\\)\\.publication\\(\\);\\s+crate::domain::erase_ledger::write\\(\\s+publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+position,\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+owed\\.erased\\(\\),\\s+owed\\.scoped\\(\\),\\s+\\&scope,\\s+predicate,\\s+source_cursor,\\s+self\\.database\\.options\\.erase_inflight,\\s+\\)\\.await\\?;"
@@ -69,7 +69,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/erase_predicate.rs"
+        "rust/crates/writer/src/multi/erase_predicate.rs"
       ],
       "require": {
         "predicate retries seal in the issuer vault under the same key": "let\\s+vault\\s+=\\s+vault\\(issuer,\\s+\\&self\\.database\\.options\\.custody_keys\\);\\s+let\\s+group\\s+=\\s+key_id\\(issuer,\\s+request\\);\\s+vault\\.create\\(group\\)\\.await\\?;\\s+let\\s+mut\\s+plain\\s+=\\s+zeroize::Zeroizing::new\\(Vec::new\\(\\)\\);\\s+ciborium::into_writer\\(predicate,\\s+\\&mut\\s+\\*plain\\)\\.map_err\\(corrupt\\)\\?;\\s+let\\s+sealed\\s+=\\s+vault\\.seal\\(group,\\s+request,\\s+\\&plain\\)\\.await\\?;",
@@ -172,7 +172,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/erasure.rs"
+        "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
         "the live cell bound is a fallback only for unwritten entries": "for\\s+at\\s+in\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(entry\\)\\s+=\\s+crate::domain::erase_ledger::written_entry\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?\\s+\\{\\s+return\\s+entry\\.inflight\\(\\);\\s+\\}\\s+\\}\\s+Ok\\(self\\.database\\.options\\.erase_inflight\\)"

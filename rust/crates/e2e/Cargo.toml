@@ -14,7 +14,7 @@ keyhome = { workspace = true, features = ["logkeeper"] }
 rtdb-cell.workspace = true
 rtdb-columnar.workspace = true
 rtdb-crypt.workspace = true
-rtdb-db.workspace = true
+rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity = { workspace = true, features = ["test-util"] }

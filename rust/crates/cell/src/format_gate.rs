@@ -1,4 +1,4 @@
-//! The control plane's side of `rtdb_db::FormatGate` (IDEAL L8): the formats the nodes around this one on its pool's
+//! The control plane's side of `rtdb_writer::FormatGate` (IDEAL L8): the formats the nodes around this one on its pool's
 //! ring advertise in `member/<pool>/` as `reads_up_to`.
 //!
 //! A writer's database is one this node is among the first `k` ring candidates for, and every candidate of such a key
@@ -55,7 +55,7 @@ impl PoolFormatGate {
     }
 }
 
-impl rtdb_db::FormatGate for PoolFormatGate {
+impl rtdb_writer::FormatGate for PoolFormatGate {
     fn pool_reads(&self) -> Fut<'_, Option<u32>> {
         Box::pin(async move {
             if let Some((at, reads)) = *self.read.lock()
@@ -72,7 +72,7 @@ impl rtdb_db::FormatGate for PoolFormatGate {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_db::FormatGate as _;
+    use rtdb_writer::FormatGate as _;
     use rtdb_directory::{FileStore, NodeId};
     use rtdb_directory::registers::member::{MemberRecord, MemberRole};
 

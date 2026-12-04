@@ -41,7 +41,7 @@ MODULES = {
     'flight-sql::dst': 'test', 'logkeeper::testing': 'test', 'identity::fake': 'test', 'db::multi::test_support': 'test',
     'db::multi::tests': 'test', 'cell::testing': 'test',
 }
-MULTI = {'rtdb-db', 'rtdb-log', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge', 'rtdb-directory', 'rtdb-identity', 'rtdb-logkeeper'}
+MULTI = {'rtdb-writer', 'rtdb-log', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge', 'rtdb-directory', 'rtdb-identity', 'rtdb-logkeeper'}
 CONCEPTS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'process', 'test', 'multi']
 
 

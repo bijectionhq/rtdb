@@ -316,7 +316,7 @@ async fn a_fork_child_born_with_a_narrower_window_than_its_parents_publishes_und
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    parent.set_history_window(crate::MAX_HISTORY_WINDOW).await.unwrap();
+    parent.set_history_window(rtdb_index::fold_meta::MAX_HISTORY_WINDOW).await.unwrap();
     parent.writes().transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     let floor = parent.history_floor();
@@ -352,7 +352,7 @@ async fn a_database_born_with_a_one_day_window_has_a_one_day_floor_from_its_firs
 #[tokio::test]
 async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
     let cell = Cell::new();
-    for window in [Duration::ZERO, crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
+    for window in [Duration::ZERO, rtdb_index::fold_meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
@@ -2282,7 +2282,7 @@ async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_write
         flushed_through.push(writer.state().root_publishes.clone().unwrap().1.root_publish.t_through);
     }
     assert!(flushed_through[0] < flushed_through[1]);
-    let window = i64::try_from(crate::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
+    let window = i64::try_from(rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
     let floor = Timestamp(flushed_through[1].0 - window);
     assert_eq!(writer.history_floor(), floor);
     assert_eq!(cell.reader(DATABASE).await.history_floor(), floor, "a follower reads the same floor");
@@ -2319,7 +2319,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     assert_eq!(writer.head().meta.definitions().definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
-    writer.set_history_window(crate::MAX_HISTORY_WINDOW).await.unwrap();
+    writer.set_history_window(rtdb_index::fold_meta::MAX_HISTORY_WINDOW).await.unwrap();
     publish_root(&mut writer, 14).await;
     assert_eq!(writer.history_floor(), narrow, "widening the window does not lower the floor");
 
@@ -2334,10 +2334,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
-    assert_eq!(first.history_window(), crate::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
-    let refused = first.set_history_window(crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
+    assert_eq!(first.history_window(), rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
+    let refused = first.set_history_window(rtdb_index::fold_meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
-    assert_eq!(first.history_window(), crate::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
+    assert_eq!(first.history_window(), rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);
     first.set_history_window(window).await.unwrap();
@@ -2352,10 +2352,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
 
     let mut second = cell.writer(DATABASE, 2).await;
     assert_eq!(second.history_window(), window, "the root carries the window across the failover");
-    second.set_history_window(crate::MAX_HISTORY_WINDOW).await.unwrap();
+    second.set_history_window(rtdb_index::fold_meta::MAX_HISTORY_WINDOW).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     follower.refresh().await.unwrap();
-    assert_eq!(follower.history_window(), crate::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
+    assert_eq!(follower.history_window(), rtdb_index::fold_meta::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
 }
 
 #[tokio::test]
@@ -3863,7 +3863,7 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
     let cell = Cell::new();
     let fork = ForkRoot {
         parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1,
-        window: crate::DEFAULT_HISTORY_WINDOW,
+        window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW,
     };
     let ordinary = ColdRoot::Fork(fork);
     let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: fork.parent }, ..fork });

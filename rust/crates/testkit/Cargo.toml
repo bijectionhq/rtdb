@@ -15,7 +15,7 @@ logkeeper-testkit.workspace = true
 parking_lot.workspace = true
 rtdb-cell.workspace = true
 rtdb-crypt.workspace = true
-rtdb-db = { workspace = true, features = ["test-util"] }
+rtdb-writer = { workspace = true, features = ["test-util"] }
 rtdb-directory.workspace = true
 rtdb-erasure.workspace = true
 rtdb-identity.workspace = true

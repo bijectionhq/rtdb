@@ -2479,7 +2479,7 @@ surface QueryAccess {
 -- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB writer runs the flush cut below instead.
 -- Log records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
 -- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
--- See: db/src/multi/flush.rs, writer/src/flush_cut.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
+-- See: writer/src/multi/flush.rs, writer/src/flush_cut.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
 
 value Bytes {
     -- Opaque serialized bytes.
@@ -2682,7 +2682,7 @@ rule WriterPublishesDerived {
     -- An erase whose entry lands after that read holds every derived file its footprint reaches whose mark predates it, of any kind and whatever the file's content reads: its pass drops the file from every view of the subtree and punctures it (rtdb-multi.allium: EraseCoversTheIssuerAndItsDescendants).
     -- Retirement goes through the same publisher as a derived publication that adds nothing: a definition version that has left force, or the single files a rebuild or merge replaces, named in the record that adds their replacement.
     -- A retired file is unreachable from the catalog once the record is folded, and collection reclaims it once no retained root names it (gc.allium).
-    -- See: index/src/derived.rs (publish_derived_run, retire_derived), db/src/multi/pipeline.rs (PublishDerived), db/src/multi/flush.rs (FlushWriter::publish_derived)
+    -- See: index/src/derived.rs (publish_derived_run, retire_derived), writer/src/multi/pipeline.rs (PublishDerived), writer/src/multi/flush.rs (FlushWriter::publish_derived)
     when: PublishDerived(record, planned)
 
     let stamped = record.planned_under(planned)
@@ -2789,7 +2789,7 @@ value RootObject {
     -- A flush root's `through` is its cut's tip, and the cut's FlushCut, publications and RootPublish follow it: replay opened from the object skips that FlushCut, each publication and each removal the root already folds, and that RootPublish, until the next FlushCut or RootPublish.
     -- A root carries no Logkeeper chain digest; its object stores the root bytes with the `RootBasis` that makes them checkable, the same basis the `Cold` head names.
     -- A writer opens from a root only when its digest and `through` are the ones its head or genesis names and that `RootBasis` admits the `through` and chain named beside it, under the cell CA's keeper identities; otherwise it refuses `rtdb/root-mismatch` or `rtdb/fence-certificate`.
-    -- See: db/src/multi/roots.rs
+    -- See: writer/src/multi/roots.rs
     publish: RootPublish
     through: trie_cat/Position
     last_masking: trie_cat/Position
@@ -2815,7 +2815,7 @@ rule ForkDepthBounded {
     -- A fork child is one fork deeper than its parent, as the parent's fold carries it: a child woken and forked again before it cut a root of its own counts its own fork.
     -- The depth is a fold field, so a replay from any root keeps it, and opening a root whose depth is not its fold's is a fault.
     -- A fork deeper than eight is refused `rtdb/fork-depth`; a restore reads a fork point but forks nothing, and is not refused.
-    -- See: index/src/fold_meta/fork_child.rs, db/src/multi/fork.rs (Forks::fork_root, cold_fork_point, fork_cold)
+    -- See: index/src/fold_meta/fork_child.rs, writer/src/multi/fork.rs (Forks::fork_root, cold_fork_point, fork_cold)
     when: ForkRequested(parent, child)
 
     requires: parent.fold_meta.fork_depth + 1 <= 8
@@ -2837,7 +2837,7 @@ rule WriterOpensOnWonHead {
     -- A writer opening on a `Reroot` basis refuses `rtdb/reroot-root` unless `prev` names the root object at `prev`'s `through` by its digest, and `rtdb/reroot-leaves` unless its leaves are the one leaf of the `Restored` record the new root's fold carries at its `through`.
     -- A fork child's first writer appends `Forked` as the log record right after its cap, at the application position right after the root it inherits.
     -- The writer's entries carry as their epoch the head version its own CAS installed, since head versions only grow; a roll in place keeps it.
-    -- See: db/src/multi/seat.rs (SeatLifecycle::open_writer)
+    -- See: writer/src/multi/seat.rs (SeatLifecycle::open_writer)
     when: WriterInstalled(database, head, root, tail)
 
     requires: head.names_segment_at_version
@@ -2857,7 +2857,7 @@ rule ParkSealsColdRoot {
     -- A seal whose chain is not the one the log recovered is refused `ChainMismatch`, which park reports as `rtdb/chain-mismatch`.
     -- A recovered timed write with no terminal record cannot park: only a writer decides it, so the database fails over instead.
     -- What the parked database owes is returned as `due/` timers: `Erasure` while an erase is open, `Sweep` a week out while any erasure deadline is owed and at once while a revoked custody key's destroy or a Store closure scan step is owed, `Collect` when the root moved and at each live pin's expiry, and `Source` at once while the database runs an external source.
-    -- See: db/src/multi/park.rs, db/src/multi/obligations.rs (Owing), cell/src/due.rs
+    -- See: writer/src/multi/park.rs, writer/src/multi/obligations.rs (Owing), cell/src/due.rs
     when: ParkRequested(database)
 
     ensures: database.head = Cold(root_at(E), E, chain_at(E))
@@ -2870,7 +2870,7 @@ rule ColdRestore {
     -- A head whose basis does not admit its end is refused `rtdb/fence-certificate`.
     -- The restore marker reports the system time of the batch at its cap (`ForkHistory::restore_cap_time`).
     -- An awake database restores with RestoreInPlace, an append under its writer with no seal; parking afterwards is that, then ParkSealsColdRoot.
-    -- See: db/src/multi/restore.rs (Forks::restore_cold)
+    -- See: writer/src/multi/restore.rs (Forks::restore_cold)
     when: ColdRestoreRequested(database, c)
 
     requires: database.head is Cold
@@ -2886,7 +2886,7 @@ rule FreshRead {
     -- A writer appends a `Punctured{issuer, erase}` at its next root for each erase of its lineage chain whose job's keyring swap punctured, the job recording each such swap beside the issuer's ledger, so an inherited erase that this log never carried still advances `last_masking`.
     -- The mirror also answers only while every masking mark of the lineage chain still names the ledger entries and revocation records its head was masked under, the database's own mark read afresh and each ancestor's as the node read it within `L_KEY`.
     -- So an inherited erase counts as masking within `L_KEY` of its writer advancing the mark, which is before it is acknowledged and before any job or `Punctured`; a read that finds a mark past them takes the confirmed path, which re-reads the ledgers and republishes the mirror.
-    -- See: db/src/multi/fresh.rs
+    -- See: writer/src/multi/fresh.rs
     when: FreshReadRequested(database)
 
     ensures: Answered(at: query(database.head.segment).target)
@@ -2909,7 +2909,7 @@ rule WriterCoversRolledSegments {
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
     -- Nothing holds a covered segment back: a Store watch reads its changes from the roots and the fold, never from the log below them.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.
-    -- See: db/src/multi/flush.rs (cover_rolled, drop_covered_segments)
+    -- See: writer/src/multi/flush.rs (cover_rolled, drop_covered_segments)
     when: SegmentRolled(database)
 
     requires: database.writer_alive
@@ -2919,14 +2919,14 @@ rule WriterCoversRolledSegments {
 
 deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs
   -- A fold restored in place to its batch at a position and time (RestoreInPlace).
-  -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), db/src/multi/restore.rs (Forks::restore_to)
+  -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), writer/src/multi/restore.rs (Forks::restore_to)
 
 deferred write_root -- see: ../../rust/crates/writer/src/flush_cut.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an RootPublish names.
   -- See: writer/src/flush_cut.rs (write_root), index/src/catalog/pages/root.rs (BoundedCatalog::write_delta)
 deferred fork_child -- see: ../../rust/crates/index/src/fold_meta/fork_child.rs
   -- A fork child's fold metadata at the fork cut, from its parent's at the pinned root (ForkReincarnatesCatalog).
-  -- See: index/src/fold_meta/fork_child.rs (FoldMeta::fork_child), db/src/head.rs (open_fork)
+  -- See: index/src/fold_meta/fork_child.rs (FoldMeta::fork_child), writer/src/head.rs (open_fork)
 deferred sigma_cat -- see: ../../rust/crates/fold/src/digest.rs
   -- The Fold digest: the image's top-page digest bound with its intake watermarks, history floor and armed keys.
   -- See: fold/src/digest.rs (sigma_cat), index/src/catalog/pages/root.rs (BoundedCatalog::fold_digest)

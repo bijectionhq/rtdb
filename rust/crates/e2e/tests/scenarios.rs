@@ -16,7 +16,7 @@ use logkeeper_contract::{
     EndCause, Head, Head as Register, HeadRecord, HeadVersion, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,
     WriteError,
 };
-use rtdb_db::{ColdRoot, ForkCut, ForkRoot, LostEnd,};
+use rtdb_writer::{ColdRoot, ForkCut, ForkRoot, LostEnd,};
 use rtdb_erasure::{Collector, LOSS_SUCCESSOR_UNROOTED, Reclamation};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
@@ -32,7 +32,7 @@ async fn head(node: &Node, db: Db) -> Head {
     node.lifecycle().log().database(db.0).head().await.expect("the database has a head").value
 }
 
-const CHILD_WINDOW: ChildWindow = ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW };
+const CHILD_WINDOW: ChildWindow = ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // M4 joint end-to-end plan (RTDB + Logkeeper, IDEAL §0).
@@ -1596,7 +1596,7 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
 async fn newest_checkpoint_from(cell: &Cell, db: Db, through: Lsn) -> logkeeper_contract::Checkpoint {
     let store: Arc<dyn ObjectStore> = cell.objects().clone();
     for _ in 0..200 {
-        if let Some(checkpoint) = rtdb_db::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
+        if let Some(checkpoint) = rtdb_writer::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
             && checkpoint.through >= through
         {
             return checkpoint;
@@ -1831,7 +1831,7 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
 
 /// `sealed`, an act's exact seal: decoded, verified under the genesis it inlines alone, and of the batch holding `at`.
 fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal {
-    let sealed = rtdb_db::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
+    let sealed = rtdb_log::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
     let seal = sealed.seal.expect("a writer seal");
     assert!(seal.verifies_batch(&sealed.genesis.header()), "it verifies under the genesis it inlines, with nothing else");
     assert!(seal.span_valid(sealed.genesis.base) && seal.holds(Lsn(at)), "it is the seal of the batch holding the cut");

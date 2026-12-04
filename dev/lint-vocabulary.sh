@@ -88,9 +88,9 @@ check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|Keep
 # keeper-witnessed time (`Log::witness`). Comments, field declarations and initialisers from a literal or constant
 # pass; any other line naming it must be one of the reads below, so a new read anywhere fails.
 drift_reads=(
-  'rust/crates/db/src/domain.rs:drift_micros: self.options.drift_micros,'
-  'rust/crates/db/src/multi.rs:if options.drift_micros < 0 {'
-  'rust/crates/db/src/multi/pipeline.rs:let skew = self.database.options.drift_micros;'
+  'rust/crates/writer/src/domain.rs:drift_micros: self.options.drift_micros,'
+  'rust/crates/writer/src/multi.rs:if options.drift_micros < 0 {'
+  'rust/crates/writer/src/multi/pipeline.rs:let skew = self.database.options.drift_micros;'
   # The DST fixture's virtual witness source, built only in Flight unit tests.
   'rust/crates/flight-sql/src/dst.rs:lower: Timestamp(now.saturating_sub(self.drift_micros)),'
   'rust/crates/flight-sql/src/dst.rs:upper: Timestamp(now.saturating_add(self.drift_micros)),'
@@ -115,22 +115,22 @@ fi
 # node's clock. In the erasure, collection and hold code, any read of the node's clock must be one of the reads below,
 # each of which only orders or paces work, so a new read anywhere fails.
 clock_files=(
-  rust/crates/erasure/src/passes/erasure.rs rust/crates/erasure/src/passes/collection.rs rust/crates/erasure/src/passes/collector.rs rust/crates/db/src/domain/erase_ledger.rs
+  rust/crates/erasure/src/passes/erasure.rs rust/crates/erasure/src/passes/collection.rs rust/crates/erasure/src/passes/collector.rs rust/crates/writer/src/domain/erase_ledger.rs
   rust/crates/erasure/src/passes/erase_progress.rs rust/crates/erasure/src/passes/erasure/*.rs
-  rust/crates/db/src/multi/reclaim.rs rust/crates/db/src/multi/obligations.rs
-  rust/crates/db/src/multi/store_hold.rs rust/crates/db/src/multi/park.rs rust/crates/db/src/multi/erasure.rs
+  rust/crates/writer/src/multi/reclaim.rs rust/crates/writer/src/multi/obligations.rs
+  rust/crates/writer/src/multi/store_hold.rs rust/crates/writer/src/multi/park.rs rust/crates/writer/src/multi/erasure.rs
 )
 clock_reads=(
   # When the next disposal pass runs.
   'rust/crates/erasure/src/passes/collection.rs:Timestamp((self.storage.options().clock)().0.saturating_add(micros(self.storage.options().disposal_pace)))'
   # What the parked database's timers are ordered from, and when the weekly sampled sweep is due.
-  'rust/crates/db/src/multi/obligations.rs:let now = (self.database.clock)();'
+  'rust/crates/writer/src/multi/obligations.rs:let now = (self.database.clock)();'
   # A failed custody key destroy's due item, due at once.
-  'rust/crates/db/src/multi/reclaim.rs:let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.database.clock)(), reason: super::ObligationReason::Revoke }] };'
+  'rust/crates/writer/src/multi/reclaim.rs:let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.database.clock)(), reason: super::ObligationReason::Revoke }] };'
   # A failed erase on a newly published root needs a due item at once.
-  'rust/crates/db/src/multi/erasure.rs:let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Erase }] };'
+  'rust/crates/writer/src/multi/erasure.rs:let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Erase }] };'
   # The transport's local sample of a Store hold's remaining allowance, which the keepers' upper bound decided.
-  'rust/crates/db/src/multi/store_hold.rs:let wall = SystemTime::now();'
+  'rust/crates/writer/src/multi/store_hold.rs:let wall = SystemTime::now();'
 )
 clock_raw=$(rg --no-heading --line-number -e 'options(\(\))?\.clock\)\(\)|\(self\.(database\.)?clock\)\(\)|SystemTime::now\(\)' "${clock_files[@]}")
 status=$?
@@ -204,7 +204,7 @@ fi
 # The crate-graph checks (dev/doc/crate-graph.md §9): a persisted name changes only with a FORMAT_VERSION bump, and
 # stale references in verification/, bindings/, allium/, dev/doc/ and docs/ stay at or below their baseline, and no
 # new effect enters a pure crate, no new read of the node's clock enters a kernel crate, and the §7 dissolution of
-# rtdb-db into new band crates closes no crate cycle.
+# rtdb-writer into new band crates closes no crate cycle.
 python3 -I -B tools/crate-graph/check.py || failed=1
 
 # Register key declarations and the IAM policies that grant access to them live in separate files.

@@ -1,4 +1,4 @@
-use rtdb_db as erasure_writer;
+use rtdb_writer as erasure_writer;
 
 mod passes;
 

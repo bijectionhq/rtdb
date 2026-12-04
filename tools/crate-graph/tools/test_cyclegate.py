@@ -14,22 +14,22 @@ SUBS = {'multi/mod': 'pub mod test_support;\npub struct Writer;\n'}
 def run(tree_src):
     with tempfile.TemporaryDirectory(prefix='cyclegate-fixture-') as d:
         crates = Path(d) / 'rust/crates'
-        src = crates / 'db/src'
+        src = crates / 'writer/src'
         for m in MODS:
             (src / m).parent.mkdir(parents=True, exist_ok=True)
             (src / f'{m}.rs').write_text(tree_src.get(m, SUBS.get(m, '')))
         (src / 'lib.rs').write_text(ROOT)
         erasure = crates / 'erasure/src'
         erasure.mkdir(parents=True)
-        (erasure / 'lib.rs').write_text('use rtdb_db as erasure_writer;\npub struct Eraser;\npub fn erase(_: crate::erasure_writer::multi::Writer) {}\n')
+        (erasure / 'lib.rs').write_text('use rtdb_writer as erasure_writer;\npub struct Eraser;\npub fn erase(_: crate::erasure_writer::multi::Writer) {}\n')
         packages = [
             {'id': name, 'name': f'rtdb-{name}', 'manifest_path': str(crates / name / 'Cargo.toml'),
              'features': {}, 'dependencies': [{'name': f'rtdb-{dep}', 'kind': None} for dep in deps],
              'targets': [{'kind': ['lib'], 'name': f'rtdb_{name}', 'src_path': str(crates / name / 'src/lib.rs')}]}
-            for name, deps in [('db', ['erasure']), ('erasure', ['db'])]
+            for name, deps in [('writer', ['erasure']), ('erasure', ['writer'])]
         ]
         meta = Path(d) / 'meta.json'
-        meta.write_text(json.dumps({'workspace_root': str(Path(d) / 'rust'), 'workspace_members': ['db', 'erasure'],
+        meta.write_text(json.dumps({'workspace_root': str(Path(d) / 'rust'), 'workspace_members': ['writer', 'erasure'],
                                     'packages': packages}))
         r = subprocess.run([sys.executable, '-I', '-B', str(script), '--meta', str(meta)], capture_output=True, text=True)
         return r.returncode, r.stdout + r.stderr

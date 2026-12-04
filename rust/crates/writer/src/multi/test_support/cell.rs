@@ -175,16 +175,16 @@ impl Cell {
 
     /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
     pub async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     pub async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Creates `child` parked on `parent`'s root read as of `cap`.
     pub async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.

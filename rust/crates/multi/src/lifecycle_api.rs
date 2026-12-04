@@ -876,7 +876,7 @@ impl LifecycleApi {
 
     /// `rtdb.adapter.v1.seal_terminal` (TERM-v1): the database's node decides on the terminal register
     /// `terminal/<cell>/<db>` and carries the decision out as Logkeeper's `Ending::Terminal` with the decision's memo
-    /// (`rtdb_db::seal_terminal`), after checking what only it knows: the expected cut's recorded time and that the
+    /// (`rtdb_writer::seal_terminal`), after checking what only it knows: the expected cut's recorded time and that the
     /// successor is a direct fork of the database there. The decision is its own key: an identical request answers it
     /// again, `REPLAY_ONLY` changes nothing and answers `NoDecision` unless a decision is sealed, and no retry record is
     /// kept. A seal whose outcome Logkeeper could not settle is re-read before it answers, never reported refused.
@@ -1516,13 +1516,13 @@ fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
     if spec.kind.is_empty() {
         return Err(Anomaly::incorrect("rtdb.multi/source-spec", "A source names its kind"));
     }
-    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_db::CredentialRef::new(spec.credential.clone())? })
+    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_index::fold_meta::CredentialRef::new(spec.credential.clone())? })
 }
 
 /// An explicit `SourceCursor` as the fold holds it.
-fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_db::SourceCursor> {
+fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_index::fold_meta::SourceCursor> {
     use proto::source_cursor::Position;
-    use rtdb_db::{PgPosition, SourceCursor};
+    use rtdb_index::fold_meta::{PgPosition, SourceCursor};
     Ok(match cursor.position.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names a position"))? {
         Position::PgSnapshot(at) => SourceCursor::Pg(PgPosition::Snapshot { lsn: at.lsn, batch_seq: at.batch_seq }),
         Position::PgStream(at) => SourceCursor::Pg(PgPosition::Stream { lsn: at.lsn }),
@@ -1550,7 +1550,7 @@ fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).
 /// An act's exact seal as a custody reply carries it, its genesis inlined so that it verifies alone.
 fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     let Some(sealed) = sealed else { return Ok(None) };
-    let seal = rtdb_db::WriterSeal::decode(sealed)
+    let seal = rtdb_log::WriterSeal::decode(sealed)
         .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
     Ok(Some(rtdb_adapter::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }

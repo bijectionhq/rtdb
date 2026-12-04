@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/erase_ledger.rs"
+        "rust/crates/writer/src/domain/erase_ledger.rs"
       ],
       "require": {
         "a revocation mark covers only its own origin and earlier positions": "self\\.origin == origin && self\\.revocation\\.is_some_and\\(\\|through\\| through >= position\\)",
@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/domain/lineage_secrets.rs"
+        "rust/crates/writer/src/domain/lineage_secrets.rs"
       ],
       "require": {
         "the key home is called only if the masking mark covers the owed revocation": "(?s)let destroy = owed\\.destroy;\\s*if !masked\\.covers\\(destroy\\.origin, owed\\.revocation\\) \\{\\s*return Err\\(Anomaly::new\\(AnomalyCategory::Unavailable, \"rtdb/custody-destroy-unmasked\",.*?\\}\\s*self\\.0\\.keys\\.revoke_custody\\(keyhome::LineageId\\(destroy\\.lineage\\.into_bytes\\(\\)\\), destroy\\.origin\\.into_bytes\\(\\), destroy\\.group\\)\\.await"
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/reclaim.rs"
+        "rust/crates/writer/src/multi/reclaim.rs"
       ],
       "require": {
         "the owed destroys are those of the request's own revoked groups": "let groups: Vec<_> = own_revocations\\(&meta\\)\\.filter\\(\\|\\(group, _\\)\\| revoked\\.contains\\(group\\)\\)\\.collect\\(\\);",
@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
         "the serial receipt waits on durable revocation debt": "(?s)let\\s+revoked\\s+=\\s+obligation_sink::revoked_groups\\(request\\);.*?\\}\\s+else\\s+if\\s+!revoked\\.is_empty\\(\\)\\s+\\{.*?let\\s+owed\\s+=\\s+self\\.database\\.erasure\\(\\)\\.owe_committed_revocations\\(\\&revoked\\)\\.await;.*?owed\\?;\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.project_receipt\\(result\\?,\\s+scope\\)\\.await",
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/obligation_sink.rs"
+        "rust/crates/writer/src/multi/obligation_sink.rs"
       ],
       "require": {
         "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_tx::transact::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"

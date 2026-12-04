@@ -251,7 +251,7 @@ async fn exact_evidence(call: &AdapterCall, cut: &proto::Cut) -> Outcome<proto::
 }
 
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
-fn sealed_exactly(exact: Option<rtdb_node::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+fn sealed_exactly(exact: Option<rtdb_log::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
     Ok(rtdb_adapter::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))

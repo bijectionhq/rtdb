@@ -45,7 +45,7 @@ If another transition has moved the head, the target follows the current head.
 The adapter preserves the head included in a definite `Moved` refusal from a lost compare-and-swap. [Moved reply control](https://github.com/bijectionhq/rtdb/commit/b72bd6a0cc1e889fcaa69293d5692e40a4712c3c)
 The writer flushes and prepares the park root before fencing.
 If the fence recovers an end beyond that root, the park refuses with `rtdb/park-tail-moving` and the next writer handles the recovered tail.
-A successful park seals the authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/db/src/multi/adapter_submit.rs) · [Park and wake controls](https://github.com/bijectionhq/rtdb/commit/a6d46355066983fa9a4f36486fade42f3b6a98c0)
+A successful park seals the authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/writer/src/multi/adapter_submit.rs) · [Park and wake controls](https://github.com/bijectionhq/rtdb/commit/a6d46355066983fa9a4f36486fade42f3b6a98c0)
 Once the Cold head is confirmed, the parker asks Logkeeper to drop the fenced segment under that checkpoint.
 Logkeeper deletes the segment key before requesting keeper byte deletion, and wake continues from the checkpoint's end and chain.
 An uncertain seal leaves the segment for a later writer or collector. [Parker drop and wake controls](https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255)
@@ -62,7 +62,7 @@ The release case needs to check the actual lost predecessor when the fork cut na
 Sharing forks adopt a checked `Fork` basis with the inherited root's checkpoint and its covered position as the cap.
 The child starts its chain at that cap and uses the same positions for its log and fold.
 A cold root without a checked checkpoint refuses adoption.
-The release proof must bind the selected application cut and the inherited root to the checkpoint used by Logkeeper. [Fork cut and capture](../../rust/crates/db/src/multi/fork.rs)
+The release proof must bind the selected application cut and the inherited root to the checkpoint used by Logkeeper. [Fork cut and capture](../../rust/crates/writer/src/multi/fork.rs)
 Fresh reads and subsequent writers use the authenticated head and its committed history.
 RTDB records application effects and holds in that history. [Lineage, recovery and availability guarantees](rtdb-kernel-guarantees.adoc)
 

@@ -174,14 +174,14 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
 /// The commit-time sink creates the marker before it returns, so the acknowledgement that follows it is covered.
 #[tokio::test]
 async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
-    use rtdb_db::ObligationSink;
+    use rtdb_writer::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_db::ObligationSet {
+    let set = rtdb_writer::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_db::ObligationReason::Erase }],
+        obligations: vec![rtdb_writer::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_writer::ObligationReason::Erase }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     let armed = markers(&registers, &p, db, DueKind::Erasure).await;
@@ -193,14 +193,14 @@ async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
 
 #[tokio::test]
 async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
-    use rtdb_db::ObligationSink;
+    use rtdb_writer::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_db::ObligationSet {
+    let set = rtdb_writer::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_db::ObligationReason::Collect }],
+        obligations: vec![rtdb_writer::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_writer::ObligationReason::Collect }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
@@ -209,14 +209,14 @@ async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
 
 #[tokio::test]
 async fn the_commit_sink_arms_a_failed_custody_group_revocation_as_a_sweep_that_reaches_the_writer() {
-    use rtdb_db::ObligationSink;
+    use rtdb_writer::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_db::ObligationSet {
+    let set = rtdb_writer::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_db::ObligationReason::Revoke }],
+        obligations: vec![rtdb_writer::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_writer::ObligationReason::Revoke }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);
@@ -849,7 +849,7 @@ async fn a_never_flushed_created_databases_loss_creates_an_empty_successor() {
         cause: EndCause::Lost { successor: Some((_, named)) }, .. } if *named == log_db(successor)), "lost on its empty birth, naming the successor: {ended:?}");
     assert!(matches!(head(&o.log, successor).await.value, Head::Cold { basis: RootBasis::Empty, through: Lsn(0), .. }), "created empty");
     assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
-    assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), db.0, "it joins the lost database's family");
+    assert_eq!(rtdb_writer::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), db.0, "it joins the lost database's family");
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
 }
 
@@ -870,7 +870,7 @@ async fn a_never_flushed_fork_childs_loss_adopts_its_fork_root_basis_with_the_pa
     assert_eq!(registers.names().name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     assert!(lineage_manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
         "the fork edge to the successor is in the parent's lineage manifest");
-    assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
+    assert_eq!(rtdb_writer::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
 }
 
 /// The successor of a never-flushed fork child serves once the child's lost `End` names it.
@@ -899,7 +899,7 @@ async fn lost_fork_child() -> (Registers, Arc<FakeStorage>, Node, Db, Db, RootBa
     let o = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(3)))], "o", key(3));
     let parent = created(&x, "n").await;
     parked_checkpoint(&x, parent).await;
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW })
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW })
         .await.expect("fork") else { panic!("no child") };
     let Head::Cold { basis: born, .. } = head(&x.log, child).await.value else { panic!("a fork child is born parked") };
     let successor = lose_unflushed(&shared, &x, &o, "c", child).await;
@@ -1001,7 +1001,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     parked_checkpoint(&x, parent).await;
 
     storage.refuse_close.store(true, Ordering::SeqCst);
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert!(storage.closed_edges.lock().is_empty());
     let armed = markers(&registers, &p, child, DueKind::ForkEdge).await;
     assert_eq!(armed.len(), 1, "the edge's timer stays armed while the edge is open");
@@ -1031,7 +1031,7 @@ async fn an_awake_parent_forks_without_parking_and_its_child_names_the_checkpoin
     let awake = head(&x.log, parent).await;
     let Head::Hot { genesis, .. } = &awake.value else { panic!("awake") };
 
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert_eq!(head(&x.log, parent).await, awake, "the parent kept its segment: nothing parked it");
     assert_eq!(x.lifecycle.writing(), vec![parent]);
     let born = head(&x.log, child).await;
@@ -1055,7 +1055,7 @@ async fn a_fork_that_closes_its_own_edge_clears_its_fork_edge_timer() {
     // Parked on a root of its own: a database forks once it has one.
     parked_checkpoint(&x, parent).await;
 
-    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
     assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)]);
     assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
 }
@@ -1083,7 +1083,7 @@ async fn history_window_and_restore_points_run_on_the_writer() {
     assert_eq!(points.expect("points").readable_floor.history_window_secs, 86_400);
     let (outcome, points) = y.lifecycle.restore_points("n").await.expect("restore points on y");
     assert_eq!((outcome, points), (Outcome::Redirect { writer: key(1) }, None));
-    let refused = x.lifecycle.set_history_window("n", rtdb_db::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
+    let refused = x.lifecycle.set_history_window("n", rtdb_index::fold_meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
     assert_eq!(*storage.window.lock(), day);
 }
@@ -1175,8 +1175,8 @@ async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
 
     assert_eq!(control.set_tier("n", Tier::Standard, x.lifecycle.as_ref()).await.expect("upgrade"), Outcome::Done);
     assert_eq!(*storage.window.lock(), DAY, "an upgrade leaves the window until it is set");
-    assert_eq!(x.lifecycle.set_history_window("n", rtdb_db::MAX_HISTORY_WINDOW).await.expect("35 d"), Outcome::Done);
-    assert_eq!(*storage.window.lock(), rtdb_db::MAX_HISTORY_WINDOW);
+    assert_eq!(x.lifecycle.set_history_window("n", rtdb_index::fold_meta::MAX_HISTORY_WINDOW).await.expect("35 d"), Outcome::Done);
+    assert_eq!(*storage.window.lock(), rtdb_index::fold_meta::MAX_HISTORY_WINDOW);
 }
 
 /// A route written before the tier existed reads as `standard`, and a repair or move keeps the tier it has.
@@ -1710,7 +1710,7 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
 
 /// `parent`'s fork `child` at its head, born parked in the parent's pool.
 async fn forked(node: &Node, parent: &str, child: &str) -> Db {
-    match node.lifecycle.fork(parent, child, None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") {
+    match node.lifecycle.fork(parent, child, None, ChildWindow { asked: None, cap: rtdb_index::fold_meta::MAX_HISTORY_WINDOW }).await.expect("fork") {
         Outcome::Created { db } => db,
         other => panic!("the fork answered {other:?}"),
     }
@@ -2092,7 +2092,7 @@ mod suspension {
         assert!(matches!(resumed, Some(SuspensionAnswer::Resumed { .. })), "{resumed:?}");
         let readings = storage.suspended.readings.lock().get(&db).cloned().unwrap_or_default();
         assert!(readings[readings_before_resume..].iter().all(|reading| matches!(reading,
-            rtdb_db::SegmentReading::Erasure { from, .. } if *from >= ends[2])), "the resume's park reads only its tail: {readings:?}");
+            rtdb_writer::SegmentReading::Erasure { from, .. } if *from >= ends[2])), "the resume's park reads only its tail: {readings:?}");
     }
 
     #[tokio::test]
@@ -2111,7 +2111,7 @@ mod suspension {
         let third = roll(&shared, &x, db, 3).await;
         assert_eq!(read_through(&storage, db), third);
         let refused = x.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_db::SUSPENSION_NON_ERASE_RECORD);
+        assert_eq!(refused.code, rtdb_writer::SUSPENSION_NON_ERASE_RECORD);
         assert_eq!(refused.context.get("position").and_then(|at| at.as_u64()), Some(planted));
         assert!(matches!(verified(&registers, &x, db).await, SuspensionRecord::Suspended { .. }), "the suspension stands");
     }
@@ -2126,7 +2126,7 @@ mod suspension {
         let end = roll(&shared, &x, db, 1).await;
         assert_eq!(read_through(&storage, db), 0, "the unread segment does not drop");
         let readings = storage.suspended.readings.lock().get(&db).cloned().unwrap_or_default();
-        assert!(matches!(readings.last(), Some(rtdb_db::SegmentReading::Unread { .. })), "{readings:?}");
+        assert!(matches!(readings.last(), Some(rtdb_writer::SegmentReading::Unread { .. })), "{readings:?}");
         assert_eq!(storage.suspended.late_incidents.load(Ordering::SeqCst), 1, "it waits within the margin, paged");
         assert!(matches!(verified(&registers, &x, db).await, SuspensionRecord::Suspended { verified_through: 0, .. }));
 

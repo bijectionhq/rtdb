@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/db/src/replay.rs"
+        "rust/crates/writer/src/replay.rs"
       ],
       "require": {
         "open bounds each retained frame by the selected end before decoding it": "(?s)async fn open\\(db_log: &DbLog, catalogs: &Catalogs, end: Lsn\\)(?:(?!\\n    \\}).)*?for \\(lsn, bytes\\) in page\\.records\\.into_iter\\(\\)\\.take_while\\(\\|\\(lsn, _\\)\\| \\*lsn <= end\\) \\{\\s*let expected = [^\\n]+;\\s*if expected != Some\\(lsn\\.0\\) \\{\\s*return Err\\(ReplayError::failed\\(invalid\\(\"The log page does not supply the next record\"\\), None\\)\\);\\s*\\}\\s*let \\(entry, charge\\) = db_log\\.decode_charged\\(lsn, &bytes\\)",
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/head.rs"
+        "rust/crates/writer/src/head.rs"
       ],
       "require": {
         "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install\\(.*?if head\\.catalog\\.top_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\.fold_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err",
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/seat.rs"
+        "rust/crates/writer/src/multi/seat.rs"
       ],
       "require": {
         "a writer observes its exact won head before opening": "let\\s+head\\s+=\\s+won\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+match\\s+head\\.value\\s+\\{\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+segment\\s+==\\s+won\\.segment\\(\\)\\.id\\s+\\&\\&\\s+head\\.version\\s+==\\s+won\\.version\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Err\\(super::no_writer\\(\\)\\),\\s+\\}",
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/flush.rs"
+        "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
         "a root cut waits for the acknowledged fold with no queued or timed work": "Ok\\(writer\\.acknowledged\\s+==\\s+state\\.head\\s+\\&\\&\\s+writer\\.pipeline\\.in_flight\\(\\)\\s+==\\s+0\\s+\\&\\&\\s+state\\.transactions\\.recover_pending\\(\\)\\.is_none\\(\\)\\)"
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi/pipeline.rs"
+        "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
         "committed receipts are projected and acknowledged after successful application": "if\\s+!acknowledged::belongs_to\\(\\&cut,\\s+self\\.database\\.db_log\\.number\\(\\),\\s+writer_epoch\\.epoch\\.0\\)\\s+\\{(?s:(?:(?!\\n    \\}).)*?)if\\s+let\\s+Err\\(error\\)\\s+=\\s+applied\\s+\\{\\s+self\\.withdraw_writer\\(\\);\\s+return\\s+Err\\(error\\);\\s+\\}(?s:(?:(?!\\n    \\}).)*?)self\\.database\\.install_committed\\(state\\);\\s+self\\.database\\.require_authority\\(writer_epoch\\)\\?;(?s:(?:(?!\\n    \\}).)*?)match\\s+writer\\.pipeline\\.acknowledge\\(coordinates\\.position\\(through\\)\\?\\)\\s+\\{"

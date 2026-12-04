@@ -93,7 +93,7 @@ def lower(files):
                      'let mut pending = effects.into_iter();', 'let Some(effect) = pending.next()',
                      'match apply(state, effect)', 'state = next;', 'fn receipt_position(',
                      'if timed { original.checked_add(1) } else { Some(original) }')
-    replay = files['rust/crates/db/src/replay.rs']
+    replay = files['rust/crates/writer/src/replay.rs']
     require_in_order(replay, 'stream.decode_charged(lsn, &bytes).await', '.apply_entry(stream, store, lsn, entry, charge)',
                      'pub(crate) async fn apply_entry(', 'self.apply(lsn, entry, charge)',
                      'Record::Tx { payload, .. } =>', 'let record = TransactionRecord::decode(payload)?;',
@@ -192,7 +192,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     inputs = (BRANCH, TX, 'rust/crates/tx/src/transact/operations.rs', 'rust/crates/tx/src/transact/publication.rs',
-              'rust/crates/db/src/replay.rs', 'rust/crates/types/src/rtdb_v1.rs', 'rust/crates/index/src/branches/store.rs',
+              'rust/crates/writer/src/replay.rs', 'rust/crates/types/src/rtdb_v1.rs', 'rust/crates/index/src/branches/store.rs',
               'rust/crates/index/src/branches/store/effect_key.rs', 'rust/crates/index/src/branches/winner.rs')
     files = pinned_sources(inputs, HISTORICAL_BRANCH_REVISION)
     template = Path(__file__).with_name('BranchIndexStorePut.lean.in').read_text()
