@@ -133,6 +133,27 @@ async fn a_park_right_after_a_roll_cuts_a_root_to_cover_the_rolled_segment_and_d
     park_after_a_roll(false).await;
 }
 
+/// A crash between the Cold seal and the parker's drop of the segment it sealed: the woken writer finds that segment
+/// from its genesis's checkpoint and drops it, at its next flush or park.
+#[tokio::test]
+async fn a_segment_a_crash_left_undropped_after_the_cold_seal_drops_once_the_database_wakes() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before the park")).await.unwrap();
+    let parked_on = segment(&handle).await;
+    let parked = writer.park_cold().await.unwrap();
+    let sealed = writer.seal_parked(parked).await.unwrap();
+    assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
+
+    let mut woken = wake(&cell, &handle, sealed).await;
+    assert_eq!(woken.stream.seat().unwrap().tail, vec![parked_on.clone()], "the woken writer reaches the sealed segment");
+    let resealed = woken.park_cold().await.unwrap();
+    assert!(!log.holds_key(parked_on.id), "the next park drops it before sealing");
+    woken.seal_parked(resealed).await.unwrap();
+}
+
 #[tokio::test]
 async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
     let cell = Cell::new();

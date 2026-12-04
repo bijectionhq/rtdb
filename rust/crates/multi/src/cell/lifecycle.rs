@@ -479,8 +479,8 @@ impl CellLifecycle {
     /// Logkeeper's `drop_segment` deletes the segment's `K_S`, then the keepers' bytes, under the park's own checkpoint
     /// as coverage, whose `through` is the segment's recovered end. A wake continues from that checkpoint's end and
     /// chain, never from the segment's bytes. The drop fails closed and its refusal is the park's: the head stays
-    /// `Cold`, and the next writer's drop sweep or the collector drops the segment. Nothing is dropped after a failed or
-    /// ambiguous seal, since no `Cold` head is confirmed.
+    /// `Cold`, and the next writer, which finds the segment from its genesis's checkpoint, drops it. Nothing is dropped
+    /// after a failed or ambiguous seal, since no `Cold` head is confirmed.
     async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned) -> Result<()> {
         let Head::Cold { .. } = &parked.head else { return Ok(()) };
         let coverage = parked.head.checkpoint()

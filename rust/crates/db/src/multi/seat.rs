@@ -8,7 +8,7 @@ use crate::db_log::Epoch;
 use rtdb_logkeeper::{
     Lsn,
     log::{
-        DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, root_digest,
+        CheckpointEvidence, DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, root_digest,
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
@@ -103,6 +103,26 @@ impl Won {
     }
 }
 
+/// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it: the
+/// woken genesis's checkpoint names it, and no head does. It joins the writer's tail, so the next covered drop or park
+/// drops it. `None` once it is dropped, or for a checkpoint of another database's log, such as a fork parent's.
+async fn parked_undropped(log: &dyn Log, db: DbId, predecessor: &Predecessor) -> Result<Option<SegmentRef>> {
+    let Predecessor::Checkpoint(checkpoint) = predecessor else { return Ok(None) };
+    let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };
+    if genesis.db != log.db_ref(db) {
+        return Ok(None);
+    }
+    let segment = match log.genesis(genesis.id(), &genesis.members).await {
+        Ok(segment) => segment,
+        Err(LogError::NotFound) => return Ok(None),
+        Err(error) => return Err(log_anomaly(error)),
+    };
+    Ok(match log.read(&segment, segment.genesis.base, 1).await {
+        Err(LogError::Punctured) => None,
+        _ => Some(segment),
+    })
+}
+
 /// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position.
 fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
     match predecessor {
@@ -182,10 +202,16 @@ impl MultiDatabase {
             }
             _ => None,
         };
+        let mut tail = won.tail;
+        if tail.is_empty()
+            && let Some(parked) = parked_undropped(won.log.as_ref(), won.db, &won.segment.genesis.predecessor).await?
+        {
+            tail.push(parked);
+        }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
         self.stream = self.stream.seated(Seat {
-            log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch,
+            log: Arc::clone(&won.log), segment: won.segment, tail, epoch: tenure.epoch,
             witnessed: Arc::clone(&self.witnessed),
         });
         self.seat = Seating::Seated(WriterSeat { db: won.db, version: won.version, opened });
