@@ -1619,3 +1619,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(types): share footprint grant settings` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-host --test config the_optimistic_conflict_limit_reaches_the_resolver_options` and `cargo test --locked -p rtdb-resolve --lib footprint_grant_state`.
 - `fix(cell): route from versioned membership and sharded names` (routing-control): built: no. Run `cargo test --locked -p rtdb-cell --lib membership`, `cargo test --locked -p rtdb-store --lib directory::registers`, `cargo test --locked -p rtdb-testkit --lib a_request_sent_by_a_stale_ring` and `cargo test --locked -p rtdb-multi --test edge_ingress`.
+
+- `tidy(testkit): remove the unused spatial dependency` (cut-wiring). Built: no. Run `cargo check --locked -p rtdb-testkit --tests`.

@@ -44,7 +44,6 @@ rtdb-ordered-index.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-session.workspace = true
-rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true

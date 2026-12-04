@@ -6524,7 +6524,6 @@ dependencies = [
  "rtdb-query",
  "rtdb-search",
  "rtdb-session",
- "rtdb-spatial",
  "rtdb-store",
  "rtdb-store-fs",
  "rtdb-tx",
