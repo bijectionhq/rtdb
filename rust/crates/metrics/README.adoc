@@ -3,7 +3,6 @@
 `Registry` is a passive allocation owner shared by node services and frontend sessions.
 Its fixed counter and timer accumulators are updated synchronously under one lock.
 Metric snapshots retain their own execution-budget reservation after the registry or a source registration is dropped.
-Kafka source registrations own their identity, status receiver and allocation charge; dropping the returned guard removes that registration.
 No registry operation starts a task.
 `register_provider` returns a region-owned guard and samples each passive provider only when a caller requests metrics.
 `CatalogMetrics::sample` awaits live observations on the requesting future; cancellation releases provider I/O and snapshot scratch reservations.
@@ -52,8 +51,8 @@ A disk-cache registration adds upstream's `RemoteBufferPool` counters: `disk-cac
 Its gauges are `disk-cache.usedBytes`, the bytes its regions hold, `disk-cache.freeBytes` and `disk-cache.maxSizeBytes`.
 These counters step by the growth of totals their caches keep, so they follow the step rules below.
 
-The Kafka feature implements the existing configuration-warning and source-registration interfaces.
-Kafka source counters and instantaneous gauges retain the reference names and tags.
+The Kafka meters are providers their own crates publish against this registry: `rtdb_kafka::KafkaWarningMetrics` counts and logs configuration warnings at WARN, and `rtdb_kafka_connect::ConnectSourceMetrics` holds the per-source counters and instantaneous gauges under the reference names and tags.
+A Kafka source registration owns its identity, status receiver and allocation charge; dropping the returned guard removes that registration.
 Each successful indexer batch records every retained record's positive timestamp into the commit-lag distribution summary, using one wall-clock sample for the batch.
 Timestamp copies retain their allocation charge through the indexer call.
 The summary retains cumulative count and total, p50/p95/p99 rolling percentiles and a rolling maximum in seconds; negative lag observations are excluded as in Micrometer.
@@ -61,7 +60,7 @@ The PostgreSQL feature retains counters and the commit-lag summary for the datab
 Assignment guards reset connection and last-event gauges on demotion while preserving those accumulators.
 Live samples query upstream WAL lag only while assigned, returning NaN for unavailable slots or failed queries.
 An in-flight sample retains charged source configuration and ends when either its caller or source assignment is cancelled.
-Collection failures and Kafka configuration warnings are also logged, at ERROR and WARN.
+Collection failures are also logged, at ERROR.
 Disk-cache registrations observe pinned, evictable, free and maximum bytes without extending the cache's lifetime.
 Free bytes retain a negative result while pinned files exceed configured capacity.
 CloudWatch and Azure Monitor publishers run under the server's exporter owner.

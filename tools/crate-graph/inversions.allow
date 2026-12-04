@@ -19,8 +19,6 @@ rtdb-log rtdb-storage  # band: log -> store; head reads batch times through the 
 rtdb-log rtdb-store  # band: log -> store; Catalogs reads roots from the object store
 rtdb-log rtdb-trie  # band: log -> fold; head opens an empty catalog
 rtdb-log rtdb-tx  # band: log -> writer; db_log classifies tx Effects and signed_time names the decision clock's witness port
-rtdb-metrics rtdb-kafka  # band: base -> log
-rtdb-metrics rtdb-kafka-connect  # band: base -> serve
 rtdb-metrics rtdb-maintenance  # band: base -> writer
 rtdb-metrics rtdb-pg-source  # band: base -> serve
 rtdb-metrics rtdb-storage  # band: base -> store

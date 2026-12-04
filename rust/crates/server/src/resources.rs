@@ -78,9 +78,15 @@ pub fn open_backend_resources_with_keys(
             })),
             _ => None,
         }).collect::<std::collections::BTreeMap<_, _>>();
-        resources = resources.with_kafka_topic_creation(clusters.clone(), metrics.clone(), config.kafka_auto_create_topic, Arc::clone(memory))?;
+        let (warnings, publication) = rtdb_kafka::KafkaWarningMetrics::publish(metrics)?;
+        registrations.push(publication);
+        resources = resources.with_kafka_topic_creation(clusters.clone(), warnings, config.kafka_auto_create_topic, Arc::clone(memory))?;
         #[cfg(feature = "kafka-connect")]
-        sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(rtdb_node::KafkaConnectSourceFactory::new(clusters, Arc::clone(memory), Arc::new(rtdb_node::SystemClock)).with_observer(metrics.clone())));
+        {
+            let (connect, publication) = rtdb_kafka_connect::ConnectSourceMetrics::publish(metrics)?;
+            registrations.push(publication);
+            sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(rtdb_node::KafkaConnectSourceFactory::new(clusters, Arc::clone(memory), Arc::new(rtdb_node::SystemClock)).with_observer(connect)));
+        }
     }
     #[cfg(feature = "s3")]
     {

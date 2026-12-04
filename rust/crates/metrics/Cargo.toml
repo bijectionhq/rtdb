@@ -8,7 +8,6 @@ publish.workspace = true
 
 [features]
 default = []
-kafka = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 pg-source = ["dep:rtdb-pg-source"]
 
 [dependencies]
@@ -18,8 +17,6 @@ rtdb-columnar.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-storage.workspace = true
 keyhome.workspace = true
-rtdb-kafka = { workspace = true, optional = true }
-rtdb-kafka-connect = { workspace = true, optional = true }
 rtdb-pg-source = { workspace = true, optional = true }
 tokio.workspace = true
 bytes.workspace = true
