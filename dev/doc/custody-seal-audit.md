@@ -211,7 +211,7 @@ Wrapper delegation inside `ObjectStore` implementations and non-`ObjectStore` re
    Fixed in `31b26e5f94`: source admissions are sealed under a key service generation, and no raw secret is stored.
 2. **S2, medium: skipped-transaction payloads, which can hold row data, have no family.**
    `replication/src/driver/intake.rs:802` writes `skipped-txs/<pos>`: plaintext on a classic node without a vault, refused under `UnitStore`.
-   Not fixed: the classic replication driver alone writes it, and a Multi node never does; recorded in `VERIFY-DEBT.md` for the classic sealing work (S4).
+   Not fixed: the classic replication driver alone writes it, and a Multi node never does; it goes with classic, blocked on deleting `replication/src/driver/intake.rs`.
 3. **S3, medium: a seal does not re-check its keyring or lineage.**
    `PublicationKeys::assign` reuses the keyring cached on the first object (`storage/src/sealing/keyrings.rs:360-365`), and `ensure_lineage` checks the lineage live once per process (`:290-297`), while reads check their lease before every use (`:1-8`).
    A unit can be sealed under a lineage destroyed after the publication began; collection then deletes it, but it is written.
@@ -301,8 +301,13 @@ Each commit carries its own tests.
 6. `refactor(storage)`: split `RawStore` (the five primitives) from `UnitStore`, drop the write methods from the upward `ObjectStore` surface, and extend the crate-graph ratchet; this runs with wave 2 of `crate-graph-target.md`.
 7. `test(e2e)`: extend the no-unsealed-object scenario to a classic node with a vault, keeping its literal family list.
 
-Commit 3 landed as S3 (`d4ec1d3137`), on `PublicationKeys` until a `Sealer` exists, and commit 4 as S1 (`31b26e5f94`), with S2 left to commit 5.
-Commits 1, 2, 5 and 6 change the write surface of `ObjectStore`, which w5-iface is narrowing, so they follow it; commit 7 is open.
+Commit 3 landed as S3 (`d4ec1d3137`), and the sealer now leases per unit through it; commit 4 landed as S1 (`31b26e5f94`).
+Commit 1 landed as `d0159ede67`: `Passthrough` writes each plaintext family under the precondition its constructor fixes, claims for register revisions and publications for the rest.
+Commit 2 landed as `4b9cc07bf2`: inside `UnitStore`, a sealed family reaches the inner store only as a `SealedUnit` a `Sealer` built; callers above storage still name units by `ObjectKey`.
+`EncryptingStore`'s `put` override is gone (`1a9a2879e6`): a retry skips only over an object it sealed itself and that opens to identical plaintext, and otherwise refuses with an incident counted under `rtdb.storage.refused_retry` (`4cbd487cfc`).
+Commit 5 has no Multi part left: under `UnitStore` a write to a key in no family already refuses `UnsealedKeyFamily`, and its classic sealer goes with classic.
+S2 is resolved by deleting classic, and is blocked on the deletion of `replication/src/driver/intake.rs`; commit 7, the classic e2e check, is dropped for the same reason.
+Commit 6, which gives the leaves alone the raw write and ratchets new dependents of it, is open.
 The write surface they build on is `ObjectStore::write(key, bytes, Precondition)`, which every leaf and wrapper implements; `put` is `write` under `Precondition::AbsentOrIdentical`, and the typed `create_ledger_revision` and `create_allocated` are `write` under `Precondition::Absent`.
 `Precondition` has only the two variants a leaf honours today; `Version(v)` joins it with the first leaf that compare-and-swaps, since every register is a chain of create-only revisions.
 `Passthrough` and `put_unit(SealedUnit)` therefore sit over `write`, choosing the precondition per family, and no family key is named on the trait.
