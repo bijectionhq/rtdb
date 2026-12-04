@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use rtdb_format::PublishRecord;
 use rtdb_keys::storage::layout::CURRENT_STORAGE_VERSION;
 use rtdb_index::{PartitionValue, head::HeadState};
-use rtdb_index_pages::{BoundedCatalog, root_name};
+use rtdb_index::pages::{BoundedCatalog, root_name};
 use rtdb_index_live::LiveIndex;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_fold::erase_mask::LedgerMark;
@@ -85,7 +85,7 @@ impl DomainStorage {
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
-        let name = root_name(rtdb_index_pages::database_id(db_id), Pos(root.through));
+        let name = root_name(rtdb_index::pages::database_id(db_id), Pos(root.through));
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, cache).await {

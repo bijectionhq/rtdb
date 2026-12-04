@@ -211,7 +211,7 @@ fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_index_pages::PageCache;
+    use rtdb_index::pages::PageCache;
     use rtdb_index::head::HeadState;
     use rtdb_index_meta::FoldMeta;
     use rtdb_testkit::memory_store::MemoryStore;

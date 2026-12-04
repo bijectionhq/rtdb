@@ -440,7 +440,7 @@ Artefact builders also use its passive file input adapters to open Arrow input, 
 `rtdb-index-inventory` owns the passive resident trie inventory, including recovery naming, search manifests and page overlays.
 The derived-file I/O adapter projects the borrowed inventory through the publication port.
 
-`rtdb-index-pages` owns the passive paged catalog, including the root image and publication steps.
+`rtdb-index::pages` owns the passive paged catalog, including the root image and publication steps.
 
 The root image accepts the fold metadata and its schema names through a port in `rtdb-fold`.
 The fold metadata also supplies recorded custody revocation positions for catalog taints.

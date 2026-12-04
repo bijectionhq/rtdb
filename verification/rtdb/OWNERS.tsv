@@ -78,7 +78,6 @@ rust/crates/erasure/src/footprint.rs	r-w7-erase
 rust/crates/index-ledger/**	r-w7-erase
 rust/crates/fold/src/erase_mask/**	r-w7-erase
 rust/crates/fold/src/table_catalog/**	r-w5-compaction
-rust/crates/index-pages/**	r-w5-compaction
 rust/crates/fold/src/store_writer.rs	r-w9-retire-docs
 rust/crates/fold/src/writer_fence.rs	r-w9-retire-docs
 rust/crates/index-meta/**	r-w2-fold

@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_types::MemoryBudget;
-use rtdb_index_pages::{CatalogEvent, OwedNotice, Revocation, Taint};
+use rtdb_index::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
 use rtdb_index::store::StoreView;
 use rtdb_index_live::StagedWrite;
 

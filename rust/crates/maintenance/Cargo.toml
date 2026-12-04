@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 rtdb-index-ledger.workspace = true
-rtdb-index-pages.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-index-inventory.workspace = true

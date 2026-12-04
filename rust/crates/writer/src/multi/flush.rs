@@ -9,7 +9,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::{PublishRecord, db_log::Record};
 use rtdb_types::object_keys::published_object_key;
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
-use rtdb_index_pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
+use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
 use rtdb_index::head::HeadState;
 use rtdb_fold::table_catalog::Limits;
 use rtdb_index_live::FrozenLive;
@@ -872,7 +872,7 @@ impl FlushRead<'_> {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(rtdb_index_pages::database_id(self.database.options.database)), state.log_floor)
+                (chain_seed(rtdb_index::pages::database_id(self.database.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };

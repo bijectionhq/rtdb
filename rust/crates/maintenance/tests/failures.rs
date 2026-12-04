@@ -8,7 +8,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, log::proto::publication, metadata::MetadataBuilder};
 use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_index::{PartitionState, PartitionValue};
-use rtdb_index_pages::{BoundedCatalog, CatalogEvent, PageCache};
+use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_index_inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_fold::table_catalog::TableCatalog;

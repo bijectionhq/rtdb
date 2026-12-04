@@ -565,7 +565,7 @@ rule FollowerRefreshes {
 -- A recorded entity history authenticates event headers and their Arrow locations within its primary trie.
 -- A history reader authenticates the selected range before decoding Arrow from its retained bytes.
 -- The history and its optional field witnesses are released with that trie's derived files.
--- See: index-pages/src/publish.rs (TableCat::decide_derived, TableCat::derive), format/src/publication.rs (Retirement)
+-- See: index/src/pages/publish.rs (TableCat::decide_derived, TableCat::derive), format/src/publication.rs (Retirement)
 ------------------------------------------------------------
 
 value Derivation {

@@ -203,7 +203,7 @@ mod tests {
     use rtdb_types::{Iid, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;
-    use rtdb_index_pages::PageCache;
+    use crate::pages::PageCache;
     use rtdb_fold::erase_mask::ErasedSubjects;
 
     fn head() -> HeadState {

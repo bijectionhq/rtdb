@@ -680,7 +680,7 @@ async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds
     let ledger = rtdb_index_ledger::erase_ledger::listed(child.store.as_ref(), "test", DATABASE).await.unwrap();
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(child.store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
     let table = table();
-    let catalog = child.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = child.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
 
     let mut caught = 0;
@@ -807,7 +807,7 @@ async fn an_original_the_locators_reach_is_left_unrewritten_only_once_read_whole
     let ledger = rtdb_index_ledger::erase_ledger::listed(child.store.as_ref(), "test", DATABASE).await.unwrap();
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(child.store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
     let table = table();
-    let catalog = child.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = child.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
 
     let mut holding = 0;
@@ -930,7 +930,7 @@ struct Stored {
 
 /// The data objects `db`'s root publishes for the table, as it published them, past any successor.
 async fn published_data(db: &MultiDatabase) -> Vec<Stored> {
-    let catalog = db.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = db.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     catalog.tries(&table()).await.unwrap().descriptors().iter().map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect()
 }
 
@@ -1003,7 +1003,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
     let before = page_bytes(&units, &data.key).await;
     let position = rtdb_index_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
-    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let original = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
     let holding = ErasePlan::over(&cell.storage).erased_data_pages(&catalog, &table(), &original, &subjects).await.unwrap()
         .expect("the file has a page index");
@@ -1067,7 +1067,7 @@ fn leaves(metadata: &rtdb_format::metadata::MetadataFile) -> BTreeMap<usize, rtd
 /// and the seed its statistics hash under.
 async fn patched_metadata() -> (rtdb_format::metadata::MetadataFile, rtdb_format::metadata::MetadataFile, rtdb_types::StatsSeed) {
     let (cell, writer, _data) = one_row_of_many_erased().await;
-    let original = writer.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors)).tries(&table()).await.unwrap().descriptors()[0].clone();
+    let original = writer.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors)).tries(&table()).await.unwrap().descriptors()[0].clone();
     let before = opened_metadata(&cell, &original).await;
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let (followed, _) = followed_file(&cell.reader(DATABASE).await).await;
@@ -1121,7 +1121,7 @@ async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_co
 #[tokio::test]
 async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the_erase_reached() {
     let (cell, writer, data) = one_row_of_many_erased().await;
-    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
@@ -1154,7 +1154,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let table = table();
     let catalog = child.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_index_pages::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_index::pages::database_id(DATABASE), position: Pos(position) };
     let reached = SketchLocator.reach(&site, &subjects, &crate::erasure_test::erasure::plan::Unrouted).await.unwrap();
     let oid = catalog.table_catalog().entry(&table).unwrap().oid;
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
@@ -1163,7 +1163,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(CHILD).await;
     let after = reader.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_index_pages::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_index::pages::database_id(DATABASE), position: Pos(position) };
     assert!(SketchLocator.reach(&site, &subjects, &crate::erasure_test::erasure::plan::Unrouted).await.unwrap().is_empty()
         || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
         "once punctured, the child reads no sketch of the erased table");
@@ -1175,7 +1175,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_index_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
-    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let holding = ErasePlan::over(&cell.storage).erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
         .expect("the file has a page index");
@@ -1228,7 +1228,7 @@ async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
 
 #[tokio::test]
 async fn a_writers_head_follows_successors_across_its_own_flushes_and_roots() {
-    use rtdb_index_pages::Successors as _;
+    use rtdb_index::pages::Successors as _;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1939,7 +1939,7 @@ async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_it
     put_store_keys(&mut writer, &[b"ssn:123-45-6789", b"other"]).await;
     writer.forks().retained_root(None).await.unwrap();
     assert_eq!(store_keys_listed(&writer).await.len(), 2);
-    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let nominations: Vec<Stored> = catalog.tries(&store_keys_table()).await.unwrap().descriptors().iter()
         .map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect();
     assert!(!nominations.is_empty(), "the key index was flushed");
@@ -1963,7 +1963,7 @@ async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_it
 #[tokio::test]
 async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incident_rather_than_skip_it() {
     let (_cell, writer, data) = one_row_of_many_erased().await;
-    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let mut unsealed_data = descriptor.as_ref().clone();
     unsealed_data.data.as_mut().unwrap().sealed = None;
@@ -2014,7 +2014,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     writer.writes().transact(&put(1, 1, "erased")).await.unwrap();
     writer.writes().transact(&put(2, 2, "kept")).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
-    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors));
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors));
     let descriptors = catalog.tries(&table()).await.unwrap().descriptors().to_vec();
     assert_eq!(descriptors.len(), 1, "one flush publishes one file");
     let original = &descriptors[0];

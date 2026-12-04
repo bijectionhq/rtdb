@@ -10,7 +10,7 @@
 -- A root reaches its own catalog pages (top, table, leaf and fold-metadata pages) and every object a live descriptor in its leaves names: the trie's data and metadata files and each derived file recorded on it.
 -- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
 -- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
--- See: erasure/src/passes/collection.rs (Reclamation::collect_db), index-pages/src/pages/read.rs (reachable_pages), index-pages/src/pages.rs (BoundedCatalog::changes_to)
+-- See: erasure/src/passes/collection.rs (Reclamation::collect_db), index/src/pages/pages/read.rs (reachable_pages), index/src/pages/pages.rs (BoundedCatalog::changes_to)
 --
 -- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
 -- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.
@@ -42,7 +42,7 @@ use "./db.allium" as db
 ------------------------------------------------------------
 
 -- An object in the storage domain: a published file under the object prefix, or a catalog page under the catalog prefix.
--- See: rtdb_format::keys::published_object_key, index-pages/src/pages.rs (page_key)
+-- See: rtdb_format::keys::published_object_key, index/src/pages/pages.rs (page_key)
 value StoredObject {
     -- Each is a unit whose header names the publication keyring it is sealed under.
     key: String
@@ -149,7 +149,7 @@ entity RetirementRecord {
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
     -- It is computed from the writer's committed catalog, so it is true whether or not the `RootPublish` lands.
     -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them, before its tombstone.
-    -- See: storage/src/retirements.rs, writer/src/multi/flush.rs (record_retirement), index-pages/src/pages.rs (changes_to)
+    -- See: storage/src/retirements.rs, writer/src/multi/flush.rs (record_retirement), index/src/pages/pages.rs (changes_to)
     database: Bytes
     at: Integer
     root: Bytes
@@ -506,7 +506,7 @@ deferred lineage_destroyed
 
 deferred reachable_pages
     -- The pages a root reaches: its top page, then its schema, stats and sketch pages and every table, leaf and fold-metadata page it names, each read once and authenticated against the digest its parent recorded.
-    -- See: index-pages/src/pages/read.rs (reachable_pages)
+    -- See: index/src/pages/pages/read.rs (reachable_pages)
 
 deferred live_descriptor_objects
     -- The objects every live descriptor in the root's leaves names: data, metadata and each recorded derived file.

@@ -230,7 +230,7 @@ impl OrderedIndexMaintenance {
         let mut roots = RevisionRoots::default();
         let masks = Some(snapshot);
         let rows = replay_merged(&tree, definition, &sources, inputs, through, &mut roots, cancellation, masks).await?;
-        let raw = head.catalog.with_successors(Arc::new(rtdb_index_pages::NoSuccessors)).tries(&definition.table).await?;
+        let raw = head.catalog.with_successors(Arc::new(rtdb_index::pages::NoSuccessors)).tries(&definition.table).await?;
         let id = definition.artefact_id()?;
         let retires = raw.descriptors().iter().flat_map(|file| &file.artefacts)
             .filter(|file| file.metadata.as_ref().is_some_and(|record| pack::names(record, &id, definition.version)))

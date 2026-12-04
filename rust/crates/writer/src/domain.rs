@@ -26,7 +26,7 @@ use crate::{MultiDatabase, MultiOptions};
 use rtdb_index::catalog::roots::FollowedSuccessors;
 use rtdb_keys::storage::crypt::lineage::{self, LossLinks};
 use rtdb_keys::storage::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
-use rtdb_index_pages::Successors;
+use rtdb_index::pages::Successors;
 
 use rtdb_keys::storage::custody_due;
 mod dispatch;
@@ -331,7 +331,7 @@ impl DomainStorage {
             format_gate: self.format_gate.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_index_pages::database_id(db_id)),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_index::pages::database_id(db_id)),
             custody_keys: self.families.custody_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,

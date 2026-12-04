@@ -10,7 +10,6 @@ publish.workspace = true
 store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
 store.workspace = true
 rtdb-fold.workspace = true
-rtdb-index-pages.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 tracing.workspace = true

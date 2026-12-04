@@ -22,7 +22,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::{TableSlug, published_object_key};
 use rtdb_index_inventory::CatalogTrie;
-use rtdb_index_pages::Successors;
+use rtdb_index::pages::Successors;
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::unit_store::UnitStore;

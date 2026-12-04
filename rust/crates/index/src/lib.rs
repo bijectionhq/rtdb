@@ -21,3 +21,5 @@ pub mod parent_roots;
 mod transaction_tests;
 
 pub mod store;
+
+pub mod pages;

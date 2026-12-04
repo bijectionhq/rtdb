@@ -6,7 +6,7 @@ use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionK
 
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 use rtdb_index_snapshot::Snapshot;
-use rtdb_index_pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
+use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_index_live::LiveIndex;
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_index_meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
@@ -88,7 +88,7 @@ impl HeadState {
     }
 
     /// This head reading its files through `successors` for the reading database.
-    pub fn following(&self, successors: Arc<dyn rtdb_index_pages::Successors>) -> Self {
+    pub fn following(&self, successors: Arc<dyn crate::pages::Successors>) -> Self {
         Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }
     }
 
@@ -508,7 +508,7 @@ mod tests {
     struct Followed;
 
     #[async_trait::async_trait]
-    impl rtdb_index_pages::Successors for Followed {
+    impl crate::pages::Successors for Followed {
         async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
             let mut followed = file.as_ref().clone();
             followed.metadata.as_mut().expect("a metadata object").name = followed.data.as_ref().and_then(|data| data.name.clone());
@@ -603,7 +603,7 @@ mod tests {
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_testkit::keys::lineage_keys()).unwrap();
         let flushed = head.step(Pos(4), &flush(docs(), 3, 10)).unwrap();
-        let (taints, _notice) = rtdb_index_pages::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
+        let (taints, _notice) = crate::pages::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid, 0)]);
         let erased = flushed.step(Pos(5), &taints[0]).unwrap();
         (flushed, erased)
     }

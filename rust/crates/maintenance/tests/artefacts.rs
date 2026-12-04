@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_index::{PartitionState, PartitionValue};
-use rtdb_index_pages::{BoundedCatalog, PageCache};
+use rtdb_index::pages::{BoundedCatalog, PageCache};
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_meta::FoldMeta;

@@ -429,7 +429,7 @@ mod tests {
 
     fn head(store: &Arc<dyn rtdb_keys::storage::ObjectStore>) -> HeadState {
         HeadState::empty(rtdb_types::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
-            rtdb_index_pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
+            rtdb_index::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
 
     struct TestClock;

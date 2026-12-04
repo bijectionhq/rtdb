@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/index-pages/src/pages/root.rs"
+        "rust/crates/index/src/pages/pages/root.rs"
       ],
       "require": {
         "catalog install fetches the exact published root and checks its database id": "let\\s+bytes\\s+=\\s+store\\.fetch\\(PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?;\\s+let\\s+top:\\s+TopPage\\s+=\\s+decode\\(\\&bytes\\)\\?;\\s+if\\s+top\\.format\\s+!=\\s+PAGE_FORMAT\\s+\\|\\|\\s+top\\.database_id\\s+!=\\s+root\\.name\\.database_id\\.0\\s+\\{"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/index-pages/src/pages/read.rs"
+        "rust/crates/index/src/pages/pages/read.rs"
       ],
       "require": {
         "every catalog page fetch checks its expected digest": "Ok\\(self\\.objects\\.read_object\\(\\&self\\.key\\(page\\)\\?,\\s+ObjectRead::Expecting\\(\\&page\\.digest\\)\\)\\.await\\?\\)"

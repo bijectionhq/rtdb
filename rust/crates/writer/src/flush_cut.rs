@@ -9,7 +9,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PublishRecord, ipc::ArrowFileWriter, log::proto::{TemporalMetadata, publication}, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_types::object_keys::{PhysicalObjectName, TrieKey, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_index_pages::BoundedCatalog;
+use rtdb_index::pages::BoundedCatalog;
 use rtdb_index::{StoredEvent, StoredOperation};
 use rtdb_index_live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_index_live::IndexBatch;
@@ -432,7 +432,7 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
-        use rtdb_index_pages::{CatalogEvent, PageCache};
+        use rtdb_index::pages::{CatalogEvent, PageCache};
         use rtdb_index_live::{LiveIndex, StagedWrite};
         use rtdb_fold::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
@@ -543,7 +543,7 @@ mod tests {
     async fn recovery_flush_orders_batch_times_before_user_files() {
         use rtdb_index::HeadState;
         use rtdb_index_live::TransactionBuffer;
-        use rtdb_index_pages::PageCache;
+        use rtdb_index::pages::PageCache;
         use rtdb_index_meta::FoldMeta;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::DatabaseId};

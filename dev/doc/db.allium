@@ -2479,7 +2479,7 @@ surface QueryAccess {
 -- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB writer runs the flush cut below instead.
 -- Log records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
 -- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
--- See: writer/src/multi/flush.rs, writer/src/flush_cut.rs, index-pages/src/pages.rs, index-pages/src/publish.rs
+-- See: writer/src/multi/flush.rs, writer/src/flush_cut.rs, index/src/pages/pages.rs, index/src/pages/publish.rs
 
 value Bytes {
     -- Opaque serialized bytes.
@@ -2923,13 +2923,13 @@ deferred restored -- see: ../../rust/crates/index-meta/src/fold_meta/restore.rs
 
 deferred write_root -- see: ../../rust/crates/index/src/catalog/roots.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an RootPublish names.
-  -- See: index/src/catalog/roots.rs (write_root), index-pages/src/pages/root.rs (BoundedCatalog::write_delta)
+  -- See: index/src/catalog/roots.rs (write_root), index/src/pages/pages/root.rs (BoundedCatalog::write_delta)
 deferred fork_child -- see: ../../rust/crates/index-meta/src/fold_meta/fork_child.rs
   -- A fork child's fold metadata at the fork cut, from its parent's at the pinned root (ForkReincarnatesCatalog).
   -- See: index-meta/src/fold_meta/fork_child.rs (FoldMeta::fork_child), index/src/catalog/roots.rs (open_fork)
 deferred sigma_cat -- see: ../../rust/crates/fold/src/digest.rs
   -- The Fold digest: the image's top-page digest bound with its intake watermarks, history floor and armed keys.
-  -- See: fold/src/digest.rs (sigma_cat), index-pages/src/pages/root.rs (BoundedCatalog::fold_digest)
+  -- See: fold/src/digest.rs (sigma_cat), index/src/pages/pages/root.rs (BoundedCatalog::fold_digest)
 
 ---- Deferred Specifications
 

@@ -3,7 +3,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::db_log::{Record, StoreHoldChange};
-use rtdb_index_pages::{BoundedCatalog, CatalogEvent, FoldImage};
+use rtdb_index::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_index::head::HeadState;
 use rtdb_index::store::KeyRange;
 use rtdb_index_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
@@ -560,7 +560,7 @@ impl Committed {
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
             _ => matches!(catalog.step(Pos(self.coordinates.position(lsn)?), event),
-                Err(rtdb_index_pages::CatalogRefusal(rtdb_fold::table_catalog::Decision::AlreadyApplied))),
+                Err(rtdb_index::pages::CatalogRefusal(rtdb_fold::table_catalog::Decision::AlreadyApplied))),
         })
     }
 
@@ -575,7 +575,7 @@ impl Committed {
         }
         if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_index_pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
+            let root = ObjectRef { name: rtdb_index::pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -621,7 +621,7 @@ impl Committed {
             Record::Forked { parent, at, root, cap } => {
                 let expected = ForkEdge {
                     predecessor: Cut {
-                        database_id: rtdb_index_pages::database_id(*parent),
+                        database_id: rtdb_index::pages::database_id(*parent),
                         through: Pos(*at),
                     },
                     evidence: *root,
@@ -792,7 +792,7 @@ impl Committed {
                     let newest = RootPublished {
                         at: lsn,
                         root_publish: root_publish.clone(),
-                        root: ObjectRef { name: rtdb_index_pages::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
+                        root: ObjectRef { name: rtdb_index::pages::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
                     };
                     // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
                     // with the root's own publication folded into it.

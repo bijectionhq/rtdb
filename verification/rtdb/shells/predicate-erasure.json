@@ -95,7 +95,7 @@
     },
     {
       "paths": [
-        "rust/crates/index-pages/src/taint.rs"
+        "rust/crates/index/src/pages/taint.rs"
       ],
       "require": {
         "a scope alone creates a notice preserving its admission time": "if\\s+scoped\\.is_empty\\(\\)\\s+\\{\\s+return\\s+owed;\\s+\\}\\s+let\\s+mut\\s+owed\\s+=\\s+owed\\.unwrap_or\\(Self\\s+\\{\\s+at,\\s+t_e,\\s+erased:\\s+Vec::new\\(\\),\\s+scoped:\\s+Vec::new\\(\\)\\s+\\}\\);\\s+owed\\.scoped\\s+=\\s+scoped;\\s+Some\\(owed\\)"

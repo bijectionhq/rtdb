@@ -937,7 +937,7 @@ mod tests {
         let (base, inputs, outputs, tail, witness, prune) = match at {
             4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
             5..=7 => (4, vec![first], vec![compacted], None, None, None),
-            8 => return crate::Taint::erased(Pos(at), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0),
+            8 => return crate::pages::Taint::erased(Pos(at), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0),
             9 => (4, vec![second], vec![merged], None, None, None),
             10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
             11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
@@ -1012,7 +1012,7 @@ mod tests {
         let catalog = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(0)))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let erase = |at| {
-            crate::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0)
+            crate::pages::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0)
         };
         let erased = catalog.step(Pos(5), &erase(Pos(5))).unwrap();
         let digest = erased.top_digest().unwrap();
@@ -1036,7 +1036,7 @@ mod tests {
         let cached = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
         assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
 
-        let event = crate::Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0);
+        let event = crate::pages::Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0);
         for before in [resident, cached] {
             let erased = before.step(Pos(3), &event).unwrap();
             assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
@@ -1323,7 +1323,7 @@ mod tests {
         let mut catalog = catalog;
         for (at, group) in (from..).zip(groups) {
             meta = meta.advance(cut(at, 10 * at as i64)).unwrap().apply(FoldMetaEffect::RevokeCustodyGroup { group: *group }).unwrap();
-            let revoke = crate::Revocation::of(&meta, *group, Pos(at)).unwrap().expect("the fold records the revocation here");
+            let revoke = crate::pages::Revocation::of(&meta, *group, Pos(at)).unwrap().expect("the fold records the revocation here");
             catalog = catalog.step(Pos(at), &revoke).unwrap();
         }
         catalog

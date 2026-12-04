@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_index_inventory::CatalogTrie;
-use rtdb_index_pages::OutputSketches;
+use crate::pages::OutputSketches;
 use rtdb_store::{ObjectRead, ObjectStore};
 use rtdb_types::{Anomaly, MemoryBudget, Result, object_keys::TableSlug};
 

@@ -1088,7 +1088,7 @@ mod tests {
     use super::*;
     use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
     use rtdb_types::object_keys::PhysicalObjectName;
-    use rtdb_index_pages::{BoundedCatalog, PageCache};
+    use rtdb_index::pages::{BoundedCatalog, PageCache};
     use rtdb_index::PartitionState;
     use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
     use rtdb_index_artefact::DerivedPublisher;

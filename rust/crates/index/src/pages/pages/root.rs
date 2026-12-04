@@ -14,7 +14,7 @@ use super::{
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef,
     corrupt, decode, encode, root_name, sha256, tables::TopTables,
 };
-use crate::NoSuccessors;
+use crate::pages::NoSuccessors;
 use rtdb_fold::root_metadata::RootMetadata;
 use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
 
