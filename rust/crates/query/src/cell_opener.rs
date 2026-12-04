@@ -1,8 +1,9 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{ColumnId, Expr, Field, QualifiedTable, Scan, Schema};
+use rtdb_index::visibility::CUSTODY_GROUP_COLUMN;
 use rtdb_types::{Anomaly, Result, Value};
 
 use crate::{
@@ -36,6 +37,38 @@ pub trait CellOpener: Send + Sync {
     fn governs(&self, table: &QualifiedTable) -> Option<Vec<String>>;
 
     async fn open(&self, row: OpenRow<'_>, cells: Vec<Value>) -> Result<Opened>;
+}
+
+/// Drops each protected row version whose custody group its read revoked, and opens nothing: what a scan of a table
+/// holding protected versions applies where no opener governs it, so that a revoked row reads absent on every path.
+struct RevokedCustody(BTreeSet<[u8; 16]>);
+
+#[async_trait]
+impl CellOpener for RevokedCustody {
+    fn governs(&self, _table: &QualifiedTable) -> Option<Vec<String>> { Some(vec![CUSTODY_GROUP_COLUMN.to_owned()]) }
+
+    async fn open(&self, row: OpenRow<'_>, cells: Vec<Value>) -> Result<Opened> {
+        let group = row.columns.iter().position(|name| name == CUSTODY_GROUP_COLUMN).and_then(|index| cells.get(index));
+        let revoked = match group {
+            Some(Value::Binary(group) | Value::FixedSizeBinary(group)) =>
+                <[u8; 16]>::try_from(group.as_slice()).is_ok_and(|group| self.0.contains(&group)),
+            _ => false,
+        };
+        Ok(if revoked { Opened::Erased } else { Opened::Cells(cells) })
+    }
+}
+
+/// The revoked-custody filter a scan of `table` applies, where a read of its database revoked a custody group and the
+/// table holds protected versions.
+pub(crate) fn revoked_custody(catalog: &crate::CatalogSnapshot, table: &QualifiedTable) -> Option<(Vec<String>, Arc<dyn CellOpener>)> {
+    let database = catalog.database(&table.database).ok()?;
+    let revoked: BTreeSet<[u8; 16]> = database.partitions().iter()
+        .filter(|snapshot| snapshot.column_names(&table.table).contains(CUSTODY_GROUP_COLUMN))
+        .flat_map(|snapshot| snapshot.lineage_erasures().revoked_groups().iter().copied())
+        .collect();
+    if revoked.is_empty() { return None; }
+    let opener: Arc<dyn CellOpener> = Arc::new(RevokedCustody(revoked));
+    Some((opener.governs(table)?, opener))
 }
 
 /// Columns a governed table never seals: the IID and the bitemporal coordinates.

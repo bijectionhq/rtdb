@@ -9,7 +9,8 @@
 //! 3. the fork and restore caps, which the root's file view carries per file;
 //! 4. lineage erasures;
 //! 5. custody revocation: each version a revoked group placed reads as absent, by the system time and valid time it
-//!    was written with; a later version of the same entity written outside the group stays visible;
+//!    was written with, and so does every protected version whose group cell names a revoked group, placed or not; a
+//!    later version of the same entity written outside the group stays visible;
 //! 6. the missing-key law: a page whose key is lost reads as absent only where the masks of this read hide every
 //!    version it may hold, and refuses `rtdb/unit-unreadable` otherwise.
 //!
@@ -62,6 +63,12 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
     let masks = meta.read_masks.masks(snapshot.lineage_erasures(), &meta, snapshot.shared_table_catalog());
     let snapshot = snapshot.with_lineage_erasures(masks);
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&root.catalog), meta }, cut })
+}
+
+/// The masks of filters 4 and 5 a read of `root` applies at any cut: its lineage erasures with every custody revocation
+/// of its fold metadata, for a path that reads events from `root` without a [`Read`].
+pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
+    root.meta.read_masks.masks(root.snapshot.lineage_erasures(), &root.meta, root.snapshot.shared_table_catalog())
 }
 
 impl Read {
@@ -185,6 +192,7 @@ impl MaskMemo {
 fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatalog) -> LineageErasures {
     let revoked = meta.custody_revocations().map(|(group, _)| group).collect::<BTreeSet<_>>();
     let mut masks = erased.clone();
+    for group in &revoked { masks.mask_revoked_group(*group); }
     let mut tables = None;
     for entry in meta.custody_placements(meta.head().basis).filter(|entry| revoked.contains(&entry.group)) {
         let Some(occurrence) = entry.occurrence else { continue };

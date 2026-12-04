@@ -304,7 +304,7 @@ mod tests {
     }
 
     mod scan {
-        use std::collections::BTreeMap;
+        use std::collections::{BTreeMap, BTreeSet};
 
         use rtdb_index::head::HeadState;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
@@ -417,6 +417,24 @@ mod tests {
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
             commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
             assert_eq!(rows(state.head(), None).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
+        }
+
+        #[tokio::test]
+        async fn a_change_feed_read_without_opening_omits_a_revoked_groups_rows() {
+            use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, batches::Recent, change_page};
+            let (head, _vault, storage) = sealed().await;
+            let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
+            let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
+            commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
+            let memory = MemoryBudget::new(1 << 24);
+            let source = ChangeSource { head: state.head(), storage: &storage, memory: &memory, floor: 0, generation: None, recent: Recent::none() };
+            let request = Changes {
+                tables: BTreeSet::from([documents()]), after: None, until: None,
+                order: ChangeOrder::Ascending, images: ChangeImages::After, limit: 16, wait: std::time::Duration::ZERO,
+            };
+            let page = change_page(source, &request).await.unwrap();
+            let ids: Vec<_> = page.groups.iter().flat_map(|group| &group.rows).map(|row| row.id.clone()).collect();
+            assert_eq!(ids, [EntityId::Integer(1)]);
         }
 
         #[tokio::test]

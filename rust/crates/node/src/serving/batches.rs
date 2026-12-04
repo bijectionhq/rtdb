@@ -124,12 +124,8 @@ pub(crate) async fn read(
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
     for table in tables {
-        let masks = erased.table(&table);
         let mut keep = |event: StoredEvent| -> Result<()> {
-            if !matches!(event.operation, StoredOperation::Erase)
-                && masks.is_some_and(|masks| masks.hides(event.iid, event.system_from, event.valid_time)) {
-                return Ok(());
-            }
+            if erased.hides_event(&table, &event) { return Ok(()); }
             match recorded_position(&event) {
                 Some(position) if position <= window.after || position > window.upper => return Ok(()),
                 None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),

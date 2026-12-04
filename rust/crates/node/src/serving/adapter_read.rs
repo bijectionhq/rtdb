@@ -66,14 +66,14 @@ pub(crate) async fn read(
     };
     let keys = ranges.iter().map(key).collect::<BTreeSet<_>>();
     let set = super::reads::read(head, storage, &keys, cut, ADAPTER_READ_BYTES).await?;
-    let erasures = head.snapshot.lineage_erasures();
+    let erasures = rtdb_index::read::masks(head);
     let own = current.basis.database_id();
     let mut read = Vec::with_capacity(ranges.len());
     for range in ranges {
         let entries = set.range(&range.table, &range.start, range.end.as_deref().unwrap_or_default())?;
         let mut rows = Vec::new();
         for (key, events) in entries {
-            let Some(version) = visible(events, cut.system_time, |event| erasures.hides(&range.table, event.iid, event.system_from, event.valid_time)) else { continue };
+            let Some(version) = visible(events, cut.system_time, |event| erasures.hides_event(&range.table, event)) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },

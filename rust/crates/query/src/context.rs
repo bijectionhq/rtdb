@@ -664,9 +664,12 @@ impl QueryContext {
         self
     }
     /// The opener governing `table`, with the columns beyond the scan's own that it needs.
+    /// Where none governs `table`, the scan still drops the protected versions of the custody groups its read revoked.
     pub(crate) fn cell_opener(&self, table: &QualifiedTable) -> Option<(Vec<String>, Arc<dyn crate::CellOpener>)> {
-        let opener = self.cell_opener.as_ref()?;
-        Some((opener.governs(table)?, Arc::clone(opener)))
+        if let Some(opener) = self.cell_opener.as_ref() && let Some(needed) = opener.governs(table) {
+            return Some((needed, Arc::clone(opener)));
+        }
+        crate::cell_opener::revoked_custody(&self.catalog, table)
     }
     pub(crate) fn label_filter(&self, table: &QualifiedTable) -> Option<(&str, &Arc<crate::LabelFilter>)> {
         let filter = self.label_filter.as_ref()?;

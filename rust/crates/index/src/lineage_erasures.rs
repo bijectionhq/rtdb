@@ -9,6 +9,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{Iid, Interval, TableRef, Timestamp};
 
 use crate::{fold_meta::Ancestor, footprint::ErasedSubjects};
@@ -23,6 +24,9 @@ pub struct LineageErasures {
     /// The newest entry read of the reading database's own ledger, and of each other ledger by database id.
     own_read_through: Option<u64>,
     read_through: BTreeMap<[u8; 16], u64>,
+    /// The revoked custody groups: every protected version that names one in its group cell reads as absent, whether
+    /// or not a placement records it.
+    revoked_groups: BTreeSet<[u8; 16]>,
 }
 
 /// One table's masks: its erased iids, each with the latest `t_e` at or below which its versions read as absent, and
@@ -183,6 +187,21 @@ impl LineageErasures {
         self.tables.entry(table.clone()).or_default().revoked.entry(iid).or_default().insert(version);
     }
 
+    /// Masks every protected version whose group cell names `group`, a revoked custody group, at every cut.
+    pub fn mask_revoked_group(&mut self, group: [u8; 16]) { self.revoked_groups.insert(group); }
+
+    /// The revoked custody groups whose protected versions read as absent.
+    pub fn revoked_groups(&self) -> &BTreeSet<[u8; 16]> { &self.revoked_groups }
+
+    /// Whether `event`, a version of `table`, reads as absent: an erase or a revocation hides it, or it is a protected
+    /// version of a revoked custody group. An erase itself is never hidden.
+    pub fn hides_event(&self, table: &TableRef, event: &StoredEvent) -> bool {
+        if matches!(event.operation, StoredOperation::Erase) { return false; }
+        self.hides(table, event.iid, event.system_from, event.valid_time)
+            || !self.revoked_groups.is_empty()
+                && crate::visibility::custody_group(event).is_some_and(|group| self.revoked_groups.contains(&group))
+    }
+
     /// Whether the masks hide every version a page of `table` whose key is lost may hold.
     pub fn explains(&self, table: &TableRef, page: &MissingPage) -> bool {
         self.table(table).is_some_and(|iids| iids.explain(page))
@@ -272,6 +291,25 @@ mod tests {
         assert!(masks.by_t_e(&docs).is_empty(), "a revocation is no erase a merge or a flush materialises");
         assert_eq!(masks.subjects(), 0);
         assert!(!masks.table(&docs).unwrap().erases(Iid([1; 16]), Timestamp(10)));
+    }
+
+    #[test]
+    fn a_version_naming_a_revoked_group_is_hidden_whether_or_not_a_placement_records_it() {
+        use rtdb_types::{StructFields, Value};
+        let docs = TableRef::new("public", "docs");
+        let version = |group: Option<[u8; 16]>, operation: fn(StructFields<Value>) -> StoredOperation| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
+            valid_time: Interval::ALL, recency: None,
+            operation: operation(StructFields::from_iter(group.map(|group| {
+                (crate::visibility::CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()))
+            }))),
+        };
+        let mut masks = LineageErasures::default();
+        masks.mask_revoked_group([5; 16]);
+        assert!(masks.hides_event(&docs, &version(Some([5; 16]), StoredOperation::Put)));
+        assert!(!masks.hides_event(&docs, &version(Some([6; 16]), StoredOperation::Put)), "another group");
+        assert!(!masks.hides_event(&docs, &version(None, StoredOperation::Put)), "an unprotected version");
+        assert!(masks.is_empty(), "a revoked group is no erase a merge or a flush materialises");
     }
 
     #[test]

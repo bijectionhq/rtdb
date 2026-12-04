@@ -402,11 +402,9 @@ impl<'a> Reader<'a> {
         &self, table: &TableRef, selected: EventSelection<'_>, put_columns: Option<&[String]>, visit: &mut Visit<'_>,
     ) -> Result<()> {
         // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
-        let erased = self.snapshot.lineage_erasures().table(table);
+        let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            let hidden = !matches!(event.operation, StoredOperation::Erase)
-                && erased.is_some_and(|erased| erased.hides(event.iid, event.system_from, event.valid_time));
-            if !hidden && self.admits(&event) { visit(event) } else { Ok(()) }
+            if !erased.hides_event(table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {
             if let Some(iid) = selected.point() {
@@ -434,11 +432,9 @@ impl<'a> Reader<'a> {
     /// Every event of `table` whose `_id` may lie in `[lo, hi)`: each live segment whole, and of each file only the pages
     /// whose `_id` byte bounds meet the range.
     async fn visit_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], visit: &mut Visit<'_>) -> Result<()> {
-        let erased = self.snapshot.lineage_erasures().table(table);
+        let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            let hidden = !matches!(event.operation, StoredOperation::Erase)
-                && erased.is_some_and(|erased| erased.hides(event.iid, event.system_from, event.valid_time));
-            if !hidden && self.admits(&event) { visit(event) } else { Ok(()) }
+            if !erased.hides_event(table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {
             for row in segment.ordered_events()? { admitted(row.source.event()?)?; }

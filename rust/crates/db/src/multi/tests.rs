@@ -2955,6 +2955,30 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
 }
 
 #[tokio::test]
+async fn a_put_if_absent_writes_over_a_revoked_groups_plain_put() {
+    let group = [5; 16];
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    writer.transact(&request(1, Op::CreateCustodyGroup { group })).await.unwrap();
+    let mut protected = put(2, 1, "revoked");
+    let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    writer.transact(&protected).await.unwrap();
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+    writer.transact(&request(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+
+    let mut fresh = put(4, 1, "fresh");
+    let Op::Put { rows, if_absent, .. } = &mut fresh.ops[0] else { unreachable!() };
+    *if_absent = true;
+    rows[0].cells = StructFields::from([("fresh".into(), TxCell::Value(Value::Bool(true)))]);
+    writer.transact(&fresh).await.unwrap();
+    assert_eq!(present_at(&writer, writer.head().cut(), "fresh").await, 1);
+}
+
+#[tokio::test]
 async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inherited() {
     const GRANDCHILD: Uuid = Uuid::from_u128(0x523456789abcdef0123456789abcdef0);
     let group = [5; 16];
