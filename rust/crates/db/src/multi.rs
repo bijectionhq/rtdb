@@ -546,7 +546,11 @@ impl MultiDatabase {
                 self.withdraw_writer();
                 return Err(no_writer());
             }
-            self.append(tenure, envelope(terminal, self.state().coordinates)?).await?;
+            // No writer is installed yet: the tenure this residence was opened under is what authorises the terminal.
+            if self.tenure.is_none_or(|opened| opened.epoch != tenure.epoch) {
+                return Err(no_writer());
+            }
+            self.append_under(tenure, envelope(terminal, self.state().coordinates)?).await?;
         }
         Ok(())
     }
@@ -936,6 +940,14 @@ impl MultiDatabase {
     }
 
     async fn append(&mut self, tenure: Tenure, record: Record) -> Result<Option<Receipt>> {
+        self.require_authority(tenure)?;
+        let receipt = self.append_under(tenure, record).await?;
+        self.require_authority(tenure)?;
+        Ok(receipt)
+    }
+
+    /// [`Self::append`] without its check that `tenure`'s writer is installed.
+    async fn append_under(&mut self, tenure: Tenure, record: Record) -> Result<Option<Receipt>> {
         let at = next(self.state().head)?;
         let mut entry = Entry {
             epoch: tenure.epoch,
@@ -945,7 +957,6 @@ impl MultiDatabase {
         let encoded = self.stream.encode(at, &mut entry, None).await?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
         let charge = retained_charge(encoded.bytes.len());
-        self.require_authority(tenure)?;
         self.log_budget().admit(charge, LogAppend::Settlement)?;
         match self.stream.append(vec![(at, encoded)]).await {
             Ok(head) if head == at => {}
@@ -982,7 +993,6 @@ impl MultiDatabase {
         };
         state.read_back(tail);
         self.install_committed(state);
-        self.require_authority(tenure)?;
         Ok(receipt)
     }
 
