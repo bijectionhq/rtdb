@@ -202,7 +202,7 @@ impl MultiDatabase {
                     "The database is parked at a root this database has not opened")),
             }
         }
-        self.refresh_ledgers().await?;
+        self.erasure_work().refresh_ledgers().await?;
         Ok(cut.position())
     }
 }

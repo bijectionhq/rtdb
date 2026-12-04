@@ -252,7 +252,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
-    parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
+    parent.erasure_work().reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
     parent.forks().retained_root(None).await.unwrap();
     for step in 1..4 {
@@ -346,7 +346,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     cell.at(3_000);
     parent.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
 
     let before = unit_names(&cell).await;
@@ -363,7 +363,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
 async fn an_erase_issued_after_the_fork_hides_the_childs_inherited_and_own_earlier_versions_before_any_job() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 1, "only row 2 is read: row 1's inherited and own versions are at or below t_e");
 }
 
@@ -515,10 +515,10 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     let error = writer.transact(&erase(4, 2)).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (rtdb_types::AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
         "two erased iids cost more than the bytes of one");
-    let error = writer.refresh_ledgers().await.unwrap_err();
+    let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
     assert_eq!(error.code.as_str(), rtdb_types::OverloadCause::Erase.code(), "and each refresh refuses alike");
     writer.options.erase_ledger_bytes = 2 * crate::domain::erase_ledger::SUBJECT_BYTES;
-    writer.refresh_ledgers().await.expect("two erased iids fit the bytes of two");
+    writer.erasure_work().refresh_ledgers().await.expect("two erased iids fit the bytes of two");
 }
 
 #[tokio::test]
@@ -599,7 +599,7 @@ async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     use rtdb_query::{CountRange, ReadKey};
     let (cell, _parent, mut child) = erased_in_a_family().await;
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     let head = child.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
@@ -664,7 +664,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     }
     child.unrooted = Some(rtdb_maintenance::jobs::LedgerMark::default());
 
-    assert!(child.cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
+    assert!(child.erasure_work().cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
     assert!(due.at(DATABASE, crate::ObligationReason::Erase).is_some(), "the parent's erase job is due again");
     assert!(child.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
 }
@@ -1736,7 +1736,7 @@ async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_
     assert_eq!(visible_docs(&parent).await, 1);
 
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the inherited sa and the child's own sb read absent before any job");
     let position = erased.basis.position();
     let resolutions = crate::domain::erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1769,7 +1769,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "a reader of the child masks sa and sb");
 
     let mut child = cell.writer(CHILD, 2).await;
-    child.refresh_ledgers_now().await.unwrap();
+    child.erasure_work().refresh_ledgers_now().await.unwrap();
     child.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await, "the child's writer resolved, so the key is spent");
@@ -1805,7 +1805,7 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
     assert_eq!(visible_docs(&parent).await, 1);
 
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the child's own sb reads absent before any job");
     child.forks().retained_root(None).await.unwrap();
     parent.forks().retained_root(None).await.unwrap();
@@ -1821,7 +1821,7 @@ async fn a_fork_cut_below_a_predicate_erase_after_its_key_is_destroyed_reads_wit
     let (cell, mut parent, mut child, (early_at, early_root)) = a_family_whose_parent_holds_no_row_in_range().await;
     let erased = crate::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     child.forks().retained_root(None).await.unwrap();
     parent.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
@@ -1903,7 +1903,7 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
 
     let before = erasure_incidents::predicate_spent();
     cell.past_lease();
-    let refused = child.refresh_ledgers().await.unwrap_err();
+    let refused = child.erasure_work().refresh_ledgers().await.unwrap_err();
     assert_eq!(refused.code, crate::domain::erase_ledger::PREDICATE_SPENT, "the read fails closed rather than unmasked");
     assert!(erasure_incidents::predicate_spent() > before);
 }
@@ -2596,10 +2596,10 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
     let reads = || MARK_READS.with(std::cell::Cell::get);
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     let (listed, read) = (lists(), reads());
     for _ in 0..10 {
-        child.refresh_ledgers().await.unwrap();
+        child.erasure_work().refresh_ledgers().await.unwrap();
     }
     assert_eq!(lists() - listed, 0, "a steady read lists no ledger");
     assert_eq!(reads() - read, 10, "a steady read within L_KEY reads only the child's own mark");
@@ -2607,12 +2607,12 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
 
     cell.at(6_000);
     parent.transact(&erase(6, 2)).await.unwrap();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 1, "within L_KEY the child may still read the row the parent erased");
 
     cell.past_lease();
     let (listed, read) = (lists(), reads());
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!((lists() - listed, reads() - read), (1, 2), "past L_KEY the parent's mark is read again, and its ledger listed once");
     assert_eq!(visible_docs(&child).await, 0, "past L_KEY the child reads the parent's erase");
 }

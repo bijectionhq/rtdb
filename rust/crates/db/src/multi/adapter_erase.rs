@@ -112,7 +112,7 @@ struct Selection {
 /// A predicate that names no row here, from a database with a fork child, still records an erase naming only its
 /// scope, which each descendant resolves against its own rows.
 pub async fn erase_rows(db: &mut MultiDatabase, request: EraseRows) -> Result<ErasedRows> {
-    let site = db.erase_site();
+    let site = db.erasure().erase_site();
     AdapterErase { db, site }.erase_rows(request).await
 }
 
@@ -197,7 +197,7 @@ impl AdapterErase<'_> {
                     None => Op::Erase { ids: self.ids_at(&table, &selection.resolved).await?, table, permit_digest: Some(permit_digest) },
                 };
                 if let Some(predicate) = &predicate {
-                    self.db.seal_predicate(&key, predicate).await?;
+                    self.db.erasure().seal_predicate(&key, predicate).await?;
                 }
                 self.db.transact(&Transact {
                     key: key.clone(),
@@ -222,13 +222,13 @@ impl AdapterErase<'_> {
         if self.recorded_frame(key).await?.is_some() { return Ok(false); }
         let Some(from) = crate::domain::erase_progress::attempt(self.site.store.as_ref(), &self.site.domain, self.site.database, key).await?
         else { return Ok(true) };
-        Ok(self.db.committed_since(key, from).await? == Some(false))
+        Ok(self.db.erasure().committed_since(key, from).await? == Some(false))
     }
 
     /// Records the head the erase request under `key` is about to commit above, before it transacts.
     async fn record_attempt(&self, key: &[u8]) -> Result<()> {
         let from = self.db.head().cut().basis.position();
-        let publication = self.db.erase_publication();
+        let publication = self.db.erasure().erase_publication();
         crate::domain::erase_progress::record_attempt(publication.store.as_ref(), &self.site.domain, self.site.database, key, from)
             .await?;
         Ok(publication.keys.publish().await?)
@@ -245,7 +245,7 @@ impl AdapterErase<'_> {
             0 => None,
             position => Some(self.db.adapter_frame_digest(position).await?),
         };
-        let publication = self.db.erase_publication();
+        let publication = self.db.erasure().erase_publication();
         crate::domain::erase_progress::record_frame(
             publication.store.as_ref(), &self.site.domain, self.site.database, key,
             digest.map_or_else(bytes::Bytes::new, |digest| bytes::Bytes::copy_from_slice(&digest)),
@@ -333,7 +333,7 @@ impl AdapterErase<'_> {
     /// Records the digest of `selector` over `table` under the erase's `key`, refusing `rtdb/idempotency-key` where the
     /// key already records another: its receipt, or the erase still in flight under it, is another request's.
     async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
-        let publication = self.db.erase_publication();
+        let publication = self.db.erasure().erase_publication();
         crate::domain::erase_progress::claim_selector(
             publication.store.as_ref(), &self.site.domain, self.site.database, key, selector_digest(table, selector),
         ).await?;
@@ -351,7 +351,7 @@ impl AdapterErase<'_> {
     async fn record_selection(&self, key: &[u8], selection: &Selection) -> Result<Selection> {
         let mut bytes = Vec::new();
         ciborium::into_writer(selection, &mut bytes).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string()))?;
-        let publication = self.db.erase_publication();
+        let publication = self.db.erasure().erase_publication();
         crate::domain::erase_progress::record_selection(publication.store.as_ref(), &self.site.domain, self.site.database, key, bytes.into())
             .await?;
         publication.keys.publish().await?;

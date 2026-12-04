@@ -302,9 +302,10 @@ impl MultiDatabase {
     /// The upload of the open cut's frozen rows, masked under the lineage chain's ledgers as they stand now.
     async fn cut_upload(&mut self) -> Result<CutUpload> {
         // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
-        self.refresh_ledgers_now().await?;
+        self.erasure_work().refresh_ledgers_now().await?;
         let erased = self.ledger_reads.current();
-        self.masked_under(&self.ledger_reads.mark());
+        let mark = self.ledger_reads.mark();
+        self.erasure_work().masked_under(&mark);
         let state = self.state();
         let cut = state.cut.clone().ok_or_else(|| Anomaly::fault("rtdb/flush", "The flush cut did not fold"))?;
         let head = state.transactions.head();
@@ -415,7 +416,7 @@ impl MultiDatabase {
     /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop,
     /// and each whose sketch page this writer cannot read. Answers whether it appended one.
     async fn drop_inherited_sketches(&mut self, writer_epoch: WriterEpoch) -> Result<bool> {
-        self.refresh_ledgers_now().await?;
+        self.erasure_work().refresh_ledgers_now().await?;
         let tables = self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
         self.append_group(writer_epoch, vec![Record::SketchesDropped { tables }]).await?;
@@ -447,7 +448,7 @@ impl MultiDatabase {
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
             Ok(chain) => for issuer in chain {
-                self.arm_erasure(issuer).await;
+                self.erasure().arm_erasure(issuer).await;
             },
             Err(error) => tracing::warn!(code = %error.code, database = %self.options.database,
                 "The erase jobs of a root that dropped sketches could not be armed; their next timer runs them"),
@@ -487,14 +488,14 @@ impl MultiDatabase {
         let retires = self.record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.register_roots(writer_epoch, Some(&root_publish)).await?;
         self.put_root_object(writer_epoch, root_publish.clone(), meta.lineage().fork_depth()).await?;
-        self.refresh_ledgers_now().await?;
+        self.erasure_work().refresh_ledgers_now().await?;
         if !self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current()).is_empty() {
             return Ok(None);
         }
         let root_published = self.append_group(writer_epoch, vec![Record::RootPublish(root_publish)]).await?;
         // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
         // job as a due item, so it does not fail the publish.
-        if let Err(error) = self.cover_unrooted().await {
+        if let Err(error) = self.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
         }
@@ -626,7 +627,7 @@ impl MultiDatabase {
         if decision == Decision::Applied {
             crate::domain::record_unrooted(self.store.as_ref(), self.options.database, at.0, &published_keys(&record)?).await?;
             self.append_group(writer_epoch, vec![Record::Publish(record)]).await?;
-            self.masked_under(&planned);
+            self.erasure_work().masked_under(&planned);
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code, "The catalog-only publish after a publication did not finish; key reclamation retries it");
@@ -670,7 +671,7 @@ impl MultiDatabase {
         self.drop_covered_segments(writer_epoch).await?;
         self.register_roots(writer_epoch, None).await?;
         let publish_at = Pos(self.state().coordinates.position(at)?);
-        Ok(Parked { through, root, publish_at, obligations: self.obligations().await? })
+        Ok(Parked { through, root, publish_at, obligations: self.erasure().obligations().await? })
     }
 
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved

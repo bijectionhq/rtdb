@@ -121,11 +121,11 @@ async fn a_database_running_a_source_owes_a_source_poll_while_parked() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let unbound = cell.writer(DATABASE, 1).await;
-    assert!(!unbound.owing(false).await.unwrap().runs_source);
+    assert!(!unbound.erasure().owing(false).await.unwrap().runs_source);
     drop(unbound);
 
     let (_cell, writer, _) = bound().await;
-    let owing = writer.owing(false).await.unwrap();
+    let owing = writer.erasure().owing(false).await.unwrap();
     assert!(owing.runs_source, "the parked database polls upstream");
     assert!(owing.obligations.obligations.is_empty(), "a source owes no erasure sweep");
 }

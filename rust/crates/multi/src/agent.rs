@@ -1066,16 +1066,16 @@ impl Writer for NodeWriter {
     }
 
     fn owed(&self) -> Fut<'_, Vec<Owed>> {
-        Box::pin(async move { Ok(owed(&self.serving.database().lock().await.owing(false).await?)) })
+        Box::pin(async move { Ok(owed(&self.serving.database().lock().await.erasure().owing(false).await?)) })
     }
 
     fn reclaim(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.database().lock().await.reclaim_keys().await.map(drop) })
+        Box::pin(async move { self.serving.database().lock().await.erasure_work().reclaim_keys().await.map(drop) })
     }
 
     /// A database busy under its lock reads as not owing; the next tick looks again.
     fn reclaim_due(&self) -> bool {
-        self.serving.database().try_lock().is_ok_and(|database| database.revocation_owed())
+        self.serving.database().try_lock().is_ok_and(|database| database.erasure().revocation_owed())
     }
 
     fn scan_store_closure(&self) -> Fut<'_, bool> {

@@ -4,12 +4,12 @@ use futures::future::BoxFuture;
 use rtdb_types::Result;
 use uuid::Uuid;
 
-use super::{MultiDatabase, ObligationSet};
+use super::{erasure::ErasureView, ObligationSet};
 
 /// Arms the control plane's due items for a database. A writer calls it after each durable commit that changes what
 /// the database owes (an erase, or the `EraseRecorded` that arms it) and before that commit is acknowledged to its caller.
 pub trait ObligationSink: Send + Sync {
-    /// `set` is the database's full current set from `MultiDatabase::obligations`, never a delta: the planner sets each
+    /// `set` is the database's full current set from `ErasureView::obligations`, never a delta: the planner sets each
     /// `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later deadline
     /// would skip an earlier one.
     /// The exceptions: a set holding only `ObligationReason::Collect`, which a root cut arms by itself, since no fold
@@ -20,18 +20,18 @@ pub trait ObligationSink: Send + Sync {
     fn arm(&self, database: Uuid, set: &ObligationSet) -> BoxFuture<'_, Result<()>>;
 }
 
-impl MultiDatabase {
+impl ErasureView<'_> {
     /// Hands the sink what the database owes now. A failure is an incident rather than the caller's error: the commit
     /// is durable, and the next `reclaim_keys` or the control plane's tend arms the items again.
     pub(super) async fn arm_obligations(&self) {
-        let Some(sink) = self.options.obligation_sink.clone() else { return };
+        let Some(sink) = self.database.options.obligation_sink.clone() else { return };
         let armed = match self.obligations().await {
-            Ok(set) => sink.arm(self.options.database, &set).await,
+            Ok(set) => sink.arm(self.database.options.database, &set).await,
             Err(error) => Err(error),
         };
         if let Err(error) = armed {
             tracing::error!(
-                metric = "rtdb_obligation_arm_failed", db_id = %self.options.database, %error,
+                metric = "rtdb_obligation_arm_failed", db_id = %self.database.options.database, %error,
                 "The control plane did not arm this database's obligations; the next reclaim pass or tend arms them",
             );
         }

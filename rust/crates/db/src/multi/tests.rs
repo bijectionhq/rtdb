@@ -523,7 +523,7 @@ async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_pub
     assert_eq!(pin.map(|pin| (pin.at, pin.root)), Some((at, root)));
     assert!(Reclamation::over(&cell.storage).root_registered(DATABASE, at, root).await.unwrap());
 
-    parent.reclaim_keys().await.unwrap();
+    parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_some(), "a child with no root of its own keeps its pin");
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
@@ -546,7 +546,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
     child.transact(&put(3, 3, "child only")).await.unwrap();
     child.park().await.unwrap();
 
-    parent.reclaim_keys().await.unwrap();
+    parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
     let database_id: String = crate::head::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
@@ -571,7 +571,7 @@ async fn a_disposed_childs_pin_is_released() {
     let (at, _) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
-    parent.reclaim_keys().await.unwrap();
+    parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none());
 }
 
@@ -1611,7 +1611,7 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_j
     writer.transact(&put(1, 1, "erased")).await.unwrap();
     writer.transact(&erase(2, 1)).await.unwrap();
     assert!(due.at(DATABASE, ObligationReason::Erase).is_some(), "the erase's reply waits for its armed job");
-    assert_eq!(due.set(DATABASE), Some(writer.obligations().await.unwrap()), "the sink holds the full set, not a delta");
+    assert_eq!(due.set(DATABASE), Some(writer.erasure().obligations().await.unwrap()), "the sink holds the full set, not a delta");
 }
 
 #[tokio::test]
@@ -1622,7 +1622,7 @@ async fn a_failed_custody_key_destroy_arms_a_revoke_due_item_now() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let due = Arc::new(DueItems::default());
     writer.options.obligation_sink = Some(due.clone());
-    writer.arm_revocation().await;
+    writer.erasure().arm_revocation().await;
     assert!(due.at(DATABASE, crate::ObligationReason::Revoke).is_some(), "the retry is armed as a due item");
 }
 
@@ -1641,9 +1641,9 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
     assert!(due.armed(DATABASE).is_empty());
 
     due.failing.store(false, Ordering::SeqCst);
-    writer.reclaim_keys().await.unwrap();
+    writer.erasure_work().reclaim_keys().await.unwrap();
     assert!(due.at(DATABASE, ObligationReason::Erase).is_some(), "the next reclaim pass arms what the erase owes");
-    assert_eq!(due.set(DATABASE), Some(writer.obligations().await.unwrap()));
+    assert_eq!(due.set(DATABASE), Some(writer.erasure().obligations().await.unwrap()));
 }
 
 #[tokio::test]
@@ -1654,21 +1654,21 @@ async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_
     let due = Arc::new(DueItems::default());
     writer.options.obligation_sink = Some(due.clone());
     writer.transact(&put(1, 1, "erased")).await.unwrap();
-    let before = writer.obligations().await.unwrap();
+    let before = writer.erasure().obligations().await.unwrap();
     writer.transact(&erase(2, 1)).await.unwrap();
     let armed = due.set(DATABASE).expect("the erase armed its set");
     assert!(armed.through > before.through, "the erase's set is folded at a later head");
     drop(writer);
 
-    let folded = cell.reader(DATABASE).await.obligations().await.unwrap();
+    let folded = cell.reader(DATABASE).await.erasure().obligations().await.unwrap();
     assert!(folded.through >= armed.through, "storage folds at the head the writer left");
     let mut successor = cell.writer(DATABASE, 2).await;
     successor.options.obligation_sink = Some(due.clone());
-    let taken = successor.obligations().await.unwrap();
+    let taken = successor.erasure().obligations().await.unwrap();
     assert!(taken.through >= folded.through, "the successor's folds order after its predecessor's");
     successor.transact(&put(3, 3, "after the takeover")).await.unwrap();
-    assert!(successor.obligations().await.unwrap().through > taken.through);
-    successor.reclaim_keys().await.unwrap();
+    assert!(successor.erasure().obligations().await.unwrap().through > taken.through);
+    successor.erasure_work().reclaim_keys().await.unwrap();
     assert!(due.set(DATABASE).expect("the reclaim pass armed").through >= taken.through);
 }
 
@@ -2120,7 +2120,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(3, 3, "child only")).await.unwrap();
     child.park().await.unwrap();
-    parent.reclaim_keys().await.unwrap();
+    parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root released the pin");
 
     let job_root = parent.job_root().expect("a published root");
@@ -2615,7 +2615,7 @@ async fn a_revoked_custody_groups_key_is_gone_once_the_revocation_commits_and_a_
     assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
     let refused = custody_vault(&writer).open(group, [9; 32], &sealed).await.err().expect("the writer refuses the revoked key");
     assert_eq!(refused.code, "rtdb/erased-under-view");
-    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
+    assert_eq!(writer.erasure_work().reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
     assert!(vault.create(group).await.is_err(), "a revoked group is never created again");
 }
 
@@ -2692,12 +2692,12 @@ async fn a_revocation_the_key_home_cannot_read_arms_its_retry_and_a_later_pass_d
     failing.store(true, Ordering::SeqCst);
     writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.expect("the revocation commits");
     assert!(armed.revoke_armed(), "the failed destroy armed its retry");
-    assert_eq!(writer.reclaim_keys().await.unwrap_err().code, "rtdb/key-home", "a pass that cannot read the key does not report it done");
+    assert_eq!(writer.erasure_work().reclaim_keys().await.unwrap_err().code, "rtdb/key-home", "a pass that cannot read the key does not report it done");
     assert!(armed.revoke_armed(), "the retry stays armed");
 
     failing.store(false, Ordering::SeqCst);
     vault.check_readable(group).await.expect("the key outlived the outage");
-    assert_eq!(writer.reclaim_keys().await.unwrap().custody_groups, vec![group]);
+    assert_eq!(writer.erasure_work().reclaim_keys().await.unwrap().custody_groups, vec![group]);
     assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
     assert!(!armed.revoke_armed(), "a pass that destroyed the key owes no retry");
 }
@@ -2711,12 +2711,12 @@ async fn a_revocation_still_owed_when_its_writer_parks_is_handed_over_and_the_ne
     let vault = writer.token_authority().custody_vault();
     vault.create(group).await.unwrap();
     writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
-    assert!(!writer.revocation_owed());
+    assert!(!writer.erasure().revocation_owed());
     let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
 
     failing.store(true, Ordering::SeqCst);
     writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.expect("the revocation commits");
-    assert!(writer.revocation_owed(), "the fold owes the key's destroy");
+    assert!(writer.erasure().revocation_owed(), "the fold owes the key's destroy");
     let parked = writer.park().await.unwrap();
     assert!(owed(&parked.obligations.obligations, ObligationReason::Revoke).is_some(), "the park hands the destroy over as a due item");
 
@@ -2724,8 +2724,8 @@ async fn a_revocation_still_owed_when_its_writer_parks_is_handed_over_and_the_ne
     vault.check_readable(group).await.expect("the key outlived the park");
     let reopened = cell.writer(DATABASE, 2).await.with_row_custody().unwrap();
     assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view", "the woken writer destroyed the key");
-    assert!(!reopened.revocation_owed());
-    assert!(owed(&reopened.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
+    assert!(!reopened.erasure().revocation_owed());
+    assert!(owed(&reopened.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
 }
 
 /// A database whose revocation of its own group `[5; 16]` was acknowledged while the key home could not read the key,
@@ -2850,7 +2850,7 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
     assert!(!child.head().meta.custody().group_live(group).unwrap(), "the child's reads refuse the group's rows at once");
 
     child.forks().retained_root(None).await.unwrap();
-    assert!(child.reclaim_keys().await.unwrap().custody_groups.is_empty(), "the child does not own the key");
+    assert!(child.erasure_work().reclaim_keys().await.unwrap().custody_groups.is_empty(), "the child does not own the key");
     assert_eq!(&custody_vault(&parent).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
     assert!(parent.head().meta.custody().group_live(group).unwrap());
 
@@ -2908,13 +2908,13 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.transact(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     cell.past_lease();
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 1, "the child reads its row of the revoked group as absent before any job");
-    assert!(child.revocation_owed(), "the child owes the revocation of the group its fold holds live");
+    assert!(child.erasure().revocation_owed(), "the child owes the revocation of the group its fold holds live");
 
-    child.reclaim_keys().await.unwrap();
+    child.erasure_work().reclaim_keys().await.unwrap();
     assert!(!child.head().meta.custody().group_live(group).unwrap(), "the child revoked the group in its own fold");
-    assert!(!child.revocation_owed());
+    assert!(!child.erasure().revocation_owed());
     child.forks().retained_root(None).await.unwrap();
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -2951,11 +2951,11 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
     assert!(due.at(CHILD, ObligationReason::Revoke).is_some(), "the parent arms its parked child's revocation");
 
     let mut child = cell.writer(CHILD, 2).await.with_row_custody().unwrap();
-    assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some(),
+    assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some(),
         "the woken child reports the revocation it owes from its ancestor's records");
-    child.reclaim_keys().await.unwrap();
+    child.erasure_work().reclaim_keys().await.unwrap();
     assert!(!child.head().meta.custody().group_live(group).unwrap());
-    assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
+    assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
     child.forks().retained_root(None).await.unwrap();
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -2983,10 +2983,10 @@ async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_
     let (_cell, mut parent, mut child, _) = custody_after_a_fork().await;
     let due = Arc::new(DueItems::default());
     parent.options.obligation_sink = Some(due.clone());
-    child.obligations().await.unwrap();
+    child.erasure().obligations().await.unwrap();
     let idle = lists();
     for _ in 0..10 {
-        assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
+        assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
     }
     assert_eq!(lists() - idle, 0, "an idle child's obligations list no revocation record");
 
@@ -2994,11 +2994,11 @@ async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_
     parent.transact(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     assert!(due.at(CHILD, ObligationReason::Revoke).is_some());
     let armed = lists();
-    child.refresh_ledgers_now().await.unwrap();
+    child.erasure_work().refresh_ledgers_now().await.unwrap();
     assert_eq!(lists() - armed, 1, "the due item's pass lists its one ancestor's records once");
     let refreshed = lists();
     for _ in 0..10 {
-        assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some());
+        assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some());
     }
     assert_eq!(lists() - refreshed, 0);
 }
@@ -3822,7 +3822,7 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     parent.collect().await.unwrap();
     assert!(cell.store.get(&pinned).await.is_ok(), "the child's fork pin keeps the root it was born on");
 
-    parent.reclaim_keys().await.unwrap();
+    parent.erasure_work().reclaim_keys().await.unwrap();
 
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none());
     assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
@@ -4170,7 +4170,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     let ledger = crate::domain::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, writer.options.database)
         .await.unwrap();
     assert!(ledger.len() <= 2, "one entry per committed erase, and the refused attempt adds none: {ledger:?}");
-    writer.refresh_ledgers().await.unwrap();
+    writer.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_adapter_rows(&writer).await, 0, "a second entry over rows already erased masks nothing more");
 }
 
@@ -4212,7 +4212,7 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
     parent.forks().retained_root(None).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD) && outcome.reached.contains(&SIBLING), "{outcome:?}");
-    child.refresh_ledgers().await.unwrap();
+    child.erasure_work().refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 0, "the fork no longer reads the family's erased subject");
     assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, 0);
 }

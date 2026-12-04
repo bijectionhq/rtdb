@@ -911,11 +911,11 @@ impl ServingDriver for MultiServing {
             let head = self.current_head().await?;
             let (deadline, witnesses) = {
                 let database = self.database.lock().await;
-                let (current, witnesses) = database.erase_inflight();
+                let (current, witnesses) = database.erasure().erase_inflight();
                 let Some(missed) = basis.missed(&head, current) else { return Ok(()) };
                 let mut bounds = BTreeMap::new();
                 for (position, _) in &missed.own {
-                    bounds.insert(*position, database.recorded_inflight(*position).await?);
+                    bounds.insert(*position, database.erasure().recorded_inflight(*position).await?);
                 }
                 (missed.deadline(|position| Ok(bounds[&position]))?, witnesses)
             };
@@ -1235,7 +1235,7 @@ impl Lifecycle for MultiServing {
     async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<ReclaimedKeys> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.reclaim_keys().await
+                self.database.lock().await.erasure_work().reclaim_keys().await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1716,7 +1716,7 @@ mod tests {
     }
 
     async fn owes_closure(writer: &MultiServing) -> bool {
-        writer.database.lock().await.obligations().await.unwrap().obligations.iter()
+        writer.database.lock().await.erasure().obligations().await.unwrap().obligations.iter()
             .any(|obligation| obligation.reason == rtdb_db::ObligationReason::Closure)
     }
 

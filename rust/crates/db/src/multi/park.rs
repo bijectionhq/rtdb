@@ -69,7 +69,7 @@ impl MultiDatabase {
             let chain = self.chain_at(through).await?;
             let last_masking = self.last_masking().await?.min(end);
             let root = self.cut_root(writer_epoch, end, chain, last_masking).await?;
-            let owing = self.owing(root.through != opened).await?;
+            let owing = self.erasure().owing(root.through != opened).await?;
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
             self.writer_epoch = None;

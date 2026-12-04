@@ -35,6 +35,7 @@ mod funded;
 mod reclaim;
 mod custody;
 mod erase_ledger;
+pub(crate) mod erasure;
 mod erase_port;
 pub use erase_port::EraseSite;
 mod erase_predicate;
@@ -597,12 +598,12 @@ impl MultiDatabase {
             Box::pin(self.recover_after_failure()).await;
         } else if obligation_sink::revokes_custody(request) {
             // The receipt waits on the owed destroy alone; a retry of the request owes it again.
-            let owed = self.owe_committed_revocations().await;
+            let owed = self.erasure().owe_committed_revocations().await;
             // A failed destroy of the key is retried by the due item `revoke_custody_keys` arms, and by collection.
-            if let Err(error) = self.revoke_custody_keys().await {
+            if let Err(error) = self.erasure_work().revoke_custody_keys().await {
                 tracing::warn!(db_id = %self.options.database, %error, "A revoked custody group's key was not destroyed yet");
             }
-            self.arm_obligations().await;
+            self.erasure().arm_obligations().await;
             owed?;
         }
         self.project_receipt(result?, scope).await
@@ -615,7 +616,7 @@ impl MultiDatabase {
     ) -> Result<Receipt> {
         self.refresh().await?;
         if request.uses_erasure() {
-            self.finish_pending_erasure().await?;
+            self.erasure_work().finish_pending_erasure().await?;
         }
         let claims = self
             .custody
@@ -624,15 +625,15 @@ impl MultiDatabase {
             .await;
         let planned = match self.decide_one(request, scope, &claims).await {
             Err(error) if error.code == rtdb_index::fold_meta::UNIT_UNREADABLE => {
-                self.follow_successors().await?;
+                self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
-                self.refresh_ledgers_now().await?;
+                self.erasure_work().refresh_ledgers_now().await?;
                 self.decide_one(request, scope, &claims).await?
             }
             planned => planned?,
         };
         let write = match planned {
-            Planned::Answer(receipt) => return self.complete_erase_receipt(receipt, scope).await,
+            Planned::Answer(receipt) => return self.erasure_work().complete_erase_receipt(receipt, scope).await,
             Planned::Append(write) => write,
         };
         let writer_epoch = self.authority()?;
@@ -640,15 +641,15 @@ impl MultiDatabase {
         let (upper, receipts) = self.commit_one(writer_epoch, write).await?;
         // Before `complete_erase_receipt` arms the receipt.
         if request.uses_erasure() {
-            self.write_owed_ledger_entry(self.state().coordinates.position(original)?).await?;
+            self.erasure().write_owed_ledger_entry(self.state().coordinates.position(original)?).await?;
             // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
             // the erase is acknowledged.
-            self.refresh_ledgers().await?;
+            self.erasure_work().refresh_ledgers().await?;
             self.publish_exact_mirror();
         }
         if request.window.before.is_none() {
             let receipt = receipt_for(receipts, self.state().coordinates.position(original)?, &request.key)?;
-            return self.complete_erase_receipt(receipt, scope).await;
+            return self.erasure_work().complete_erase_receipt(receipt, scope).await;
         }
         let (terminal, _) = self
             .decide_terminal(writer_epoch, original, upper)
@@ -656,7 +657,7 @@ impl MultiDatabase {
         let position = terminal.at;
         let (_, receipts) = self.commit_one(writer_epoch, terminal).await?;
         let receipt = receipt_for(receipts, self.state().coordinates.position(position)?, &request.key)?;
-        self.complete_erase_receipt(receipt, scope).await
+        self.erasure_work().complete_erase_receipt(receipt, scope).await
     }
 
     pub async fn original_custody_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
@@ -723,25 +724,6 @@ impl MultiDatabase {
         }
     }
 
-    /// How work in flight on this database is held to the erases acknowledged since it opened: the cell's `T_INFLIGHT`,
-    /// which an erase records when its entry is written, and the keeper witnesses its deadlines are judged by.
-    pub fn erase_inflight(&self) -> (rtdb_index::erase_inflight::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
-        (self.options.erase_inflight, Arc::clone(&self.time_witnesses))
-    }
-
-    /// The `T_INFLIGHT` this database's erase at `position` recorded, which its receipt states; the cell's bound now
-    /// for one whose entry is not written yet, which has answered no receipt.
-    pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_index::erase_inflight::EraseInflight> {
-        let (store, domain, database) = (self.store.as_ref(), self.options.domain.as_str(), self.options.database);
-        // A timed erase's receipt follows its record by one position.
-        for at in [position, position.saturating_sub(1)] {
-            if let Some(entry) = crate::domain::erase_ledger::written_entry(store, domain, database, at).await? {
-                return entry.inflight();
-            }
-        }
-        Ok(self.options.erase_inflight)
-    }
-
     /// The applied head: the live index over the current catalog, and the fold metadata.
     /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
     pub fn head(&self) -> HeadState {
@@ -749,109 +731,7 @@ impl MultiDatabase {
             Some(_) => self.durable_transactions().head().clone(),
             None => crate::head::empty(self.options.database, &self.catalogs),
         };
-        self.masked(&head)
-    }
-
-    /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
-    /// key they do not explain.
-    fn masked(&self, head: &HeadState) -> HeadState {
-        let head = head.with_lineage_erasures(self.ledger_reads.current());
-        let (Some(marks), Some(ledgers), Some(revocations)) =
-            (self.options.domain_storage.masking_marks(), self.ledger_reads.read_mark(), self.ledger_reads.revocation_mark())
-        else { return head };
-        head.with_remask(Arc::new(crate::domain::erase_ledger::AncestorRemask {
-            store: Arc::clone(&self.store), marks, own: self.options.database, ledgers, revocations,
-            limit: self.options.erase_ledger_bytes,
-        }))
-    }
-
-    /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
-    pub(crate) fn masked_under(&mut self, mark: &rtdb_maintenance::jobs::LedgerMark) {
-        self.unrooted = Some(match self.unrooted.take() {
-            Some(unrooted) => unrooted.earliest(mark),
-            None => mark.clone(),
-        });
-    }
-
-    /// Covers this database's newest root for every erase of its chain newer than what its unrooted versions were
-    /// masked under: an entry written while a cut uploaded, or after a job was planned, is run by this writer for its
-    /// own new root, since the issuer's Erasure timer does not know the root exists.
-    ///
-    /// An issuer whose run fails gets an Erasure due item, due now, so that its job runs again without waiting for the
-    /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
-    pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
-        let Some(mark) = self.unrooted.take() else { return Ok(()) };
-        let ancestors = self.state().transactions.head().meta.lineage().ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
-            Ok(chain) => chain,
-            Err(error) => {
-                self.unrooted = Some(mark);
-                return Err(error);
-            }
-        };
-        let mut failed = None;
-        for issuer in chain {
-            let ran = async {
-                let newest = crate::domain::erase_ledger::listed(self.store.as_ref(), &self.options.domain, issuer).await?.last().copied();
-                if newest > mark.newest(*issuer.as_bytes()) {
-                    self.options.domain_storage.run_erasures(issuer).await?;
-                }
-                Ok::<_, Anomaly>(())
-            }.await;
-            if let Err(error) = ran {
-                if !self.arm_erasure(issuer).await {
-                    self.unrooted = Some(mark.clone());
-                }
-                failed.get_or_insert(error);
-            }
-        }
-        failed.map_or(Ok(()), Err)
-    }
-
-    /// Arms an Erasure due item for `issuer`, due now: its erase job runs on the pool's next timer pass. Answers
-    /// whether the control plane holds it.
-    async fn arm_erasure(&self, issuer: Uuid) -> bool {
-        let Some(sink) = self.options.obligation_sink.clone() else { return false };
-        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.clock)(), reason: ObligationReason::Erase }] };
-        match sink.arm(issuer, &set).await {
-            Ok(()) => true,
-            Err(error) => {
-                tracing::error!(code = %error.code, %issuer, database = %self.options.database,
-                    "An erase job that failed for this database's root could not be re-armed");
-                false
-            }
-        }
-    }
-
-    /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost database ids
-    /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
-    /// An ancestor's masking reaches it within [`rtdb_storage::sealing::keyrings::L_KEY`].
-    pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
-        self.refresh_ledgers_reading(crate::domain::erase_ledger::AncestorMarks::Leased).await
-    }
-
-    /// [`Self::refresh_ledgers`], reading every ancestor's masking mark afresh: what a flush cut, a root and a due
-    /// item's pass read, so that no object written holds a version an acknowledged erase hides.
-    pub(crate) async fn refresh_ledgers_now(&mut self) -> Result<()> {
-        self.refresh_ledgers_reading(crate::domain::erase_ledger::AncestorMarks::Fresh).await
-    }
-
-    async fn refresh_ledgers_reading(&mut self, ancestor_marks: crate::domain::erase_ledger::AncestorMarks) -> Result<()> {
-        let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.lineage().ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
-        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
-        let marks = self.options.domain_storage.masking_marks();
-        let resolver = self.predicate_resolver();
-        let erasures = self.ledger_reads.refresh(
-            self.store.as_ref(), &self.options.domain, self.options.database, &chain, self.options.erase_ledger_bytes, marks.as_ref(),
-            ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn crate::domain::erase_ledger::PredicateResolver),
-        ).await?;
-        if let Some(writer) = self.writer.as_mut() {
-            writer.pipeline.set_lineage_erasures(erasures);
-        }
-        self.publish_exact_mirror();
-        Ok(())
+        self.erasure().masked(&head)
     }
 
     /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
@@ -865,7 +745,7 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
                 "The requested basis has not applied"));
         }
-        Ok(self.masked(&HeadState {
+        Ok(self.erasure().masked(&HeadState {
             snapshot: head.snapshot.clone().with_system_time_cap(Some(at.system_time))?,
             catalog: Arc::clone(&head.catalog),
             meta: Arc::clone(&head.meta),
@@ -888,8 +768,8 @@ impl MultiDatabase {
                 self.collect_or_warn().await;
             }
             self.raise_format_floor(writer_epoch).await?;
-            self.finish_pending_erasure().await?;
-            self.revoke_custody_keys().await.map(drop)
+            self.erasure_work().finish_pending_erasure().await?;
+            self.erasure_work().revoke_custody_keys().await.map(drop)
         }.await;
         if started.is_err() {
             self.withdraw_writer();
@@ -916,7 +796,7 @@ impl MultiDatabase {
     fn publish_exact_mirror(&self) {
         let next = self.committed.as_ref().map(|state| VerifiedExactState {
             database_id: self.database_id(),
-            head: self.masked(self.durable_transactions().head()),
+            head: self.erasure().masked(self.durable_transactions().head()),
             root: self.job_root(),
             committed_head: state.head.0,
             ledgers: self.ledger_reads.read_mark(),
@@ -937,7 +817,7 @@ impl MultiDatabase {
     /// The assigned follower's applied head.
     pub fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
         let state = self.follower_state(owner)?;
-        Ok(self.masked(state.transactions.head()))
+        Ok(self.erasure().masked(state.transactions.head()))
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
@@ -1084,7 +964,7 @@ impl MultiDatabase {
         let result = async {
             let Ok(writer_epoch) = self.authority() else { return Ok(()) };
             self.refuse_pending(writer_epoch).await?;
-            self.finish_pending_erasure().await
+            self.erasure_work().finish_pending_erasure().await
         }.await;
         self.writer_epoch = None;
         self.withdraw_writer();
@@ -1143,7 +1023,7 @@ impl MultiDatabase {
         Box::pin(async move {
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
         if self.db_log.seat().is_none() && self.committed.is_some() {
-            return self.refresh_ledgers().await;
+            return self.erasure_work().refresh_ledgers().await;
         }
         match self.replay(None).await {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
@@ -1153,7 +1033,7 @@ impl MultiDatabase {
             }
             replayed => replayed?,
         }
-        self.refresh_ledgers().await?;
+        self.erasure_work().refresh_ledgers().await?;
         if self.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
             self.writer_epoch = None;
             self.withdraw_writer();

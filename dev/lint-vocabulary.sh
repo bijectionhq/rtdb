@@ -118,19 +118,21 @@ clock_files=(
   rust/crates/db/src/domain/erasure.rs rust/crates/db/src/domain/collection.rs rust/crates/db/src/domain/collector.rs rust/crates/db/src/domain/erase_ledger.rs
   rust/crates/db/src/domain/erase_progress.rs rust/crates/db/src/domain/erasure/*.rs
   rust/crates/db/src/multi/reclaim.rs rust/crates/db/src/multi/obligations.rs
-  rust/crates/db/src/multi/store_hold.rs rust/crates/db/src/multi/park.rs
+  rust/crates/db/src/multi/store_hold.rs rust/crates/db/src/multi/park.rs rust/crates/db/src/multi/erasure.rs
 )
 clock_reads=(
   # When the next disposal pass runs.
   'rust/crates/db/src/domain/collection.rs:Timestamp((self.storage.options.clock)().0.saturating_add(micros(self.storage.options.disposal_pace)))'
   # What the parked database's timers are ordered from, and when the weekly sampled sweep is due.
-  'rust/crates/db/src/multi/obligations.rs:let now = (self.clock)();'
+  'rust/crates/db/src/multi/obligations.rs:let now = (self.database.clock)();'
   # A failed custody key destroy's due item, due at once.
-  'rust/crates/db/src/multi/reclaim.rs:let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.clock)(), reason: super::ObligationReason::Revoke }] };'
+  'rust/crates/db/src/multi/reclaim.rs:let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.database.clock)(), reason: super::ObligationReason::Revoke }] };'
+  # A failed erase on a newly published root needs a due item at once.
+  'rust/crates/db/src/multi/erasure.rs:let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Erase }] };'
   # The transport's local sample of a Store hold's remaining allowance, which the keepers' upper bound decided.
   'rust/crates/db/src/multi/store_hold.rs:let wall = SystemTime::now();'
 )
-clock_raw=$(rg --no-heading --line-number -e 'options\.clock\)\(\)|\(self\.clock\)\(\)|SystemTime::now\(\)' "${clock_files[@]}")
+clock_raw=$(rg --no-heading --line-number -e 'options\.clock\)\(\)|\(self\.(database\.)?clock\)\(\)|SystemTime::now\(\)' "${clock_files[@]}")
 status=$?
 if ((status > 1)); then
   echo "lint-vocabulary: rg failed with status $status for the node's clock" >&2

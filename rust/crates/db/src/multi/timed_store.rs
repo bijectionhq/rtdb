@@ -130,7 +130,7 @@ impl MultiDatabase {
             return Err(invalid("The writer serves a different application log"));
         }
         self.refresh().await?;
-        self.require_armed_erasure()?;
+        self.erasure().require_armed_erasure()?;
         let writer_epoch = self.authority()?;
         let admitted = self.admit_timed(decision_before, log_cutoff).await?;
         let remaining = decision_before.0.saturating_sub(admitted.lower.0).max(0) as u64;

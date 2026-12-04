@@ -87,7 +87,7 @@ impl MultiDatabase {
         if !self.supports_funded_transact() || !clock.funded_offers_for(self.database_id()).await {
             return Err(rtdb_tx::transact::funding_unsupported());
         }
-        self.require_armed_erasure()?;
+        self.erasure().require_armed_erasure()?;
         let mut held = self.admit(request)?;
         let buffers = Arc::clone(&self.buffers);
         let record_limit = limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES);

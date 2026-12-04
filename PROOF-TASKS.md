@@ -186,7 +186,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P18 The adapter retry's log scan is the writer's
 - status: written 525324e5f2
-- files: `rust/crates/db/src/multi/adapter_erase.rs` (`erase_rows` is a free function over an `AdapterErase` holding the writer and its `EraseSite`; `never_committed`), `rust/crates/db/src/multi/erase_port.rs` (`MultiDatabase::committed_since` and `ATTEMPT_SCAN_RECORDS`, moved from `adapter_erase.rs` unchanged); `verification/rtdb/TRACE.md` P6 row.
+- files: `rust/crates/db/src/multi/adapter_erase.rs` (`erase_rows` is a free function over an `AdapterErase` holding the writer and its `EraseSite`; `never_committed`), `rust/crates/db/src/multi/erase_port.rs` (`ErasureView::committed_since` and `ATTEMPT_SCAN_RECORDS`, moved from `adapter_erase.rs` unchanged); `verification/rtdb/TRACE.md` P6 row.
 - obligation: the P6 trace still holds over the split: a retry erases only where `committed_since` answers `Some(false)` for the attempt it recorded, and that scan reads the same log, coordinates and floor as before.
 - maps-to: `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`
 - mutation-controls: `committed_since` answering `Some(false)` past `ATTEMPT_SCAN_RECORDS`; `never_committed` ignoring a recorded frame — each must fail.

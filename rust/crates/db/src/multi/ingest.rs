@@ -300,7 +300,7 @@ impl SourceIngest<'_> {
     async fn lineage_erases(&self) -> Result<Vec<LineageErase>> {
         let ancestors = self.database.head().meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
-        let resolver = self.database.predicate_resolver();
+        let resolver = self.database.erasure().predicate_resolver();
         let (store, domain) = (self.database.store.as_ref(), self.database.options.domain.as_str());
         let mut erases = Vec::new();
         for issuer in chain {

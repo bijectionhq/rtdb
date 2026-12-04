@@ -810,7 +810,7 @@ async fn run(
                             tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
                             None
                         });
-                        DerivedClass::of(&record.record, |erase| database.erasure_deadline(erase), rewrite)
+                        DerivedClass::of(&record.record, |erase| database.erasure().erasure_deadline(erase), rewrite)
                     };
                     if let Err((_, reply)) = waiting.offer(class, record, reply) {
                         let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
@@ -1063,7 +1063,7 @@ async fn burst(
             }
         };
         if waiters.iter().any(|(work, original_timed)| !original_timed && super::obligation_sink::revokes_custody(&work.request)) {
-            database_guard.arm_obligations().await;
+            database_guard.erasure().arm_obligations().await;
         }
         for ((work, original_timed), position) in waiters.into_iter().zip(positions) {
             if original_timed {
@@ -1392,7 +1392,7 @@ impl MultiDatabase {
         let Some(route) = route else { return Ok(ScanStep::Idle); };
         *after = Some(route);
         let writer_epoch = self.authority()?;
-        self.require_armed_erasure()?;
+        self.erasure().require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let now = (self.clock)();
         let decision = loop {
@@ -1453,7 +1453,7 @@ impl MultiDatabase {
             };
         }
         let writer_epoch = self.authority()?;
-        self.require_armed_erasure()?;
+        self.erasure().require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         let timed = request.takes_terminal(None);
@@ -1482,7 +1482,7 @@ impl MultiDatabase {
         claims: &dyn ClaimVerifier,
     ) -> Result<Vec<Result<Planned>>> {
         let writer_epoch = self.authority()?;
-        self.require_armed_erasure()?;
+        self.erasure().require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let features = self.write_features();
         let buffers = Arc::clone(&self.buffers);
@@ -1548,7 +1548,7 @@ impl MultiDatabase {
             workload::Prepared::Answer(reply) => return Ok(reply),
             workload::Prepared::Append { transaction, admission } => (transaction, admission),
         };
-        self.require_armed_erasure()?;
+        self.erasure().require_armed_erasure()?;
         let mut held = self.admit(&transaction)?;
         let buffers = Arc::clone(&self.buffers);
         let mut features = FEATURES.to_vec();

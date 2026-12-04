@@ -27,6 +27,7 @@ pub use multi::{ColdParked, FreshCut, FreshProbe, ResealRefused, Roll, WeakFresh
 #[cfg(feature = "test-util")]
 pub use multi::test_support;
 pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows, erase_rows};
+pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
 pub use multi::ingest::{
     IngestBatch, IngestPort, IngestRow, Ingested, SourceCredentials, SourceDriver, SourceFactories, SourceFactory, SourceSecret, SourceStart,

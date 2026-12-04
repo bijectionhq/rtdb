@@ -1,0 +1,151 @@
+use std::sync::Arc;
+
+use rtdb_types::{Anomaly, Result};
+use uuid::Uuid;
+
+use super::{HeadState, MultiDatabase, Obligation, ObligationReason, ObligationSet};
+
+pub struct ErasureView<'a> {
+    pub(super) database: &'a MultiDatabase,
+}
+
+impl MultiDatabase {
+    pub fn erasure(&self) -> ErasureView<'_> {
+        ErasureView { database: self }
+    }
+}
+
+pub struct ErasureWork<'a> {
+    pub(super) database: &'a mut MultiDatabase,
+}
+
+impl MultiDatabase {
+    pub fn erasure_work(&mut self) -> ErasureWork<'_> {
+        ErasureWork { database: self }
+    }
+}
+
+impl ErasureWork<'_> {
+    /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
+    pub(crate) fn masked_under(&mut self, mark: &rtdb_maintenance::jobs::LedgerMark) {
+        self.database.unrooted = Some(match self.database.unrooted.take() {
+            Some(unrooted) => unrooted.earliest(mark),
+            None => mark.clone(),
+        });
+    }
+
+    /// Covers this database's newest root for every erase of its chain newer than what its unrooted versions were
+    /// masked under: an entry written while a cut uploaded, or after a job was planned, is run by this writer for its
+    /// own new root, since the issuer's Erasure timer does not know the root exists.
+    ///
+    /// An issuer whose run fails gets an Erasure due item, due now, so that its job runs again without waiting for the
+    /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
+    pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
+        let Some(mark) = self.database.unrooted.take() else { return Ok(()) };
+        let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = match self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await {
+            Ok(chain) => chain,
+            Err(error) => {
+                self.database.unrooted = Some(mark);
+                return Err(error);
+            }
+        };
+        let mut failed = None;
+        for issuer in chain {
+            let ran = async {
+                let newest = crate::domain::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
+                if newest > mark.newest(*issuer.as_bytes()) {
+                    self.database.options.domain_storage.run_erasures(issuer).await?;
+                }
+                Ok::<_, Anomaly>(())
+            }.await;
+            if let Err(error) = ran {
+                if !self.database.erasure().arm_erasure(issuer).await {
+                    self.database.unrooted = Some(mark.clone());
+                }
+                failed.get_or_insert(error);
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost database ids
+    /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
+    /// An ancestor's masking reaches it within [`rtdb_storage::sealing::keyrings::L_KEY`].
+    pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
+        self.refresh_ledgers_reading(crate::domain::erase_ledger::AncestorMarks::Leased).await
+    }
+
+    /// [`Self::refresh_ledgers`], reading every ancestor's masking mark afresh: what a flush cut, a root and a due
+    /// item's pass read, so that no object written holds a version an acknowledged erase hides.
+    pub(crate) async fn refresh_ledgers_now(&mut self) -> Result<()> {
+        self.refresh_ledgers_reading(crate::domain::erase_ledger::AncestorMarks::Fresh).await
+    }
+
+    async fn refresh_ledgers_reading(&mut self, ancestor_marks: crate::domain::erase_ledger::AncestorMarks) -> Result<()> {
+        let ancestors = self.database.committed.as_ref().map(|state| state.transactions.head().meta.lineage().ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
+        let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
+        let marks = self.database.options.domain_storage.masking_marks();
+        let resolver = self.database.erasure().predicate_resolver();
+        let erasures = self.database.ledger_reads.refresh(
+            self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, &chain, self.database.options.erase_ledger_bytes, marks.as_ref(),
+            ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn crate::domain::erase_ledger::PredicateResolver),
+        ).await?;
+        if let Some(writer) = self.database.writer.as_mut() {
+            writer.pipeline.set_lineage_erasures(erasures);
+        }
+        self.database.publish_exact_mirror();
+        Ok(())
+    }
+}
+
+impl ErasureView<'_> {
+    /// How work in flight on this database is held to the erases acknowledged since it opened: the cell's `T_INFLIGHT`,
+    /// which an erase records when its entry is written, and the keeper witnesses its deadlines are judged by.
+    pub fn erase_inflight(&self) -> (rtdb_index::erase_inflight::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
+        (self.database.options.erase_inflight, Arc::clone(&self.database.time_witnesses))
+    }
+
+    /// The `T_INFLIGHT` this database's erase at `position` recorded, which its receipt states; the cell's bound now
+    /// for one whose entry is not written yet, which has answered no receipt.
+    pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_index::erase_inflight::EraseInflight> {
+        let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
+        // A timed erase's receipt follows its record by one position.
+        for at in [position, position.saturating_sub(1)] {
+            if let Some(entry) = crate::domain::erase_ledger::written_entry(store, domain, database, at).await? {
+                return entry.inflight();
+            }
+        }
+        Ok(self.database.options.erase_inflight)
+    }
+
+    /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
+    /// key they do not explain.
+    pub(super) fn masked(&self, head: &HeadState) -> HeadState {
+        let head = head.with_lineage_erasures(self.database.ledger_reads.current());
+        let (Some(marks), Some(ledgers), Some(revocations)) =
+            (self.database.options.domain_storage.masking_marks(), self.database.ledger_reads.read_mark(), self.database.ledger_reads.revocation_mark())
+        else { return head };
+        head.with_remask(Arc::new(crate::domain::erase_ledger::AncestorRemask {
+            store: Arc::clone(&self.database.store), marks, own: self.database.options.database, ledgers, revocations,
+            limit: self.database.options.erase_ledger_bytes,
+        }))
+    }
+
+    /// Arms an Erasure due item for `issuer`, due now: its erase job runs on the pool's next timer pass. Answers
+    /// whether the control plane holds it.
+    async fn arm_erasure(&self, issuer: Uuid) -> bool {
+        let Some(sink) = self.database.options.obligation_sink.clone() else { return false };
+        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Erase }] };
+        match sink.arm(issuer, &set).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::error!(code = %error.code, %issuer, database = %self.database.options.database,
+                    "An erase job that failed for this database's root could not be re-armed");
+                false
+            }
+        }
+    }
+}

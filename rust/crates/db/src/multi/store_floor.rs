@@ -101,7 +101,7 @@ impl StoreRetention<'_> {
 
     pub(super) fn settled_store_writer(&self) -> Result<WriterEpoch> {
         let writer_epoch = self.database.authority()?;
-        self.database.require_armed_erasure()?;
+        self.database.erasure().require_armed_erasure()?;
         let state = self.database.state();
         let writer = self.database.writer.as_ref().ok_or_else(no_writer)?;
         if writer.acknowledged != state.head {

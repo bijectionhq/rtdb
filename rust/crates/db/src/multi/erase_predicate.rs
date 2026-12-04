@@ -9,7 +9,7 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
 use uuid::Uuid;
 
-use super::{MultiDatabase, flush::Publications};
+use super::{erasure::ErasureView, flush::Publications};
 use crate::domain::{erase_ledger, erase_predicate::{Resolver, key_id, request_digest}};
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
@@ -33,36 +33,36 @@ pub(crate) async fn resolve_at(head: &HeadState, buffers: &Arc<BufferPool>, tabl
     Ok(rtdb_query::entities_ever(head, buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?.into_keys().collect())
 }
 
-impl MultiDatabase {
+impl ErasureView<'_> {
     /// Seals `predicate` under the predicate key of this database's erase request under `key`, created on first use,
     /// and records it create-only beside the request's selection.
     pub async fn seal_predicate(&self, key: &[u8], predicate: &ErasePredicate) -> Result<()> {
-        let (issuer, request) = (self.options.database, request_digest(key));
-        let store = self.store.as_ref();
-        if erase_ledger::sealed_predicate(store, &self.options.domain, issuer, request).await?.is_some() {
+        let (issuer, request) = (self.database.options.database, request_digest(key));
+        let store = self.database.store.as_ref();
+        if erase_ledger::sealed_predicate(store, &self.database.options.domain, issuer, request).await?.is_some() {
             return Ok(());
         }
-        let vault = vault(issuer, &self.options.custody_keys);
+        let vault = vault(issuer, &self.database.options.custody_keys);
         let group = key_id(issuer, request);
         vault.create(group).await?;
         let mut plain = zeroize::Zeroizing::new(Vec::new());
         ciborium::into_writer(predicate, &mut *plain).map_err(corrupt)?;
         let sealed = vault.seal(group, request, &plain).await?;
-        let publication = self.publications().publication();
-        erase_ledger::record_predicate(publication.store.as_ref(), &self.options.domain, issuer, request, sealed.into()).await?;
+        let publication = self.database.publications().publication();
+        erase_ledger::record_predicate(publication.store.as_ref(), &self.database.options.domain, issuer, request, sealed.into()).await?;
         Ok(publication.keys.publish().await?)
     }
 
     /// How this database resolves an ancestor's predicate at its committed head: as its writer where it holds one.
     pub(super) fn predicate_resolver(&self) -> Option<HeadPredicates> {
-        let head = self.committed.as_ref()?.transactions.head().clone();
+        let head = self.database.committed.as_ref()?.transactions.head().clone();
         Some(HeadPredicates {
             head,
-            buffers: Arc::clone(&self.buffers),
-            custody: Arc::clone(&self.options.custody_keys),
-            writer: self.writer.is_some().then(|| self.publications()),
-            domain: self.options.domain.clone(),
-            database: self.options.database,
+            buffers: Arc::clone(&self.database.buffers),
+            custody: Arc::clone(&self.database.options.custody_keys),
+            writer: self.database.writer.is_some().then(|| self.database.publications()),
+            domain: self.database.options.domain.clone(),
+            database: self.database.options.database,
         })
     }
 }
