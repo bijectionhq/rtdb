@@ -209,6 +209,20 @@ Functions with many parameters are missing a value type that the callers build o
 The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` for the epoch-index backfill, `StoreResolve` for `tx::resolve_store`, `RankedQuery` for `PartitionRankSource::open`, `TrieInput` and `RunDocuments` for the logical search lane, and `FileSpec` and `TreeExtras` for the search file writers.
 About a hundred functions across the workspace still take eight or more, most of them in `tx`'s resolvers and `search`'s ranking; each takes its value type as it is next changed.
 
+### SQL binding composes passive objects
+
+`StatementBinder` dispatches statement forms and the binding entry point assembles the prepared result.
+`QueryBinder` lowers relations using `QueryBindings`, which owns the CTE scope and temporal settings for one statement.
+`ExpressionBinder` lowers expressions and binds nested queries through `BindQuery`, reusing the enclosing bind's state.
+
+- `PlanIds` owns plan identifiers and parameter types, including IDs allocated by inline XTQL.
+- `ColumnBindings` owns column visibility, correlation captures and inferred grouping demand.
+- `LiteralAdmission` owns the statement's admitted literal cache.
+- `PlanningReport` owns the accumulated errors and notices.
+
+Window and wildcard binding use these owners to produce projections in binding order.
+Mutable binder state is scoped to the preparation call.
+
 ### `rtdb-types`' domain records move with their owners
 
 Fix 9 moved the Java compatibility modules `java_text`, `java_case` and `legacy_zone` into `rtdb-compat` and deleted `java_hash_map`.
