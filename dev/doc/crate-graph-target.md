@@ -214,8 +214,8 @@ About a hundred functions across the workspace still take eight or more, most of
 Fix 9 moved the Java compatibility modules `java_text`, `java_case` and `legacy_zone` into `rtdb-compat` and deleted `java_hash_map`.
 The domain records fix 9 also named are a design item rather than a move:
 
-- `owned_world`, `owned_schema`, `owned_changes` and `fixed_range` belong to the fold, but `TableRef` in `types::id` has methods that take `OwnedSchema` and `OwnedWorld` and that check `PLACED_ATTEMPT_OUTCOME_TABLE`.
-  Those methods become fold-side extension functions, a trait in `rtdb-index` implemented for `TableRef`, and then the records move to the fold.
+- `owned_world`, `owned_schema`, `owned_changes` and `fixed_range` live in `rtdb-fold`.
+  The fold extends the base relation name with the schema-dependent decision through `OwnedRelationFold`.
 - `placed_attempt` and `assertion` belong to the writer, but `format` and `storage` read `placed_attempt` from below the writer, and `types::error` and `types::time` read `assertion`.
   They move once those readers take only the narrower value they use.
 - `sql_time` and `duration_text` stay in base.

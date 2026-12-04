@@ -1798,14 +1798,14 @@ impl OwnedFootprintGrantOp {
 pub enum TxOp {
     Sql { sql: String, args: Option<SqlArguments> },
     SqlBytes { sql: String, arg_bytes: RetainedBytes },
-    OwnedDeclareFixedRange { relation: rtdb_types::OwnedRelation, rule: rtdb_types::FixedRangeRule },
+    OwnedDeclareFixedRange { relation: rtdb_types::OwnedRelation, rule: rtdb_fold::FixedRangeRule },
     /// Compare one declared Binary prefix counter at ordered present, after this commit's writes.
     OwnedCheckCapacity { relation: rtdb_types::OwnedRelation, column: String, prefix: Vec<u8>, at_most: i64 },
     OwnedDeclareCapacity { relation: rtdb_types::OwnedRelation, column: String, prefix_bytes: i64, cap: i64, when: Vec<u8> },
     OwnedDeclareUniquePath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, column: String },
     /// A clear-text search path whose files and queries tokenise with `analyzer`.
     OwnedDeclareSearchPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, column: String, analyzer: rtdb_plan::Analyzer },
-    OwnedDeclareRelation { relation: rtdb_types::OwnedRelation, schema: rtdb_types::OwnedSchema },
+    OwnedDeclareRelation { relation: rtdb_types::OwnedRelation, schema: rtdb_fold::OwnedSchema },
     OwnedDropSpatialPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation },
     /// Fence a Root relation against later writes and declarations at this transaction.
     /// Collection reclaims its storage once `retain_micros` has passed and no live world names it.
@@ -1826,7 +1826,7 @@ pub enum TxOp {
     OwnedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_types::TimedLogCutoff> },
     OwnedClockSlot { slot: OwnedClockSlot },
     OwnedFootprintGrant(OwnedFootprintGrantOp),
-    OwnedCheckWorldScope { scope: rtdb_types::PlacedAttemptScope, clock: Option<rtdb_types::WorldClockLimit> },
+    OwnedCheckWorldScope { scope: rtdb_types::PlacedAttemptScope, clock: Option<rtdb_fold::WorldClockLimit> },
     OwnedForkWorld {
         record: StructFields<Value>, previous: Option<rtdb_types::Iid>, sibling: Option<rtdb_types::Iid>,
         overlay_source: Option<(rtdb_types::Iid, rtdb_types::Iid)>,
@@ -1838,7 +1838,7 @@ pub enum TxOp {
     OwnedCheckRange {
         relation: rtdb_types::OwnedRelation, basis: rtdb_types::TransactionKey,
         scope: rtdb_types::PlacedAttemptScope, frontier: i64, until: Timestamp,
-        region: Option<Arc<rtdb_types::OwnedRangeEvidence>>,
+        region: Option<Arc<rtdb_fold::OwnedRangeEvidence>>,
         /// After the frontier moved, accept changes that leave what the reader revealed unchanged.
         revealed: Option<rtdb_types::OwnedRevealed>,
     },

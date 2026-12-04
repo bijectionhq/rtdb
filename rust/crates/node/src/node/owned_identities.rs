@@ -2,8 +2,11 @@ use std::{cmp::Ordering, sync::Arc};
 
 use arrow_array::{ArrayRef, BinaryArray, builder::{BinaryBuilder, StringBuilder}};
 use rtdb_columnar::{EntityIdRef, MemoryReservation, estimate_read_value_bytes, read_owned_entity_id, retain_array};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, OwnedIdentityScan, OwnedRelation, OwnedSchema, PlacedAttemptScope, Result,
-    SEALED_SEARCH_UNIT_ROWS, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix, Timestamp, sealed_search_inventory_row};
+use rtdb_types::{
+    Anomaly, AnomalyCategory, EntityId, OwnedIdentityScan, OwnedRelation, PlacedAttemptScope, Result,
+    SEALED_SEARCH_UNIT_ROWS, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix, Timestamp, sealed_search_inventory_row,
+};
+use rtdb_fold::OwnedSchema;
 
 use super::{OwnedRangeWitness, OwnedRowReader};
 
@@ -308,7 +311,7 @@ impl OwnedRowReader<'_> {
         &self, world: rtdb_types::Iid, relation: &OwnedRelation, system: Timestamp, valid: Timestamp,
         after: &OwnedIdentityScan<'_>, limit: usize,
     ) -> Result<OwnedIdentityPageOutput> {
-        if !(1..=MAX_PAGE_ROWS).contains(&limit) { return Err(rtdb_types::OwnedWorld::unavailable()); }
+        if !(1..=MAX_PAGE_ROWS).contains(&limit) { return Err(rtdb_fold::OwnedWorld::unavailable()); }
         let (context, relation, _registration) = self.world_identity_context(world, relation).await?;
         collect_world_identity_page(&context, &self.held.owner, &relation, system, valid, after, limit).await
     }
@@ -318,7 +321,7 @@ impl OwnedRowReader<'_> {
     ) -> Result<(Arc<rtdb_query::QueryContext>, OwnedRelation, Arc<MemoryReservation>)> {
         let (admitted, charge) = self.held.world_registration(world).await?
             .filter(|(world, _)| !world.dropped && world.until > self.held.present.system_time)
-            .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+            .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         let context = self.held.relation_context(relation)?;
         let relation = relation.in_world(admitted.id)?;
         Ok((context, relation, charge))
@@ -611,7 +614,8 @@ async fn historical_world_identity_output_keeps_its_proved_lookahead_grant() -> 
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, owned_identity_candidates};
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_trie::TrieConfig;
-    use rtdb_types::{Iid, Interval, TransactionKey, TxId, WorldShadow};
+    use rtdb_types::{Iid, Interval, TransactionKey, TxId};
+    use rtdb_fold::WorldShadow;
     use tokio_util::sync::CancellationToken;
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?;

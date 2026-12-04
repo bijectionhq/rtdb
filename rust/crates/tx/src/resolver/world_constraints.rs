@@ -1,5 +1,6 @@
 use rtdb_plan::Catalog;
-use rtdb_types::{EntityId, OwnedRelation, OwnedWorld, PlacedAttemptScope, WorldClockMode, WorldShadow};
+use rtdb_types::{EntityId, OwnedRelation, PlacedAttemptScope};
+use rtdb_fold::{OwnedWorld, WorldClockMode, WorldShadow};
 
 use super::{
     owned_capacity::{CapacityCondition, CapacityRule, PERIOD_MEMBERSHIP, SAMPLE_MEMBERSHIP, SamplePopulation, SampleProjection, capacity_conditions, invalid_key as invalid_capacity_key, count_bound_exceeded, period_population, predicates, uncovered},
@@ -476,7 +477,7 @@ async fn prepare_finite_unique_claims<'a>(
     local: Arc<QueryContext>,
     owner: &str,
     overlay: &'a OwnedRelation,
-    schema: &rtdb_types::OwnedSchema,
+    schema: &rtdb_fold::OwnedSchema,
     policy: &'a rtdb_query::OwnedUniquePolicy,
     writes: &[crate::hosted_control::ProposalOverlayWrite<'_>],
 ) -> Result<FiniteUniqueClaims<'a>> {

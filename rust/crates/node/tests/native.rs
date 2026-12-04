@@ -539,7 +539,8 @@ async fn normal_owned_points_and_commits_keep_colliding_full_ids_independent() {
 #[tokio::test]
 #[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
 async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
-    use rtdb_types::{EntityId, OwnedChangeKind, OwnedRelation};
+    use rtdb_types::{EntityId, OwnedRelation};
+    use rtdb_fold::OwnedChangeKind;
 
     let placed = owned_placed().await;
     let node = &placed.node;
@@ -617,7 +618,8 @@ async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
 #[tokio::test]
 #[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
 async fn held_unique_window_projects_plain_binary_keys_and_complete_typed_occupants() {
-    use rtdb_types::{Interval, OwnedRelation, OwnedSchema};
+    use rtdb_types::{Interval, OwnedRelation};
+    use rtdb_fold::OwnedSchema;
 
     let placed = owned_placed().await;
     let node = &placed.node;
@@ -823,7 +825,8 @@ async fn owned_prefix_capacity_checks_atomic_final_membership() {
 #[tokio::test]
 #[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
 async fn populated_capacity_is_installed_at_the_final_relation_frontier() {
-    use rtdb_types::{EntityId, OwnedRelation, OwnedSchema};
+    use rtdb_types::{EntityId, OwnedRelation};
+    use rtdb_fold::OwnedSchema;
 
     let placed = owned_placed().await;
     let node = &placed.node;
@@ -880,7 +883,8 @@ async fn populated_capacity_is_installed_at_the_final_relation_frontier() {
 #[tokio::test]
 #[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
 async fn owned_acceptance_validity_rejects_scheduled_writes_at_ordering() {
-    use rtdb_types::{OwnedRelation, OwnedSchema};
+    use rtdb_types::OwnedRelation;
+    use rtdb_fold::OwnedSchema;
 
     let placed = owned_placed().await;
     let node = &placed.node;
@@ -937,7 +941,8 @@ async fn owned_acceptance_validity_rejects_scheduled_writes_at_ordering() {
 #[tokio::test]
 #[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
 async fn a_retired_owned_relation_refuses_writes_and_declarations() {
-    use rtdb_types::{OwnedRelation, OwnedSchema};
+    use rtdb_types::OwnedRelation;
+    use rtdb_fold::OwnedSchema;
 
     let placed = owned_placed().await;
     let node = &placed.node;
@@ -984,7 +989,8 @@ async fn a_retired_owned_relation_refuses_writes_and_declarations() {
 #[tokio::test]
 #[ignore = "multi: owned relations write through session transactions, which a placed attachment refuses with rtdb.multi/sql-write"]
 async fn held_ranges_read_arrow_ids_at_lifetime_and_historical_cuts() {
-    use rtdb_types::{OwnedRelation, OwnedSchema};
+    use rtdb_types::OwnedRelation;
+    use rtdb_fold::OwnedSchema;
 
     let placed = owned_placed().await;
     let node = &placed.node;
@@ -1079,7 +1085,7 @@ async fn held_owned_range_covers_declared_empty_and_uncheckpointed_relations() {
     let mut writer = node.session("xtdb", Arc::new(Authority)).unwrap();
     let relation = OwnedRelation::new("held-range").unwrap();
     let path = OwnedRelation::new("by-priority").unwrap();
-    let schema = rtdb_types::OwnedSchema::from_json(
+    let schema = rtdb_fold::OwnedSchema::from_json(
         br#"{"fields":[{"name":"priority","type":{"kind":"i64"},"optional":false,"nullable":false}]}"#,
     ).unwrap();
     let write = writer.state_mut().execute_tx(
@@ -3850,7 +3856,8 @@ async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
 #[tokio::test]
 #[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
 async fn held_owned_changes_preserve_whole_groups_and_cover_the_ordered_cut() {
-    use rtdb_types::{EntityId, OwnedChangeKind, OwnedRelation};
+    use rtdb_types::{EntityId, OwnedRelation};
+    use rtdb_fold::OwnedChangeKind;
 
     let placed = placed_owning().await;
     let node = &placed.node;
@@ -4281,7 +4288,8 @@ async fn all_valid_arrow_identity_pages_reseek_after_repeated_valid_slices() {
 #[tokio::test]
 #[ignore = "multi: owned relation writes refuse with rtdb.multi/sql-write on a placed attachment"]
 async fn binary_owned_history_keeps_original_positions_and_refuses_duplicate_creates() {
-    use rtdb_types::{Interval, OwnedChangeKind, OwnedRelation};
+    use rtdb_types::{Interval, OwnedRelation};
+    use rtdb_fold::OwnedChangeKind;
 
     let placed = placed_owning().await;
     let node = &placed.node;

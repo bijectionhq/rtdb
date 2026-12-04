@@ -3,9 +3,12 @@
 use std::sync::Arc;
 
 use rtdb_index::Snapshot;
+use rtdb_fold::{
+    FixedRangeEvidence, FixedRangeKey, OwnedChange, OwnedChangeKind, OwnedEntityRegion, FIXED_RANGE_MAX_GROUPS,
+    FIXED_RANGE_MAX_IDS, OWNED_CHANGE_PAGE_GROUPS,
+};
 use rtdb_types::{
-    FixedRangeEvidence, FixedRangeKey, Interval, OwnedChange, OwnedChangeKind, OwnedEntityRegion, OwnedRelation, OwnedRevealed, Result,
-    TransactionKey, Value, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS, OWNED_CHANGE_PAGE_GROUPS,
+    Interval, OwnedRelation, OwnedRevealed, Result, TransactionKey, Value,
 };
 
 use crate::{QueryContext, owned_range_order::ordered_range_group};
@@ -72,7 +75,7 @@ pub async fn verify_owned_fixed_range(
         let Value::List(touches) = entry.value else {
             return Ok(false);
         };
-        let events = i64::try_from(touches.len()).map_err(|_| rtdb_types::change_feed_uncovered())?;
+        let events = i64::try_from(touches.len()).map_err(|_| rtdb_fold::change_feed_uncovered())?;
         if events == 0 || !ordered_group(previous, entry.publication, head_publication)
             || through.checked_add(events) != Some(entry.through_events)
         {
@@ -174,7 +177,7 @@ pub async fn verify_owned_entity_region(
         context.check_cancelled()?;
         let entry = crate::read_owned_change_entry(Arc::clone(context), owner, relation, revision).await?;
         let Value::List(touches) = entry.value else { return Ok(false); };
-        let count = i64::try_from(touches.len()).map_err(|_| rtdb_types::change_feed_uncovered())?;
+        let count = i64::try_from(touches.len()).map_err(|_| rtdb_fold::change_feed_uncovered())?;
         if count == 0 || !ordered_group(previous, entry.publication, head_publication)
             || through.checked_add(count) != Some(entry.through_events)
         {
@@ -237,7 +240,7 @@ pub async fn verify_owned_revealed_range(
         context.check_cancelled()?;
         let entry = crate::read_owned_change_entry(Arc::clone(context), owner, relation, revision).await?;
         let Value::List(touches) = entry.value else { return Ok(false); };
-        let count = i64::try_from(touches.len()).map_err(|_| rtdb_types::change_feed_uncovered())?;
+        let count = i64::try_from(touches.len()).map_err(|_| rtdb_fold::change_feed_uncovered())?;
         if count == 0 || !ordered_group(previous, entry.publication, head_publication)
             || through.checked_add(count) != Some(entry.through_events)
         {

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_types::{EntityId, OwnedRelation, Result, TransactionKey, Value, change_feed_uncovered};
+use rtdb_types::{EntityId, OwnedRelation, Result, TransactionKey, Value};
+use rtdb_fold::change_feed_uncovered;
 
 use crate::{QueryContext, owned_relation::open_owned_table_point, owned_row_event_position, owned_row_revision};
 

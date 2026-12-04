@@ -12,9 +12,13 @@ use rtdb_format::{
 use rtdb_index::{IndexBatch, Snapshot};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, EventOrigin, Interval, LogicalType,
-    OwnedChange, OwnedChangeKind, OwnedRelation, OwnedSchema, PlacedAttemptScope, Result, StructFields,
-    TableIids, TableRef, Timestamp, Value,
+    Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, EventOrigin, Interval, LogicalType, OwnedRelation,
+    PlacedAttemptScope, Result, StructFields, TableIids, TableRef, Timestamp, Value,
+};
+use rtdb_fold::{
+    OwnedChange,
+    OwnedChangeKind,
+    OwnedSchema,
 };
 
 use crate::{Documents, TxOp, source::Operation};
@@ -135,7 +139,7 @@ impl OpenTransaction<'_> {
             return Err(uncovered("The changed column is not a stable clear fact field"));
         }
         self.check_adoption_routes(&base, owner, source, destination, [&source_orders, &destination_orders]).await?;
-        rtdb_types::OwnedRetirement::at(self.tx_key().system_time, retain_micros)?;
+        rtdb_fold::OwnedRetirement::at(self.tx_key().system_time, retain_micros)?;
 
         let store = self.context.storage.object_store().as_ref();
         let hold = HeldView::catalog_at(store, base.clone(), base.catalog_cut(), base.catalog_checkpoint()).await?;
@@ -673,9 +677,14 @@ mod tests {
     use rtdb_query::QueryOptions;
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{
-        DecimalValue, EntityId, EventOrigin, EventPosition, Iid, LineageKeys, Interval, OwnedChange, OwnedChangeKind, OwnedRelation,
-        OwnedSchema, PlacedAttemptScope, ROOT_ROW_CARRIERS, Result, RootRowCarrier, SHARED_COLUMN_CARRIERS,
-        SourcePosition, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
+        DecimalValue, EntityId, EventOrigin, EventPosition, Iid, LineageKeys, Interval, OwnedRelation,
+        PlacedAttemptScope, ROOT_ROW_CARRIERS, Result, RootRowCarrier, SHARED_COLUMN_CARRIERS, SourcePosition,
+        StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
+    };
+    use rtdb_fold::{
+        OwnedChange,
+        OwnedChangeKind,
+        OwnedSchema,
     };
     use tokio_util::sync::CancellationToken;
 

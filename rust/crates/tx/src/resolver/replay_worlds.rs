@@ -8,8 +8,10 @@ use std::{
 use arrow_array::{Array, BinaryArray};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{
-    EntityId, Iid, Interval, OwnedChangeKind, OwnedRelation, OwnedWorld, Result, StructFields,
-    TableRef, Timestamp, TransactionKey, Value, WorldClockMode, WorldShadow,
+    EntityId, Iid, Interval, OwnedRelation, Result, StructFields, TableRef, Timestamp, TransactionKey, Value,
+};
+use rtdb_fold::{
+    OwnedChangeKind, OwnedWorld, WorldClockMode, WorldShadow,
 };
 
 use super::{OpenTransaction, no_owned_principal, overflow, validate_owned_schema};
@@ -29,7 +31,7 @@ struct ReplayedRegistration {
 
 impl ReplayedRegistration {
     fn precedes(
-        &self, binding: [u8; 32], current: TransactionKey, link: &rtdb_types::OwnedWorldForkLink,
+        &self, binding: [u8; 32], current: TransactionKey, link: &rtdb_fold::OwnedWorldForkLink,
     ) -> bool {
         self.binding == binding && self.pin == link.pin && self.logical == link.registered
             && self.source.tx_id < current.tx_id && self.source.system_time < current.system_time
@@ -49,7 +51,7 @@ struct ReplayedHeldPublication {
 }
 
 impl ReplayedHeldPublication {
-    fn binds(&self, binding: [u8; 32], ancestor: &rtdb_types::OwnedWorldAncestor) -> bool {
+    fn binds(&self, binding: [u8; 32], ancestor: &rtdb_fold::OwnedWorldAncestor) -> bool {
         self.binding == binding && self.pin == ancestor.pin
             && self.root == ancestor.source_root && self.reading == ancestor.logical
             && self.source == ancestor.publication && self.source.at_or_before(ancestor.basis)
@@ -553,7 +555,7 @@ async fn require_replayed_held_publication(
     context: &Arc<rtdb_query::QueryContext>,
     owner: &str,
     replay: &HostedReplay,
-    ancestor: &rtdb_types::OwnedWorldAncestor,
+    ancestor: &rtdb_fold::OwnedWorldAncestor,
 ) -> Result<()> {
     let unavailable = OwnedWorld::unavailable;
     let id = Iid(ancestor.world);
@@ -616,7 +618,8 @@ mod tests {
     use rtdb_columnar::MemoryBudget;
     use rtdb_query::QueryOptions;
     use rtdb_storage::cache::BufferPool;
-    use rtdb_types::{Iid, OwnedRelation, OwnedWorldAncestor, OwnedWorldForkLink, Result, StructFields, Timestamp, TransactionKey, TxId, Value};
+    use rtdb_types::{Iid, OwnedRelation, Result, StructFields, Timestamp, TransactionKey, TxId, Value};
+    use rtdb_fold::{OwnedWorldAncestor, OwnedWorldForkLink};
     use tokio_util::sync::CancellationToken;
 
     #[tokio::test]

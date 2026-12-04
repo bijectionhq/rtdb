@@ -12,7 +12,8 @@ use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder, keys::TrieKey}
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, StagedDerived, TrieCatalog, TrieState, catalog::Decision, input::read_page};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
-use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow, kernel::ObjectName};
+use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};
+use rtdb_fold::WorldShadow;
 use rtdb_types::AnomalyKind;
 use tokio_util::sync::CancellationToken;
 

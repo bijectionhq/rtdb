@@ -5467,7 +5467,10 @@ dependencies = [
 name = "rtdb-fold"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
  "rtdb-types",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
 ]
@@ -5840,6 +5843,7 @@ dependencies = [
  "rtdb-crypt",
  "rtdb-db",
  "rtdb-expr",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-gcs",
  "rtdb-identity",
@@ -5907,6 +5911,7 @@ dependencies = [
  "ring",
  "rtdb-columnar",
  "rtdb-expr",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-observe",
@@ -6050,6 +6055,7 @@ dependencies = [
  "ring",
  "rtdb-columnar",
  "rtdb-expr",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-metrics",
@@ -6159,6 +6165,7 @@ dependencies = [
  "object_store",
  "parking_lot",
  "rtdb-columnar",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-plan",
@@ -6430,6 +6437,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-expr",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-log",

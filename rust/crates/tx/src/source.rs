@@ -1,4 +1,5 @@
-use rtdb_types::{HOSTED_INSTANT_MICROS, StructFields};
+use rtdb_fold::HOSTED_INSTANT_MICROS;
+use rtdb_types::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::Arc;
 
@@ -932,11 +933,11 @@ fn operation_value<'a>(
             body.insert("frontier".into(), Value::I64(*frontier));
             body.insert("until".into(), Value::I64(until.0));
             match region.as_deref() {
-                Some(rtdb_types::OwnedRangeEvidence::FixedPath(fixed)) => {
+                Some(rtdb_fold::OwnedRangeEvidence::FixedPath(fixed)) => {
                     body.insert("fixed".into(), fixed.to_value());
                     "rtdb-owned-check-range-v5"
                 },
-                Some(rtdb_types::OwnedRangeEvidence::Entity { anchor, region }) => {
+                Some(rtdb_fold::OwnedRangeEvidence::Entity { anchor, region }) => {
                     body.insert("anchor".into(), Value::I64(*anchor));
                     body.insert("entity".into(), region.id.as_value());
                     body.insert("valid_from".into(), Value::I64(region.valid.lower().0));
@@ -2308,7 +2309,7 @@ fn row_layout_arrow_documents(
     let compatible = if root { root_row_arrow_field } else { owned_row_arrow_field };
     if array.null_count() != 0 || array.is_empty()
         || !array.fields().iter().all(|field| {
-            (owned_row_field_name(field.name()) || field.name() == rtdb_types::WorldShadow::FIELDS)
+            (owned_row_field_name(field.name()) || field.name() == rtdb_fold::WorldShadow::FIELDS)
                 && compatible(field)
         }) {
         return Ok(None);
@@ -2686,7 +2687,7 @@ impl SourceOperationReader<'_> {
                     else { return Err(invalid("Owned relation declaration has invalid fields")); };
                 TxOp::OwnedDeclareRelation {
                     relation: rtdb_types::OwnedRelation::new(relation)?,
-                    schema: rtdb_types::OwnedSchema::from_json(&schema)?,
+                    schema: rtdb_fold::OwnedSchema::from_json(&schema)?,
                 }
             }
             "rtdb-owned-adopt-relation-v1" => {
@@ -2702,7 +2703,7 @@ impl SourceOperationReader<'_> {
             "rtdb-owned-retire-relation-v1" => {
                 let (Value::Utf8(relation), Value::I64(retain_micros)) = (value("relation")?, value("retain_micros")?)
                     else { return Err(invalid("Owned relation retirement has invalid fields")); };
-                rtdb_types::OwnedRetirement::at(Timestamp(0), retain_micros)?;
+                rtdb_fold::OwnedRetirement::at(Timestamp(0), retain_micros)?;
                 TxOp::OwnedRetireRelation { relation: rtdb_types::OwnedRelation::new(relation)?, retain_micros }
             }
             "rtdb-owned-path-v1" | "rtdb-owned-spatial-path-v1" | "rtdb-owned-spatial-path-v2" | "rtdb-owned-require-spatial-path-v1" | "rtdb-owned-drop-spatial-path-v1" => {
@@ -2746,7 +2747,7 @@ impl SourceOperationReader<'_> {
                 let Value::Utf8(relation) = value("relation")? else { return Err(invalid("Fixed range declaration has no relation")); };
                 TxOp::OwnedDeclareFixedRange {
                     relation: rtdb_types::OwnedRelation::new(relation)?,
-                    rule: rtdb_types::FixedRangeRule::from_value(&value("rule")?)?,
+                    rule: rtdb_fold::FixedRangeRule::from_value(&value("rule")?)?,
                 }
             }
             "rtdb-owned-check-range-v4" | "rtdb-owned-check-range-v5" | "rtdb-owned-check-range-v6" => {
@@ -2760,8 +2761,8 @@ impl SourceOperationReader<'_> {
                     scope: rtdb_types::PlacedAttemptScope::decode(&scope)?,
                     frontier, until: Timestamp(until),
                     region: match name.as_str() {
-                        "rtdb-owned-check-range-v5" => Some(Arc::new(rtdb_types::OwnedRangeEvidence::FixedPath(
-                            rtdb_types::FixedRangeEvidence::from_value(&value("fixed")?)?,
+                        "rtdb-owned-check-range-v5" => Some(Arc::new(rtdb_fold::OwnedRangeEvidence::FixedPath(
+                            rtdb_fold::FixedRangeEvidence::from_value(&value("fixed")?)?,
                         ))),
                         "rtdb-owned-check-range-v6" => {
                             let (Value::I64(anchor), Value::I64(from), Value::I64(to)) =
@@ -2772,8 +2773,8 @@ impl SourceOperationReader<'_> {
                                 return Err(invalid("Owned entity range witness needs a covered, nonempty region"));
                             }
                             let id = value("entity")?.owned_entity_id()?;
-                            Some(Arc::new(rtdb_types::OwnedRangeEvidence::Entity {
-                                anchor, region: rtdb_types::OwnedEntityRegion { id, valid },
+                            Some(Arc::new(rtdb_fold::OwnedRangeEvidence::Entity {
+                                anchor, region: rtdb_fold::OwnedEntityRegion { id, valid },
                             }))
                         },
                         _ => None,
@@ -2788,7 +2789,7 @@ impl SourceOperationReader<'_> {
                         (value("world")?, value("pin")?, value("before")?) else {
                             return Err(invalid("World clock condition has no exact world, pin, or deadline"));
                         };
-                    Some(rtdb_types::WorldClockLimit { world: Iid(world), pin: Iid(pin), before: Timestamp(before) })
+                    Some(rtdb_fold::WorldClockLimit { world: Iid(world), pin: Iid(pin), before: Timestamp(before) })
                 } else { None };
                 TxOp::OwnedCheckWorldScope { scope: rtdb_types::PlacedAttemptScope::decode(&scope)?, clock }
             }
@@ -6327,6 +6328,6 @@ fn capacity_condition_bytes(relation: &rtdb_types::OwnedRelation, column_bytes: 
         .and_then(|size| size.checked_add(prefix_bytes)).ok_or_else(overflow)
 }
 
-fn range_evidence_bytes(relation: &rtdb_types::OwnedRelation, region: &Option<Arc<rtdb_types::OwnedRangeEvidence>>) -> usize {
+fn range_evidence_bytes(relation: &rtdb_types::OwnedRelation, region: &Option<Arc<rtdb_fold::OwnedRangeEvidence>>) -> usize {
     relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes())
 }

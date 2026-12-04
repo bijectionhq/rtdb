@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use crate::{Anomaly, EntityId, Interval, Result, StructFields, Timestamp, Value};
+use rtdb_types::{Anomaly, EntityId, Interval, Result, StructFields, Timestamp, Value};
 
 pub const OWNED_CHANGE_GROUP_BYTES: usize = 1024 * 1024;
 pub const OWNED_CHANGE_PAGE_BYTES: usize = 8 * OWNED_CHANGE_GROUP_BYTES;
@@ -178,7 +178,7 @@ pub struct OwnedChangeGroup {
 
 pub fn change_feed_uncovered() -> Anomaly {
     Anomaly::new(
-        crate::AnomalyCategory::Unavailable,
+        rtdb_types::AnomalyCategory::Unavailable,
         "rtdb.owned/change-feed-uncovered",
         "The held cut does not cover this owned change feed",
     )
@@ -193,7 +193,7 @@ mod tests {
         for value in [
             Value::Binary(vec![0, 255, 0, 1]),
             Value::Utf8("text/λ".into()),
-            Value::Keyword(crate::Keyword::from_name(":stored/name")),
+            Value::Keyword(rtdb_types::Keyword::from_name(":stored/name")),
         ] {
             let address = match &value {
                 Value::Binary(value) => value.as_ptr(),

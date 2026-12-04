@@ -9,9 +9,12 @@ publish.workspace = true
 [dependencies]
 rtdb-types.workspace = true
 sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
 
 [lints]
 workspace = true

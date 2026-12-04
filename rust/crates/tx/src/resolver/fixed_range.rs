@@ -1,5 +1,10 @@
 use rtdb_types::{
-    EntityId, FixedRangeKey, FixedRangeRule, OwnedRelation,
+    EntityId,
+    OwnedRelation,
+};
+use rtdb_fold::{
+    FixedRangeKey,
+    FixedRangeRule,
 };
 
 use super::*;
@@ -80,7 +85,7 @@ impl OpenTransaction<'_> {
             self.snapshot()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
         )?;
         let rule = rtdb_query::read_owned_fixed_range_rule(context, owner, relation).await?
-            .ok_or_else(rtdb_types::change_feed_uncovered)?;
+            .ok_or_else(rtdb_fold::change_feed_uncovered)?;
         if !valid.contains(rule.valid_at) {
             return Ok(None);
         }
@@ -104,17 +109,17 @@ impl OpenTransaction<'_> {
         let bytes = match id {
             EntityId::String(text) => text.len(),
             EntityId::Binary(bytes) => bytes.len(),
-            _ => return Err(rtdb_types::change_feed_uncovered()),
+            _ => return Err(rtdb_fold::change_feed_uncovered()),
         };
-        if bytes > rtdb_types::FIXED_RANGE_COMPONENT_BYTES {
-            return Err(rtdb_types::change_feed_uncovered());
+        if bytes > rtdb_fold::FIXED_RANGE_COMPONENT_BYTES {
+            return Err(rtdb_fold::change_feed_uncovered());
         }
         let after = projected(&rule.column)?.map_or(Value::Null, |key| key.to_value());
         let size = before.retained_bytes()?.checked_add(after.retained_bytes()?)
             .and_then(|size| size.checked_add(bytes))
             .and_then(|size| size.checked_add(512)).ok_or_else(overflow)?;
         if size > MAX_SIDE_BYTES {
-            return Err(rtdb_types::change_feed_uncovered());
+            return Err(rtdb_fold::change_feed_uncovered());
         }
         let charge = self.context.memory.reserve(size)?;
         Ok(Some((super::FixedRangeSide {
@@ -147,7 +152,7 @@ impl OpenTransaction<'_> {
         )
         .await?;
         let Some(value) = self
-            .read_occupancy_cell(cursor, id, column, rtdb_types::change_feed_uncovered)
+            .read_occupancy_cell(cursor, id, column, rtdb_fold::change_feed_uncovered)
             .await?
         else {
             return Ok(Value::Null);

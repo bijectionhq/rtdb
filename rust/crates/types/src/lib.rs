@@ -42,23 +42,11 @@ mod uri;
 mod utf8;
 mod version;
 mod object_sort;
-#[cfg(feature = "arrow")]
-mod owned_schema;
-#[cfg(feature = "arrow")]
-mod owned_world;
-#[cfg(feature = "arrow")]
-mod owned_changes;
 mod assertion;
 pub use assertion::{ASSERTION_FAMILY_FENCES, AssertionFamilyFenceMarker,
     AssertionId, AssertionWireError, PlacedId,
     PlacementBinding, Position, RootFamilyDerivativeId, RootLandingBinding, RootLandingTarget,
 };
-#[cfg(feature = "arrow")]
-pub use owned_changes::{OwnedChange, OwnedChangeGroup, OwnedChangeKind, OwnedEntityRegion, OwnedRangeEvidence, OWNED_CHANGE_GROUP_BYTES, OWNED_CHANGE_PAGE_BYTES, OWNED_CHANGE_PAGE_GROUPS, change_feed_uncovered, expired_lifetime_interval};
-#[cfg(feature = "arrow")]
-pub use owned_world::{OwnedWorld, OwnedWorldAncestor, OwnedWorldAssertion, OwnedWorldForkLink, WorldClockLimit, WorldClockMode, WorldSchemas, WorldShadow};
-#[cfg(feature = "arrow")]
-pub use owned_schema::{HOSTED_INSTANT_MICROS, OwnedLifetimeFloor, OwnedRetirement, OwnedSchema};
 mod memory;
 mod allocation;
 mod clojure_index;
@@ -67,6 +55,7 @@ pub mod transit_value;
 mod murmur3;
 
 pub use error::{
+    owned_world_unavailable,
     Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause,
     PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, UNKNOWN_TABLE, ADAPTER_FENCED,
 };
@@ -114,10 +103,6 @@ pub use sql_time::{parse_sql_timestamp_literal, parse_sql_timestamp_micros, pars
 mod duration_text;
 pub use duration_text::{DurationLiteral, format_iso_duration};
 
-#[cfg(feature = "arrow")]
-mod fixed_range;
-#[cfg(feature = "arrow")]
-pub use fixed_range::{FixedRangeEvidence, FixedRangeKey, FixedRangeRule, FIXED_RANGE_COMPONENT_BYTES, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS};
 
 mod spatial_geometry;
 pub use spatial_geometry::SpatialGeometryEncoding;

@@ -20,7 +20,7 @@ pub async fn open_owned_point(
         return Err(Anomaly::incorrect("rtdb.owned/no-owner", "Owned relations require an authenticated principal"));
     }
     if relation.is_world_catalog() && !matches!(id, EntityId::Uuid(_)) {
-        return Err(rtdb_types::OwnedWorld::unavailable());
+        return Err(rtdb_fold::OwnedWorld::unavailable());
     }
     open_owned_table_point(context, relation.table(owner), id, valid, columns, false).await
 }
@@ -869,14 +869,14 @@ pub async fn open_owned_capacity_point(
 /// Reads the exact immutable lifetime policy and its current creation floor.
 pub async fn read_owned_lifetime_floor(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation,
-) -> Result<rtdb_types::OwnedLifetimeFloor> {
-    if owner.is_empty() || !relation.is_root_data() { return Err(rtdb_types::OwnedWorld::unavailable()); }
+) -> Result<rtdb_fold::OwnedLifetimeFloor> {
+    if owner.is_empty() || !relation.is_root_data() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
     read_owned_lifetime_floor_table(context, relation.lifetime_table(owner)).await
 }
 
 pub async fn read_owned_lifetime_floor_table(
     context: Arc<QueryContext>, table: TableRef,
-) -> Result<rtdb_types::OwnedLifetimeFloor> {
+) -> Result<rtdb_fold::OwnedLifetimeFloor> {
     let malformed = || Anomaly::fault("rtdb.owned/lifetime-floor", "The declared lifetime has no usable expiry floor");
     let relation = OwnedRelation::new(table.owned_lifetime_relation().ok_or_else(malformed)?)?;
     let id = EntityId::String(relation.name().into());
@@ -899,7 +899,7 @@ pub async fn read_owned_lifetime_floor_table(
             charges.push(memory.reserve(bytes.saturating_add(4096))?);
             document.insert(name.into(), rtdb_columnar::read_value(field, array, 0)?);
         }
-        floor = Some(rtdb_types::OwnedLifetimeFloor::decode(&document, &relation)?);
+        floor = Some(rtdb_fold::OwnedLifetimeFloor::decode(&document, &relation)?);
     }
     floor.ok_or_else(malformed)
 }
@@ -934,7 +934,7 @@ pub async fn read_owned_adoption(
 /// Reads the exact declared schema at the caller's admitted cut.
 pub async fn read_owned_relation_schema(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation,
-) -> Result<Option<(rtdb_types::OwnedSchema, Arc<rtdb_columnar::MemoryReservation>)>> {
+) -> Result<Option<(rtdb_fold::OwnedSchema, Arc<rtdb_columnar::MemoryReservation>)>> {
     if owner.is_empty() {
         return Err(Anomaly::incorrect("rtdb.owned/no-owner", "Owned relations require an authenticated principal"));
     }
@@ -959,7 +959,7 @@ pub async fn read_owned_relation_schema(
             let Value::Binary(body) = rtdb_columnar::read_value(field, values, row)? else {
                 return Err(malformed());
             };
-            let schema = rtdb_types::OwnedSchema::from_json(&body).map_err(|_| malformed())?;
+            let schema = rtdb_fold::OwnedSchema::from_json(&body).map_err(|_| malformed())?;
             declaration = Some((schema, decoded));
         }
     }
@@ -969,7 +969,7 @@ pub async fn read_owned_relation_schema(
 /// Reads a Root relation's retirement, if one fenced it at the caller's admitted cut.
 pub async fn read_owned_retirement(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation,
-) -> Result<Option<rtdb_types::OwnedRetirement>> {
+) -> Result<Option<rtdb_fold::OwnedRetirement>> {
     if owner.is_empty() {
         return Err(Anomaly::incorrect("rtdb.owned/no-owner", "Owned relations require an authenticated principal"));
     }
@@ -989,7 +989,7 @@ pub async fn read_owned_retirement(
 /// Reads every current retirement in one principal's retired catalog, for collection.
 pub async fn read_owned_retirements(
     context: Arc<QueryContext>, catalog: TableRef,
-) -> Result<Vec<(OwnedRelation, rtdb_types::OwnedRetirement)>> {
+) -> Result<Vec<(OwnedRelation, rtdb_fold::OwnedRetirement)>> {
     if !catalog.is_owned_retired_catalog() {
         return Err(Anomaly::incorrect("rtdb.owned/retired-catalog", "Expected an owned retired catalog"));
     }
@@ -999,7 +999,7 @@ pub async fn read_owned_retirements(
     read_retirements(cursor).await
 }
 
-async fn read_retirements(mut cursor: QueryCursor) -> Result<Vec<(OwnedRelation, rtdb_types::OwnedRetirement)>> {
+async fn read_retirements(mut cursor: QueryCursor) -> Result<Vec<(OwnedRelation, rtdb_fold::OwnedRetirement)>> {
     let malformed = || Anomaly::fault("rtdb.owned/retired-catalog", "Invalid stored owned retirement");
     let mut retired = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
@@ -1010,15 +1010,16 @@ async fn read_retirements(mut cursor: QueryCursor) -> Result<Vec<(OwnedRelation,
                 let (index, field) = batch.schema_ref().column_with_name(name).ok_or_else(malformed)?;
                 record.insert(name.into(), rtdb_columnar::read_value(field, batch.column(index).as_ref(), row)?);
             }
-            retired.push(rtdb_types::OwnedRetirement::decode(&record).map_err(|_| malformed())?);
+            retired.push(rtdb_fold::OwnedRetirement::decode(&record).map_err(|_| malformed())?);
         }
     }
     Ok(retired)
 }
 
 /// Reads every current registration in one principal's world catalog, for collection.
-pub async fn read_owned_worlds(context: Arc<QueryContext>, catalog: TableRef) -> Result<Vec<rtdb_types::OwnedWorld>> {
-    use rtdb_types::{OwnedWorld, StructFields};
+pub async fn read_owned_worlds(context: Arc<QueryContext>, catalog: TableRef) -> Result<Vec<rtdb_fold::OwnedWorld>> {
+    use rtdb_fold::OwnedWorld;
+    use rtdb_types::StructFields;
 
     if catalog.owned_world_catalog().as_ref() != Some(&catalog) { return Err(OwnedWorld::unavailable()); }
     let names = ["_id", "pin", "capture", "manifest", "basis_id", "basis_time", "parent_publication", "mode", "held_start", "until", "schemas", "dropped", "suffix", "ancestors", "fork_lineage"];
@@ -1467,7 +1468,7 @@ pub async fn read_owned_world_clock(
 pub async fn read_owned_world_clock_publication(
     context: Arc<QueryContext>, owner: &str, world: Iid,
 ) -> Result<Option<(Timestamp, TransactionKey)>> {
-    let unavailable = rtdb_types::OwnedWorld::unavailable;
+    let unavailable = rtdb_fold::OwnedWorld::unavailable;
     let id = EntityId::Uuid(world.0);
     let Some(mut cursor) = open_owned_table_point(
         Arc::clone(&context), OwnedRelation::world_clock_table(owner), &id,
@@ -1504,7 +1505,7 @@ impl ArchivedHeldClock {
     pub fn publication(&self) -> TransactionKey { self.publication }
 
     pub fn reading(
-        &self, ancestor: &rtdb_types::OwnedWorldAncestor, system: Timestamp,
+        &self, ancestor: &rtdb_fold::OwnedWorldAncestor, system: Timestamp,
     ) -> Result<Timestamp> {
         if self.world.0 != ancestor.world || self.pin.0 != ancestor.pin
             || self.publication.tx_id > self.media_end.tx_id
@@ -1512,7 +1513,7 @@ impl ArchivedHeldClock {
             || self.publication.system_time != system
             || !ancestor.covers(self.publication, self.reading)
         {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         Ok(self.reading)
     }
@@ -1522,7 +1523,7 @@ pub async fn read_archived_held_clock(
     context: &Arc<QueryContext>, owner: &str, world: Iid, through: TransactionKey,
     system: Timestamp, exact: Option<TransactionKey>,
 ) -> Result<ArchivedHeldClock> {
-    let unavailable = rtdb_types::OwnedWorld::unavailable;
+    let unavailable = rtdb_fold::OwnedWorld::unavailable;
     let database = context.catalog.database(context.catalog.default_database())?;
     let [snapshot] = database.partitions.as_slice() else { return Err(unavailable()); };
     let media_end = snapshot.tx_basis().filter(|end| snapshot.system_time_cap() == Some(end.system_time))
@@ -1549,12 +1550,12 @@ pub async fn read_archived_held_clock(
 /// Open the source registration and the actual clock event at the selected publication.
 pub async fn read_held_world_publication(
     context: &Arc<QueryContext>, owner: &str, world: Iid, publication: TransactionKey,
-) -> Result<(rtdb_types::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)> {
-    let unavailable = rtdb_types::OwnedWorld::unavailable;
+) -> Result<(rtdb_fold::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)> {
+    let unavailable = rtdb_fold::OwnedWorld::unavailable;
     let at = context.with_owned_transaction_cut(publication, &context.cancellation)?;
     let (source, charge) = read_owned_world(Arc::clone(&at), owner, world).await?
         .filter(|(source, _)| !source.dropped
-            && matches!(source.mode, rtdb_types::WorldClockMode::Held { .. }))
+            && matches!(source.mode, rtdb_fold::WorldClockMode::Held { .. }))
         .ok_or_else(unavailable)?;
     let (reading, _) = read_owned_world_clock_publication(at, owner, world).await?
         .filter(|(reading, event)| *event == publication && source.admits_clock_publication(*reading, publication.system_time))
@@ -1567,7 +1568,7 @@ pub async fn select_owned_world_clock(
     context: &Arc<QueryContext>, owner: &str, world: Iid,
     floor: TransactionKey, initial: Timestamp, requested: Timestamp,
 ) -> Result<Option<(TransactionKey, Timestamp)>> {
-    let unavailable = rtdb_types::OwnedWorld::unavailable;
+    let unavailable = rtdb_fold::OwnedWorld::unavailable;
     let cap = context.owned_held_cut().ok_or_else(unavailable)?;
     let Some((latest, publication)) = read_owned_world_clock_publication(Arc::clone(context), owner, world).await?
     else { return Ok(None); };
@@ -1609,21 +1610,22 @@ pub async fn select_owned_world_clock(
 
 pub async fn read_owned_world(
     context: Arc<QueryContext>, owner: &str, world: rtdb_types::Iid,
-) -> Result<Option<(rtdb_types::OwnedWorld, Arc<rtdb_columnar::MemoryReservation>)>> {
+) -> Result<Option<(rtdb_fold::OwnedWorld, Arc<rtdb_columnar::MemoryReservation>)>> {
     Ok(read_owned_world_with_revision(context, owner, world)
         .await?.map(|(record, _, retained)| (record, retained)))
 }
 
 pub async fn read_owned_world_at(
     context: Arc<QueryContext>, owner: &str, world: rtdb_types::Iid, system: Timestamp,
-) -> Result<Option<(rtdb_types::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)>> {
+) -> Result<Option<(rtdb_fold::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)>> {
     read_owned_world_with_revision(owned_context_at_system(context, system)?, owner, world).await
 }
 
 pub async fn read_owned_world_with_revision(
     context: Arc<QueryContext>, owner: &str, world: rtdb_types::Iid,
-) -> Result<Option<(rtdb_types::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)>> {
-    use rtdb_types::{OwnedWorld, StructFields};
+) -> Result<Option<(rtdb_fold::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)>> {
+    use rtdb_fold::OwnedWorld;
+    use rtdb_types::StructFields;
 
     let memory = Arc::clone(&context.memory);
     let id = EntityId::Uuid(world.0);
@@ -1646,7 +1648,7 @@ pub async fn read_owned_world_with_revision(
                 fields.insert(name.into(), rtdb_columnar::read_value(field, values, row)?);
             }
             let schema_bytes = match fields.get("schemas") {
-                Some(Value::Binary(bytes)) if bytes.len() <= rtdb_types::WorldSchemas::MAX_BYTES => bytes.len(),
+                Some(Value::Binary(bytes)) if bytes.len() <= rtdb_fold::WorldSchemas::MAX_BYTES => bytes.len(),
                 _ => return Err(OwnedWorld::unavailable()),
             };
             let retained = memory.reserve(schema_bytes * 32 + 4096)?;
@@ -1670,16 +1672,16 @@ pub async fn read_owned_root_publication(
 
 pub async fn read_owned_parent_schemas(
     context: Arc<QueryContext>, owner: &str,
-) -> Result<(rtdb_types::WorldSchemas, Arc<rtdb_columnar::MemoryReservation>)> {
-    if owner.is_empty() { return Err(rtdb_types::OwnedWorld::unavailable()); }
+) -> Result<(rtdb_fold::WorldSchemas, Arc<rtdb_columnar::MemoryReservation>)> {
+    if owner.is_empty() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
     read_owned_schema_catalog(context, OwnedRelation::relation_catalog(owner)).await
 }
 
 pub async fn read_owned_schema_catalog(
     context: Arc<QueryContext>, catalog: TableRef,
-) -> Result<(rtdb_types::WorldSchemas, Arc<rtdb_columnar::MemoryReservation>)> {
+) -> Result<(rtdb_fold::WorldSchemas, Arc<rtdb_columnar::MemoryReservation>)> {
     use std::collections::BTreeMap;
-    use rtdb_types::{OwnedSchema, OwnedWorld, WorldSchemas};
+    use rtdb_fold::{OwnedSchema, OwnedWorld, WorldSchemas};
 
     if !catalog.is_owned_relation_catalog() { return Err(OwnedWorld::unavailable()); }
     let memory = Arc::clone(&context.memory);
@@ -1721,7 +1723,7 @@ pub struct OwnedChangeEntry {
 
 pub async fn read_owned_fixed_range_rule(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation,
-) -> Result<Option<rtdb_types::FixedRangeRule>> {
+) -> Result<Option<rtdb_fold::FixedRangeRule>> {
     let id = EntityId::String("rule".into());
     let memory = Arc::clone(&context.memory);
     let Some(mut cursor) = open_owned_table_point(
@@ -1731,14 +1733,14 @@ pub async fn read_owned_fixed_range_rule(
     while let Some(batch) = cursor.next_batch().await? {
         let batch = batch.batch();
         for row in 0..batch.num_rows() {
-            if rule.is_some() { return Err(rtdb_types::change_feed_uncovered()); }
+            if rule.is_some() { return Err(rtdb_fold::change_feed_uncovered()); }
             let (column, field) = batch.schema_ref().column_with_name("fixed_rule")
-                .ok_or_else(rtdb_types::change_feed_uncovered)?;
+                .ok_or_else(rtdb_fold::change_feed_uncovered)?;
             let values = batch.column(column).as_ref();
             let bytes = rtdb_columnar::estimate_read_value_bytes(field, values, row)?;
             let _scratch = memory.reserve(bytes.checked_mul(2).and_then(|n| n.checked_add(1024))
-                .ok_or_else(rtdb_types::change_feed_uncovered)?)?;
-            rule = Some(rtdb_types::FixedRangeRule::from_value(&rtdb_columnar::read_value(field, values, row)?)?);
+                .ok_or_else(rtdb_fold::change_feed_uncovered)?)?;
+            rule = Some(rtdb_fold::FixedRangeRule::from_value(&rtdb_columnar::read_value(field, values, row)?)?);
         }
     }
     Ok(rule)
@@ -1748,7 +1750,7 @@ pub async fn read_owned_change_entry(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, revision: i64,
 ) -> Result<OwnedChangeEntry> {
     try_read_owned_change_entry(context, owner, relation, revision).await?
-        .ok_or_else(rtdb_types::change_feed_uncovered)
+        .ok_or_else(rtdb_fold::change_feed_uncovered)
 }
 
 pub async fn try_read_owned_change_entry(
@@ -1761,7 +1763,7 @@ pub async fn read_owned_fixed_range_changes(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, revision: i64,
 ) -> Result<OwnedChangeEntry> {
     read_owned_log_cell(context, owner, relation, revision, "fixed_assertion_keys").await?
-        .ok_or_else(rtdb_types::change_feed_uncovered)
+        .ok_or_else(rtdb_fold::change_feed_uncovered)
 }
 
 async fn read_owned_log_cell(

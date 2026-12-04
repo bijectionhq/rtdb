@@ -1,7 +1,8 @@
 //! Portable range observations authenticated by the placed history's receipt owner.
 
 use super::*;
-use rtdb_types::{EntityId, FixedRangeEvidence, OwnedEntityRegion, OwnedRangeEvidence, OwnedRelation, PlacedAttemptScope};
+use rtdb_types::{EntityId, OwnedRelation, PlacedAttemptScope};
+use rtdb_fold::{FixedRangeEvidence, OwnedEntityRegion, OwnedRangeEvidence};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_DURABLE_RANGE_BYTES: usize = 64 << 10;

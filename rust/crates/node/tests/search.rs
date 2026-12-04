@@ -188,7 +188,7 @@ async fn owned_search_counts_no_documents_for_null_or_absent_text() {
     verify_owned_search_empty_corpus(true).await;
 }
 
-fn owned_search_schema(wrapped: bool, acceptance: bool) -> rtdb_types::OwnedSchema {
+fn owned_search_schema(wrapped: bool, acceptance: bool) -> rtdb_fold::OwnedSchema {
     let kind = if wrapped {
         serde_json::json!({"kind":"struct","fields":[
             {"name":"v2_value","type":{"kind":"utf8"},"optional":false,"nullable":true}
@@ -201,7 +201,7 @@ fn owned_search_schema(wrapped: bool, acceptance: bool) -> rtdb_types::OwnedSche
         "validity": if acceptance { "acceptance" } else { "explicit" },
     });
     if wrapped { schema["version"] = 2.into(); }
-    rtdb_types::OwnedSchema::from_json(&serde_json::to_vec(&schema).unwrap()).unwrap()
+    rtdb_fold::OwnedSchema::from_json(&serde_json::to_vec(&schema).unwrap()).unwrap()
 }
 
 fn owned_search_value(wrapped: bool, value: Value) -> Value {
@@ -400,7 +400,8 @@ fn spatial_ids(page: &rtdb_spatial::Page) -> Vec<rtdb_types::EntityId> {
 #[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
 async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_compaction() {
     use rtdb_spatial::{PageOrder, Predicate, Request};
-    use rtdb_types::{OwnedRelation, OwnedSchema};
+    use rtdb_types::OwnedRelation;
+    use rtdb_fold::OwnedSchema;
     let mut options = options();
     options.owned_relations = true;
     options.file_size_target = 1;
@@ -493,7 +494,8 @@ async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_c
 #[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
 async fn unindexed_spatial_reads_decode_only_geometry_visible_at_the_held_cut() {
     use rtdb_spatial::{PageOrder, Predicate, Request};
-    use rtdb_types::{OwnedRelation, OwnedSchema};
+    use rtdb_types::OwnedRelation;
+    use rtdb_fold::OwnedSchema;
 
     let mut options = options();
     options.owned_relations = true;
@@ -566,7 +568,8 @@ async fn unindexed_spatial_reads_decode_only_geometry_visible_at_the_held_cut() 
 #[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment, and owned relations have no rtdb.v1 op"]
 async fn spatial_path_backfills_original_values_across_live_writes() {
     use rtdb_spatial::{PageOrder, Predicate, Request};
-    use rtdb_types::{OwnedRelation, OwnedSchema, SpatialGeometryEncoding};
+    use rtdb_types::{OwnedRelation, SpatialGeometryEncoding};
+    use rtdb_fold::OwnedSchema;
 
     fn canonical_point(x: f64, y: f64) -> Vec<u8> {
         let mut bytes = b"\x0dcoordinates\0\x01\x0c".to_vec();

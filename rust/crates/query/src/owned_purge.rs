@@ -9,9 +9,10 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::{EntityIdRef, MemoryBudget};
 use rtdb_plan::Catalog;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, OwnedRelation, Result, StructFields, TableIids, Timestamp,
-    TransactionKey, TxId, Value, OWNED_CHANGE_GROUP_BYTES,
+    Anomaly, AnomalyCategory, EntityId, OwnedRelation, Result, StructFields, TableIids, Timestamp, TransactionKey, TxId,
+    Value,
 };
+use rtdb_fold::OWNED_CHANGE_GROUP_BYTES;
 
 use crate::{QueryContext, owned_relation::open_owned_table_point, owned_row_revision};
 

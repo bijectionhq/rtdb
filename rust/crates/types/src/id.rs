@@ -751,16 +751,6 @@ impl OwnedRelation {
             | "fact_row_legal_holds" | "fact_row_publications" | "fact_sealed_search_erasures")
     }
 
-    #[cfg(feature = "arrow")]
-    pub fn admits_world_ciphertext_points(&self, schema: &crate::OwnedSchema) -> bool {
-        match self.name() {
-            "fact_unit_column_payloads" => schema.has_only_opaque_column("sealed_payload"),
-            ROOT_ROW_CARRIERS => schema.is_opaque_root_carrier(),
-            relation if relation.ends_with("_search") => schema.has_only_opaque_column("sealed_world_projection"),
-            _ => false,
-        }
-    }
-
     pub fn table(&self, owner: &str) -> TableRef { self.table_of(&OwnerNamespace::of(owner)) }
 
     /// The data table under an owner namespace read back from a physical table name.
@@ -826,7 +816,7 @@ impl OwnedRelation {
     /// Physical log table; the reserved name cannot become an owned relation request.
     #[cfg(feature = "arrow")]
     pub fn change_log(&self, owner: &str) -> Result<TableRef> {
-        if self.is_world_catalog() { return Err(crate::OwnedWorld::unavailable()); }
+        if self.is_world_catalog() { return Err(crate::owned_world_unavailable()); }
         Self::from_source(self.name().to_owned())?;
         Ok(Self(format!("{OWNED_CHANGE_PREFIX}{}", self.name())).table(owner))
     }

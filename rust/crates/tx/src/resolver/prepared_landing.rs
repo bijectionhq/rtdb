@@ -1,5 +1,6 @@
 use rtdb_format::data::StoredOperation;
-use rtdb_types::{CatalogCut, OWNED_ATTEMPT_RELATION, OwnedRelation, OwnedWorld, PlacedAttemptScope};
+use rtdb_types::{CatalogCut, OWNED_ATTEMPT_RELATION, OwnedRelation, PlacedAttemptScope};
+use rtdb_fold::OwnedWorld;
 
 use super::control_order::{LandingMarker, landing_marker_matches};
 use super::prepared_landing_basis::{LandingBasis, prepared_authority_matches, select_generation};

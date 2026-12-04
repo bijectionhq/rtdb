@@ -165,7 +165,7 @@ self_describing_skips=(
   'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|timed_store|workload|workload_digest)'
   'rust/crates/tx/src/transact/workload.rs:authoring_controls'
   'rust/crates/tx/src/transact/workload/provision.rs:clear_source_tables'
-  'rust/crates/types/src/owned_schema.rs:(lifetime_micros|validity|version)'
+  'rust/crates/fold/src/owned_schema.rs:(lifetime_micros|validity|version)'
 )
 skip_roots=("${positional_crates[@]/#/rust/crates/}")
 skip_roots=("${skip_roots[@]/%//src}")

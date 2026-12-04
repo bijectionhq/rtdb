@@ -5,9 +5,12 @@ use rtdb_index::Snapshot;
 use rtdb_plan::Catalog;
 use rtdb_query::{OwnedLogHeader, read_owned_change_entry, read_owned_log_header};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Interval, ListValue, OWNED_CHANGE_GROUP_BYTES,
-    OWNED_CHANGE_PAGE_BYTES, OWNED_CHANGE_PAGE_GROUPS, OwnedChange, OwnedChangeGroup,
-    OwnedRelation, Result, Timestamp, TransactionKey, TxId, Value, change_feed_uncovered,
+    Anomaly, AnomalyCategory, EntityId, Interval, ListValue, OwnedRelation, Result, Timestamp, TransactionKey, TxId,
+    Value,
+};
+use rtdb_fold::{
+    OWNED_CHANGE_GROUP_BYTES, OWNED_CHANGE_PAGE_BYTES, OWNED_CHANGE_PAGE_GROUPS, OwnedChange, OwnedChangeGroup,
+    change_feed_uncovered,
 };
 
 use rtdb_ordered_index::OwnedPathColumns;
@@ -345,7 +348,7 @@ impl OwnedReadSession {
             return Err(change_feed_uncovered());
         }
         let policy = self.rows().lifetime_point_policy(relation).await?.ok_or_else(change_feed_uncovered)?;
-        let cutoff = rtdb_types::OwnedLifetimeFloor::expiry_replay_cutoff(self.present.system_time);
+        let cutoff = rtdb_fold::OwnedLifetimeFloor::expiry_replay_cutoff(self.present.system_time);
         let context = self.log_context(relation)?;
         let mut candidates = Vec::new();
         let mut charges = Vec::new();
@@ -368,20 +371,20 @@ impl OwnedReadSession {
             let valid = Interval::new(group.publication.system_time, expiry)?;
             for touch in &change.touches {
                 match touch.kind {
-                    rtdb_types::OwnedChangeKind::Put if touch.valid == valid => (),
-                    rtdb_types::OwnedChangeKind::Expired(original)
+                    rtdb_fold::OwnedChangeKind::Put if touch.valid == valid => (),
+                    rtdb_fold::OwnedChangeKind::Expired(original)
                         if original.lower().0.checked_add(policy.duration) == Some(original.upper().0)
-                            && original.upper() <= rtdb_types::OwnedLifetimeFloor::expiry_replay_cutoff(group.publication.system_time) => (),
+                            && original.upper() <= rtdb_fold::OwnedLifetimeFloor::expiry_replay_cutoff(group.publication.system_time) => (),
                     _ => return Err(change_feed_uncovered()),
                 }
             }
-            for touch in std::mem::take(&mut change.touches).into_iter().filter(|touch| touch.kind == rtdb_types::OwnedChangeKind::Put) {
+            for touch in std::mem::take(&mut change.touches).into_iter().filter(|touch| touch.kind == rtdb_fold::OwnedChangeKind::Put) {
                 if rtdb_query::owned_purge_floor(Arc::clone(&context), &self.owner, relation, &touch.id).await?.is_some() {
                     continue;
                 }
                 if expiry > cutoff {
                     state = "waiting";
-                    next_eligible = rtdb_types::OwnedLifetimeFloor::expiry_replay_eligible_present(expiry);
+                    next_eligible = rtdb_fold::OwnedLifetimeFloor::expiry_replay_eligible_present(expiry);
                     break;
                 }
                 let (nomination, created, expires) = self.rows().nominate_expired_identity(relation, &touch.id, scope).await?;
@@ -424,7 +427,7 @@ impl OwnedReadSession {
     ) -> Result<OwnedMergedChanges> {
         let (record, _charge) = self.world_registration(world).await?
             .filter(|(record, _)| !record.dropped && self.present.system_time < record.until)
-            .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+            .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         self.require_change_bounds(after.time, through.time)?;
         let fork = record.inherited_position().into();
         if after < fork {
@@ -572,7 +575,7 @@ impl OwnedReadSession {
         let [commit] = page.commits.as_slice() else { return Err(change_feed_uncovered()); };
         let [changes] = commit.changes.as_slice() else { return Err(change_feed_uncovered()); };
         if commit.publication.system_time != system || changes.relation != *relation || !changes.touches.iter().any(|touch| {
-            touch.id == *id && matches!(touch.kind, rtdb_types::OwnedChangeKind::Put | rtdb_types::OwnedChangeKind::Delete)
+            touch.id == *id && matches!(touch.kind, rtdb_fold::OwnedChangeKind::Put | rtdb_fold::OwnedChangeKind::Delete)
         }) {
             return Err(change_feed_uncovered());
         }
@@ -1131,7 +1134,7 @@ pub async fn archived_changes_at_cut(
         let reservation = context.memory.reserve(bytes)?;
         let touches = decode_touches(touches)?;
         if touches.iter().any(|touch| !matches!(touch.kind,
-            rtdb_types::OwnedChangeKind::Put | rtdb_types::OwnedChangeKind::Delete))
+            rtdb_fold::OwnedChangeKind::Put | rtdb_fold::OwnedChangeKind::Delete))
         {
             return Err(change_feed_uncovered());
         }
@@ -1445,7 +1448,7 @@ fn require_path_touch(
     let [changes] = commit.changes.as_slice() else { return Err(change_feed_uncovered()); };
     if commit.publication.system_time != group || changes.relation != *relation || !changes.touches.iter().any(|touch| {
         touch.id == *id && touch.valid.lower() <= valid && valid < touch.valid.upper()
-            && matches!(touch.kind, rtdb_types::OwnedChangeKind::Put | rtdb_types::OwnedChangeKind::Delete)
+            && matches!(touch.kind, rtdb_fold::OwnedChangeKind::Put | rtdb_fold::OwnedChangeKind::Delete)
     }) {
         return Err(change_feed_uncovered());
     }
@@ -1525,7 +1528,7 @@ fn expiry_candidates_charge_the_legacy_cloned_value_footprint() {
     }
 
     let entry = Value::list(ids.iter().map(|id| OwnedChange {
-        id: id.clone(), kind: rtdb_types::OwnedChangeKind::Put,
+        id: id.clone(), kind: rtdb_fold::OwnedChangeKind::Put,
         valid: Interval::from_micros(10, 20).unwrap(), assertion_ordinal: None,
     }.to_value()).collect());
     let logical = entry.logical_type();
@@ -1584,7 +1587,7 @@ fn filtered_relation_page_keeps_the_examined_world_boundary() {
                 sequence: 1,
                 touches: vec![OwnedChange {
                     id: EntityId::String("fact".into()),
-                    kind: rtdb_types::OwnedChangeKind::Put,
+                    kind: rtdb_fold::OwnedChangeKind::Put,
                     valid,
                     assertion_ordinal: None,
                 }],

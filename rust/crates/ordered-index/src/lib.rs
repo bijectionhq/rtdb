@@ -393,8 +393,8 @@ impl<'a> OwnedKeyBound<'a> {
         }
     }
 
-    pub(crate) fn fixed_key(self, column: &str) -> Result<rtdb_types::FixedRangeKey> {
-        use rtdb_types::FixedRangeKey;
+    pub(crate) fn fixed_key(self, column: &str) -> Result<rtdb_fold::FixedRangeKey> {
+        use rtdb_fold::FixedRangeKey;
         match self {
             Self::Values(fields) => FixedRangeKey::from_bound(fields, column),
             Self::Arrow { .. } => {

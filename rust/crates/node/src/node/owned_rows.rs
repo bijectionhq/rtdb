@@ -102,7 +102,7 @@ impl<'a> OwnedRowReader<'a> {
 
     pub async fn lifetime_point_policy(
         &self, relation: &rtdb_types::OwnedRelation,
-    ) -> Result<Option<rtdb_types::OwnedLifetimeFloor>> {
+    ) -> Result<Option<rtdb_fold::OwnedLifetimeFloor>> {
         self.held.require_live_root_scope(relation)?;
         self.held.admit_access().await?;
         let database = self.held.retained_root_context().catalog.database(&self.held.database)?;

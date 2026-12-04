@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-fold.workspace = true
 rtdb-observe.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true

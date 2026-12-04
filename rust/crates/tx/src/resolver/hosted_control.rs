@@ -893,7 +893,8 @@ impl OpenTransaction<'_> {
         replay: &crate::hosted_control::HostedReplay,
         context: &Arc<rtdb_query::QueryContext>,
     ) -> Result<()> {
-        use rtdb_types::{OwnedLifetimeFloor, OwnedRelation};
+        use rtdb_fold::OwnedLifetimeFloor;
+        use rtdb_types::OwnedRelation;
         let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
         let ordered = self.tx_key().system_time;
         for original in replay.lifetimes() {

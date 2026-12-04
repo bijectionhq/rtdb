@@ -25,7 +25,8 @@ async fn local_overlay_candidate_collection_proves_and_funds_the_lookahead() {
     use rtdb_columnar::EntityIdRef;
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_query::{OwnedIdentityRange, collect_owned_identity_candidates, owned_identity_candidates};
-    use rtdb_types::{OwnedIdentityScan, OwnedRelation, WorldShadow};
+    use rtdb_types::{OwnedIdentityScan, OwnedRelation};
+    use rtdb_fold::WorldShadow;
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 24);

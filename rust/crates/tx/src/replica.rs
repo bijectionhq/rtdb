@@ -340,7 +340,7 @@ fn check_adoption_publication(tables: &BTreeMap<TableRef, TableWrite>, key: Tran
     for index in 0..retirement.len() {
         if let StoredOperation::Put(row) = retirement.view().read_event(index)?.operation
             && matches!(row.get("_id"), Some(Value::Utf8(id)) if id == source)
-            && rtdb_types::OwnedRetirement::decode(&row).is_ok_and(|(_, retired)| retired.retired_at == key.system_time)
+            && rtdb_fold::OwnedRetirement::decode(&row).is_ok_and(|(_, retired)| retired.retired_at == key.system_time)
         {
             return Ok(());
         }

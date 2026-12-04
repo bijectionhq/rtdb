@@ -337,7 +337,7 @@ impl OwnedPathReader<'_> {
         let mut evidence = self.held.relation_witness(relation)?;
         if let (Some(evidence), Some(valid_at)) = (evidence.as_mut(), valid_at.filter(|_| after.is_none())) {
             evidence.region = self.fixed_range_evidence(relation, path, evidence.frontier, valid_at, lower, upper)
-                .await.unwrap_or(None).map(rtdb_types::OwnedRangeEvidence::FixedPath).map(Arc::new);
+                .await.unwrap_or(None).map(rtdb_fold::OwnedRangeEvidence::FixedPath).map(Arc::new);
         }
         self.held.check_relation(relation)?;
         Ok((page, evidence))
@@ -457,8 +457,8 @@ impl OwnedPathReader<'_> {
         &self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
         frontier: i64, valid_at: Timestamp,
         lower: Option<rtdb_ordered_index::OwnedKeyBound<'_>>, upper: Option<rtdb_ordered_index::OwnedKeyBound<'_>>,
-    ) -> Result<Option<rtdb_types::FixedRangeEvidence>> {
-        use rtdb_types::FixedRangeEvidence;
+    ) -> Result<Option<rtdb_fold::FixedRangeEvidence>> {
+        use rtdb_fold::FixedRangeEvidence;
         let rule = rtdb_query::read_owned_fixed_range_rule(Arc::clone(&self.held.context), &self.held.owner, relation).await?;
         let Some(rule) = rule.filter(|rule| rule.valid_at == valid_at && rule.path == path.name()) else { return Ok(None); };
         let revision = self.held.covered_range_anchor(relation, frontier).await?;

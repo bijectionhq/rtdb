@@ -1,6 +1,6 @@
 //! Complete membership of the installed FactStore sample assertion relation.
 
-use rtdb_types::WorldShadow;
+use rtdb_fold::WorldShadow;
 use sha2::{Digest, Sha256};
 
 use super::*;

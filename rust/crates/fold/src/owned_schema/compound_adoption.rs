@@ -1,5 +1,5 @@
 use super::{HOSTED_INSTANT_MICROS, Kind, invalid};
-use crate::{DecimalValue, Result, StructFields, TimeUnit, Value};
+use rtdb_types::{DecimalValue, Result, StructFields, TimeUnit, Value};
 
 const DECIMAL_DIGITS: u8 = 38;
 const DECIMAL_TAG: u8 = 6;
@@ -221,7 +221,8 @@ mod tests {
     use serde::Deserialize;
     use serde_json::{Value as Json, json};
 
-    use crate::{DecimalValue, OwnedSchema, StructFields, Value};
+    use rtdb_types::{DecimalValue, StructFields, Value};
+    use crate::OwnedSchema;
 
     #[derive(Deserialize)]
     struct DecimalCases {
@@ -237,13 +238,13 @@ mod tests {
         ]})
     }
 
-    fn declaration(kind: Json) -> crate::Result<OwnedSchema> {
+    fn declaration(kind: Json) -> rtdb_types::Result<OwnedSchema> {
         OwnedSchema::from_json(json!({"version":2,"validity":"acceptance","fields":[
             {"name":"payload","type":kind,"optional":true,"nullable":false}
         ]}).to_string().as_bytes())
     }
 
-    fn successor(kind: Json) -> crate::Result<OwnedSchema> {
+    fn successor(kind: Json) -> rtdb_types::Result<OwnedSchema> {
         declaration(json!({"kind":"union","legs":[{"kind":"binary"},{"kind":"struct","fields":[
             {"name":"v2_value","type":kind,"optional":false,"nullable":true}
         ]}]}))
@@ -258,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn decimal_adoption_matches_native_columnar_canonical_cases() -> crate::Result<()> {
+    fn decimal_adoption_matches_native_columnar_canonical_cases() -> rtdb_types::Result<()> {
         let cases: DecimalCases = serde_json::from_str(include_str!("compound_adoption/decimal_cases.json")).unwrap();
         let original = declaration(json!({"kind":"canonical_binary"}))?;
         let successor = successor(json!({"kind":"list","element":{"kind":"union","legs":[
@@ -302,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn decimal_adoption_keeps_presence_and_refuses_other_decimal_layouts() -> crate::Result<()> {
+    fn decimal_adoption_keeps_presence_and_refuses_other_decimal_layouts() -> rtdb_types::Result<()> {
         let original = declaration(json!({"kind":"canonical_binary"}))?;
         let optional = successor(json!({"kind":"struct","fields":[
             {"name":"value_amount","type":decimal_kind(),"optional":false,"nullable":true},
@@ -332,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_compound_dates_and_instants_keep_the_hosted_bounds() -> crate::Result<()> {
+    fn canonical_compound_dates_and_instants_keep_the_hosted_bounds() -> rtdb_types::Result<()> {
         let original = declaration(json!({"kind":"canonical_binary"}))?;
         let dates = successor(json!({"kind":"list","element":{"kind":"date_day"}}))?;
         let (_, date) = original.clear_compound_successor(&dates, &[])?;
@@ -363,7 +364,7 @@ mod tests {
             let converted = instant.convert(&image);
             if admitted {
                 let value = Value::Timestamp {
-                    value: micros, unit: crate::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+                    value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()),
                 };
                 assert_eq!(converted?, Value::Struct(StructFields::from([
                     ("v2_value".into(), Value::list(vec![value])),
@@ -376,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_compound_admits_the_empty_first_field_and_refuses_a_duplicate() -> crate::Result<()> {
+    fn canonical_compound_admits_the_empty_first_field_and_refuses_a_duplicate() -> rtdb_types::Result<()> {
         let original = declaration(json!({"kind":"canonical_binary"}))?;
         let next = successor(json!({"kind":"struct","fields":[
             {"name":"value_","type":{"kind":"bool"},"optional":false,"nullable":false},
@@ -397,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_list_uses_the_declared_wrapper_and_rejects_a_changed_leg() -> crate::Result<()> {
+    fn canonical_list_uses_the_declared_wrapper_and_rejects_a_changed_leg() -> rtdb_types::Result<()> {
         let original = OwnedSchema::from_json(br#"{"version":2,"validity":"acceptance","fields":[
             {"name":"payload","type":{"kind":"canonical_binary"},"optional":true,"nullable":false}
         ]}"#)?;

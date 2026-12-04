@@ -1,3 +1,4 @@
+use rtdb_fold::OwnedRelationFold;
 use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, EntityIdRef, OwnedBatch};

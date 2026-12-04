@@ -458,3 +458,7 @@ mod tests {
         assert_eq!(Anomaly::fault("test/error", "detail").to_string(), "test/error: detail");
     }
 }
+
+pub fn owned_world_unavailable() -> Anomaly {
+    Anomaly::incorrect("rtdb.world/unavailable", "The owned world is unavailable")
+}

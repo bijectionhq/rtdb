@@ -359,7 +359,7 @@ impl OpenTransaction<'_> {
         snapshot: Snapshot,
         owner: &str,
         relation: &OwnedRelation,
-        schema: &rtdb_types::OwnedSchema,
+        schema: &rtdb_fold::OwnedSchema,
     ) -> Result<()> {
         let policy = self.unique_policy(snapshot, owner, relation).await?;
         if policy

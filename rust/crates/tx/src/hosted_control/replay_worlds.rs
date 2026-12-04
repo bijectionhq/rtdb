@@ -1,8 +1,10 @@
 //! Bounded private world effects carried by one held native replay receipt.
 
 use rtdb_types::{
-    Anomaly, EntityId, Iid, Interval, OwnedRelation, OwnedWorld, OwnedWorldAncestor, Result, StructFields, Timestamp,
-    TransactionKey, TxId, Value, WorldClockMode, WorldSchemas,
+    Anomaly, EntityId, Iid, Interval, OwnedRelation, Result, StructFields, Timestamp, TransactionKey, TxId, Value,
+};
+use rtdb_fold::{
+    OwnedWorld, OwnedWorldAncestor, WorldClockMode, WorldSchemas,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,7 +58,7 @@ struct ArchivedWorld {
     mode: ArchivedMode,
     parent: ArchivedParent,
     ancestors: Vec<OwnedWorldAncestor>,
-    fork_lineage: Vec<rtdb_types::OwnedWorldForkLink>,
+    fork_lineage: Vec<rtdb_fold::OwnedWorldForkLink>,
     until: i64,
     dropped: bool,
 }

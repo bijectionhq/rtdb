@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Anomaly, ListKind, LogicalType, Result, ScalarType, StructFields, TimeUnit, Value};
+use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType, StructFields, TimeUnit, Value};
 
 /// UTC years 0001 through 9999 for native hosted assertion and value slots.
 pub const HOSTED_INSTANT_MICROS: std::ops::Range<i64> = -62_135_596_800_000_000..253_402_300_800_000_000;
@@ -14,30 +14,30 @@ pub const HOSTED_INSTANT_MICROS: std::ops::Range<i64> = -62_135_596_800_000_000.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnedLifetimeFloor {
     pub duration: i64,
-    pub expired_created_through: crate::Timestamp,
-    pub swept_present_through: crate::Timestamp,
+    pub expired_created_through: rtdb_types::Timestamp,
+    pub swept_present_through: rtdb_types::Timestamp,
 }
 
 impl OwnedLifetimeFloor {
     /// The immutable hosted expiry replay policy.
     const REPLAY_WINDOW_MICROS: i64 = 24 * 60 * 60 * 1_000_000;
 
-    pub fn expiry_replay_cutoff(ordered_present: crate::Timestamp) -> crate::Timestamp {
-        crate::Timestamp(ordered_present.0.saturating_sub(Self::REPLAY_WINDOW_MICROS))
+    pub fn expiry_replay_cutoff(ordered_present: rtdb_types::Timestamp) -> rtdb_types::Timestamp {
+        rtdb_types::Timestamp(ordered_present.0.saturating_sub(Self::REPLAY_WINDOW_MICROS))
     }
 
-    pub fn expiry_replay_eligible_present(expiry: crate::Timestamp) -> Option<crate::Timestamp> {
-        expiry.0.checked_add(Self::REPLAY_WINDOW_MICROS).map(crate::Timestamp)
+    pub fn expiry_replay_eligible_present(expiry: rtdb_types::Timestamp) -> Option<rtdb_types::Timestamp> {
+        expiry.0.checked_add(Self::REPLAY_WINDOW_MICROS).map(rtdb_types::Timestamp)
     }
 
-    pub fn at(duration: i64, present: crate::Timestamp) -> Result<Self> {
+    pub fn at(duration: i64, present: rtdb_types::Timestamp) -> Result<Self> {
         if !(1..=3_155_760_000_000_000).contains(&duration) {
             return Err(invalid("Invalid owned creation lifetime"));
         }
-        Ok(Self { duration, expired_created_through: crate::Timestamp(present.0.saturating_sub(duration)), swept_present_through: crate::Timestamp::MIN })
+        Ok(Self { duration, expired_created_through: rtdb_types::Timestamp(present.0.saturating_sub(duration)), swept_present_through: rtdb_types::Timestamp::MIN })
     }
 
-    pub fn record(self, relation: &crate::OwnedRelation) -> StructFields<Value> {
+    pub fn record(self, relation: &rtdb_types::OwnedRelation) -> StructFields<Value> {
         StructFields::from([
             ("_id".into(), Value::Utf8(relation.name().into())),
             ("duration".into(), Value::I64(self.duration)),
@@ -46,25 +46,25 @@ impl OwnedLifetimeFloor {
         ])
     }
 
-    pub fn decode(record: &StructFields<Value>, relation: &crate::OwnedRelation) -> Result<Self> {
+    pub fn decode(record: &StructFields<Value>, relation: &rtdb_types::OwnedRelation) -> Result<Self> {
         let (Some(Value::Utf8(id)), Some(Value::I64(duration)), Some(Value::I64(floor)), Some(Value::I64(swept))) =
             (record.get("_id"), record.get("duration"), record.get("expired_created_through"), record.get("swept_present_through"))
         else { return Err(invalid("Owned creation lifetime has no exact expiry floor")); };
         if record.len() != 4 || id != relation.name() || !(1..=3_155_760_000_000_000).contains(duration) {
             return Err(invalid("Invalid owned creation-lifetime floor"));
         }
-        Ok(Self { duration: *duration, expired_created_through: crate::Timestamp(*floor), swept_present_through: crate::Timestamp(*swept) })
+        Ok(Self { duration: *duration, expired_created_through: rtdb_types::Timestamp(*floor), swept_present_through: rtdb_types::Timestamp(*swept) })
     }
 
-    pub fn admit_recorded_present(self, present: crate::Timestamp) -> Result<()> {
+    pub fn admit_recorded_present(self, present: rtdb_types::Timestamp) -> Result<()> {
         if present < self.swept_present_through {
-            return Err(Anomaly::new(crate::AnomalyCategory::Unavailable, "rtdb.owned/lifetime-collected",
+            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.owned/lifetime-collected",
                 "The recorded present is outside retained lifetime replay"));
         }
         Ok(())
     }
 
-    pub fn check(self, duration: i64, present: crate::Timestamp) -> Result<()> {
+    pub fn check(self, duration: i64, present: rtdb_types::Timestamp) -> Result<()> {
         let allowed = Self::at(duration, present)?;
         if self.duration != duration || self.expired_created_through > allowed.expired_created_through || self.swept_present_through > present {
             return Err(invalid("Owned creation-lifetime floor differs from the declared policy and present"));
@@ -76,7 +76,7 @@ impl OwnedLifetimeFloor {
 /// A Root relation's retirement: the transaction that fenced it and how long its history stays readable after it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OwnedRetirement {
-    pub retired_at: crate::Timestamp,
+    pub retired_at: rtdb_types::Timestamp,
     pub retain_micros: i64,
 }
 
@@ -84,7 +84,7 @@ impl OwnedRetirement {
     /// At most one hundred years, the bound the creation lifetime also takes.
     pub const MAX_RETAIN_MICROS: i64 = 3_155_760_000_000_000;
 
-    pub fn at(retired_at: crate::Timestamp, retain_micros: i64) -> Result<Self> {
+    pub fn at(retired_at: rtdb_types::Timestamp, retain_micros: i64) -> Result<Self> {
         if !(0..=Self::MAX_RETAIN_MICROS).contains(&retain_micros) {
             return Err(invalid("Invalid owned retirement retention"));
         }
@@ -92,11 +92,11 @@ impl OwnedRetirement {
     }
 
     /// The first system time at which no reader may still resolve the relation's history.
-    pub fn reclaimable_at(self) -> crate::Timestamp {
-        crate::Timestamp(self.retired_at.0.saturating_add(self.retain_micros))
+    pub fn reclaimable_at(self) -> rtdb_types::Timestamp {
+        rtdb_types::Timestamp(self.retired_at.0.saturating_add(self.retain_micros))
     }
 
-    pub fn record(self, relation: &crate::OwnedRelation) -> StructFields<Value> {
+    pub fn record(self, relation: &rtdb_types::OwnedRelation) -> StructFields<Value> {
         StructFields::from([
             ("_id".into(), Value::Utf8(relation.name().into())),
             ("retired_at".into(), Value::I64(self.retired_at.0)),
@@ -104,13 +104,13 @@ impl OwnedRetirement {
         ])
     }
 
-    pub fn decode(record: &StructFields<Value>) -> Result<(crate::OwnedRelation, Self)> {
+    pub fn decode(record: &StructFields<Value>) -> Result<(rtdb_types::OwnedRelation, Self)> {
         let (Some(Value::Utf8(id)), Some(Value::I64(retired_at)), Some(Value::I64(retain))) =
             (record.get("_id"), record.get("retired_at"), record.get("retain_micros"))
         else { return Err(invalid("Owned retirement has no exact retirement point")); };
-        let relation = crate::OwnedRelation::new(id.as_str())?;
+        let relation = rtdb_types::OwnedRelation::new(id.as_str())?;
         if record.len() != 3 || !relation.is_root_data() { return Err(invalid("Invalid owned retirement record")); }
-        Ok((relation, Self::at(crate::Timestamp(*retired_at), *retain)?))
+        Ok((relation, Self::at(rtdb_types::Timestamp(*retired_at), *retain)?))
     }
 }
 
@@ -278,7 +278,7 @@ impl Kind {
                     && actual.iter().all(|(name, value)| matches!(value, Value::Undefined) || fields.iter().any(|field| &field.name == name))
             }
             (Self::List { element }, Value::List(actual)) => match actual.view() {
-                crate::ListView::Values(values) => values.iter().all(|value| element.accepts(value)),
+                rtdb_types::ListView::Values(values) => values.iter().all(|value| element.accepts(value)),
                 _ => self.accepts_type(&value.logical_type()),
             },
             (Self::Union { legs }, value) => legs.iter().any(|leg| leg.accepts(value)),
@@ -532,7 +532,7 @@ impl OwnedSchema {
         let Kind::Struct { fields } = &field.kind else { return None; };
         let [value] = fields.as_slice() else { return None; };
         (self.is_v2() && field.optional && !field.nullable
-            && value.name == crate::OWNED_FACT_TEXT_VALUE && !value.optional && value.nullable
+            && value.name == rtdb_types::OWNED_FACT_TEXT_VALUE && !value.optional && value.nullable
             && matches!(&value.kind, Kind::Utf8 {}))
             .then(|| field.logical())
     }
@@ -563,11 +563,11 @@ impl OwnedSchema {
     }
 
     pub fn require_root_write_period(
-        &self, from: Option<crate::Timestamp>, to: Option<crate::Timestamp>,
+        &self, from: Option<rtdb_types::Timestamp>, to: Option<rtdb_types::Timestamp>,
     ) -> Result<()> {
         if self.requires_bounded_period() {
             if !matches!((from, to), (Some(from), Some(to))
-                if crate::Timestamp::MIN < from && from < to && to < crate::Timestamp::MAX)
+                if rtdb_types::Timestamp::MIN < from && from < to && to < rtdb_types::Timestamp::MAX)
             {
                 return Err(Anomaly::incorrect(
                     "rtdb.owned/validity-policy",
@@ -593,9 +593,9 @@ impl OwnedSchema {
     /// Validate an interval already accepted by the original held installation.
     /// The destination ordering time does not extend the original lifetime.
     pub fn require_replayed_period(
-        &self, valid: crate::Interval, source: crate::Timestamp, operation: crate::EventOp,
+        &self, valid: rtdb_types::Interval, source: rtdb_types::Timestamp, operation: rtdb_types::EventOp,
     ) -> Result<()> {
-        use crate::{EventOp, Timestamp};
+        use rtdb_types::{EventOp, Timestamp};
         let from = valid.lower();
         let to = valid.upper();
         let accepted = !valid.is_empty() && match (self.0.validity, self.0.lifetime_micros, operation) {
@@ -727,6 +727,23 @@ fn nonconforming(field: &str) -> Anomaly {
     .with_context("field", field.into())
 }
 
+
+pub trait OwnedRelationFold {
+    fn admits_world_ciphertext_points(&self, schema: &OwnedSchema) -> bool;
+}
+
+impl OwnedRelationFold for rtdb_types::OwnedRelation {
+    fn admits_world_ciphertext_points(&self, schema: &OwnedSchema) -> bool {
+        match self.name() {
+            "fact_unit_column_payloads" => schema.has_only_opaque_column("sealed_payload"),
+            rtdb_types::ROOT_ROW_CARRIERS => schema.is_opaque_root_carrier(),
+            relation if relation.ends_with("_search") => schema.has_only_opaque_column("sealed_world_projection"),
+            _ => false,
+        }
+    }
+
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -775,7 +792,7 @@ mod tests {
 
     #[test]
     fn replay_keeps_the_first_creation_and_its_original_expiry() -> Result<()> {
-        use crate::{EventOp, Interval, Timestamp};
+        use rtdb_types::{EventOp, Interval, Timestamp};
         let schema = OwnedSchema::from_json(br#"{"fields":[],"validity":"acceptance","lifetime_micros":10}"#)?;
         let original = Interval::from_micros(20, 30)?;
         assert!(schema.require_replayed_period(original, Timestamp(40), EventOp::Put).is_ok());

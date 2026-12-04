@@ -1,3 +1,4 @@
+use rtdb_fold::OwnedRelationFold;
 mod owned_paths;
 pub use owned_paths::{HeldSpatialNearest, HeldSpatialProbe, HeldSpatialRange, OwnedPathReader};
 mod owned_rows;
@@ -1521,7 +1522,7 @@ pub struct OwnedRangeWitness {
     scope: rtdb_types::PlacedAttemptScope,
     frontier: i64,
     until: Timestamp,
-    region: Option<Arc<rtdb_types::OwnedRangeEvidence>>,
+    region: Option<Arc<rtdb_fold::OwnedRangeEvidence>>,
     /// What the committing reader revealed, supplied with the witness at commit.
     revealed: Option<rtdb_types::OwnedRevealed>,
 }
@@ -1553,7 +1554,7 @@ impl OwnedRangeWitness {
 }
 
 pub struct OwnedChangePage {
-    pub groups: Vec<rtdb_types::OwnedChangeGroup>,
+    pub groups: Vec<rtdb_fold::OwnedChangeGroup>,
     pub covered_through: Timestamp,
     pub retained_bytes: usize,
     _reservations: Vec<Arc<rtdb_columnar::MemoryReservation>>,
@@ -1611,7 +1612,7 @@ pub struct OwnedReadSession {
 }
 
 pub struct OwnedReplayWorld {
-    pub world: rtdb_types::OwnedWorld,
+    pub world: rtdb_fold::OwnedWorld,
     pub source_cut: Timestamp,
     pub destination_parent: TransactionKey,
     _reservation: Arc<rtdb_columnar::MemoryReservation>,
@@ -1688,8 +1689,8 @@ impl OwnedReadSession {
         self.require_scoped_relation(relation)?;
         let Some(mut evidence) = self.relation_witness(relation)? else { return Ok(None); };
         let anchor = self.covered_range_anchor(relation, evidence.frontier).await?;
-        evidence.region = Some(Arc::new(rtdb_types::OwnedRangeEvidence::Entity {
-            anchor, region: rtdb_types::OwnedEntityRegion { id: id.clone(), valid },
+        evidence.region = Some(Arc::new(rtdb_fold::OwnedRangeEvidence::Entity {
+            anchor, region: rtdb_fold::OwnedEntityRegion { id: id.clone(), valid },
         }));
         Ok(Some(evidence))
     }
@@ -1711,7 +1712,7 @@ impl OwnedReadSession {
         let attached_scope = self.attachment.upgrade()
             .and_then(|database| database.await_authority.codec().map(|codec| codec.scope()));
         if self.is_applied() || attached_scope != Some(scope) || self.node.now() >= self.fork_until {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         if let Some(historical) = &self.historical {
             self.check_relations(&historical.relations)?;
@@ -1747,10 +1748,10 @@ impl OwnedReadSession {
     /// The placed archive resolves its full transaction key.
     pub async fn fork_publication_cut(&self, scope: rtdb_types::PlacedAttemptScope) -> Result<OwnedForkCut> {
         let mut cut = self.fork_cut(scope).await?;
-        let head = cut.live.take().ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+        let head = cut.live.take().ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         let publication = rtdb_query::read_owned_root_publication(Arc::clone(&self.context), &self.owner)
             .await?.filter(|publication| publication.tx_id <= head.tx_id && publication.system_time <= head.system_time)
-            .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+            .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         self.check()?;
         cut.publication = Some(publication);
         Ok(cut)
@@ -1760,7 +1761,7 @@ impl OwnedReadSession {
     pub async fn fork_public_version_cut(
         &self, scope: rtdb_types::PlacedAttemptScope, publication: TransactionKey,
     ) -> Result<OwnedForkCut> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let mut cut = self.fork_cut(scope).await?;
         let head = cut.live.take().ok_or_else(unavailable)?;
         let relation = rtdb_types::OwnedRelation::new(rtdb_types::OWNED_PUBLIC_ROOT_VERSIONS_RELATION)?;
@@ -1784,12 +1785,12 @@ impl OwnedReadSession {
     ) -> Result<OwnedForkCut> {
         let mut cut = self.fork_publication_cut(scope).await?;
         if !requested.at_or_before(cut.positioned_basis()) {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         let context = self.context.with_owned_transaction_cut(requested, &self.context.cancellation)?;
         let publication = rtdb_query::read_owned_root_publication(context, &self.owner).await?
             .filter(|publication| *publication == requested)
-            .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+            .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         self.check()?;
         cut.publication = Some(publication);
         cut.exact_retained = matches!(mode, WorldClockRequest::Retained);
@@ -1798,20 +1799,20 @@ impl OwnedReadSession {
 
     /// Certifies the original Held publication for an independently retained fork.
     pub async fn fork_overlay_cut(
-        &self, scope: rtdb_types::PlacedAttemptScope, world: &rtdb_types::OwnedWorld, publication: TransactionKey,
+        &self, scope: rtdb_types::PlacedAttemptScope, world: &rtdb_fold::OwnedWorld, publication: TransactionKey,
         archived: Option<&rtdb_query::ArchivedHeldClock>,
     ) -> Result<OwnedForkCut> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let mut cut = self.fork_cut(scope).await?;
         if cut.live.is_none() {
             return Err(unavailable());
         }
         if !(1..=32).contains(&world.schemas.relations().count()) { return Err(unavailable()); }
         let clock = match (world.ancestor_covering(publication), archived) {
-            (Some(ancestor), Some(archived)) if world.mode != rtdb_types::WorldClockMode::Proposal
+            (Some(ancestor), Some(archived)) if world.mode != rtdb_fold::WorldClockMode::Proposal
                 && ancestor.basis.tx_id < self.present.tx_id && archived.publication() == publication =>
                 archived.reading(ancestor, publication.system_time)?,
-            (None, None) if matches!(world.mode, rtdb_types::WorldClockMode::Held { .. }) => {
+            (None, None) if matches!(world.mode, rtdb_fold::WorldClockMode::Held { .. }) => {
                 let relations = world.schemas.relations().map(|(name, _)| rtdb_types::OwnedRelation::new(name))
                     .collect::<Result<Vec<_>>>()?;
                 self.certify_world_clock_at(world, &relations, publication).await?
@@ -1828,13 +1829,13 @@ impl OwnedReadSession {
     pub async fn fork_inherited_root_cut(
         &self,
         scope: rtdb_types::PlacedAttemptScope,
-        world: &rtdb_types::OwnedWorld,
+        world: &rtdb_fold::OwnedWorld,
     ) -> Result<OwnedForkCut> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let mut cut = self.fork_cut(scope).await?;
         if cut.live.is_none_or(|live| world.basis.system_time > live.system_time || world.basis.tx_id >= live.tx_id)
             || !world.ancestors.is_empty() || world.dropped
-            || world.mode == rtdb_types::WorldClockMode::Proposal
+            || world.mode == rtdb_fold::WorldClockMode::Proposal
             || world.parent_publication.is_none()
             || !(1..=32).contains(&world.schemas.relations().count())
         {
@@ -1847,8 +1848,8 @@ impl OwnedReadSession {
         Ok(cut)
     }
 
-    pub async fn check_overlay_standing(&self, world: &rtdb_types::OwnedWorld) -> Result<()> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+    pub async fn check_overlay_standing(&self, world: &rtdb_fold::OwnedWorld) -> Result<()> {
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         for (name, _) in world.schemas.relations() {
             let relation = rtdb_types::OwnedRelation::new(name)?;
             if self.world_parent_witness(world.id, &relation).await?.purge_frontier() != 0 {
@@ -1863,7 +1864,7 @@ impl OwnedReadSession {
     ) -> Result<OwnedForkCut> {
         let mut cut = self.fork_cut(scope).await?;
         if cut.live.is_none_or(|live| predecessor.system_time > live.system_time || predecessor.tx_id >= live.tx_id) {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         cut.live = Some(predecessor);
         cut.renewal = true;
@@ -1891,7 +1892,7 @@ impl OwnedReadSession {
         self.require_unscoped_root()?;
         self.admit_access().await?;
         if self.historical.is_some() || self.applied_scope.is_some() || key.tx_id > self.present.tx_id {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         if self.node.factory.decision_clock.is_none() { return Ok(None); }
         ordered_commit_observation(Arc::clone(&self.context), key).await
@@ -1904,7 +1905,7 @@ impl OwnedReadSession {
         if self.replay_parent_control("replayed").await?.is_some()
             || (before_replay && self.replay_parent_control("native-frontier.v1").await?.is_some())
         {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         self.check()?;
         Ok(archive)
@@ -1914,7 +1915,7 @@ impl OwnedReadSession {
     /// readmissions. Only that seal releases the original replay window.
     pub async fn sealed_replay_parents(&self, binding: [u8; 32]) -> Result<()> {
         let archive = self.active_replay_archive(binding).await?;
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let (seal, at) = self.replay_parent_control("replayed").await?.ok_or_else(unavailable)?;
         let (inventory, inventory_at) = self.replay_parent_control("factstore-inventory.v1").await?
             .ok_or_else(unavailable)?;
@@ -1930,7 +1931,7 @@ impl OwnedReadSession {
     async fn active_replay_archive(&self, binding: [u8; 32]) -> Result<Vec<u8>> {
         self.require_unscoped_root()?;
         self.admit_access().await?;
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         if self.historical.is_some() || self.witness_scope.is_none() || binding == [0; 32] {
             return Err(unavailable());
         }
@@ -1950,12 +1951,12 @@ impl OwnedReadSession {
         let archive = self.replay_parent_hold(binding, false).await?;
         let id = format!("native-transaction/{}", original.tx_id.0);
         let (body, destination) = self.replay_parent_control(&id).await?
-            .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+            .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         let logical = rtdb_tx::replayed_parent_logical_time(&body, binding, &archive, original)?;
         if destination.system_time <= original.system_time || destination.tx_id >= self.present.tx_id
             || !destination.at_or_before(self.present)
         {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         let mut cut = self.fork_cut(scope).await?;
         cut.live = None;
@@ -1969,7 +1970,7 @@ impl OwnedReadSession {
         &self, binding: [u8; 32], id: rtdb_types::Iid,
     ) -> Result<OwnedReplayWorld> {
         let archive = self.replay_parent_hold(binding, false).await?;
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let (frontier, _) = self.replay_parent_control("native-frontier.v1").await?
             .ok_or_else(unavailable)?;
         let source_cut = rtdb_tx::replayed_archive_cut(&frontier, binding, &archive)?;
@@ -1993,23 +1994,23 @@ impl OwnedReadSession {
         ).await?;
         self.check()?;
         point.row.map(|(row, system_time)| {
-            let position = point.receipt_tx_id.ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+            let position = point.receipt_tx_id.ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
             let bytes = row.batch().column_by_name("binding")
                 .and_then(|array| array.as_any().downcast_ref::<BinaryArray>())
                 .filter(|bytes| bytes.is_valid(0) && bytes.value(0).len() <= 4096)
-                .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+                .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
             Ok((bytes.value(0).to_vec(), TransactionKey { tx_id: rtdb_types::TxId(position), system_time }))
         }).transpose()
     }
 
-    pub async fn world_registration(&self, world: rtdb_types::Iid) -> Result<Option<(rtdb_types::OwnedWorld, Arc<rtdb_columnar::MemoryReservation>)>> {
+    pub async fn world_registration(&self, world: rtdb_types::Iid) -> Result<Option<(rtdb_fold::OwnedWorld, Arc<rtdb_columnar::MemoryReservation>)>> {
         Ok(self.world_registration_with_revision(world).await?
             .map(|(record, _, charge)| (record, charge)))
     }
 
     pub async fn world_registration_with_revision(
         &self, world: rtdb_types::Iid,
-    ) -> Result<Option<(rtdb_types::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)>> {
+    ) -> Result<Option<(rtdb_fold::OwnedWorld, Timestamp, Arc<rtdb_columnar::MemoryReservation>)>> {
         self.require_unscoped_root()?;
         self.admit_read().await?;
         let record = rtdb_query::read_owned_world_with_revision(Arc::clone(&self.context), &self.owner, world).await?;
@@ -2019,10 +2020,10 @@ impl OwnedReadSession {
 
     /// Tests whether the ordered decision installed this exact world and pin.
     pub async fn registered_world_at(
-        &self, world: &rtdb_types::OwnedWorld, at: TransactionKey,
+        &self, world: &rtdb_fold::OwnedWorld, at: TransactionKey,
     ) -> Result<bool> {
         self.require_unscoped_root()?;
-        if !at.at_or_before(self.present) { return Err(rtdb_types::OwnedWorld::unavailable()); }
+        if !at.at_or_before(self.present) { return Err(rtdb_fold::OwnedWorld::unavailable()); }
         self.admit_read().await?;
         let record = rtdb_query::read_owned_world_at(
             Arc::clone(&self.context), &self.owner, world.id, at.system_time,
@@ -2031,7 +2032,7 @@ impl OwnedReadSession {
         let Some((record, revision, _)) = record else { return Ok(false); };
         if revision < at.system_time { return Ok(false); }
         if revision != at.system_time || &record != world {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         Ok(true)
     }
@@ -2039,7 +2040,7 @@ impl OwnedReadSession {
     /// Reads the exact local shadow, retaining its revision even when that shadow is a tombstone.
     /// Certifies the exact physical revision of a protected writable-world clock publication.
     pub async fn certify_world_accepted_cut<'a>(
-        &'a self, world: &'a rtdb_types::OwnedWorld, relation: &'a rtdb_types::OwnedRelation,
+        &'a self, world: &'a rtdb_fold::OwnedWorld, relation: &'a rtdb_types::OwnedRelation,
         system: Timestamp,
     ) -> Result<OwnedWorldAcceptedCut<'a>> {
         self.certify_world_accepted_scope(world, std::slice::from_ref(relation), system).await?;
@@ -2048,15 +2049,15 @@ impl OwnedReadSession {
 
     /// Certify the same protected publication against every explicitly selected relation.
     pub async fn certify_world_accepted_scope(
-        &self, world: &rtdb_types::OwnedWorld, relations: &[rtdb_types::OwnedRelation], system: Timestamp,
+        &self, world: &rtdb_fold::OwnedWorld, relations: &[rtdb_types::OwnedRelation], system: Timestamp,
     ) -> Result<Timestamp> {
         Ok(self.certify_world_clock_publication(world, relations, system).await?.1)
     }
 
     pub async fn certify_world_clock_publication(
-        &self, world: &rtdb_types::OwnedWorld, relations: &[rtdb_types::OwnedRelation], system: Timestamp,
+        &self, world: &rtdb_fold::OwnedWorld, relations: &[rtdb_types::OwnedRelation], system: Timestamp,
     ) -> Result<(TransactionKey, Timestamp)> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         if system <= world.inherited_system() { return Err(unavailable()); }
         let context = self.admit_world_accepted_scope(world, relations, system).await?;
         let at = context.with_owned_system_cut(system, &context.cancellation)?;
@@ -2069,10 +2070,10 @@ impl OwnedReadSession {
     }
 
     pub async fn certify_world_clock_at(
-        &self, world: &rtdb_types::OwnedWorld, relations: &[rtdb_types::OwnedRelation],
+        &self, world: &rtdb_fold::OwnedWorld, relations: &[rtdb_types::OwnedRelation],
         publication: TransactionKey,
     ) -> Result<Timestamp> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         if world.inherited_position().tx_id >= publication.tx_id
             || !world.inherited_position().at_or_before(publication)
         {
@@ -2083,10 +2084,10 @@ impl OwnedReadSession {
     }
 
     async fn read_certified_world_clock(
-        &self, context: &Arc<QueryContext>, world: &rtdb_types::OwnedWorld,
+        &self, context: &Arc<QueryContext>, world: &rtdb_fold::OwnedWorld,
         relations: &[rtdb_types::OwnedRelation], publication: TransactionKey,
     ) -> Result<Timestamp> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let at = context.with_owned_transaction_cut(publication, &context.cancellation)?;
         let (registration, _schema) = rtdb_query::read_owned_world(Arc::clone(&at), &self.owner, world.id)
             .await?.ok_or_else(unavailable)?;
@@ -2100,7 +2101,7 @@ impl OwnedReadSession {
 
     /// Seek the protected clock history by logical reading over original positions.
     pub async fn select_world_accepted_scope(
-        &self, world: &rtdb_types::OwnedWorld, relations: &[rtdb_types::OwnedRelation], requested: Timestamp,
+        &self, world: &rtdb_fold::OwnedWorld, relations: &[rtdb_types::OwnedRelation], requested: Timestamp,
     ) -> Result<Option<(TransactionKey, Timestamp)>> {
         let context = self.admit_world_accepted_scope(world, relations, self.present.system_time).await?;
         let selected = rtdb_query::select_owned_world_clock(
@@ -2109,7 +2110,7 @@ impl OwnedReadSession {
         if let Some((publication, reading)) = selected {
             self.admit_world_accepted_scope(world, relations, publication.system_time).await?;
             if self.read_certified_world_clock(&context, world, relations, publication).await? != reading {
-                return Err(rtdb_types::OwnedWorld::unavailable());
+                return Err(rtdb_fold::OwnedWorld::unavailable());
             }
         } else {
             self.admit_world_accepted_scope(world, relations, world.inherited_system()).await?;
@@ -2118,9 +2119,9 @@ impl OwnedReadSession {
     }
 
     async fn admit_world_accepted_scope(
-        &self, world: &rtdb_types::OwnedWorld, relations: &[rtdb_types::OwnedRelation], system: Timestamp,
+        &self, world: &rtdb_fold::OwnedWorld, relations: &[rtdb_types::OwnedRelation], system: Timestamp,
     ) -> Result<Arc<QueryContext>> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         self.require_unscoped_root()?;
         self.admit_read().await?;
         if !(1..=32).contains(&relations.len()) || !world.mode.is_writable() || world.dropped
@@ -2184,10 +2185,10 @@ impl OwnedReadSession {
             while let Some(batch) = cursor.next_batch().await? {
                 if batch.batch().num_rows() == 0 { continue; }
                 if row.is_some() || batch.batch().num_rows() != 1 {
-                    return Err(rtdb_types::OwnedWorld::unavailable());
+                    return Err(rtdb_fold::OwnedWorld::unavailable());
                 }
                 let revision = rtdb_query::owned_row_revision(batch.batch(), 0, id, &self.context.memory)?;
-                if revision > system { return Err(rtdb_types::OwnedWorld::unavailable()); }
+                if revision > system { return Err(rtdb_fold::OwnedWorld::unavailable()); }
                 local_revision = Some(revision);
                 if observed {
                     let position = rtdb_query::owned_row_event_position(batch.batch(), 0)?;
@@ -2203,9 +2204,9 @@ impl OwnedReadSession {
         let witness = if let Some(scope) = self.witness_scope.filter(|_| observed) {
             let (registered, _charge) = self.world_registration(world).await?
                 .filter(|(record, _)| !record.dropped && record.until > self.present.system_time)
-                .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+                .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
             let database = self.context.catalog.database(&self.database)?;
-            let [snapshot] = database.partitions() else { return Err(rtdb_types::OwnedWorld::unavailable()); };
+            let [snapshot] = database.partitions() else { return Err(rtdb_fold::OwnedWorld::unavailable()); };
             let purge_frontier = snapshot.relation_event_frontier(&root.purge_table(&self.owner))?;
             Some(OwnedWorldWitness {
                 world, pin: registered.pin, relation, purge_frontier, scope,
@@ -2224,7 +2225,7 @@ impl OwnedReadSession {
     ) -> Result<Option<QueryCursor>> {
         let (admitted, _charge) = self.world_registration(world).await?
             .filter(|(world, _)| !world.dropped && world.until > self.present.system_time)
-            .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
+            .ok_or_else(rtdb_fold::OwnedWorld::unavailable)?;
         rtdb_query::open_owned_valid_boundaries(
             self.relation_context(relation)?, &self.owner, &relation.in_world(admitted.id)?,
             id, valid, self.present.system_time,
@@ -2364,14 +2365,14 @@ impl OwnedReadSession {
         &self, world: rtdb_types::Iid, relation: &rtdb_types::OwnedRelation,
     ) -> Result<OwnedWorldWitness> {
         self.world_relation_checks(world, [relation], false).await?
-            .pop().ok_or_else(rtdb_types::OwnedWorld::unavailable)
+            .pop().ok_or_else(rtdb_fold::OwnedWorld::unavailable)
     }
 
     async fn world_relation_checks<'a>(
         &self, world: rtdb_types::Iid, relations: impl IntoIterator<Item = &'a rtdb_types::OwnedRelation>,
         include_overlay: bool,
     ) -> Result<Vec<OwnedWorldWitness>> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let (registered, _charge) = self.world_registration(world).await?
             .filter(|(record, _)| !record.dropped && record.until > self.present.system_time)
             .ok_or_else(unavailable)?;
@@ -2751,7 +2752,7 @@ pub struct OwnedRootSection {
 #[derive(Default)]
 pub struct OwnedWorldObservations {
     pub checks: Vec<OwnedWorldWitness>,
-    pub clocks: Vec<(rtdb_types::WorldClockLimit, Timestamp)>,
+    pub clocks: Vec<(rtdb_fold::WorldClockLimit, Timestamp)>,
 }
 
 pub struct OwnedRootPublication {
@@ -2787,7 +2788,7 @@ pub enum OwnedWorldEffect {
 pub struct OwnedWorldWrite {
     pub relation: rtdb_types::OwnedRelation,
     pub id: rtdb_types::EntityId,
-    pub shadow: rtdb_types::WorldShadow,
+    pub shadow: rtdb_fold::WorldShadow,
     pub create_only: bool,
     pub valid: Option<rtdb_types::Interval>,
     pub ordered_keys: Option<Vec<u8>>,
@@ -2857,7 +2858,7 @@ impl NativeSession {
     }
 
     pub async fn register_owned_world_checked(
-        &mut self, record: &rtdb_types::OwnedWorld, fork: OwnedWorldFork,
+        &mut self, record: &rtdb_fold::OwnedWorld, fork: OwnedWorldFork,
     ) -> Result<OwnedWorldRegistrationOutcome> {
         let (ops, _charge) = match self.checked_world_registration(record, fork) {
             Ok(prepared) => prepared,
@@ -2867,21 +2868,21 @@ impl NativeSession {
     }
 
     fn checked_world_registration(
-        &self, record: &rtdb_types::OwnedWorld, fork: OwnedWorldFork,
+        &self, record: &rtdb_fold::OwnedWorld, fork: OwnedWorldFork,
     ) -> Result<(Vec<TxOp>, Arc<rtdb_columnar::MemoryReservation>)> {
         let until = fork.deadline.min(fork.cut.until).min(record.until);
         let inherited = record.inherited_clock();
         let requested = match fork.requested {
-            WorldClockRequest::Retained => rtdb_types::WorldClockMode::Retained,
-            WorldClockRequest::Held { start } => rtdb_types::WorldClockMode::Held { start: start.unwrap_or(inherited) },
-            WorldClockRequest::Proposal => rtdb_types::WorldClockMode::Proposal,
+            WorldClockRequest::Retained => rtdb_fold::WorldClockMode::Retained,
+            WorldClockRequest::Held { start } => rtdb_fold::WorldClockMode::Held { start: start.unwrap_or(inherited) },
+            WorldClockRequest::Proposal => rtdb_fold::WorldClockMode::Proposal,
         };
         use rtdb_tx::OwnedForkRoot;
-        let proposal_publication = requested == rtdb_types::WorldClockMode::Proposal
+        let proposal_publication = requested == rtdb_fold::WorldClockMode::Proposal
             && fork.cut.is_publication() && fork.root.is_some();
         let held_publication = matches!(fork.requested, WorldClockRequest::Held { start: None })
             && fork.cut.is_publication() && fork.root.is_some() && fork.previous.is_none();
-        let proposal_hold = requested == rtdb_types::WorldClockMode::Proposal
+        let proposal_hold = requested == rtdb_fold::WorldClockMode::Proposal
             && fork.cut.is_renewal() && fork.previous.is_some();
         let root = match &fork.root {
             Some(_) if fork.shortens_proposal() => OwnedForkRoot::ProposalShorten,
@@ -2898,7 +2899,7 @@ impl NativeSession {
             None => OwnedForkRoot::None,
         };
         let requires_live_tip = record.initial_clock() > inherited
-            || (requested == rtdb_types::WorldClockMode::Proposal && !proposal_publication && !proposal_hold);
+            || (requested == rtdb_fold::WorldClockMode::Proposal && !proposal_publication && !proposal_hold);
         let requires_tip = requires_live_tip || proposal_publication
             || (root != OwnedForkRoot::None && !fork.cut.is_renewal() && !held_publication
                 && !fork.cut.exact_retained && record.parent_publication == Some(record.basis.system_time));
@@ -2928,7 +2929,7 @@ impl NativeSession {
             || (requires_live_tip && fork.cut.live.is_none())
             || (fork.cut.is_publication() && (root == OwnedForkRoot::None
                 || record.parent_publication != Some(fork.cut.basis())))
-            || (fork.cut.exact_retained && (requested != rtdb_types::WorldClockMode::Retained
+            || (fork.cut.exact_retained && (requested != rtdb_fold::WorldClockMode::Retained
                 || root != OwnedForkRoot::Controls || fork.previous.is_some()
                 || fork.root.as_ref().is_some_and(|section| !section.checks.is_empty() || !section.refusal.is_empty())))
             || effects > 4096 || !fork.controls.iter().any(rtdb_tx::HostedControlWrite::is_check)
@@ -2940,7 +2941,7 @@ impl NativeSession {
             || fork.sibling.is_some_and(|sibling| sibling == record.id || fork.previous.is_none()
                 || root != OwnedForkRoot::WritesSibling)
             || (root != OwnedForkRoot::None && ((fork.previous.is_some() && !matches!(root, OwnedForkRoot::WritesAdvance | OwnedForkRoot::WritesRenewal | OwnedForkRoot::WritesSibling | OwnedForkRoot::ProposalHold | OwnedForkRoot::ProposalShorten))
-                || (requested != rtdb_types::WorldClockMode::Retained && !proposal_publication && !proposal_hold && !held_publication)
+                || (requested != rtdb_fold::WorldClockMode::Retained && !proposal_publication && !proposal_hold && !held_publication)
                 || (fork.cut.live.is_none() && !fork.cut.is_publication())))
             || fork.root.iter().flat_map(|section| &section.checks).any(|check| match check {
                 TxOp::OwnedCheck { relation, .. } | TxOp::OwnedCheckRange { relation, .. }
@@ -2958,7 +2959,7 @@ impl NativeSession {
             })
             || self.placed_history()? != Some(fork.cut.scope)
         {
-            return Err(rtdb_types::OwnedWorld::unavailable());
+            return Err(rtdb_fold::OwnedWorld::unavailable());
         }
         let charge = self.service.node.memory().reserve(effects * (std::mem::size_of::<TxOp>() + 512))?;
         let mut ops = Vec::with_capacity(effects);
@@ -2976,7 +2977,7 @@ impl NativeSession {
                 || (fork.cut.is_publication() && fork.cut.root_point.is_none_or(|version|
                     version.position.transaction != record.basis.tx_id))
             {
-                return Err(rtdb_types::OwnedWorld::unavailable());
+                return Err(rtdb_fold::OwnedWorld::unavailable());
             }
             ops.push(TxOp::OwnedCheck {
                 relation: rtdb_types::OwnedRelation::new(if fork.cut.public_root {
@@ -3029,7 +3030,7 @@ impl NativeSession {
         root: OwnedRootSection, observed: OwnedWorldObservations, fingerprint: [u8; 32],
         controls: Vec<rtdb_tx::HostedControlWrite>, deadline: Timestamp,
     ) -> Result<TransactionResult> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let terminal = sections.first().filter(|(_, section)| sections.len() == 1
             && matches!(&section.effect, OwnedWorldEffect::Drop)
             && section.checks.is_empty() && section.expected_clock.is_none());
@@ -3232,7 +3233,7 @@ impl NativeSession {
     pub fn append_hosted_world_read_checks(
         &self, ops: &mut Vec<TxOp>, observed: OwnedWorldObservations,
     ) -> Result<()> {
-        let unavailable = rtdb_types::OwnedWorld::unavailable;
+        let unavailable = rtdb_fold::OwnedWorld::unavailable;
         let scope = self.placed_history()?.ok_or_else(unavailable)?;
         let scoped = ops.iter().any(|op| matches!(op,
             TxOp::OwnedCheckWorldScope { scope: selected, clock: None } if *selected == scope
@@ -3250,7 +3251,7 @@ impl NativeSession {
             worlds.insert(check.world);
             *until = (*until).min(check.until);
         }
-        let mut bounds = std::collections::BTreeMap::<_, rtdb_types::WorldClockLimit>::new();
+        let mut bounds = std::collections::BTreeMap::<_, rtdb_fold::WorldClockLimit>::new();
         for (clock, expires) in clocks {
             worlds.insert(clock.world);
             *until = (*until).min(expires);
@@ -3297,16 +3298,16 @@ impl NativeSession {
         for OwnedWorldWrite { relation, id, shadow, valid, create_only, ordered_keys } in writes {
             if create_only && (valid.is_some_and(|valid| valid != rtdb_types::Interval::ALL
                 || !relation.is_world_custody_control())
-                || !matches!(&shadow, rtdb_types::WorldShadow::Present(_)))
+                || !matches!(&shadow, rtdb_fold::WorldShadow::Present(_)))
             {
-                return Err(rtdb_types::OwnedWorld::unavailable());
+                return Err(rtdb_fold::OwnedWorld::unavailable());
             }
             let relation = relation.in_world(world)?;
             let _encode = self.service.node.memory().reserve(shadow.allocation_bound()?)?;
             let mut row = shadow.record(&id)?;
             if let Some(slots) = ordered_keys {
-                if rtdb_types::WorldShadow::is_tombstone(&row) {
-                    return Err(rtdb_types::OwnedWorld::unavailable());
+                if rtdb_fold::WorldShadow::is_tombstone(&row) {
+                    return Err(rtdb_fold::OwnedWorld::unavailable());
                 }
                 row.insert("_ordered_micros".into(), rtdb_types::Value::Binary(slots));
             }
@@ -3469,7 +3470,7 @@ impl NativeSession {
         Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, self.state.cancellation()).await?))
     }
 
-    pub async fn owned_relation_layout(&mut self, relation: &rtdb_types::OwnedRelation) -> Result<Option<(rtdb_types::OwnedSchema, Arc<rtdb_columnar::MemoryReservation>)>> {
+    pub async fn owned_relation_layout(&mut self, relation: &rtdb_types::OwnedRelation) -> Result<Option<(rtdb_fold::OwnedSchema, Arc<rtdb_columnar::MemoryReservation>)>> {
         if !self.service.node.factory.options.owned_relations { return Err(owned_relations_disabled()); }
         let owner = self.state.user().filter(|owner| !owner.is_empty()).map(str::to_owned)
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden, "rtdb.owned/no-owner", "Owned relations require an authenticated principal"))?;

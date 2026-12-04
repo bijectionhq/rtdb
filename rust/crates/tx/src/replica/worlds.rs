@@ -3,7 +3,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::data::StoredOperation;
 use rtdb_index::{IndexBatch, TableWrite};
-use rtdb_types::{EventOp, Iid, Interval, OWNED_ATTEMPT_RELATION, OWNED_PUBLIC_ROOT_VERSIONS_RELATION, OWNED_ROOT_PUBLICATION_RELATION, OwnedRelation, OwnedWorld, Result, StructFields, TableRef, Timestamp, TransactionKey, Value};
+use rtdb_types::{EventOp, Iid, Interval, OWNED_ATTEMPT_RELATION, OWNED_PUBLIC_ROOT_VERSIONS_RELATION, OWNED_ROOT_PUBLICATION_RELATION, OwnedRelation, Result, StructFields, TableRef, Timestamp, TransactionKey, Value};
+use rtdb_fold::OwnedWorld;
 
 use crate::{TxOp, source::Operation};
 use super::invalid;
@@ -305,26 +306,26 @@ pub(super) fn verify(
                 let matches_kind = match worlds.get(&record.id) {
                     Some(Kind::Drop) => record.dropped,
                     Some(Kind::ProposalLanding | Kind::ProposalClose) => record.dropped
-                        && record.mode == rtdb_types::WorldClockMode::Proposal
+                        && record.mode == rtdb_fold::WorldClockMode::Proposal
                         && record.parent_publication == Some(record.basis.system_time),
                     Some(Kind::ControlsRetainedDrop | Kind::RootRetainedDrop) => record.dropped
-                        && record.mode == rtdb_types::WorldClockMode::Retained,
+                        && record.mode == rtdb_fold::WorldClockMode::Retained,
                     Some(Kind::Fork) => !record.dropped && record.id == record.pin,
                     Some(Kind::RootHeldFork | Kind::ControlsHeldFork) => !record.dropped
                         && record.id == record.pin && record.is_held_root_fork(),
                     Some(Kind::RootRetainedFork | Kind::ControlsRetainedFork) => !record.dropped && record.id == record.pin
-                        && record.mode == rtdb_types::WorldClockMode::Retained,
+                        && record.mode == rtdb_fold::WorldClockMode::Retained,
                     Some(Kind::ProposalRootHold | Kind::ProposalRootShorten) => !record.dropped && record.id != record.pin
-                        && record.mode == rtdb_types::WorldClockMode::Proposal
+                        && record.mode == rtdb_fold::WorldClockMode::Proposal
                         && record.parent_publication == Some(record.basis.system_time),
                     Some(Kind::ProposalControlsFork | Kind::ProposalRootFork) => !record.dropped && record.id == record.pin
-                        && record.mode == rtdb_types::WorldClockMode::Proposal
+                        && record.mode == rtdb_fold::WorldClockMode::Proposal
                         && record.parent_publication == Some(record.basis.system_time),
                     Some(Kind::RootRetainedSibling) => !record.dropped && record.id == record.pin
-                        && record.mode == rtdb_types::WorldClockMode::Retained
+                        && record.mode == rtdb_fold::WorldClockMode::Retained
                         && record.parent_publication == Some(record.basis.system_time),
                     Some(Kind::RootRetainedAdvance | Kind::RootRetainedRenewal) => !record.dropped && record.id != record.pin
-                        && record.mode == rtdb_types::WorldClockMode::Retained
+                        && record.mode == rtdb_fold::WorldClockMode::Retained
                         && record.parent_publication == Some(record.basis.system_time),
                     Some(Kind::Advance) => !record.dropped && !record.mode.is_writable() && record.id != record.pin,
                     _ => false,
@@ -341,9 +342,9 @@ pub(super) fn verify(
             let relation = OwnedRelation::new(relation).map_err(|_| mismatch())?;
             if batch.len() != 1 { return Err(mismatch()); }
             records(batch, key, memory, |row| {
-                let floor = rtdb_types::OwnedLifetimeFloor::decode(row, &relation).map_err(|_| mismatch())?;
+                let floor = rtdb_fold::OwnedLifetimeFloor::decode(row, &relation).map_err(|_| mismatch())?;
                 floor.check(floor.duration, key.system_time).map_err(|_| mismatch())?;
-                if floor.expired_created_through != rtdb_types::OwnedLifetimeFloor::at(floor.duration, key.system_time)
+                if floor.expired_created_through != rtdb_fold::OwnedLifetimeFloor::at(floor.duration, key.system_time)
                     .map_err(|_| mismatch())?.expired_created_through {
                     return Err(mismatch());
                 }
@@ -543,7 +544,8 @@ fn mismatch() -> rtdb_types::Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{TxId, WorldClockMode, WorldSchemas};
+    use rtdb_types::TxId;
+    use rtdb_fold::{WorldClockMode, WorldSchemas};
 
     #[test]
     fn held_birth_has_its_own_control_and_registration_inventory() -> Result<()> {

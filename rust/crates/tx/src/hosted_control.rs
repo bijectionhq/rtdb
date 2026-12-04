@@ -7,9 +7,10 @@ pub use retired_family::bind_retired_family_authority;
 pub(crate) use retired_family::RetiredFamilyFence;
 
 use rtdb_types::{
-    Anomaly, EntityId, Interval, OwnedPointVersion, OwnedRangeEvidence, OwnedRelation, PlacedAttemptScope,
-    Result, ROOT_ROW_CARRIERS, RootFamilyDerivativeId, RootRowCarrier, StructFields, TableRef, TimeUnit, Timestamp, Value,
+    Anomaly, EntityId, Interval, OwnedPointVersion, OwnedRelation, PlacedAttemptScope, Result, ROOT_ROW_CARRIERS,
+    RootFamilyDerivativeId, RootRowCarrier, StructFields, TableRef, TimeUnit, Timestamp, Value,
 };
+use rtdb_fold::OwnedRangeEvidence;
 
 mod replay_worlds;
 mod world_readmission;
@@ -136,14 +137,14 @@ struct ReplayExpiry {
 
 impl ReplayExpiry {
     fn interval(&self) -> Result<rtdb_types::Interval> {
-        rtdb_types::expired_lifetime_interval(Timestamp(self.created_micros), Timestamp(self.expiry_micros))
+        rtdb_fold::expired_lifetime_interval(Timestamp(self.created_micros), Timestamp(self.expiry_micros))
             .map_err(|_| replay_invalid())
     }
 }
 
 impl ReplayLifetime {
-    pub(crate) fn floor(&self) -> rtdb_types::OwnedLifetimeFloor {
-        rtdb_types::OwnedLifetimeFloor {
+    pub(crate) fn floor(&self) -> rtdb_fold::OwnedLifetimeFloor {
+        rtdb_fold::OwnedLifetimeFloor {
             duration: self.duration,
             expired_created_through: Timestamp(self.expired_created_through),
             swept_present_through: Timestamp(self.swept_present_through),
@@ -266,7 +267,7 @@ pub fn hosted_replay_controls<'a>(
             if !relation.is_root_data() || identity.handle_bytes() != original.identity
                 || interval.lower().0.checked_add(floor.duration) != Some(interval.upper().0)
                 || interval.upper() > floor.swept_present_through
-                || interval.upper() > rtdb_types::OwnedLifetimeFloor::expiry_replay_cutoff(source.system_time)
+                || interval.upper() > rtdb_fold::OwnedLifetimeFloor::expiry_replay_cutoff(source.system_time)
             {
                 return Err(replay_invalid());
             }
@@ -369,12 +370,12 @@ impl ReplayedWorldParent {
     }
 }
 
-pub fn replayed_world_parent_locator(world: &rtdb_types::OwnedWorld) -> String {
+pub fn replayed_world_parent_locator(world: &rtdb_fold::OwnedWorld) -> String {
     ReplayedWorldParent::locator(world.id, world.pin)
 }
 
 pub fn replayed_world_parent(
-    body: &[u8], binding: [u8; 32], world: &rtdb_types::OwnedWorld,
+    body: &[u8], binding: [u8; 32], world: &rtdb_fold::OwnedWorld,
 ) -> Result<rtdb_types::TransactionKey> {
     if body.len() > 4096 { return Err(replay_invalid()); }
     let parent: ReplayedWorldParent = serde_json::from_slice(body).map_err(|_| replay_invalid())?;
@@ -629,7 +630,7 @@ impl HostedReplay {
 
     pub(crate) fn lifetimes(&self) -> &[ReplayLifetime] { &self.lifetimes }
 
-    pub(crate) fn lifetime(&self, relation: &OwnedRelation) -> Option<rtdb_types::OwnedLifetimeFloor> {
+    pub(crate) fn lifetime(&self, relation: &OwnedRelation) -> Option<rtdb_fold::OwnedLifetimeFloor> {
         self.lifetimes.iter().find(|entry| entry.relation == relation.name()).map(ReplayLifetime::floor)
     }
 }
@@ -1089,7 +1090,7 @@ mod world_read_tests {
         )?;
         let clock = |line| TxOp::OwnedCheckWorldScope {
             scope,
-            clock: Some(rtdb_types::WorldClockLimit {
+            clock: Some(rtdb_fold::WorldClockLimit {
                 world: Iid([line; 16]), pin: Iid([line; 16]), before: Timestamp(7),
             }),
         };
@@ -1340,7 +1341,7 @@ mod retained_release_tests {
         let control = |id: &str| StructFields::from([("_id".into(), Value::Utf8(id.into()))]);
         let id = EntityId::String("entity".into());
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        let shadow = rtdb_types::WorldShadow::Deleted.record(&id)?;
+        let shadow = rtdb_fold::WorldShadow::Deleted.record(&id)?;
         let mut operations = [
             TxOp::HostedControl(HostedControlWrite::check(control_relation.clone(), scope, Some(Timestamp(1)), control("installed"))?),
             TxOp::HostedControl(HostedControlWrite::new(control_relation, scope, Some(Timestamp(2)), control("owner"))?),
@@ -1771,7 +1772,7 @@ mod retained_release_tests {
                 unreachable!("the fixture installs a Root range guard");
             };
             *region = Some(std::sync::Arc::new(OwnedRangeEvidence::Entity {
-                anchor: 0, region: rtdb_types::OwnedEntityRegion { id: entity, valid: Interval::new(start, end)? },
+                anchor: 0, region: rtdb_fold::OwnedEntityRegion { id: entity, valid: Interval::new(start, end)? },
             }));
             Ok(())
         };
@@ -2041,7 +2042,7 @@ pub(crate) enum OwnedDocumentRow<'a> {
 impl<'a> OwnedDocumentRow<'a> {
     pub(crate) fn id(&self) -> Result<EntityId> {
         match self {
-            Self::Values(row) => row.get("_id").ok_or_else(rtdb_types::OwnedWorld::unavailable)?.owned_entity_id(),
+            Self::Values(row) => row.get("_id").ok_or_else(rtdb_fold::OwnedWorld::unavailable)?.owned_entity_id(),
             Self::Arrow(page, row) => page.owned_id(*row),
         }
     }
@@ -2085,9 +2086,9 @@ impl<'a> OwnedDocumentRow<'a> {
     }
 
     pub(crate) fn is_tombstone(&self) -> Result<bool> {
-        let name = rtdb_types::WorldShadow::FIELDS;
+        let name = rtdb_fold::WorldShadow::FIELDS;
         match self {
-            Self::Values(row) => Ok(rtdb_types::WorldShadow::is_tombstone(row)),
+            Self::Values(row) => Ok(rtdb_fold::WorldShadow::is_tombstone(row)),
             Self::Arrow(..) => match self.cell(name)? {
                 Some(cell) => Ok(cell.is_null()? && !cell.is_undefined()?),
                 None => Ok(false),

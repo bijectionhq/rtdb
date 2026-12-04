@@ -227,12 +227,12 @@ impl NativeSession {
             let frontier = captured.relation_event_frontier(&range.relation.table(&read.owner))?;
             if frontier == range.frontier { continue; }
             let unchanged = match range.region.as_deref() {
-                Some(rtdb_types::OwnedRangeEvidence::FixedPath(evidence)) =>
+                Some(rtdb_fold::OwnedRangeEvidence::FixedPath(evidence)) =>
                     rtdb_query::verify_owned_fixed_range(
                         &read.context, captured, &read.owner, &range.relation,
                         range.basis, range.frontier, frontier, evidence,
                     ).await?,
-                Some(rtdb_types::OwnedRangeEvidence::Entity { anchor, region }) =>
+                Some(rtdb_fold::OwnedRangeEvidence::Entity { anchor, region }) =>
                     rtdb_query::verify_owned_entity_region(
                         &read.context, captured, &read.owner, &range.relation,
                         range.basis, range.frontier, frontier, *anchor, region,

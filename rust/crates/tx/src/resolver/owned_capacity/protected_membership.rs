@@ -133,8 +133,11 @@ mod tests {
     use rtdb_index::PartitionState;
     use rtdb_query::QueryOptions;
     use rtdb_storage::{MemoryStore, cache::BufferPool};
-    use rtdb_types::{EntityId, OwnedIdentityScan, OwnedRelation, OwnedSchema, Result,
-        SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix, StructFields, Timestamp, TransactionKey, TxId, Value};
+    use rtdb_types::{
+        EntityId, OwnedIdentityScan, OwnedRelation, Result, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix,
+        StructFields, Timestamp, TransactionKey, TxId, Value,
+    };
+    use rtdb_fold::OwnedSchema;
     use tokio_util::sync::CancellationToken;
 
     use crate::{Documents, SubmitOptions, TxOp, source::Operation};

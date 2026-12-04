@@ -1390,7 +1390,8 @@ async fn external_event_writer_cannot_erase_private_replay_markers() {
 #[tokio::test]
 async fn declared_owned_schema_distinguishes_omission_and_null_after_source_decode() {
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{OwnedRelation, OwnedSchema};
+    use rtdb_types::OwnedRelation;
+    use rtdb_fold::OwnedSchema;
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
@@ -1442,7 +1443,8 @@ async fn owned_arrow_replay_preserves_lifetime_and_explicit_bounds() {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch};
     use rtdb_columnar::OwnedBatch;
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{OwnedRelation, OwnedSchema};
+    use rtdb_types::OwnedRelation;
+    use rtdb_fold::OwnedSchema;
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
@@ -1528,7 +1530,8 @@ async fn legacy_owned_arrow_resolution_emits_the_same_replica_bytes_as_row_resol
 
 #[tokio::test]
 async fn world_mutations_refuse_source_operations_without_held_admission() {
-    use rtdb_types::{EntityId, Iid, OwnedRelation, OwnedWorld, TransactionKey, TxId, WorldSchemas, WorldShadow};
+    use rtdb_types::{EntityId, Iid, OwnedRelation, TransactionKey, TxId};
+    use rtdb_fold::{OwnedWorld, WorldSchemas, WorldShadow};
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
@@ -1537,7 +1540,7 @@ async fn world_mutations_refuse_source_operations_without_held_admission() {
         fork_lineage: Vec::new(),
         id: Iid([8; 16]), pin: Iid([8; 16]), capture: Iid([9; 16]), suffix: None, manifest: "a".repeat(43),
         basis: TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) },
-        parent_publication: None, mode: rtdb_types::WorldClockMode::Held { start: Timestamp(10) },
+        parent_publication: None, mode: rtdb_fold::WorldClockMode::Held { start: Timestamp(10) },
         until: Timestamp(200), schemas: WorldSchemas::new(Default::default()).unwrap(), dropped: false,
     };
     let catalog = OwnedRelation::world_catalog();
@@ -1623,7 +1626,8 @@ async fn owned_range_witness_checks_only_its_relation_before_mutation() {
 #[tokio::test]
 async fn entity_region_refuses_a_shadowed_phantom_and_allows_disjoint_assertions() {
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{EntityId, Interval, OwnedEntityRegion, OwnedRangeEvidence, OwnedRelation, PlacedAttemptScope};
+    use rtdb_types::{EntityId, Interval, OwnedRelation, PlacedAttemptScope};
+    use rtdb_fold::{OwnedEntityRegion, OwnedRangeEvidence};
 
     let mut context = context();
     let scope = PlacedAttemptScope::new("installed-replica", 1).unwrap();
@@ -1681,7 +1685,8 @@ async fn entity_region_refuses_a_shadowed_phantom_and_allows_disjoint_assertions
 #[tokio::test]
 async fn fixed_range_checks_full_old_and_new_keys_at_the_pinned_valid_instant() {
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{FixedRangeEvidence, FixedRangeKey, FixedRangeRule, OwnedRelation, OwnedSchema, PlacedAttemptScope};
+    use rtdb_fold::{FixedRangeEvidence, FixedRangeKey, FixedRangeRule, OwnedSchema};
+    use rtdb_types::{OwnedRelation, PlacedAttemptScope};
 
     let mut context = context();
     let scope = PlacedAttemptScope::new("installed-replica", 1).unwrap();
@@ -1721,7 +1726,7 @@ async fn fixed_range_checks_full_old_and_new_keys_at_the_pinned_valid_instant() 
     ]), "key").unwrap();
     let check = |basis, frontier, revision| TxOp::OwnedCheckRange {
         relation: relation.clone(), basis, scope, frontier, until: Timestamp(200),
-        region: Some(Arc::new(rtdb_types::OwnedRangeEvidence::FixedPath(FixedRangeEvidence { rule: rule.clone(), revision, lower: Some(lower.clone()), upper: Some(upper.clone()) }))),
+        region: Some(Arc::new(rtdb_fold::OwnedRangeEvidence::FixedPath(FixedRangeEvidence { rule: rule.clone(), revision, lower: Some(lower.clone()), upper: Some(upper.clone()) }))),
         revealed: None,
     };
     let other = resolver.resolve_source(state.snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101),

@@ -1,4 +1,5 @@
-use rtdb_types::{EntityId, Iid, OwnedWorld, OwnedWorldAncestor, Result, Timestamp, TransactionKey};
+use rtdb_types::{EntityId, Iid, Result, Timestamp, TransactionKey};
+use rtdb_fold::{OwnedWorld, OwnedWorldAncestor};
 use serde::{Deserialize, Serialize};
 
 use super::{HostedControlWrite, NATIVE_FRONTIER, RESTORE, control_body, replay_invalid};
@@ -174,7 +175,7 @@ impl WorldReadmission {
             .clone()
             .filter(|control| control.name() == ROOT_ADMISSION && !control.is_check());
         if writes.clone().any(|control| control.id() == &EntityId::String(AUTHORED_WRITERS.into()))
-            && (matches!(original.mode, rtdb_types::WorldClockMode::Held { .. })
+            && (matches!(original.mode, rtdb_fold::WorldClockMode::Held { .. })
                 || !controls.clone().any(|control| {
                     control.name() == ROOT_ADMISSION && control.is_check() && control.expected().is_some()
                         && matches!(control.id(), EntityId::String(id) if id == ORIGINAL_AUTHORED_WRITERS)
@@ -185,7 +186,7 @@ impl WorldReadmission {
         let writes = writes.filter(
             |control| !matches!(control.id(), EntityId::String(id) if id == AUTHORED_WRITERS),
         );
-        if original.mode != rtdb_types::WorldClockMode::Proposal {
+        if original.mode != rtdb_fold::WorldClockMode::Proposal {
             return if writes.count() == 0 {
                 Ok(())
             } else {
@@ -243,7 +244,8 @@ impl WorldReadmission {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{TxId, WorldClockMode, WorldSchemas};
+    use rtdb_types::TxId;
+    use rtdb_fold::{WorldClockMode, WorldSchemas};
 
     fn position(tx_id: i64, system_time: i64) -> TransactionKey {
         TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(system_time) }
@@ -274,7 +276,7 @@ mod tests {
             until: Timestamp(100),
             schemas: WorldSchemas::from_bytes(b"{}")?,
             ancestors: vec![original.clone()],
-            fork_lineage: vec![rtdb_types::OwnedWorldForkLink {
+            fork_lineage: vec![rtdb_fold::OwnedWorldForkLink {
                 world: original.world, pin: original.pin, registered: Timestamp(16),
                 system: original.publication.system_time, logical: original.logical,
             }],

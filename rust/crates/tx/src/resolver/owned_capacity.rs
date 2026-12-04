@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
-use rtdb_types::{EntityId, OwnedRelation, OwnedSchema, WorldShadow};
+use rtdb_types::{EntityId, OwnedRelation};
+use rtdb_fold::{OwnedSchema, WorldShadow};
 
 use super::{
     owned_unique::{MAX_KEY_BYTES, occupancy_value_at, unique_id},
@@ -109,7 +110,7 @@ impl CapacityRule {
         (&self.column, &self.when)
     }
 
-    pub(super) fn admits(&self, schema: &rtdb_types::OwnedSchema) -> Result<bool> {
+    pub(super) fn admits(&self, schema: &rtdb_fold::OwnedSchema) -> Result<bool> {
         Ok(
             schema.path_column_type(&self.column) == Some(ScalarType::Binary)
                 && predicates(&self.when)?
@@ -1164,7 +1165,7 @@ impl OpenTransaction<'_> {
         snapshot: Snapshot,
         owner: &str,
         relation: &OwnedRelation,
-        schema: &rtdb_types::OwnedSchema,
+        schema: &rtdb_fold::OwnedSchema,
     ) -> Result<()> {
         let stored;
         let policy = match self

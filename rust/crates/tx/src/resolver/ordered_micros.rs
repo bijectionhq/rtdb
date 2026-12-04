@@ -46,7 +46,7 @@ fn fill_documents(
     let mut rows = documents.rows().to_vec();
     for row in &mut rows {
         match row.remove(FIELD) {
-            Some(Value::Binary(slots)) if !proposal_key || !rtdb_types::WorldShadow::is_tombstone(row) => {
+            Some(Value::Binary(slots)) if !proposal_key || !rtdb_fold::WorldShadow::is_tombstone(row) => {
                 fill_row(row, &slots, ordered, &allows_key_slot, proposal_key)?;
             },
             None | Some(Value::Null | Value::Undefined) => (),

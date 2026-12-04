@@ -2,10 +2,10 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32};
 
 use sha2::{Digest, Sha256};
 
-use crate::{
-    Anomaly, EntityId, Iid, OwnedRelation, OwnedSchema, Result, StructFields, Timestamp,
-    TransactionKey, TxId, Value,
+use rtdb_types::{
+    Anomaly, EntityId, Iid, OwnedRelation, Result, StructFields, Timestamp, TransactionKey, TxId, Value,
 };
+use crate::OwnedSchema;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorldSchemas {
@@ -584,7 +584,7 @@ impl OwnedWorld {
     }
 
     pub fn unavailable() -> Anomaly {
-        Anomaly::incorrect("rtdb.world/unavailable", "The owned world is unavailable")
+        rtdb_types::owned_world_unavailable()
     }
 }
 
