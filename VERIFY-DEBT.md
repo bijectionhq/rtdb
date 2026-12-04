@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): keep Store holds in their existing owner` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib store_hold; cargo test --locked -p rtdb-index-store --lib.
+
 - `refactor(log): own undropped parked segment lookup` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::suspension; cargo test --locked -p rtdb-writer --lib multi::tests::seated.
 - `refactor(fold): own the catalog sketch lookup` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-footprint --lib && cargo test --locked -p rtdb-index-pages --lib sketch && cargo check --locked -p rtdb-erasure --tests`.
 

@@ -25,8 +25,6 @@ use rtdb_format::protected_row::{cells, written_basis};
 
 #[path = "../../index-store/src/store/closure_fence.rs"]
 pub mod closure_fence;
-#[path = "store/holds.rs"]
-pub mod holds;
 #[path = "../../index-store/src/store/epoch_claim.rs"]
 pub mod epoch_claim;
 #[path = "../../index-store/src/store/epoch_presence.rs"]
