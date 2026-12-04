@@ -8,7 +8,8 @@ use std::time::Duration;
 use rtdb_directory::{Db, DueKind, DueMarker, SurvivingCut};
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::next::log::{Head as Register, HeadRecord};
-use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
+use rtdb_db::{ColdRoot, ForkCut, ForkRoot};
+use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, RootBasis, SegmentRef};
 use rtdb_multi::cell::lifecycle::{LossEvidence, Outcome};
 use rtdb_multi::cell::seam::ChildWindow;
 use rtdb_multi::cell::wire::{self, Act};
@@ -442,7 +443,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
 async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_or_passthrough_and_no_trace_of_the_successor_is_left() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = node.create("zebranameparent").await.unwrap();
     node.declare_search(parent, "docs_v").await.unwrap();
     // Each id is written twice, so compaction leaves a historical trie, which a search file covers at any size.
     for value in ["zebracorn first", "zebracorn second"] {
@@ -458,7 +459,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(searched, "the writer's jobs build a search file within 30s");
-    let child = match node.lifecycle().fork("parent", "child", None, CHILD_WINDOW).await.unwrap() {
+    let child = match node.lifecycle().fork("zebranameparent", "zebranamechild", None, CHILD_WINDOW).await.unwrap() {
         Outcome::Created { db } => db,
         other => panic!("the fork answered {other:?}"),
     };
@@ -470,14 +471,14 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     node.put(parent, &[(9, "zebracorn awake")]).await.unwrap();
     let evidence = LossEvidence {
         keepers: segment_members(node.lifecycle().log(), parent).await.unwrap().into_iter().take(2).map(|keeper| keeper.0).collect(),
-        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
-        statement: "both instances terminated by the operator".into(),
+        terminated: vec!["i-zebrainstance-a".into(), "i-zebrainstance-b".into()],
+        statement: "zebrastatement: both instances terminated by the operator".into(),
         confirmed: true,
     };
     let successor = Db(uuid::Uuid::new_v4());
-    let (prepared, _) = node.lifecycle().prepare_loss("parent", &evidence, successor).await.unwrap();
+    let (prepared, _) = node.lifecycle().prepare_loss("zebranameparent", &evidence, successor).await.unwrap();
     assert_eq!(prepared, Outcome::Created { db: successor }, "the prepare makes D′");
-    let refused = node.lifecycle().seal_loss("parent", &evidence, successor).await.unwrap_err();
+    let refused = node.lifecycle().seal_loss("zebranameparent", &evidence, successor).await.unwrap_err();
     assert_eq!(refused.code, rtdb_multi::cell::lifecycle::NOT_LOST, "every keeper of a healthy database answers the fence");
     let mut disposed = false;
     for _ in 0..10 {
@@ -495,8 +496,21 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let id = [successor.0.to_string(), successor.0.simple().to_string()];
     let names = |text: &str| id.iter().any(|form| text.contains(form.as_str()));
     let mut left: Vec<String> = Vec::new();
+    // The tombstones below outlive D′ for good, so each holds ids, cuts, positions and digests only: no database name,
+    // no operator label, no request payload.
+    let payload = |bytes: &[u8]| [&b"zebraname"[..], b"zebrainstance", b"zebrastatement"].iter().any(|text| contains(bytes, text));
     let (ended, _) = node.head_version(successor).await.unwrap();
-    assert!(matches!(ended, Head::End { successor: None, lost: false, .. }), "D′'s head ends, unlost and with no successor: {ended:?}");
+    let Head::End { end: _, root, chain: _, basis, successor: next, lost, last_masking: _ } = &ended else { panic!("D′'s head ends: {ended:?}") };
+    assert_eq!((next, lost), (&None, &false), "D′ ends unlost, with no successor");
+    let RootBasis::Fork { parent: born_of, cap: _ } = basis else { panic!("D′ is born on its parent's checkpoint: {basis:?}") };
+    assert_eq!(born_of.db.db.0, parent.0.as_u128(), "the head names the parent by id");
+    let born = ColdRoot::decode(root.as_ref().expect("an ended Cold head keeps its root")).unwrap();
+    let ColdRoot::Fork(ForkRoot { parent: from, at: _, root: _, cut, depth: _, window: _ }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
+    assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0 }), "the root names the parent by id");
+    let head_keys: Vec<String> = cell.registers().store().list("head/", None, usize::MAX).await.unwrap().into_iter().filter(|key| names(key)).collect();
+    assert_eq!(head_keys.len(), 1, "{head_keys:?}");
+    let (head_bytes, _) = cell.registers().store().get(&head_keys[0]).await.unwrap().expect("the End head stays");
+    assert!(!payload(&head_bytes), "D′'s End head holds a name or a label");
     // The tombstones a disposal leaves by design, written out here: they name D′ and hold none of its data or keys.
     let simple = successor.0.simple();
     let tombstones = [
@@ -509,7 +523,11 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let raw: Arc<dyn ObjectStore> = cell.objects().clone();
     for object in raw.list(None).await.unwrap() {
         let key = object.key.to_string();
-        if names(&key) { left.push(format!("object {key}")); }
+        if !names(&key) { continue; }
+        left.push(format!("object {key}"));
+        if key.starts_with("disposed/") || key.starts_with("collection/disposal-sealed/") {
+            assert!(raw.get(&object.key).await.unwrap().is_empty(), "{key} is an empty marker");
+        }
     }
     let mut pending = vec![cell.key_files().to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -518,7 +536,11 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
             if path.is_dir() { pending.push(path); continue; }
             let bytes = std::fs::read(&path).unwrap();
             let named = names(&path.to_string_lossy()) || contains(&bytes, successor.0.as_bytes()) || id.iter().any(|form| contains(&bytes, form.as_bytes()));
-            if named && !keys_destroyed(&path.to_string_lossy()) { left.push(format!("key file {}", path.display())); }
+            if keys_destroyed(&path.to_string_lossy()) {
+                assert!(!payload(&bytes), "{} holds a name or a label", path.display());
+            } else if named {
+                left.push(format!("key file {}", path.display()));
+            }
         }
     }
     left.retain(|trace| !tombstones.iter().any(|tombstone| trace.starts_with(tombstone.as_str()) && (!tombstone.starts_with("register") || trace.ends_with(&format!("/{simple}")))));
