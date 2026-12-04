@@ -1657,3 +1657,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): execute adapter lifecycle within the pool` (routing-control): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib lifecycle_api`, `cargo test --locked -p rtdb-cell --lib peer::tests`, `cargo test --locked -p rtdb-store --lib directory::registers::retry` and `cargo test --locked -p rtdb-testkit --lib another_pool_cannot_replace`.
 
 - `fix(cell): share membership with the zone peer cache` (routing-control): built: no. Run `cargo test --locked -p rtdb-cell --lib membership_cache_peers` and `cargo check --locked -p rtdb-multi`.
+- dev(verification): retarget the terminal replay shell checks — built: no; shell gate passed. No runtime change or additional Rust tests.
