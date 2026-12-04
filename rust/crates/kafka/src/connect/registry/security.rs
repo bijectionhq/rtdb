@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::{Duration, SystemT
 use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD}};
 use futures::StreamExt;
 use reqwest::{Url, header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION}};
-use super::http::Client;
+use crate::http_client::Client;
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::Result;
 use serde_json::Value as Json;

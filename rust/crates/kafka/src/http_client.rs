@@ -14,9 +14,6 @@ use url::{Host, Position, Url};
 const HEADER_LIMIT: usize = 384 * 1024;
 mod resolve;
 
-mod body;
-pub(super) use body::{BodyInput, RawResponse};
-
 #[derive(Clone)]
 pub(crate) struct Client(Arc<Configuration>);
 
@@ -35,21 +32,21 @@ impl Client {
     pub(crate) fn new(tls: SslContext, owner: Arc<crate::tls::NativeTls>, verify_names: bool, options: &BTreeMap<String, String>, charge: Arc<MemoryReservation>) -> rtdb_types::Result<Self> {
         let mut configuration = Configuration { tls, _owner: owner, verify_names, proxy: None, connect_timeout: None, read_timeout: None, charge };
         let duration = |name| -> rtdb_types::Result<Option<Duration>> {
-            let millis = options.get(name).map(|value| value.parse::<i32>().map_err(|_| super::super::error("invalid-plugin-config", "Registry timeout must be a nonnegative Java integer"))).transpose()?.unwrap_or(60_000);
-            if millis < 0 { return Err(super::super::error("invalid-plugin-config", "Registry timeout must be nonnegative milliseconds")); }
+            let millis = options.get(name).map(|value| value.parse::<i32>().map_err(|_| error("invalid-plugin-config", "Registry timeout must be a nonnegative Java integer"))).transpose()?.unwrap_or(60_000);
+            if millis < 0 { return Err(error("invalid-plugin-config", "Registry timeout must be nonnegative milliseconds")); }
             Ok((millis > 0).then(|| Duration::from_millis(millis as u64)))
         };
-        let port = options.get("proxy.port").map(|port| port.parse::<i32>().map_err(|_| super::super::error("invalid-plugin-config", "Registry proxy port is invalid"))).transpose()?;
+        let port = options.get("proxy.port").map(|port| port.parse::<i32>().map_err(|_| error("invalid-plugin-config", "Registry proxy port is invalid"))).transpose()?;
         let proxy = match (options.get("proxy.host"), port) {
             (Some(host), Some(port)) => {
                 if host.is_empty() || port <= 0 { None } else {
-                    let port = u16::try_from(port).map_err(|_| super::super::error("invalid-plugin-config", "Registry proxy port is invalid"))?;
+                    let port = u16::try_from(port).map_err(|_| error("invalid-plugin-config", "Registry proxy port is invalid"))?;
                     let authority = match host.parse::<IpAddr>() { Ok(IpAddr::V6(address)) => format!("[{address}]"), _ => host.clone() };
-                    let parsed = Url::parse(&format!("http://{authority}:{port}")).map_err(|_| super::super::error("invalid-plugin-config", "Registry proxy host is invalid"))?;
+                    let parsed = Url::parse(&format!("http://{authority}:{port}")).map_err(|_| error("invalid-plugin-config", "Registry proxy host is invalid"))?;
                     if parsed.host().is_none() || !parsed.username().is_empty() || parsed.password().is_some() || parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
-                        return Err(super::super::error("invalid-plugin-config", "Registry proxy host is invalid"));
+                        return Err(error("invalid-plugin-config", "Registry proxy host is invalid"));
                     }
-                    Some((host_name(&parsed).map_err(|_| super::super::error("invalid-plugin-config", "Registry proxy host is invalid"))?, port))
+                    Some((host_name(&parsed).map_err(|_| error("invalid-plugin-config", "Registry proxy host is invalid"))?, port))
                 }
             }
             _ => None,
@@ -60,7 +57,7 @@ impl Client {
         Ok(Self(Arc::new(configuration)))
     }
 
-    pub(super) async fn request(&self, mut method: Method, mut url: Url, mut headers: HeaderMap, body: Vec<u8>) -> Result<Response, Error> {
+    pub(crate) async fn request(&self, mut method: Method, mut url: Url, mut headers: HeaderMap, body: Vec<u8>) -> Result<Response, Error> {
         let mut body = Bytes::from(body);
         let mut proxy = self.0.proxy.clone();
         for _ in 0..20 {
@@ -289,7 +286,7 @@ pub(crate) struct Response {
 impl Response {
     pub(crate) fn status(&self) -> StatusCode { self.status }
     pub(crate) fn content_length(&self) -> Option<u64> { self.content_length }
-    pub(super) fn bytes_stream(self) -> Self { self }
+    pub(crate) fn bytes_stream(self) -> Self { self }
 }
 
 impl Stream for Response {
@@ -317,8 +314,8 @@ impl Stream for Response {
 }
 
 #[derive(Debug)]
-pub(crate) struct Error(&'static str);
-impl Error { pub(super) fn without_url(self) -> Self { self } }
+pub(crate) struct Error(pub(crate) &'static str);
+impl Error { pub(crate) fn without_url(self) -> Self { self } }
 impl fmt::Display for Error { fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { formatter.write_str(self.0) } }
 impl std::error::Error for Error {}
 
@@ -427,6 +424,10 @@ impl AsyncWrite for HttpTransport {
     fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> { Pin::new(&mut self.get_mut().transport).poll_write(cx, bytes) }
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { Pin::new(&mut self.get_mut().transport).poll_flush(cx) }
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { Pin::new(&mut self.get_mut().transport).poll_shutdown(cx) }
+}
+
+fn error(code: &str, message: impl fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
 }
 
 #[cfg(test)]

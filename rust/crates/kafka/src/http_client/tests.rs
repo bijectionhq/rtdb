@@ -2,15 +2,26 @@ use super::*;
 use futures::StreamExt;
 use rtdb_columnar::MemoryBudget;
 use tokio::net::TcpListener;
-use crate::connect::ConversionContext;
+use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 
-#[path = "../../../../tests/support/kafka_tls.rs"]
+#[path = "../../tests/support/kafka_tls.rs"]
 mod tls_support;
 
 fn client(options: BTreeMap<String, String>, budget: &Arc<MemoryBudget>) -> Client {
-    let mut context = ConversionContext::new(Arc::clone(budget));
-    let (client, _) = super::super::security::client(&options, &mut context).unwrap();
-    client
+    let mut normalized = options.clone();
+    for (name, value) in &options { if let Some(name) = name.strip_prefix("schema.registry.") { normalized.insert(name.into(), value.clone()); } }
+    let tls = options.iter().filter_map(|(name, value)| name.strip_prefix("schema.registry.ssl.").map(|name| (name, value.as_str()))).collect::<BTreeMap<_, _>>();
+    let certificates = tls.get("truststore.certificates").copied();
+    let mut bound = 65_536 + if certificates.is_none() { crate::tls::trust::allocation_bound().unwrap() } else { 0 };
+    for (name, value) in &options { bound += name.len() + value.len() * 16; }
+    if let Some(pem) = certificates {
+        bound += crate::tls::identities::Material::allocation_bound(pem.len() + 2, StoreFormat::Pem, StoreUse::Trust, crate::tls::keys::Algorithm::SunX509, None, None).unwrap();
+    }
+    let charge = budget.reserve(bound).unwrap();
+    let trust = certificates.map(|pem| KeyStore::decode(pem.as_bytes(), StoreFormat::Pem, StoreUse::Trust, None, None, Arc::clone(&charge)).unwrap());
+    let owner = crate::tls::NativeTls::from_registry(&tls, trust.as_ref(), None, Arc::clone(&charge)).unwrap();
+    let context = unsafe { owner.registry_context() }.unwrap();
+    Client::new(context, owner, false, &normalized, charge).unwrap()
 }
 
 async fn head(socket: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {

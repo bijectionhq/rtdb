@@ -3,6 +3,7 @@ mod config;
 mod client;
 mod driver;
 mod erasure;
+mod http_client;
 mod sealed;
 mod log_configuration;
 mod tail;

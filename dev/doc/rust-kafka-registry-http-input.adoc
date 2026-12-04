@@ -31,7 +31,7 @@ The vector drops before its reservation.
 Retaining the response after dropping its converter and conversion context retains exactly the original response allowance.
 Cancellation drops the partial vector, current frame and HTTP response owner on the caller.
 The conversion context may retain its existing reservation until its own final release.
-Request and TLS lifetime rules remain in link:../../rust/crates/kafka/src/connect/registry/http/README.adoc[the HTTP transport reference].
+Request and TLS lifetime rules remain in link:../../rust/crates/kafka/src/http_client/README.adoc[the HTTP transport reference].
 
 == Decoder boundary
 

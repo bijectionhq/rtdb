@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, io::Read, sync::Arc};
-use super::super::http::Client;
+use crate::http_client::Client;
 #[cfg(test)]
 mod transport;
 mod material;

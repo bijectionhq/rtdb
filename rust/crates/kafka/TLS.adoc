@@ -35,7 +35,7 @@ Registry treats password, inline-key and inline-certificate strings containing o
 An empty JKS or PKCS12 path supplies no store, while an explicitly empty PEM key path is opened and fails as a file.
 The Registry hostname override disables name checks for an absent, empty or exact `none` endpoint-identification option; other values retain HTTPS name checks.
 OAuth HTTPS retains its default hostname verification.
-The link:src/connect/registry/http/README.adoc[Registry HTTP connector] retains caller-driven connection ownership and Java redirect, timeout and response-header behavior.
+The link:src/http_client/README.adoc[Registry HTTP connector] retains caller-driven connection ownership and Java redirect, timeout and response-header behavior.
 Explicit `ssl.ca.location` or `ssl.ca.pem` retains native CA loading; an explicit Java truststore, including an empty store, replaces the pinned anchors.
 A per-connection certificate callback selects client identities using the configured Java key manager.
 The eager `SunX509` path additionally checks native usability through OpenSSL's https://docs.openssl.org/3.0/man3/SSL_check_chain/[SSL_check_chain].

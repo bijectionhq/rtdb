@@ -4,7 +4,7 @@ use futures::{Stream, StreamExt};
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::{Anomaly, Result};
 use crate::connect::error;
-use super::Error;
+use crate::http_client::Error;
 
 #[cfg(test)]
 mod reader;

@@ -28,7 +28,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     config::{invalid_config, signed_integer, trim_java},
-    connect::registry::http::Client,
+    http_client::Client,
     tls::NativeTls,
 };
 

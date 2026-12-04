@@ -10,7 +10,7 @@ mod security;
 mod rules;
 mod reader;
 mod dlq;
-pub(crate) mod http;
+mod body;
 mod references;
 mod json_admission;
 mod schema_id;
@@ -28,7 +28,7 @@ pub(super) enum RegistryFormat { Avro, Json, Protobuf }
 type WriterKey = (String, u32, Vec<usize>);
 const TOPIC_NAME_STRATEGY: &str = "io.confluent.kafka.serializers.subject.TopicNameStrategy";
 pub(super) struct RegistryConverter {
-    client: Option<(http::Client, Arc<MemoryReservation>)>,
+    client: Option<(crate::http_client::Client, Arc<MemoryReservation>)>,
     urls: Vec<reqwest::Url>,
     security: security::Security,
     format: RegistryFormat,
@@ -284,19 +284,19 @@ impl RegistryConverter {
         let response = self.request_raw(path, query, body, context).await?;
         Self::decode_response(response, context)
     }
-    fn decode_response(response: http::RawResponse, context: &mut ConversionContext) -> Result<Json> {
+    fn decode_response(response: body::RawResponse, context: &mut ConversionContext) -> Result<Json> {
         match response.bytes() {
             Some(bytes) => json_admission::parse(bytes, context),
             None => Ok(Json::Null),
         }
     }
-    async fn request_raw(&mut self, path: &[String], query: &[(String, String)], body: Option<&Json>, context: &mut ConversionContext) -> Result<http::RawResponse> {
+    async fn request_raw(&mut self, path: &[String], query: &[(String, String)], body: Option<&Json>, context: &mut ConversionContext) -> Result<body::RawResponse> {
         match self.request_body(path, query, body, context).await? {
-            Some((input, charge)) => http::RawResponse::collect(input, charge).await,
-            None => Ok(http::RawResponse::NoContent),
+            Some((input, charge)) => body::RawResponse::collect(input, charge).await,
+            None => Ok(body::RawResponse::NoContent),
         }
     }
-    async fn request_body(&mut self, path: &[String], query: &[(String, String)], body: Option<&Json>, context: &mut ConversionContext) -> Result<Option<(http::BodyInput<http::Response>, Arc<MemoryReservation>)>> {
+    async fn request_body(&mut self, path: &[String], query: &[(String, String)], body: Option<&Json>, context: &mut ConversionContext) -> Result<Option<(body::BodyInput<crate::http_client::Response>, Arc<MemoryReservation>)>> {
         let response_charge = context.reserve(self.maximum_schema_bytes.checked_mul(4).ok_or_else(|| error("allocation-overflow", "Schema response bound overflow"))?)?;
         if self.client.is_none() { self.client = Some(security::client(&self.options, context)?); }
         let (client, charge) = self.client.as_ref().expect("registry client initialized");
@@ -324,7 +324,7 @@ impl RegistryConverter {
                 if response.status().is_server_error() { failure = Some(cause); continue; } return Err(cause);
             }
             if response.content_length().is_some_and(|length| length > self.maximum_schema_bytes as u64) { return Err(error("schema-registry", "Schema response exceeds its byte limit")); }
-            let input = http::BodyInput::new(response, self.maximum_schema_bytes);
+            let input = body::BodyInput::new(response, self.maximum_schema_bytes);
             return Ok(Some((input, response_charge)));
         }
         Err(failure.unwrap_or_else(|| error("schema-registry", "No Schema Registry endpoint is configured")))
