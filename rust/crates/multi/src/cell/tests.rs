@@ -1632,24 +1632,28 @@ async fn a_writer_whose_segment_reaches_d_seg_rolls_onto_a_fresh_segment() {
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment is young");
 }
 
-/// IDEAL §0.1's drop rule, on the segment a park leaves behind: it is dropped only under a checkpoint whose `through`
-/// reaches its end `E(S)`. An older checkpoint is refused `Needed` and leaves the segment and its key; the park's own
+/// IDEAL §0.1's drop rule, on the segment a roll leaves behind: it is dropped only under a checkpoint whose `through`
+/// reaches its end `E(S)`. An older checkpoint is refused `Needed` and leaves the segment and its key; a later park's
 /// checkpoint covers it, and the drop deletes `K_S`.
 #[tokio::test]
-async fn a_parked_segment_is_dropped_only_under_a_checkpoint_that_covers_its_end() {
+async fn a_rolled_segment_is_dropped_only_under_a_checkpoint_that_covers_its_end() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let shared = MemoryLog::default();
+    shared.set_time(0);
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let db = created(&x, "n").await;
     let older = parked_checkpoint(&x, db).await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let segment = head(&x.log, db).await.head.segment().expect("awake");
     x.log.append(&segment, segment.genesis.base, vec![Record::plain(Bytes::from_static(b"r"))]).await.expect("append");
+    // The roll fences the segment and leaves it behind, dropping nothing.
+    shared.set_time(i64::try_from(rtdb_logkeeper::log::D_SEG.as_micros()).unwrap());
+    assert!(x.lifecycle.reseal(db).await.expect("roll"));
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let covering = head(&x.log, db).await.head.checkpoint().cloned().expect("the park's checkpoint");
-    assert!(older.through < segment.genesis.base && covering.through == segment.genesis.base);
+    assert!(older.through < segment.genesis.base && covering.through >= segment.genesis.base);
 
     assert_eq!(x.log.drop_segment(&segment, &older).await, Err(LogError::Needed { through: segment.genesis.base }),
         "a checkpoint short of E(S) drops nothing");
@@ -1658,6 +1662,61 @@ async fn a_parked_segment_is_dropped_only_under_a_checkpoint_that_covers_its_end
     x.log.drop_segment(&segment, &covering).await.expect("a covered drop");
     assert!(!shared.holds_key(segment.id), "the covered drop deleted K_S");
     assert_eq!(x.log.read(&segment, segment.genesis.base, 10).await.map(|page| page.records.len()), Err(LogError::Punctured));
+}
+
+/// The parker drops the segment its park leaves behind, under the park's own checkpoint: its `K_S` and keeper bytes are
+/// gone once the `Cold` head is confirmed. A wake continues from the checkpoint's end and chain, never from those
+/// bytes, and serves on.
+#[tokio::test]
+async fn a_park_drops_the_segment_it_leaves_behind_and_a_wake_continues_its_chain() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let segment = head(&x.log, db).await.head.segment().expect("awake");
+    let record = |bytes: &'static [u8]| vec![Record::plain(Bytes::from_static(bytes))];
+    x.log.append(&segment, segment.genesis.base, record(b"a")).await.expect("append");
+    x.log.append(&segment, Lsn(segment.genesis.base.0 + 1), record(b"b")).await.expect("append");
+
+    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    let parked = head(&x.log, db).await;
+    let Head::Cold { through, chain, .. } = &parked.head else { panic!("parked") };
+    assert_eq!(*through, Lsn(segment.genesis.base.0 + 1), "the park's checkpoint reaches the segment's end");
+    assert!(!shared.holds_key(segment.id), "the park deleted the segment's K_S");
+    assert_eq!(x.log.read(&segment, segment.genesis.base, 10).await.map(|page| page.records.len()), Err(LogError::Punctured),
+        "and its keeper bytes are unreadable");
+
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let woken = head(&x.log, db).await.head.segment().expect("awake");
+    let Predecessor::Checkpoint(continued) = &woken.genesis.predecessor else { panic!("woken from the parked checkpoint") };
+    assert_eq!((continued.through, continued.chain), (*through, *chain), "the wake continues the parked end and chain");
+    assert_eq!(woken.genesis.base, Lsn(through.0 + 1));
+    assert_eq!(x.log.append(&woken, woken.genesis.base, record(b"c")).await.map(|appended| appended.end), Ok(woken.genesis.base),
+        "it serves on");
+}
+
+/// A park whose seal is refused, or whose outcome is unknown, confirms no `Cold` head, so the parker drops nothing:
+/// the segment and its key stay for the next writer or the collector.
+#[tokio::test]
+async fn a_park_whose_seal_fails_drops_nothing() {
+    use rtdb_logkeeper::log::memory::{FaultLog, LogCall};
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let faults = Arc::new(FaultLog::new(Arc::new(shared.as_writer(key(1)))));
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::clone(&faults) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let segment = head(&x.log, db).await.head.segment().expect("awake");
+
+    faults.inject(LogCall::Seal, LogError::Unavailable);
+    assert!(x.lifecycle.park(db).await.is_err(), "the seal's outcome is unknown");
+    assert!(matches!(head(&x.log, db).await.head, Head::Hot { .. }), "nothing was sealed");
+    assert!(shared.holds_key(segment.id), "no Cold head is confirmed, so the segment keeps its key");
 }
 
 /// The old writer fences its own segment (`fence_for_move`) and withdraws; the target's `Takeover` seals

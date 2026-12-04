@@ -17,7 +17,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
-use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey};
+use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, Predecessor, SegmentRef, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::seam::{ChildWindow, ForkAt, ForkPoint, RestoreMark, RestorePoints, Storage, Writer};
@@ -446,10 +446,16 @@ impl CellLifecycle {
     }
 
     /// Park under the turn: the parked head, or an error with the writer released (its segment is fenced, so the head
-    /// stays `Hot{me}` and the next request or the `awake` timer seals it onward).
+    /// stays `Hot{me}` and the next request or the `awake` timer seals it onward). Once the `Cold` head is confirmed,
+    /// the parker drops the segment the `Hot` head named ([`CellLifecycle::drop_parked_segment`]).
     async fn park_locked(&self, db: Db) -> Result<Versioned> {
         let Some(writer) = self.writer(db) else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
+        };
+        // The segment this park leaves behind: the one the `Hot{me}` head names as the park begins.
+        let segment = match self.own.head(db_id(db)).await {
+            Ok(Versioned { head: Head::Hot { writer: key, genesis, .. }, .. }) if key == self.options.me => Some(SegmentRef::new(genesis)),
+            _ => None,
         };
         let parked = async {
             let due = writer.park_cold().await?;
@@ -458,7 +464,28 @@ impl CellLifecycle {
             writer.seal_parked().await
         }.await;
         self.release(db).await;
+        if let (Ok(parked), Some(segment)) = (&parked, &segment) {
+            self.drop_parked_segment(db, segment, parked).await;
+        }
         parked
+    }
+
+    /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Cold` head is confirmed,
+    /// Logkeeper's `drop_segment` deletes the segment's `K_S`, then the keepers' bytes, under the park's own checkpoint
+    /// as coverage, whose `through` is the segment's recovered end. A wake continues from that checkpoint's end and
+    /// chain, never from the segment's bytes. The drop fails closed: a refusal (`Needed`, or anything else) leaves the
+    /// segment to the next writer's drop sweep or the collector, and is only logged, never retried here. Nothing is
+    /// dropped after a failed or ambiguous seal, since no `Cold` head is confirmed.
+    async fn drop_parked_segment(&self, db: Db, segment: &SegmentRef, parked: &Versioned) {
+        let Head::Cold { .. } = &parked.head else { return };
+        let Some(coverage) = parked.head.checkpoint() else {
+            tracing::warn!(target: "rtdb_multi::cell", %db, "A parked head carries no checkpoint; its segment is left for later");
+            return;
+        };
+        if let Err(error) = self.own.drop_segment(segment, coverage).await {
+            tracing::warn!(target: "rtdb_multi::cell", %db, segment = ?segment.id, ?error,
+                "The parked segment's drop was refused; the next writer or the collector drops it");
+        }
     }
 
     /// Ends this node's writing of `db`: out of the map, then closed. Called after any seal that moves the head away
