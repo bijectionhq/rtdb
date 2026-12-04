@@ -150,7 +150,7 @@ pub struct Cell {
     /// Every head register CAS any node of the cell made.
     head_cases: Arc<std::sync::Mutex<HeadCases>>,
     /// Every `K_S` any node of the cell asked the key home to create, with the data key it wraps.
-    created_keys: Arc<std::sync::Mutex<Vec<(SegmentId, [u8; 32])>>>,
+    created_keys: Arc<std::sync::Mutex<Vec<SegmentKeyCreation>>>,
 }
 
 /// A temporary directory removed on drop, without a dependency for it.
@@ -506,10 +506,12 @@ struct HeadRegisters {
     cases: Arc<std::sync::Mutex<HeadCases>>,
 }
 
+type SegmentKeyCreation = (SegmentId, [u8; 32]);
+
 /// The key home's segment keys, recording each create on the cell.
 struct CreatedKeys {
     home: keyhome::SegmentKeys,
-    created: Arc<std::sync::Mutex<Vec<(SegmentId, [u8; 32])>>>,
+    created: Arc<std::sync::Mutex<Vec<SegmentKeyCreation>>>,
 }
 
 impl SegmentKeys for CreatedKeys {
