@@ -3,7 +3,8 @@
 //!
 //! The record is written before the revocation that owes it is acknowledged, and before any revocation record names the
 //! group, so no move, drop, loss or disposal of a database can discard it.
-//! Collection executes it: it destroys the key in the key home, then deletes the record.
+//! Collection executes it once the origin's masking mark names the revocation, so a reader that meets the missing key
+//! finds the revocation explaining it: it destroys the key in the key home, then deletes the record.
 
 use bytes::Bytes;
 use rtdb_storage::Error as StorageError;
@@ -44,16 +45,25 @@ fn lineage_prefix(lineage: Uuid) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{DUE}/{}", lineage.simple()))?)
 }
 
-/// Records that `owed` is owed by `deadline`, the legal bound of the revocation that owes it. A repeat keeps the first.
-pub(crate) async fn owe(store: &dyn ObjectStore, owed: OwedDestroy, deadline: Timestamp) -> Result<()> {
-    match store.put(&owed.key()?, framed(FORMAT, &deadline.0.to_be_bytes())).await {
+/// What a record holds: the position of the origin's revocation that owes the destroy, and its legal deadline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Owed {
+    pub(crate) destroy: OwedDestroy,
+    pub(crate) revocation: u64,
+    pub(crate) deadline: Timestamp,
+}
+
+/// Records `owed`. A repeat keeps the first.
+pub(crate) async fn owe(store: &dyn ObjectStore, owed: Owed) -> Result<()> {
+    let body = [owed.revocation.to_be_bytes(), owed.deadline.0.to_be_bytes()].concat();
+    match store.put(&owed.destroy.key()?, framed(FORMAT, &body)).await {
         Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
 
-/// Every destroy the fork family `lineage` owes, with its deadline.
-pub(crate) async fn owed(store: &dyn ObjectStore, lineage: Uuid) -> Result<Vec<(OwedDestroy, Timestamp)>> {
+/// Every destroy the fork family `lineage` owes.
+pub(crate) async fn owed(store: &dyn ObjectStore, lineage: Uuid) -> Result<Vec<Owed>> {
     let mut owed = Vec::new();
     for object in store.list(Some(&lineage_prefix(lineage)?)).await? {
         let destroy = OwedDestroy::parse(lineage, &object.key)?;
@@ -63,15 +73,17 @@ pub(crate) async fn owed(store: &dyn ObjectStore, lineage: Uuid) -> Result<Vec<(
             Err(StorageError::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
-        owed.push((destroy, deadline(&bytes)?));
+        let (revocation, deadline) = body(&bytes)?;
+        owed.push(Owed { destroy, revocation, deadline });
     }
     Ok(owed)
 }
 
-fn deadline(bytes: &Bytes) -> Result<Timestamp> {
+fn body(bytes: &Bytes) -> Result<(u64, Timestamp)> {
     let body = unframed(bytes, FORMAT, "rtdb/custody-due-format", "An owed custody destroy")?;
-    let micros: [u8; 8] = body.try_into().map_err(|_| Anomaly::fault("rtdb/custody-due", "An owed custody destroy's deadline is malformed"))?;
-    Ok(Timestamp(i64::from_be_bytes(micros)))
+    let body: [u8; 16] = body.try_into().map_err(|_| Anomaly::fault("rtdb/custody-due", "An owed custody destroy is malformed"))?;
+    let (revocation, deadline) = body.split_at(8);
+    Ok((u64::from_be_bytes(revocation.try_into().expect("eight bytes")), Timestamp(i64::from_be_bytes(deadline.try_into().expect("eight bytes")))))
 }
 
 /// Deletes the record of `owed` once its key is destroyed.
@@ -93,16 +105,17 @@ mod tests {
     #[tokio::test]
     async fn an_owed_destroy_is_listed_by_its_family_until_it_is_discharged_and_a_repeat_keeps_the_first_deadline() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let owed = OwedDestroy { lineage: LINEAGE, origin: ORIGIN, group: [5; 16] };
-        let other = OwedDestroy { lineage: Uuid::from_u128(9), ..owed };
-        super::owe(store.as_ref(), owed, Timestamp(100)).await.unwrap();
-        super::owe(store.as_ref(), owed, Timestamp(200)).await.unwrap();
-        super::owe(store.as_ref(), other, Timestamp(300)).await.unwrap();
+        let destroy = OwedDestroy { lineage: LINEAGE, origin: ORIGIN, group: [5; 16] };
+        let owed = Owed { destroy, revocation: 7, deadline: Timestamp(100) };
+        let other = Owed { destroy: OwedDestroy { lineage: Uuid::from_u128(9), ..destroy }, revocation: 8, deadline: Timestamp(300) };
+        super::owe(store.as_ref(), owed).await.unwrap();
+        super::owe(store.as_ref(), Owed { deadline: Timestamp(200), ..owed }).await.unwrap();
+        super::owe(store.as_ref(), other).await.unwrap();
 
-        assert_eq!(super::owed(store.as_ref(), LINEAGE).await.unwrap(), [(owed, Timestamp(100))]);
-        discharged(store.as_ref(), owed).await.unwrap();
-        discharged(store.as_ref(), owed).await.unwrap();
+        assert_eq!(super::owed(store.as_ref(), LINEAGE).await.unwrap(), [owed]);
+        discharged(store.as_ref(), destroy).await.unwrap();
+        discharged(store.as_ref(), destroy).await.unwrap();
         assert!(super::owed(store.as_ref(), LINEAGE).await.unwrap().is_empty());
-        assert_eq!(super::owed(store.as_ref(), other.lineage).await.unwrap(), [(other, Timestamp(300))], "another family's stays");
+        assert_eq!(super::owed(store.as_ref(), other.destroy.lineage).await.unwrap(), [other], "another family's stays");
     }
 }

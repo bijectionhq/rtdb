@@ -158,6 +158,33 @@ pub(crate) enum AncestorMarks {
     Fresh,
 }
 
+/// Proof that `origin`'s custody revocations through `revocation` are recorded and visible to every reader: made only
+/// from a fresh read of `origin`'s masking mark, or, in a domain without marks, from its revocation records as listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MaskedThrough {
+    origin: Uuid,
+    revocation: Option<u64>,
+}
+
+impl MaskedThrough {
+    pub(crate) fn origin(&self) -> Uuid { self.origin }
+
+    /// Whether a reader that meets a key `origin`'s revocation at `position` destroyed finds the revocation explaining it.
+    pub(crate) fn covers(&self, origin: Uuid, position: u64) -> bool {
+        self.origin == origin && self.revocation.is_some_and(|through| through >= position)
+    }
+
+    /// `origin`'s revocations as its masking mark names them, read afresh, or as its records list them where `marks` is
+    /// `None`.
+    pub(crate) async fn of(marks: Option<&MaskingMarks>, store: &dyn ObjectStore, domain: &str, origin: Uuid) -> Result<Self> {
+        let revocation = match marks {
+            Some(marks) => marks.fresh(origin).await?.revocation,
+            None => revocations_listed(store, domain, origin).await?.into_iter().max(),
+        };
+        Ok(Self { origin, revocation })
+    }
+}
+
 /// Passive: the masking marks of one domain's databases, in the directory's registers, each ancestor's held by this
 /// node for at most [`L_KEY`] on its lease clock. Its clones share what they hold, and nobody waits on it.
 #[derive(Clone)]

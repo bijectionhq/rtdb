@@ -102,10 +102,17 @@ impl KeyHomeLineageSecrets {
         self.0.keys.delete(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
-    /// Destroys the key of `group`, created by `origin`, in the fork family `founder` founded, for every member of the
-    /// family; repeatable.
-    pub(crate) async fn destroy_custody(&self, founder: Uuid, origin: Uuid, group: [u8; 16]) -> Result<()> {
-        self.0.keys.revoke_custody(keyhome::LineageId(founder.into_bytes()), origin.into_bytes(), group).await.map_err(custody_error)
+    /// Destroys the key `owed` names, for every member of its family, once `masked` shows its origin's masking mark
+    /// names the revocation that owes it; refuses before that, since a reader meeting the missing key would find nothing
+    /// explaining it. Repeatable.
+    pub(crate) async fn destroy_custody(&self, owed: &super::custody_due::Owed, masked: &super::erase_ledger::MaskedThrough) -> Result<()> {
+        let destroy = owed.destroy;
+        if !masked.covers(destroy.origin, owed.revocation) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/custody-destroy-unmasked", format!(
+                "The revocation at {} by {} is not yet named by its masking mark; its key's destroy waits", owed.revocation, destroy.origin)));
+        }
+        self.0.keys.revoke_custody(keyhome::LineageId(destroy.lineage.into_bytes()), destroy.origin.into_bytes(), destroy.group).await
+            .map_err(custody_error)
     }
 
     /// Records `database` as the founder of its own fork family, for a database born with no birth root: the native

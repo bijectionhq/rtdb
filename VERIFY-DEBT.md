@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `test(db,node): an owed custody destroy outlives no lineage, and a read held before a revocation masks the group` (w5-custody): not built; run `cargo test --locked -p rtdb-db a_disposal_with_an_owed_destroy` and `cargo test --locked -p rtdb-node --features multi --lib a_read_at_a_cut_before_its_parent_revoked`.
 - `refactor(node): custody is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, `cargo test --locked -p rtdb-node custody_release` and `cargo test --locked -p rtdb-flight-sql --features multi custody`; nothing was compiled.
 - `refactor(db): a park is a stage of the seat` (w2-db): run `cargo check --locked -p rtdb-db --tests` and `cargo test --locked -p rtdb-db park`; nothing was compiled.
+- `fix(db): a custody key destroy waits for its revocation's masking mark` (w5-custody): not built; run `cargo check --locked -p rtdb-db --tests`, `cargo test --locked -p rtdb-db custody_due`, `cargo test --locked -p rtdb-db no_masking_mark_names_yet`, `cargo test --locked -p rtdb-db never_wakes_again`, `cargo test --locked -p rtdb-db a_disposal_with_an_owed_destroy`, `cargo test --locked -p rtdb-db revocation`; negative control `cargo test --locked -p rtdb-node --features multi --lib a_childs_row_whose_key_its_parent_destroyed_without_revoking_its_group_still_refuses_unit_unreadable`.
 
 ## Regressions
 

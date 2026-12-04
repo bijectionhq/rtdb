@@ -962,6 +962,10 @@ impl DomainStorage {
             // The founder goes last, once every member below it has gone with its birth record: its family is over.
             let Some(parent) = lineage.parent() else {
                 self.discharge_family_destroys(ended).await?;
+                if !super::custody_due::owed(store, ended).await?.is_empty() {
+                    return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb/custody-destroy-owed",
+                        "The fork family still owes a custody key destroy its masking marks do not name yet; its lineage key stays"));
+                }
                 return self.families.destroy(ended).await;
             };
             super::lineage::forget_child(store, parent, ended).await?;

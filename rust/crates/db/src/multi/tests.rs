@@ -2983,6 +2983,21 @@ async fn a_dropped_database_still_owing_a_key_destroy_has_it_executed_by_its_dis
     assert!(owed_destroys(&cell).await.is_empty(), "the disposal executed the owed destroy rather than leave it");
 }
 
+#[tokio::test]
+async fn a_key_destroy_whose_revocation_no_masking_mark_names_yet_is_deferred_and_stays_owed() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    let group = [5; 16];
+    let vault = writer.token_authority().custody_vault();
+    vault.create(group).await.unwrap();
+    cell.storage.owe_custody_destroy(DATABASE, DATABASE, group, 99, Timestamp::MIN).await.unwrap();
+
+    assert!(cell.storage.discharge_custody_destroys(DATABASE).await.unwrap().is_empty());
+    vault.check_readable(group).await.expect("no reader could yet explain the key's absence, so it stays");
+    assert_eq!(owed_destroys(&cell).await.len(), 1, "the destroy stays owed until the mark names its revocation");
+}
+
 async fn owed_destroys(cell: &Cell) -> Vec<rtdb_store::StoredObject> {
     rtdb_store::ObjectStore::list(cell.store.as_ref(), Some(&rtdb_store::ObjectKey::new("collection/custody-due").unwrap())).await.unwrap()
 }

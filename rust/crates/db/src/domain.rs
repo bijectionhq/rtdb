@@ -293,15 +293,19 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// Records the destroy of the key of `group`, which `origin` created, as owed by `db_id`'s fork family by
-    /// `deadline`; repeatable. Collection executes it whatever becomes of `db_id` or `origin`.
-    pub(crate) async fn owe_custody_destroy(&self, db_id: Uuid, origin: Uuid, group: [u8; 16], deadline: Timestamp) -> Result<()> {
+    /// Records the destroy of the key of `group`, which `origin` created and revoked at position `revocation`, as owed by
+    /// `db_id`'s fork family by `deadline`; repeatable. Collection executes it whatever becomes of `db_id` or `origin`.
+    pub(crate) async fn owe_custody_destroy(
+        &self, db_id: Uuid, origin: Uuid, group: [u8; 16], revocation: u64, deadline: Timestamp,
+    ) -> Result<()> {
         let lineage = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
-        custody_due::owe(self.store.as_ref(), custody_due::OwedDestroy { lineage, origin, group }, deadline).await
+        let destroy = custody_due::OwedDestroy { lineage, origin, group };
+        custody_due::owe(self.store.as_ref(), custody_due::Owed { destroy, revocation, deadline }).await
     }
 
-    /// Executes every custody key destroy `db_id`'s fork family owes: destroys each key in the key home, drops this
-    /// node's plaintext of its group, then deletes its record. Returns the destroys it executed.
+    /// Executes every custody key destroy `db_id`'s fork family owes whose revocation its origin's masking mark names:
+    /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
+    /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
     /// A database with no birth record left, or never one, belongs to no family that could owe one.
     pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
         match lineage_secrets::lineage_of(self.store.as_ref(), db_id).await {
@@ -313,12 +317,20 @@ impl DomainStorage {
 
     async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
         let store = self.store.as_ref();
+        let mut masked = std::collections::BTreeMap::<Uuid, erase_ledger::MaskedThrough>::new();
         let mut discharged = Vec::new();
-        for (owed, _) in custody_due::owed(store, lineage).await? {
-            self.families.destroy_custody(owed.lineage, owed.origin, owed.group).await?;
-            self.units.forget_custody(owed.origin.into_bytes(), owed.group);
-            custody_due::discharged(store, owed).await?;
-            discharged.push(owed);
+        for owed in custody_due::owed(store, lineage).await? {
+            let origin = owed.destroy.origin;
+            let through = match masked.get(&origin) {
+                Some(through) => *through,
+                None => *masked.entry(origin).or_insert(
+                    erase_ledger::MaskedThrough::of(self.masking_marks.as_ref(), store, self.domain.as_str(), origin).await?),
+            };
+            if !through.covers(origin, owed.revocation) { continue; }
+            self.families.destroy_custody(&owed, &through).await?;
+            self.units.forget_custody(origin.into_bytes(), owed.destroy.group);
+            custody_due::discharged(store, owed.destroy).await?;
+            discharged.push(owed.destroy);
         }
         Ok(discharged)
     }
