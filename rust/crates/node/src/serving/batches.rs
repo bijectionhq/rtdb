@@ -84,7 +84,7 @@ pub(crate) async fn read(
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
-            if erased.hides_event(&table, &event) { return Ok(()); }
+            if rtdb_index::read::hides_stored_event(erased, &table, &event) { return Ok(()); }
             match recorded_position(&event) {
                 Some(position) if position <= window.after || position > window.upper => return Ok(()),
                 None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),

@@ -20,6 +20,7 @@
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
 use parking_lot::Mutex;
+use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
 use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
 
 use crate::{HeadState, Snapshot, StagedWrite, TransactionBuffer, fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut};
@@ -73,6 +74,14 @@ pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer) -> Result<Read> 
 /// of its fold metadata, for a path that reads events from `root` without a [`Read`].
 pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
     root.meta.read_masks.masks(root.snapshot.lineage_erasures(), &root.meta, root.snapshot.shared_table_catalog())
+}
+
+/// Applies lineage and custody masks to a decoded event while retaining erase markers.
+pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> bool {
+    if matches!(event.operation, StoredOperation::Erase) { return false; }
+    let groups = masks.revoked_groups();
+    masks.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time)
+        || !groups.is_empty() && custody_group(event).is_some_and(|group| groups.contains(&group))
 }
 
 impl Read {
@@ -225,6 +234,25 @@ mod tests {
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    #[test]
+    fn a_version_naming_a_revoked_group_is_hidden_whether_or_not_a_placement_records_it() {
+        use rtdb_types::{StructFields, Value};
+        let docs = TableRef::new("public", "docs");
+        let version = |group: Option<[u8; 16]>, operation: fn(StructFields<Value>) -> StoredOperation| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
+            valid_time: Interval::ALL, recency: None,
+            operation: operation(StructFields::from_iter(group.map(|group| {
+                (rtdb_format::CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()))
+            }))),
+        };
+        let mut masks = LineageErasures::default();
+        masks.mask_revoked_group([5; 16]);
+        assert!(hides_stored_event(&masks, &docs, &version(Some([5; 16]), StoredOperation::Put)));
+        assert!(!hides_stored_event(&masks, &docs, &version(Some([6; 16]), StoredOperation::Put)), "another group");
+        assert!(!hides_stored_event(&masks, &docs, &version(None, StoredOperation::Put)), "an unprotected version");
+        assert!(masks.is_empty(), "a revoked group is no erase a merge or a flush materialises");
+    }
 
     #[test]
     fn a_cut_below_the_floor_is_refused_history_window() {

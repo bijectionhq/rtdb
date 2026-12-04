@@ -537,7 +537,7 @@ impl<'a> Reader<'a> {
         // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
         let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            if !erased.hides_event(table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+            if !crate::read::hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {
             if let Some(iid) = selected.point() {
@@ -567,7 +567,7 @@ impl<'a> Reader<'a> {
     async fn visit_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], visit: &mut Visit<'_>) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            if !erased.hides_event(table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+            if !crate::read::hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {
             for row in segment.ordered_events()? { admitted(row.source.event()?)?; }
@@ -687,7 +687,7 @@ impl<'a> Reader<'a> {
         let mut work = OrderedWork::default();
         if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
         let erased = self.snapshot.lineage_erasures();
-        let admitted = |event: &StoredEvent| !erased.hides_event(table, event) && self.admits(event);
+        let admitted = |event: &StoredEvent| !crate::read::hides_stored_event(erased, table, event) && self.admits(event);
         let identity = ["_id".to_owned()];
         let mut held = 4096usize;
         let mut scratch = self.memory.reserve(held)?;
@@ -789,7 +789,7 @@ impl<'a> Reader<'a> {
         decoded: &mut BTreeMap<(usize, usize), u64>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let erased = self.snapshot.lineage_erasures();
-        let admitted = |event: &StoredEvent| !erased.hides_event(table, event) && self.admits(event);
+        let admitted = |event: &StoredEvent| !crate::read::hides_stored_event(erased, table, event) && self.admits(event);
         let selected = EventSelection::Selected(iids);
         let mut histories = vec![Vec::new(); iids.len()];
         let mut keep = |event: StoredEvent, histories: &mut Vec<Vec<StoredEvent>>| -> Result<()> {

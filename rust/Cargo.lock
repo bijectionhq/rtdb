@@ -5701,7 +5701,6 @@ name = "rtdb-index-mask"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rtdb-format",
  "rtdb-lineage",
  "rtdb-types",
 ]

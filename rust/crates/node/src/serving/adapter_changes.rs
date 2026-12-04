@@ -163,7 +163,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
                 }
                 if event.system_from <= after_time || event.system_from > through_time { continue; }
                 let hidden = |event: &StoredEvent| {
-                    erasures.hides_event(table, event)
+                    rtdb_index::read::hides_stored_event(&erasures, table, event)
                         || erased_from.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
                 };
                 let (stamped, change) = match &event.operation {

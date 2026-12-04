@@ -7,7 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-format.workspace = true
 rtdb-lineage.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true
