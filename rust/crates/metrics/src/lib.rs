@@ -194,8 +194,8 @@ impl Registry {
         rows.push(self.counter("tx.error", state.counters.transaction_errors.value(now, step)));
         rows.push(self.counter("rtdb.replica.commit.clock_invalid", state.counters.durable_commit_clock_invalid.value(now, step)));
         rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", state.counters.staged_commit_clock_invalid.value(now, step)));
-        state.counters.secondary_repair_stuck.observe(keyhome::metrics::secondary_repair_stuck());
-        rows.push(self.counter(keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL, state.counters.secondary_repair_stuck.value(now, step)));
+        state.counters.secondary_repair_stuck.observe(keyhome::secondary_repair_stuck());
+        rows.push(self.counter(keyhome::SECONDARY_REPAIR_STUCK_TOTAL, state.counters.secondary_repair_stuck.value(now, step)));
         for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut state.counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
         drop(state);
         for (database, meters) in replica.iter_mut() {
@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn stuck_secondary_key_repairs_are_a_counter() {
         let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
-        assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL)));
+        assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == keyhome::SECONDARY_REPAIR_STUCK_TOTAL)));
     }
     #[test]
     fn processor_gauges_are_listed_with_micrometer_names() {

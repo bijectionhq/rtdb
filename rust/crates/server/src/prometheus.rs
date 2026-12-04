@@ -87,7 +87,7 @@ fn metric_help(name: &str) -> &'static str {
         "xtdb.replica.process.timer" => "Time spent processing replica log records, by message type",
         "xtdb.replica.block.buffer.timer" => "Time the follower spends buffering records between BlockBoundary and BlockUploaded",
         "xtdb.replica.block.buffered.records" => "Number of records buffered while a follower waits for BlockUploaded",
-        keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL => "Repairs of a corrupt secondary key-home copy refused, each awaiting an operator",
+        keyhome::SECONDARY_REPAIR_STUCK_TOTAL => "Repairs of a corrupt secondary key-home copy refused, each awaiting an operator",
         // Micrometer uses a single space when a meter has no description.
         _ => " ",
     }
