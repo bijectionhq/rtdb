@@ -14,6 +14,7 @@ mod json_schema;
 mod json_value;
 mod json_decimal;
 pub(crate) mod registry;
+mod environment_pattern;
 mod header;
 mod schema_graph;
 use rtdb_java_date::java_date as legacy_calendar;

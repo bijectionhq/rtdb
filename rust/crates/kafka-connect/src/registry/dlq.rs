@@ -133,7 +133,7 @@ impl DlqProducer {
         let resolved = if providers::configured(options) {
             let memory = context.scratch_budget();
             let mut provider_context = ConversionContext::new(Arc::clone(&memory));
-            let resolved = providers::resolve(options, &memory, &mut |bytes| provider_context.reserve(bytes).map(drop))?;
+            let resolved = providers::resolve(options, &memory, &crate::environment_pattern::JavaPatterns, &mut |bytes| provider_context.reserve(bytes).map(drop))?;
             for charge in provider_context.into_charges() { context.retain(charge)?; }
             resolved
         } else { std::borrow::Cow::Borrowed(options) };

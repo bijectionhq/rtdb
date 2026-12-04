@@ -81,6 +81,7 @@ rust/crates/index/src/trie_catalog/naming.rs	r-w3-storage
 rust/crates/index/src/trie_catalog/restore.rs	r-w2-replication
 rust/crates/java-date/**	r-w2-replication
 rust/crates/kafka/**	r-w2-replication
+rust/crates/kafka-connect/src/environment_pattern.rs	r-w2-replication
 rust/crates/keyhome/**	r-w7-erase
 rust/crates/keystore-file/**	r-w7-erase
 rust/crates/lineage/**	eg-multi-holder

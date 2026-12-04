@@ -243,7 +243,7 @@ fn consumer_configuration(cluster: &KafkaClusterConfig, memory: &Arc<MemoryBudge
     let properties = &mut captured.values;
     for key in ["key.deserializer", "value.deserializer", "enable.auto.commit"] { properties.remove(key); }
     if let Some(scope) = captured.allocation.as_ref() {
-        if let std::borrow::Cow::Owned(resolved) = providers::resolve(properties, memory, &mut |bytes| scope.reserve(bytes))? {
+        if let std::borrow::Cow::Owned(resolved) = providers::resolve(properties, memory, &crate::environment_pattern::JavaPatterns, &mut |bytes| scope.reserve(bytes))? {
             *properties = resolved;
         }
     }

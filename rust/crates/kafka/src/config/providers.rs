@@ -28,8 +28,19 @@ pub fn control_property(name: &str) -> bool {
     name == PROVIDERS || name.starts_with("config.providers.")
 }
 
+pub trait EnvironmentPatterns {
+    fn compile(
+        &self,
+        pattern: &str,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<impl FnMut(&str) -> Result<bool>>;
+}
+
 pub fn resolve<'a>(
-    original: &'a Properties, memory: &Arc<MemoryBudget>, reserve: &mut impl FnMut(usize) -> Result<()>,
+    original: &'a Properties,
+    memory: &Arc<MemoryBudget>,
+    patterns: &impl EnvironmentPatterns,
+    reserve: &mut impl FnMut(usize) -> Result<()>,
 ) -> Result<Cow<'a, Properties>> {
     let Some(aliases) = original.get(PROVIDERS).filter(|aliases| !aliases.is_empty()) else {
         return Ok(Cow::Borrowed(original));
@@ -55,7 +66,7 @@ pub fn resolve<'a>(
             DIRECTORY => Provider::Directory(AllowedPaths::new(allowed, reserve)?),
             ENVIRONMENT => {
                 let pattern = original.get(&format!("{prefix}param.allowlist.pattern")).map(String::as_str);
-                Provider::Environment(Environment::capture(pattern, memory)?)
+                Provider::Environment(Environment::capture(pattern, memory, patterns)?)
             }
             _ => return Err(Anomaly::unsupported("xtdb.kafka/config-provider-class", "Configured Kafka ConfigProvider class requires a native adapter")),
         };

@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 rtdb-types.workspace = true
 rtdb-java-date.workspace = true
-rtdb-expr.workspace = true
 rtdb-tls.workspace = true
 zeroize = "1.8"
 libc = "0.2"
@@ -34,6 +33,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-expr.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }
 tempfile.workspace = true
 

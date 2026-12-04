@@ -284,7 +284,8 @@ Staying in the store:
 - No new edge points up: the fold already depends on the store, and `rtdb-log` gains no dependency outside the log band and base.
 
 `rtdb-storage` falls from depth 4 to one more than its deepest base dependency, and its closure loses `format`, `trie`, `crypt` and `reclaim`.
-`rtdb-kafka`'s depth is then set by its configuration client stack (`expr`, `compat`), which fix 8 kept and this fix does not touch.
+`rtdb-kafka` declares the passive `EnvironmentPatterns` port for whole-name allowlist matching.
+`rtdb-kafka-connect` supplies the Java Pattern implementation to both its source consumer and dead-letter producer, so the client stack keeps its provider semantics without a dependency on the expression engine.
 
 ### Commit slices
 

@@ -1,4 +1,20 @@
 use super::*;
+use rtdb_expr::JavaFullMatcher;
+use rtdb_java_date::java_text::JavaText;
+
+pub(super) struct JavaPatterns;
+
+impl EnvironmentPatterns for JavaPatterns {
+    fn compile(
+        &self,
+        pattern: &str,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<impl FnMut(&str) -> Result<bool>> {
+        let mut matcher = JavaFullMatcher::compile(JavaText::from_utf8(pattern), memory)?;
+        Ok(move |name: &str| matcher.matches(JavaText::from_utf8(name)))
+    }
+}
+
 #[cfg(unix)]
 use rtdb_types::AllocationScope;
 
@@ -29,7 +45,7 @@ fn file_and_directory_values_resolve_once_and_keep_original_missing_placeholders
     original.insert("shared".into(), format!("${{file:{}:name}}", file.display()));
     let memory = MemoryBudget::new(1 << 25);
     let scope = AllocationScope::new(&memory).unwrap();
-    let resolved = resolve(&original, &memory, &mut |bytes| scope.reserve(bytes)).unwrap();
+    let resolved = resolve(&original, &memory, &JavaPatterns, &mut |bytes| scope.reserve(bytes)).unwrap();
     assert_eq!(resolved["setting"], format!("café/firstcontinued/${{file:after}}/opaque\r\n/${{dir:{}:nested}}/${{unused:x}}", root.path().display()));
     assert_eq!(resolved["shared"], "café");
     assert!(memory.used_bytes() > 4096);
@@ -68,9 +84,9 @@ fn provider_classes_and_roots_are_checked_before_placeholder_demand() {
     unsupported.insert("config.providers.file.class".into(), "example.Provider".into());
     assert_eq!(resolve_test(&unsupported).unwrap_err().code, "xtdb.kafka/config-provider-class");
     let memory = MemoryBudget::new(1 << 28);
-    assert_eq!(resolve(&invalid, &memory, &mut |_| Err(allocation())).unwrap_err().code, "xtdb.kafka/config-provider-allocation");
+    assert_eq!(resolve(&invalid, &memory, &JavaPatterns, &mut |_| Err(allocation())).unwrap_err().code, "xtdb.kafka/config-provider-allocation");
     let untouched = BTreeMap::from([("configuration".into(), "${absent:x}".into())]);
-    assert!(matches!(resolve(&untouched, &memory, &mut |_| panic!("missing providers demand no allocation")).unwrap(), Cow::Borrowed(_)));
+    assert!(matches!(resolve(&untouched, &memory, &JavaPatterns, &mut |_| panic!("missing providers demand no allocation")).unwrap(), Cow::Borrowed(_)));
 }
 
 #[test]
@@ -203,7 +219,7 @@ fn file_provider_keeps_supplementary_values_split_by_reader_windows() {
 
 fn resolve_test(original: &Properties) -> Result<Cow<'_, Properties>> {
     let memory = MemoryBudget::new(1 << 28);
-    resolve(original, &memory, &mut |_| Ok(()))
+    resolve(original, &memory, &JavaPatterns, &mut |_| Ok(()))
 }
 
 #[test]
