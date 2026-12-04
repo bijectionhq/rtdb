@@ -23,7 +23,7 @@ class Architecture(unittest.TestCase):
             'rtdb-erasure': package([('writer', None)]),
             'rtdb-query': package([('plan', None), ('sql', None)]),
             'rtdb-resolve': package([('sql', None), ('tx', None)]),
-            'rtdb-session': package([('cell', None), ('fold', None)]),
+            'rtdb-session': package([('cell', None), ('fold', None), ('store', None)]),
             'rtdb-sql': package([('plan', None), ('query', None)]),
             'rtdb-tx': package([('expr', None), ('plan', None)]),
         })
@@ -31,6 +31,7 @@ class Architecture(unittest.TestCase):
             ('build', 'rtdb-adapter-server', 'rtdb-writer'),
             ('normal', 'rtdb-query', 'rtdb-sql'),
             ('normal', 'rtdb-session', 'rtdb-fold'),
+            ('normal', 'rtdb-session', 'rtdb-store'),
             ('normal', 'rtdb-sql', 'rtdb-query'),
             ('normal', 'rtdb-tx', 'rtdb-expr'),
             ('normal', 'rtdb-tx', 'rtdb-plan'),
