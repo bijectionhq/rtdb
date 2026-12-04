@@ -162,6 +162,9 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Types are passive values, and scalar accumulators are caller-owned transients.
   Grouping and joins share batch equality keys, equality hashes and funded hash indexes.
   Keys are passive views, and each passive index owns its admitted buffers.
+  Sorting owns stable batch ordering, bounded prefix selection and run merging.
+  A passive sort retains funded batches and advances its spill runs on the caller's task through a spill port.
+  TimSort and the legacy merge sort order caller-funded position buffers.
 - `rtdb-query-columnar` owns funded Arrow batches, selected rows, layouts and float-vector packing.
   Batches and selections are passive values that share their charges with retained views.
   Batch operators receive budget and cancellation checks from the caller.
@@ -195,9 +198,6 @@ The host reads the sealing store’s retry counters into its metrics registry.
   The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.
 - `rtdb-index-reader` implements the scan-source port over its funded page reader and buffer pool and owns the physical trie diagnostics.
   The node and other capture owners supply it when constructing a database snapshot for execution.
-- `rtdb-query-sort` owns stable batch ordering, bounded prefix selection and run merging.
-  A passive sort retains funded batches and advances its spill runs on the caller’s task through a spill port.
-  TimSort and the legacy merge sort order caller-funded position buffers.
 - `rtdb-query` assembles physical scans over index snapshots and drives prepared queries and cursors.
   The executor chooses page tasks and coordinates visibility, projections and extensions through the injected scan source.
   Range partition assembly still binds file readers directly.

@@ -8,7 +8,7 @@ use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gat
 use rtdb_query_columnar::{WindowSpan, lend_window_spans};
 use rtdb_query_aggregate::keys::{BatchKeyIndex, KeyColumns};
 use rtdb_query_columnar::ScalarKey;
-use rtdb_query_sort::BatchSort;
+use rtdb_query_aggregate::sort::BatchSort;
 
 mod order;
 pub(crate) use order::InputOrder;

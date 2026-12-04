@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_query_sort::{BatchSort, sort_ordinals};
+use rtdb_query_aggregate::sort::{BatchSort, sort_ordinals};
 use rtdb_types::Value;
 use std::collections::BTreeMap;
 use rtdb_columnar::MemoryBudget;
@@ -211,7 +211,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
 
 mod limited {
     use super::*;
-use rtdb_query_sort::{BatchSort, sort_ordinals};
+use rtdb_query_aggregate::sort::{BatchSort, sort_ordinals};
 use rtdb_types::Value;
     use std::collections::VecDeque;
     use async_trait::async_trait;

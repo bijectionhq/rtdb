@@ -4,7 +4,7 @@ use std::{mem::size_of, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
-use crate::{legacy_sort, select_prefix, sort_size_error, timsort};
+use crate::sort::{legacy_sort, select_prefix, sort_size_error, timsort};
 use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};

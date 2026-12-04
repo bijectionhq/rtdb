@@ -781,7 +781,7 @@ impl CollectionVectors {
                 Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type, self.projected, execution).await?
             } else {
                 let key = |(batch, row): (usize, usize)| batches[batch].columns[0].arrow_cell(row).and_then(ScalarKey::read);
-                let indices = rtdb_query_sort::sort_ordinals(rows.len(), context, context.options.object_sort, |left, right| {
+                let indices = rtdb_query_aggregate::sort::sort_ordinals(rows.len(), context, context.options.object_sort, |left, right| {
                     let (left, right) = if descending { (rows[right], rows[left]) } else { (rows[left], rows[right]) };
                     if let Some(key) = comparison_key {
                         return key.compare(source(left), source(right));
@@ -845,7 +845,7 @@ impl CollectionVectors {
 
     async fn spilled_ranks(input: PercentileInput, low: u64, high: u64,
         descending: bool, ty: &LogicalType, projected: bool, execution: &Execution) -> Result<((usize, usize), (usize, usize))> {
-        use rtdb_query_sort::BatchSort;
+        use rtdb_query_aggregate::sort::BatchSort;
         use rtdb_plan::SortExpr;
 
         let mut binder = Binder::default();
@@ -941,7 +941,7 @@ impl CollectionOrder {
     }
 
     async fn sort(self, input: CollectionVectors, groups: usize, order: &[rtdb_plan::SortExpr], execution: &Execution) -> Result<CollectionVectors> {
-        use rtdb_query_sort::BatchSort;
+        use rtdb_query_aggregate::sort::BatchSort;
         use rtdb_query_columnar::ScalarKey;
         let context = &execution.context;
         let memory = &context.memory;

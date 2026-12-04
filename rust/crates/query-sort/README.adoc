@@ -1,5 +1,0 @@
-= rtdb-query-sort
-
-Stable batch ordering, bounded prefix selection and run merging.
-The executor supplies funded work, key typing and a spill adapter.
-TimSort and legacy merge sort order funded positions for their configured comparison schedules.

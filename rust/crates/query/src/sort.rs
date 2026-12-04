@@ -3,8 +3,8 @@ use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_query_columnar::{BatchWork, ColumnBatch};
-use rtdb_query_sort::sort_size_error;
-use rtdb_query_sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
+use rtdb_query_aggregate::sort::sort_size_error;
+use rtdb_query_aggregate::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
 use rtdb_types::{LogicalType, Result};
 
 use crate::{QueryContext, context::Execution};

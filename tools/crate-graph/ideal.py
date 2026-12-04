@@ -39,7 +39,6 @@ MAP = {
     'rtdb-xtql': ('fold', 3, 'XTQL front end'),
     'rtdb-expr': ('fold', 4, 'scalar expression kernels'),
     'rtdb-sql': ('fold', 4, 'SQL front end'),
-    'rtdb-query-sort': ('fold', 4, 'Funded batch sorting, prefix selection and spill run merging.'),
     'rtdb-query-scan': ('fold', 4, 'IID page planning, scan sources, acceleration ports and funded delegated scan frames.'),
     'rtdb-query-operators': ('fold', 4, 'Compiled plan schemas, funded plan descriptions and spill files.'),
     'rtdb-query-functions': ('fold', 4, 'Typed SQL predicate comparison kernels.'),

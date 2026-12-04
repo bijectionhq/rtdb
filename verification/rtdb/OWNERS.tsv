@@ -135,7 +135,6 @@ rust/crates/pg-source/**	r-w2-replication
 rust/crates/pgwire/**	r-w2-replication
 rust/crates/placement/**	eg-multi-route
 rust/crates/plan/**	r-w4-query
-rust/crates/query-sort/**	r-w4-query
 rust/crates/query-system/**	r-w4-query
 rust/crates/query-scan/**	r-w4-query
 rust/crates/query-accelerate/**	r-w4-query

@@ -7,10 +7,10 @@ struct Candidate<K> {
 }
 
 pub fn scratch_bytes<K>(limit: usize) -> Result<usize> {
-    let sort = crate::timsort::scratch_bytes(limit)?;
+    let sort = crate::sort::timsort::scratch_bytes(limit)?;
     limit.checked_mul(size_of::<Candidate<K>>())
         .and_then(|bytes| bytes.checked_add(sort))
-        .ok_or_else(crate::sort_size_error)
+        .ok_or_else(crate::sort::sort_size_error)
 }
 
 /// The `limit` elements of `0..len` that a stable sort under `compare` places first, in that order.
@@ -55,7 +55,7 @@ pub fn first<K>(
     }
     kept.sort_unstable_by_key(|candidate| candidate.index);
     let mut indices: Vec<_> = (0..kept.len()).collect();
-    crate::timsort::sort(&mut indices, |left, right| order(&kept[left], &kept[right]))?;
+    crate::sort::timsort::sort(&mut indices, |left, right| order(&kept[left], &kept[right]))?;
     for index in &mut indices {
         *index = kept[*index].index;
     }

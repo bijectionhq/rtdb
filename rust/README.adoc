@@ -52,7 +52,6 @@ link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rew
 
 link:crates/query-scan/README.adoc[rtdb-query-scan] — Scan sources, acceleration ports, IID page planning and funded fragment frames.
 
-link:crates/query-sort/README.adoc[rtdb-query-sort] — Stable batch ordering, prefix selection and spill run merging.
 
 
 `rtdb-types` also owns passive lineage values and rendezvous ranking shared by the cell and cache.

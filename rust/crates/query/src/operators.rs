@@ -66,7 +66,7 @@ async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
-    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::single_batch, rtdb_query_sort::BatchSort};
+    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::single_batch, rtdb_query_aggregate::sort::BatchSort};
 
     let relation = Arc::clone(runtime.relation());
     match relation.node() {
@@ -705,12 +705,12 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
         RelationNode::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
             if !crate::window::BatchWindow::supports(child.schema(), partition_by, &[], expressions) { return Ok(None); }
-            let computed = !order_by.is_empty() && !rtdb_query_sort::BatchSort::supports(child.schema(), order_by);
+            let computed = !order_by.is_empty() && !rtdb_query_aggregate::sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }
         RelationNode::Sort { order_by, .. } | RelationNode::SortLimit { order_by, .. } => {
             let child = runtime.child(0)?;
-            let computed = !order_by.is_empty() && !rtdb_query_sort::BatchSort::supports(child.schema(), order_by);
+            let computed = !order_by.is_empty() && !rtdb_query_aggregate::sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }
     })
