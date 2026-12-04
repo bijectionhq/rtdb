@@ -7,7 +7,6 @@ mod docs;
 #[cfg(feature = "connect-ingest")]
 mod driver;
 #[cfg(feature = "connect-ingest")]
-mod source_metrics;
 mod plugins;
 mod transforms;
 mod avro;
@@ -31,7 +30,6 @@ pub use docs::{DocsIndexer, RecordIndexer};
 #[cfg(feature = "connect-ingest")]
 pub use driver::{SourceDriver, SourceIdentity, SourceObserver, SourceOptions, SourceRegistration, SourceStatus, resume_offset, watermarks};
 #[cfg(feature = "connect-ingest")]
-pub use source_metrics::ConnectSourceMetrics;
 pub use plugins::{ConversionContext, Converter, ConverterFactory, PluginRegistry, Predicate, PredicateFactory, Transform, TransformFactory, TransformChain};
 
 fn error(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
