@@ -41,7 +41,7 @@ use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_store::FrameRange;
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ReadPriority;
-use rtdb_cache::cache::{BufferPool, CacheLease};
+use rtdb_cache::cache::{BufferPool, CacheLease, View};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_query_scan::{PageTest, gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text, may_satisfy_not_null, page_temporal, summarize_headers};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};

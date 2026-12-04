@@ -507,7 +507,7 @@ impl Committed {
     ) -> Result<()> {
         let head = self.transactions.head();
         let floor = self.store_purge_floor.max(head.meta.store().history_floor());
-        rtdb_tx::store_delivery::require_retained_store_delivery(
+        crate::store_delivery::require_retained_store_delivery(
             db_log, head, buffers, self.applied_log_head(), floor, oldest, served, ranges,
         ).await
     }
