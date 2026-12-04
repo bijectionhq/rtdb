@@ -562,11 +562,6 @@ contract HostedMulti {
         -- Cold views and full replay verify the same checkpoint scope, key generation, and prepared restore origin.
         -- A commissioned restore is the replay base as soon as the restore is applied.
         -- A prepared writer view supplies receipt and entity facts in the selected database id.
-        -- An active hold prevents trim from crossing its protected position.
-        -- A root carries every log hold applied and not released at its cut, so a writer opened from it holds the same positions as the writer that published it.
-        -- A fork child starts with none of its parent's log holds, and an in-place restore keeps them.
-        -- A log hold whose deadline a folded keeper witness has reached is pruned at that fold, never by a node's clock; an unhold of a pruned hold changes nothing.
-        -- A park discards the whole log, so a hold delays it as it delays a covered segment drop, within the same bounds.
         -- Append admission charges the full group against the retained record and byte budgets.
         -- The record budget counts every position still retained by the log, including positions below a clean replay base.
         -- Settlement and checkpoint publication each have reserved log space.
@@ -846,7 +841,7 @@ contract HostedMulti {
         -- An installer seal authorizes one restore for the exact recovery operation and no application writes.
         -- The replacement verifies the commissioned restore against a signed destination cut, closes and drains staging uploads, and confirms the same destination log cut.
         -- The cold successor can use the certified restore at position 2 while the log still retains its commissioning record.
-        -- Normal serving maintenance advances the retained floor under the log hold rules.
+        -- Normal serving maintenance advances the retained floor once a root covers it.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
         -- The destination uses those versions to prove any position at or below the published cut after the source log is retired.
         -- The retained floor and supported tail records must preserve the base's file reachability and replay assumptions.

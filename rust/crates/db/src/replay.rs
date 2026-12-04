@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnpublishedBudget},
-    fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, LogHeld, PinnedRoot, Restore},
+    fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
     head::HeadState,
     store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
         store_table},
@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::db_log::{Entry, DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
-use crate::multi::{hold::Holds, store_hold::StoreHolds};
+use crate::multi::store_hold::StoreHolds;
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
 /// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.
@@ -198,9 +198,6 @@ impl Committed {
     }
 
     pub(crate) fn store_holds(&self) -> StoreHolds<'_> { StoreHolds::of(&self.transactions.head().meta) }
-
-    /// The log holds with no `Unhold` yet, which bound every trim (P7); the root carries them.
-    pub(crate) fn holds(&self) -> Holds<'_> { Holds(&self.transactions.head().meta) }
 
     /// The compaction horizon: the history floor, lowered to the floor any folded scoped or Store hold was decided
     /// under. It reads the fold metadata and image alone, which a root carries, so every residence opened from a root
@@ -981,18 +978,6 @@ impl Committed {
             }
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}
-            // The root's fold metadata already holds the log holds applied at or before it.
-            Record::Hold(hold) => {
-                if !self.rooted(lsn)? {
-                    let held = LogHeld { from: hold.from, until: hold.until };
-                    self.transactions.fold_control(FoldMetaEffect::LogHold { id: hold.id, held, at: lsn.0 })?;
-                }
-            }
-            Record::Unhold { id } => {
-                if !self.rooted(lsn)? {
-                    self.transactions.fold_control(FoldMetaEffect::LogUnhold { id: *id })?;
-                }
-            }
         }
         self.epoch = entry.epoch;
         self.head = lsn;

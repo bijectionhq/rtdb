@@ -199,14 +199,6 @@ pub enum Record {
         change: StoreHoldChange,
         lower_bound_micros: i64,
     },
-    /// No trim may reach `from` while the hold is active. It is active from
-    /// this record until an `Unhold` with the same `id`, or, when `until` is
-    /// set, until the writer's lower clock bound reaches it.
-    Hold(Hold),
-    /// Releases the active hold with the same `id`.
-    Unhold {
-        id: [u8; 16],
-    },
     /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
     /// page digest is `root`.
     Fork {
@@ -303,15 +295,6 @@ pub const CUT_SEAL_BYTES: usize = 8 + 32 + 8 + 64;
 pub struct DroppedSketches {
     pub oid: u32,
     pub through: i64,
-}
-
-/// A promise to keep log positions from `from` on.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Hold {
-    pub id: [u8; 16],
-    pub from: u64,
-    /// UTC microseconds, exclusive.
-    pub until: Option<i64>,
 }
 
 impl Record {

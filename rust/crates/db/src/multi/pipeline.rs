@@ -116,7 +116,6 @@ enum Command {
     },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     PublishDerived(Box<Derived>, Reply<CatalogDecision>),
-    ReleaseHold { id: [u8; 16], reply: Reply<bool> },
 }
 
 /// Bypasses the ordered queue, so a shutdown is taken between append groups.
@@ -243,12 +242,6 @@ impl WritePipeline {
     /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
     pub async fn append_timed_store(&self, request: super::TimedStoreAppend) -> Result<super::TimedStoreReceipt> {
         self.request(|reply| Command::TimedStore(Box::new(request), reply)).await
-    }
-
-    /// Releases the log hold `id` between ordered writes, and reports whether
-    /// it was active.
-    pub async fn release_log_hold(&self, id: [u8; 16]) -> Result<bool> {
-        self.request(|reply| Command::ReleaseHold { id, reply }).await
     }
 
     pub fn start(database: Arc<Mutex<MultiDatabase>>) -> Self {
@@ -486,7 +479,7 @@ impl Authority {
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::CutSeal { .. } | Record::SketchesDropped { .. } => LogAppend::Flush,
-                Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
+                Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::EraseRecorded { .. }
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
                     => LogAppend::Settlement,
@@ -712,10 +705,6 @@ async fn run(
                 if let Err(error) = result {
                     tracing::warn!(code = %error.code, "An ordered Store read turn still needs settlement");
                 }
-            }
-            Command::ReleaseHold { id, reply } => {
-                let result = database.lock().await.release_log_hold(id).await;
-                let _ = reply.send(result);
             }
             Command::Flush(reply) => {
                 let result = Box::pin(async { database.lock().await.flush().await }).await;

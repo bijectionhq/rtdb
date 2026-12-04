@@ -52,7 +52,6 @@ mod log_cell;
 #[cfg(any(test, feature = "test-util"))]
 pub use log_cell::LogCell;
 pub mod due;
-pub(crate) mod hold;
 mod pipeline;
 mod replay_protection;
 mod store_floor;
@@ -346,7 +345,7 @@ struct Writer {
 }
 
 impl Writer {
-    /// Reserves the next log position for a record that is not a decision (`Pin`, `Hold`, …).
+    /// Reserves the next log position for a record that is not a decision (`Pin`, `Beacon`, …).
     fn reserve(&mut self) -> Result<Lsn> {
         let at = self.next;
         self.next = next(at)?;
@@ -425,10 +424,6 @@ pub struct MultiDatabase {
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
-    /// The keepers' lower time bound at which a hold first delayed the drop of covered log segments, cleared once a
-    /// drop runs: a hold delays it at most `W_max` ([`MAX_HISTORY_WINDOW`]) from there, or until an open erase's
-    /// `erase_by − L_KEY`.
-    drop_held_since: Option<i64>,
     /// A scratch residence's lease on the root it installed last.
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
@@ -499,7 +494,6 @@ impl MultiDatabase {
             assigned_follower: Weak::new(),
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
-            drop_held_since: None,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]
@@ -1249,11 +1243,6 @@ fn envelope(record: TransactionRecord, coordinates: LogCoordinates) -> Result<Re
         TransactionRecord::Settle { tx_lsn } => Record::Settle { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
         TransactionRecord::Refuse { tx_lsn } => Record::Refuse { tx_lsn: coordinates.lsn(tx_lsn)?.0 },
     })
-}
-
-fn store_watch_trim_busy() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb.store/watch-trim",
-        "An exact Store watch still retains the ordered change suffix")
 }
 
 fn no_writer() -> Anomaly {

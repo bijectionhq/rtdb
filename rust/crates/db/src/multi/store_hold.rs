@@ -597,6 +597,13 @@ impl MultiDatabase {
         self.require_store_writer_prefix(writer, head).await
     }
 
+    /// Whether a Store watch still needs the log records through `through`: an exact watch's change history below it,
+    /// or any live Store reader.
+    pub(super) async fn store_watch_retains(&self, through: Lsn) -> Result<bool> {
+        let lower = self.keeper_time().await?.lower.0;
+        Ok(!self.preserves_store_watch_history(through, lower)? || self.state().store_holds().has_live_readers(lower))
+    }
+
     pub(super) fn preserves_store_watch_history(&self, through: Lsn, lower: i64) -> Result<bool> {
         let state = self.state();
         let through = state.changes_lost_through(through)?;

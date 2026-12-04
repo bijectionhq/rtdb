@@ -575,7 +575,6 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
             | FoldMetaEffect::DetachDatabase { .. } | FoldMetaEffect::SetHistoryWindow { .. }
             | FoldMetaEffect::RetainStoreHold { .. }
             | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. }
-            | FoldMetaEffect::LogHold { .. } | FoldMetaEffect::LogUnhold { .. }
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
             | FoldMetaEffect::Witnessed { .. }
                 => return Err(invalid_record()),

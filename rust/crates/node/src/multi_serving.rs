@@ -365,16 +365,6 @@ impl MultiServing {
         Ok(MultiFollower { serving: Arc::clone(self), owner })
     }
 
-    /// The log holds this database has applied and not released.
-    pub async fn active_log_holds(&self) -> Vec<[u8; 16]> {
-        self.database.lock().await.log_holds()
-    }
-
-    /// Releases the log hold `id` as one writer turn, and reports whether it was active.
-    pub async fn release_log_hold(&self, id: [u8; 16]) -> Result<bool> {
-        self.writes.release_log_hold(id).await
-    }
-
     pub fn with_placement_cpu_limit(mut self, millis_per_second: u64) -> Result<Self> {
         self.placement_cpu = Some(rtdb_query::QueryCpu::limited(millis_per_second)?);
         Ok(self)

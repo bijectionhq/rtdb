@@ -1,18 +1,16 @@
 #[path = "../../../rust/crates/db/src/multi/replay_protection/decision.rs"]
 mod replay;
 
-use replay::{RetainedCut, admits_publication, blocks_trim};
+use replay::{RetainedCut, admits_publication};
 use vstd::prelude::*;
 
 verus! {
 
-fn exact_replay_holds_the_trim_boundary_until_expiry() {
+fn exact_replay_admits_its_retained_cut() {
     let admitted = RetainedCut { head: 29, floor: 23, checkpoint: Some(26) };
     let read = RetainedCut { head: 29, floor: 23, checkpoint: Some(26) };
     let published = admits_publication(Some(admitted), read);
-    let blocked = blocks_trim(23, Some(40), 23, 39);
-    let no_longer_held = blocks_trim(23, Some(40), 23, 40);
-    assert(published && blocked && !no_longer_held);
+    assert(published);
 }
 
 fn lost_or_foreign_retained_custody_cannot_publish() {

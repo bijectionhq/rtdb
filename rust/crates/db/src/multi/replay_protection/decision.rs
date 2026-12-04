@@ -34,12 +34,3 @@ pub(crate) fn admits_publication(admitted: Option<RetainedCut>, observed: Retain
     cut.head == observed.head && cut.floor == observed.floor && cut.checkpoint == observed.checkpoint
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (from <= through && (until matches Some(deadline) ==> lower < deadline)),
-))]
-pub(crate) fn blocks_trim(from: u64, until: Option<i64>, through: u64, lower: i64) -> bool {
-    from <= through && match until {
-        Some(deadline) => lower < deadline,
-        None => true,
-    }
-}

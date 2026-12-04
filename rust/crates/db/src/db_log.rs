@@ -536,7 +536,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } | Record::CutSeal { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
-        Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,
+        Record::Pin(_) | Record::Unpin { .. } | Record::StoreHold { .. } => false,
         Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } | Record::ForkMaterialized { .. } => false,
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         // A restore hides every version above its time from the cuts it reaches back over.
@@ -572,7 +572,6 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         | FoldMetaEffect::ScopedHold { .. } => false,
         FoldMetaEffect::RetainStoreHold { .. } | FoldMetaEffect::ReleaseStoreHold { .. }
         | FoldMetaEffect::ExpireStoreHolds { .. } => false,
-        FoldMetaEffect::LogHold { .. } | FoldMetaEffect::LogUnhold { .. } => false,
         FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. }
         | FoldMetaEffect::ClaimStoreWriter { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,

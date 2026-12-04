@@ -45,8 +45,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
             }),
             lower_bound_micros: 4,
         },
-        Record::Hold(Hold { id: [6; 16], from: u64::MAX, until: Some(i64::MIN) }),
-        Record::Unhold { id: [6; 16] },
         Record::publish(&publication(), files()).unwrap(),
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
@@ -69,8 +67,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
         Record::CutSeal { seal: [12; CUT_SEAL_BYTES] },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 20 and 27 belonged to removed records and stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39, 40];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 18, 19, 20 and 27 belonged to removed records and stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39, 40];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -115,12 +113,6 @@ fn root_publish() -> kernel::RootPublish {
         fold: [4; 32],
         t_through: Timestamp(-5),
     }
-}
-
-#[test]
-fn an_open_ended_hold_round_trips() {
-    let hold = Record::Hold(Hold { id: [7; 16], from: 1, until: None });
-    assert_eq!(Record::decode(&hold.encode().unwrap()).unwrap(), hold);
 }
 
 #[test]

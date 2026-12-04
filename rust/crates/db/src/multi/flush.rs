@@ -13,9 +13,9 @@ use rtdb_index::{
     fold_meta::FoldMeta,
     head::HeadState,
 };
-use rtdb_maintenance::{gc::erasure_incidents, jobs::{JobReply, JobRequest, JobRoot}};
+use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
-use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::{L_KEY, PublicationKeys}, unit_store::{LineageStore, UploadTag}}};
+use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
 use rtdb_logkeeper::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
@@ -736,50 +736,19 @@ impl MultiDatabase {
             && state.transactions.recover_pending().is_none())
     }
 
-    /// Drops each rolled segment the newest root's checkpoint covers, unless a hold or a Store watch retains its records.
+    /// Drops each rolled segment the newest root's checkpoint covers, unless a Store watch retains its records.
     /// Log retention alone: collection protects only the newest root's files (IDEAL §1).
     pub(super) async fn drop_covered_segments(&mut self, tenure: Tenure) -> Result<()> {
         let Some(coverage) = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await? else {
             return Ok(());
         };
-        if self.held_through(coverage.through).await?.is_some() {
+        if self.store_watch_retains(coverage.through).await? {
             return Ok(());
         }
         self.require_authority(tenure)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
         self.stream.drop_covered(&coverage).await.map_err(|error| if matches!(error, rtdb_logkeeper::DbLogError::Unavailable) { crate::db_log::db_log_error(error) } else { self.mutation_failed(error) })?;
-        self.drop_held_since = None;
         self.refresh().await
-    }
-
-    /// What still delays discarding the log through `through`, a covered drop's or a park's: a T2 or T3 refusal, until
-    /// it has delayed a discard for as long as [`Self::drop_hold_lapsed`] allows, after which the discard goes ahead under
-    /// it. Each delay and each forced discard is counted.
-    pub(super) async fn held_through(&mut self, through: Lsn) -> Result<Option<Anomaly>> {
-        let Some(refusal) = self.trim_refusal(through).await? else { return Ok(None) };
-        let lower = self.keeper_time().await?.lower.0;
-        let since = *self.drop_held_since.get_or_insert(lower);
-        if !self.drop_hold_lapsed(since, lower) {
-            erasure_incidents::record_segment_drop_held();
-            tracing::warn!(metric = erasure_incidents::SEGMENT_DROP_HELD_TOTAL, code = %refusal.code, through = through.0,
-                since, "A hold delays discarding the log through this position; the next flush or park retries it");
-            return Ok(Some(refusal));
-        }
-        erasure_incidents::record_segment_drop_forced();
-        tracing::error!(metric = erasure_incidents::SEGMENT_DROP_FORCED_TOTAL, code = %refusal.code, through = through.0,
-            since, "A hold outlived W_max or an erase's deadline: the log through this position is discarded under it");
-        Ok(None)
-    }
-
-    /// Whether a hold that first delayed a drop at `since` delays it no longer at `lower`: an open erase's
-    /// `erase_by − L_KEY` is reached, by which every copy of what it erased, the log's too, must be gone; or the hold has
-    /// delayed it for `W_max` (IDEAL §10: no pin outlives it), the most history a database keeps,
-    /// [`super::MAX_HISTORY_WINDOW`].
-    fn drop_hold_lapsed(&self, since: i64, lower: i64) -> bool {
-        let micros = |bound: Duration| i64::try_from(bound.as_micros()).unwrap_or(i64::MAX);
-        let erase_due = self.state().transactions.head().meta.earliest_erase_by(u64::MAX)
-            .is_some_and(|erase_by| lower >= erase_by.0.saturating_sub(micros(L_KEY)));
-        erase_due || lower >= since.saturating_add(micros(super::MAX_HISTORY_WINDOW))
     }
 }
 

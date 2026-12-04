@@ -37,7 +37,6 @@ impl FoldMeta {
             used_custody_placements, // (1)
             scoped_holds: _, // (2)
             store_holds: _, // (2)
-            log_holds: _, // (2): the parent's holds are positions of the parent's log
             attached: _, // (2)
             format_floor, // (1)
             history_window_micros, // (1)

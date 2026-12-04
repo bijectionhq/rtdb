@@ -299,36 +299,6 @@ async fn successive_cuts_within_one_segment_trim_nothing() {
 }
 
 #[tokio::test]
-async fn a_held_position_stops_the_trim_at_the_hold() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.hold_log([7; 16], Lsn(1), None).await.unwrap();
-    for key in 1..=3 {
-        writer.transact(&put(key, i64::from(key), "held")).await.unwrap();
-        writer.flush().await.unwrap().unwrap();
-    }
-    assert_eq!(writer.retained_floor(), Some(Lsn(1)));
-}
-
-#[tokio::test]
-async fn a_skewed_node_clock_does_not_expire_a_hold_early() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "held")).await.unwrap();
-    writer.hold_log([7; 16], Lsn(1), Some(Timestamp(1_000))).await.unwrap();
-    let through = writer.state().head;
-
-    cell.time.store(1_000_000, Ordering::SeqCst);
-    assert_eq!(writer.trim_refusal(through).await.unwrap().map(|refusal| refusal.code), Some("rtdb/log-held".into()));
-    assert!(writer.hold_log([8; 16], Lsn(1), Some(Timestamp(2_000))).await.is_ok(), "the node's clock expires no new hold");
-
-    cell.logs.log().set_time(1_000_000);
-    assert_eq!(writer.trim_refusal(through).await.unwrap().map(|refusal| refusal.code), None);
-}
-
-#[tokio::test]
 async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appends_witness() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -416,7 +386,7 @@ async fn store_read_turn_selects_exact_and_as_of_bases_at_the_bounded_head() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.transact(&put(1, 1, "first")).await.unwrap();
-    writer.hold_log([11; 16], Lsn(1), None).await.unwrap();
+    writer.witness_beacon().await.unwrap();
     let control = Basis::new(first.basis.database_id(), writer.state().head.0);
     let second = writer.transact(&put(2, 2, "second")).await.unwrap();
 
@@ -1966,13 +1936,12 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     let mut follower = cell.reader(DATABASE).await;
     let tenure = writer.authority().unwrap();
     let mut roots = Vec::new();
-    for id in [7u8, 8] {
-        writer.hold_log([id; 16], Lsn(1), None).await.unwrap();
-        writer.unhold_log([id; 16]).await.unwrap();
+    for _ in 0..2 {
+        writer.witness_beacon().await.unwrap();
         writer.publish_root(tenure, super::flush::RootCut::Head).await.unwrap();
         roots.push(writer.state().root_publishes.clone().unwrap().1.root_publish);
     }
-    assert_eq!(roots[0].root, roots[1].root, "a released hold leaves the image unchanged");
+    assert_eq!(roots[0].root, roots[1].root, "a beacon leaves the image unchanged");
     assert!(roots[0].through < roots[1].through);
 
     follower.refresh().await.unwrap();

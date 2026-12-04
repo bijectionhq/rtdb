@@ -9,7 +9,7 @@ use crate::log::proto;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40")]
     kind: Option<Kind>,
 }
 
@@ -33,10 +33,6 @@ enum Kind {
     StorePurgeReclaim(StorePurgeReclaim),
     #[prost(message, tag = "17")]
     StoreHold(StoreHold),
-    #[prost(message, tag = "18")]
-    Hold(Hold),
-    #[prost(message, tag = "19")]
-    Unhold(Unhold),
     #[prost(message, tag = "21")]
     Publish(proto::Publication),
     #[prost(message, tag = "22")]
@@ -191,22 +187,6 @@ struct Fork {
 }
 
 #[derive(Message)]
-struct Hold {
-    #[prost(bytes, tag = "1")]
-    id: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    from: u64,
-    #[prost(sint64, optional, tag = "3")]
-    until: Option<i64>,
-}
-
-#[derive(Message)]
-struct Unhold {
-    #[prost(bytes, tag = "1")]
-    id: Vec<u8>,
-}
-
-#[derive(Message)]
 struct Commissioned {}
 
 #[derive(Message)]
@@ -346,8 +326,6 @@ impl TryFrom<&super::Record> for Record {
                     census_micros: Some(clock.census_micros), lower_bound_micros: Some(clock.lower_bound_micros),
                 })
             },
-            Hold(hold) => Kind::Hold(hold.into()),
-            Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
             Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: None }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
             Forked { parent, at, root, cap } => Kind::Forked(self::Fork { database_id: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap }),
@@ -435,10 +413,6 @@ impl TryFrom<Record> for super::Record {
                             .map_err(|_| invalid("The store purge floor has an invalid basis"))?,
                         keep_from: floor.keep_from, clock,
                     }
-                },
-                Kind::Hold(hold) => Self::Hold(hold.try_into()?),
-                Kind::Unhold(unhold) => Self::Unhold {
-                    id: unhold.id.try_into().map_err(|_| invalid("A log hold ID has 16 bytes"))?,
                 },
                 Kind::Fork(fork) => Self::Fork {
                     child: uuid(&fork.database_id)?, at: fork.at,
@@ -551,24 +525,6 @@ impl TryFrom<Pin> for super::Pin {
             id: uuid(&pin.id)?,
             manifest: require_kind(pin.manifest.parse()?, ObjectKind::Manifest)?,
             until: pin.until,
-        })
-    }
-}
-
-impl From<&super::Hold> for Hold {
-    fn from(hold: &super::Hold) -> Self {
-        Self { id: hold.id.to_vec(), from: hold.from, until: hold.until }
-    }
-}
-
-impl TryFrom<Hold> for super::Hold {
-    type Error = Anomaly;
-
-    fn try_from(hold: Hold) -> Result<Self> {
-        Ok(Self {
-            id: hold.id.try_into().map_err(|_| invalid("A log hold ID has 16 bytes"))?,
-            from: hold.from,
-            until: hold.until,
         })
     }
 }

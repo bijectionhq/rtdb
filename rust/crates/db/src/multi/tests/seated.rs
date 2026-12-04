@@ -100,23 +100,6 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
 }
 
 #[tokio::test]
-async fn a_park_under_a_hold_refuses_and_keeps_the_log_until_the_unhold() {
-    let cell = Cell::new();
-    let log = MemoryLog::default();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut writer = wake(&cell, &handle, cold).await;
-    writer.hold_log([7; 16], Lsn(1), None).await.unwrap();
-    writer.transact(&put(1, 1, "held")).await.unwrap();
-    let s1 = segment(&handle).await;
-    assert_eq!(writer.park_cold().await.unwrap_err().code, "rtdb/log-held", "a Cold seal would discard the held log");
-    assert!(log.holds_key(s1.id));
-    assert!(handle.read(&s1, Lsn(1), 1).await.is_ok(), "the held position is still readable");
-    assert!(writer.release_log_hold([7; 16]).await.unwrap());
-    let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked).await.unwrap();
-}
-
-#[tokio::test]
 async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
     let cell = Cell::new();
     let log = MemoryLog::default();
@@ -1239,21 +1222,28 @@ async fn resealed(cell: &Cell, log: &MemoryLog, handle: &MemoryLogHandle, mut wr
     (next, won)
 }
 
-/// A database whose first writer held its log and wrote on S1, resealed onto S2, whose writer wrote and cut a root
-/// that covers E(S1): the hold kept S1 and its K_S. Returns the log handle, S1 and S2's writer.
-async fn s1_held_under_a_covering_root(cell: &Cell, log: &MemoryLog) -> (MemoryLogHandle, SegmentRef, MultiDatabase) {
+/// A database whose first writer wrote on S1, resealed onto S2, whose writer cut a root that covers E(S1) but whose drop
+/// of S1 the log refused. Returns the log handle, S1 and S2's writer.
+async fn s1_undropped_under_a_covering_root(cell: &Cell, log: &MemoryLog) -> (MemoryLogHandle, SegmentRef, MultiDatabase) {
+    use rtdb_logkeeper::log::{LogError, memory::{FaultLog, LogCall}};
     let (handle, cold) = born(cell, log).await;
     let mut first = wake(cell, &handle, cold).await;
-    first.hold_log([7; 16], Lsn(1), None).await.unwrap();
     first.transact(&put(1, 1, "on S1")).await.unwrap();
     let s1 = segment(&handle).await;
-    let (mut second, won) = resealed(cell, log, &handle, first).await;
+    log.lose_member(s1.id);
+    first.fence_for_move().await.unwrap();
+    let mut won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
     assert_eq!(won.tail, vec![s1.clone()]);
+    let faults = FaultLog::new(Arc::clone(&won.log));
+    faults.inject(LogCall::DropSegment, LogError::Unavailable);
+    won.log = Arc::new(faults);
+    let mut second = residence(cell).await;
+    second.open_writer(won).await.unwrap();
     second.transact(&put(2, 2, "on S2")).await.unwrap();
-    second.flush().await.unwrap().expect("live rows are due");
+    assert!(second.flush().await.is_err(), "the log refused the drop of S1");
     let newest = crate::multi::roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     assert!(newest.through >= segment(&handle).await.genesis.predecessor_end(), "S2's root covers E(S1)");
-    assert!(log.holds_key(s1.id), "the hold kept S1");
+    assert!(log.holds_key(s1.id), "S1 was not dropped");
     (handle, s1, second)
 }
 
@@ -1263,100 +1253,13 @@ async fn s1_held_under_a_covering_root(cell: &Cell, log: &MemoryLog) -> (MemoryL
 async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tail_and_drops_at_the_next_flush() {
     let cell = Cell::new();
     let log = MemoryLog::default();
-    let (handle, s1, second) = s1_held_under_a_covering_root(&cell, &log).await;
+    let (handle, s1, second) = s1_undropped_under_a_covering_root(&cell, &log).await;
     let s2 = segment(&handle).await;
     let (mut third, won) = resealed(&cell, &log, &handle, second).await;
     assert_eq!(won.tail, vec![s1.clone(), s2], "S1, below the newest root but not dropped, is still the writer's to drop");
-    assert!(third.release_log_hold([7; 16]).await.unwrap(), "the first writer's hold reaches S3's writer through S2's root");
     third.transact(&put(3, 3, "on S3")).await.unwrap();
     third.flush().await.unwrap();
     assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
-    assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
-}
-
-#[tokio::test]
-async fn a_hold_survives_a_failover_onto_a_root_past_its_record_and_keeps_its_covered_segment() {
-    let cell = Cell::new();
-    let log = MemoryLog::default();
-    let (handle, s1, second) = s1_held_under_a_covering_root(&cell, &log).await;
-    let (mut third, _) = resealed(&cell, &log, &handle, second).await;
-    assert_eq!(third.log_holds(), vec![[7; 16]], "the writer opened from S2's root has the hold its record placed on S1");
-    third.transact(&put(3, 3, "on S3")).await.unwrap();
-    third.flush().await.unwrap();
-    assert!(log.holds_key(s1.id), "the carried hold keeps S1 through the covered drop");
-}
-
-#[tokio::test]
-async fn a_released_hold_does_not_return_after_a_failover() {
-    let cell = Cell::new();
-    let log = MemoryLog::default();
-    let (handle, s1, mut second) = s1_held_under_a_covering_root(&cell, &log).await;
-    assert!(second.release_log_hold([7; 16]).await.unwrap());
-    second.transact(&put(3, 3, "after the release")).await.unwrap();
-    second.flush().await.unwrap().expect("live rows are due");
-    let (mut third, _) = resealed(&cell, &log, &handle, second).await;
-    assert_eq!(third.log_holds(), Vec::<[u8; 16]>::new(), "the root past the release carries no hold");
-    third.transact(&put(4, 4, "on S3")).await.unwrap();
-    third.flush().await.unwrap();
-    assert!(!log.holds_key(s1.id), "with no hold, S1 drops");
-}
-
-/// A hold delays the drop of covered segments, counted each time, until `W_max` passes with no open erase.
-#[tokio::test]
-async fn a_hold_delays_a_covered_drop_until_w_max_and_counts_the_delay_and_the_forced_drop() {
-    use rtdb_maintenance::gc::erasure_incidents;
-    let cell = Cell::new();
-    let log = MemoryLog::default();
-    log.set_time(1_000_000);
-    let (handle, s1, mut writer) = s1_held_under_a_covering_root(&cell, &log).await;
-    let (held, forced) = (erasure_incidents::segment_drop_held(), erasure_incidents::segment_drop_forced());
-    writer.transact(&put(3, 3, "on S2")).await.unwrap();
-    writer.flush().await.unwrap();
-    assert!(log.holds_key(s1.id), "the hold delays the drop");
-    assert!(erasure_incidents::segment_drop_held() > held, "and the delay is counted, not silent");
-
-    let w_max = i64::try_from(crate::MAX_HISTORY_WINDOW.as_micros()).unwrap();
-    log.set_time(1_000_000 + w_max / 2);
-    writer.transact(&put(4, 4, "on S2")).await.unwrap();
-    writer.flush().await.unwrap();
-    assert!(log.holds_key(s1.id), "well within W_max, with no open erase, the hold still delays it");
-
-    log.set_time(1_000_000 + w_max + 1);
-    writer.transact(&put(5, 5, "on S2")).await.unwrap();
-    writer.flush().await.unwrap();
-    assert!(!log.holds_key(s1.id), "past W_max the drop goes ahead under the hold");
-    assert!(erasure_incidents::segment_drop_forced() > forced, "as a counted incident");
-    assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
-}
-
-/// An open erase bounds a hold sooner than `W_max`: past its `erase_by − L_KEY`, the drop goes ahead under the hold.
-#[tokio::test]
-async fn an_open_erase_forces_a_held_drop_at_its_erase_by_less_l_key() {
-    use rtdb_maintenance::gc::erasure_incidents;
-    let cell = Cell::new();
-    let log = MemoryLog::default();
-    log.set_time(1_000_000);
-    let (handle, s1, mut writer) = s1_held_under_a_covering_root(&cell, &log).await;
-    writer.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
-    let erase_by = writer.state().transactions.head().meta.earliest_erase_by(u64::MAX).expect("the erase is open").0;
-    let l_key = i64::try_from(rtdb_storage::sealing::keyrings::L_KEY.as_micros()).unwrap();
-    let w_max = i64::try_from(crate::MAX_HISTORY_WINDOW.as_micros()).unwrap();
-    let deadline = erase_by - l_key;
-    writer.flush().await.unwrap();
-    assert!(log.holds_key(s1.id), "the hold delays the drop while the erase has time");
-    assert!(deadline < 1_000_000 + w_max, "the erase's deadline comes before W_max");
-
-    log.set_time(deadline - 1);
-    writer.transact(&put(4, 4, "on S2")).await.unwrap();
-    writer.flush().await.unwrap();
-    assert!(log.holds_key(s1.id), "short of erase_by - L_KEY the hold still delays it");
-
-    let forced = erasure_incidents::segment_drop_forced();
-    log.set_time(deadline);
-    writer.transact(&put(5, 5, "on S2")).await.unwrap();
-    writer.flush().await.unwrap();
-    assert!(!log.holds_key(s1.id), "at erase_by - L_KEY the drop goes ahead under the hold, before W_max");
-    assert!(erasure_incidents::segment_drop_forced() > forced, "as a counted incident");
     assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
 }
 

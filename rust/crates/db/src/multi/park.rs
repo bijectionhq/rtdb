@@ -63,10 +63,6 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-unsettled",
                     "A write is still applying or a timed write is undecided; park again once it settles"));
             }
-            // The Cold head names no segment, so a park discards the whole log as a covered drop does.
-            if let Some(refusal) = self.held_through(self.state().head).await? {
-                return Err(refusal);
-            }
             // An idle writer opened from the root at this position. Order a beacon so the
             // next park keeps the original root object and its checkpoint immutable.
             if self.state().head == opened {

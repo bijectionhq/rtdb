@@ -3570,7 +3570,7 @@ rule FreshRead {
 rule WriterCoversRolledSegments {
     -- The log rolls a writer's segment every `D_SEG` or `MAX_SEGMENT_RECORDS` records, whichever comes first (`Log::needs_reseal`), and the writer reseals onto a fresh segment, handing over its old segment's newest checkpoint.
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
-    -- A hold or a Store watch keeps the segments it needs, as it kept trims back before.
+    -- A Store watch keeps the segments its change history needs; nothing else holds a covered segment back.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.
     -- See: db/src/multi/flush.rs (cover_rolled, drop_covered_segments)
     when: SegmentRolled(database)

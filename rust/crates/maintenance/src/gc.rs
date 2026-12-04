@@ -22,10 +22,6 @@ pub mod erasure_incidents {
     /// Erase job passes refused because the erase's issuer, disposed, has no root to scope its replacements by while a
     /// descendant or an unborn fork still reads its files.
     pub const ISSUER_UNRESOLVED_TOTAL: &str = "rtdb_erasure_issuer_unresolved_total";
-    /// Flushes whose drop of covered log segments an active hold delayed, each retried at the next flush.
-    pub const SEGMENT_DROP_HELD_TOTAL: &str = "rtdb_erasure_segment_drop_held_total";
-    /// Drops of covered log segments that went ahead under a hold past `W_max` or an erase's `erase_by − L_KEY`.
-    pub const SEGMENT_DROP_FORCED_TOTAL: &str = "rtdb_erasure_segment_drop_forced_total";
 
     /// Landings of an erase job's punctures that no keeper witness could judge against `erase_by − L_KEY` when they
     /// landed; a later pass that gets a witness judges them.
@@ -37,19 +33,15 @@ pub mod erasure_incidents {
     static LOST_PAGE: AtomicU64 = AtomicU64::new(0);
     static UNSEALED: AtomicU64 = AtomicU64::new(0);
     static ISSUER_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
-    static SEGMENT_DROP_HELD: AtomicU64 = AtomicU64::new(0);
-    static SEGMENT_DROP_FORCED: AtomicU64 = AtomicU64::new(0);
 
     /// Every incident counter by the name it is exported under, which `rtdb-metrics` exports each of.
-    pub const COUNTERS: [(&str, fn() -> u64); 8] = [
+    pub const COUNTERS: [(&str, fn() -> u64); 6] = [
         (PUNCTURE_LATE_TOTAL, puncture_late),
         (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),
         (REACHED_PAST_DEADLINE_TOTAL, reached_past_deadline),
         (LOST_PAGE_TOTAL, lost_page),
         (UNSEALED_TOTAL, unsealed),
         (ISSUER_UNRESOLVED_TOTAL, issuer_unresolved),
-        (SEGMENT_DROP_HELD_TOTAL, segment_drop_held),
-        (SEGMENT_DROP_FORCED_TOTAL, segment_drop_forced),
     ];
 
     pub fn puncture_late() -> u64 { PUNCTURE_LATE.load(Ordering::Relaxed) }
@@ -64,8 +56,4 @@ pub mod erasure_incidents {
     pub fn record_unsealed() { UNSEALED.fetch_add(1, Ordering::Relaxed); }
     pub fn issuer_unresolved() -> u64 { ISSUER_UNRESOLVED.load(Ordering::Relaxed) }
     pub fn record_issuer_unresolved() { ISSUER_UNRESOLVED.fetch_add(1, Ordering::Relaxed); }
-    pub fn segment_drop_held() -> u64 { SEGMENT_DROP_HELD.load(Ordering::Relaxed) }
-    pub fn record_segment_drop_held() { SEGMENT_DROP_HELD.fetch_add(1, Ordering::Relaxed); }
-    pub fn segment_drop_forced() -> u64 { SEGMENT_DROP_FORCED.load(Ordering::Relaxed) }
-    pub fn record_segment_drop_forced() { SEGMENT_DROP_FORCED.fetch_add(1, Ordering::Relaxed); }
 }

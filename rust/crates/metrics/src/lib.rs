@@ -383,7 +383,6 @@ mod tests {
         for incident in [
             erasure_incidents::PUNCTURE_LATE_TOTAL, erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, erasure_incidents::REACHED_PAST_DEADLINE_TOTAL,
             erasure_incidents::LOST_PAGE_TOTAL, erasure_incidents::UNSEALED_TOTAL, erasure_incidents::ISSUER_UNRESOLVED_TOTAL,
-            erasure_incidents::SEGMENT_DROP_HELD_TOTAL, erasure_incidents::SEGMENT_DROP_FORCED_TOTAL,
         ] {
             assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == incident)), "{incident}");
         }
