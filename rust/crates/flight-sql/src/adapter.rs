@@ -32,7 +32,7 @@ use crate::{
 
 /// The database a call's attachment serves: the id requests must name.
 fn attached_database(call: &AdapterCall) -> Option<DatabaseId> {
-    call.database.database_id().map(DatabaseId)
+    Some(DatabaseId(call.database.database_id()))
 }
 
 #[async_trait::async_trait]
@@ -663,12 +663,12 @@ pub struct AdapterCall {
 
 impl AdapterCall {
     fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Lifecycle> {
-        self.database.serving_driver().and_then(|driver| driver.lifecycle())
+        self.database.serving_driver().lifecycle()
             .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
     }
 
     fn adapter(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Adapter> {
-        self.database.serving_driver().and_then(|driver| driver.adapter())
+        self.database.serving_driver().adapter()
             .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
     }
 }
@@ -699,17 +699,12 @@ impl Service {
         let database = match call.adapter_attachment.take() {
             Some(database) => database,
             // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
-            None if catalog.is_managed() => catalog.database(&call.database).map_err(|_| {
+            None => catalog.database(&call.database).map_err(|_| {
                 call.error(status(Anomaly::gone(format!(
                     "No open database is named {} here",
                     call.database
                 ))))
             })?,
-            None => {
-                return Err(call.error(Status::permission_denied(
-                    "The adapter requires an admitted Multi database",
-                )));
-            }
         };
         call.hold_adapter_attachment(&database);
         self.check_attachment(call, &database)?;

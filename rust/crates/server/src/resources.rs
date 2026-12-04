@@ -2,110 +2,25 @@ use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::KeyService;
 use rtdb_metrics::Registry;
-use rtdb_node::{ExternalSources, NativeResources};
 use rtdb_types::Result;
 use rtdb_storage::disk_cache::DiskCache;
 
-use crate::config::{NodeConfiguration, RemoteConfig};
+use crate::config::NodeConfiguration;
 
-/// Constructs backend factories without opening a node or starting any driver.
-/// - Inputs: validated node configuration, shared allocation budget, and metric registry.
-/// - Ownership: returned factories own their configuration and memory-budget references.
-///   Retain returned metric registrations while their samples are required.
-///   Close the resource factory after its consumers and drivers join, including failed startup.
-/// - Errors: credential resolution and local disk-cache initialization can fail with a provider or configuration anomaly.
-pub fn open_backend_resources(config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>) -> Result<(NativeResources, ExternalSources, Vec<rtdb_metrics::MetricRegistration>)> {
-    open_backend_resources_with_keys(config, memory, metrics, None)
+/// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
+pub(crate) fn open_disk_cache(
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>,
+) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_metrics::MetricRegistration>)> {
+    let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
+    std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
+    let capacity = match settings.maximum_bytes {
+        Some(bytes) => bytes,
+        None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
+    };
+    let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory))?;
+    let registration = rtdb_storage::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
+    Ok((Some(cache), vec![registration]))
 }
-
-/// As [`open_backend_resources`], with `keys` holding token keys and, where `RTDB_V1_CHECKPOINT_KEY_VAULT` is set, the
-/// default database's checkpoint generation; [`open_domain_key_service`] opens it from `domainStorage`.
-pub fn open_backend_resources_with_keys(
-    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, keys: Option<Arc<dyn KeyService>>,
-) -> Result<(NativeResources, ExternalSources, Vec<rtdb_metrics::MetricRegistration>)> {
-    let mut resources = NativeResources::default()
-        .with_apple_sync(config.apple_sync)
-        .with_local_log_clock(Arc::new(rtdb_node::SystemClock), config.local_log_uses_clock);
-    let classic_vault = config.key_vaults.classic.as_deref()
-        .map(|path| rtdb_storage::sealing::ClassicKeyVault::open(path).map(|vault| vault.with_apple_sync(config.apple_sync)))
-        .transpose()?;
-    if let Some(vault) = &classic_vault {
-        resources = resources.with_classic_key_vault(vault.clone());
-    }
-    if let Some(keys) = &keys {
-        resources = resources.with_key_service(Arc::clone(keys));
-    }
-    let local_erasure = config.default_v1_serving && config.default_erasure.local;
-    let kafka_erasure = config.default_erasure.kafka;
-    let checkpoint_vault = config.key_vaults.v1_checkpoint.as_deref();
-    if kafka_erasure && (!cfg!(feature = "kafka") || !config.default_v1_serving || classic_vault.is_none() || checkpoint_vault.is_none()) {
-        return Err(rtdb_types::Anomaly::incorrect("rtdb.server/kafka-erasure",
-            "defaultKafkaErasure requires native Kafka, defaultV1Serving, the classic key vault and the checkpoint directory"));
-    }
-    if let Some(path) = checkpoint_vault {
-        let keys = keys.ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb.server/key-vault",
-            "Checkpoint generations live in the domainStorage key service, which this node does not configure"))?;
-        if let Some(classic) = &classic_vault {
-            classic.require_separate_path(path)?;
-        }
-        resources = if local_erasure || kafka_erasure {
-            resources.with_default_erasure_checkpoint_keys(keys, path.to_owned(), local_erasure, kafka_erasure)
-        } else {
-            resources.with_native_checkpoint_keys(keys)
-        };
-    }
-    let sources = ExternalSources::new();
-    let mut registrations = Vec::new();
-    if let Some(settings) = &config.disk_cache {
-        std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
-        if let Some(vault) = &classic_vault {
-            vault.require_separate_path(&settings.path)?;
-        }
-        let capacity = match settings.maximum_bytes {
-            Some(bytes) => bytes,
-            None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
-        };
-        let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory))?;
-        registrations.push(rtdb_storage::cache_metrics::register_disk_cache(&metrics, Arc::clone(&cache))?);
-        resources = resources.with_disk_cache(cache);
-    }
-    #[cfg(feature = "kafka")]
-    {
-        let clusters = config.remotes.iter().filter_map(|(name, remote)| match remote {
-            RemoteConfig::Kafka { bootstrap_servers, properties, properties_file, schema_registry_url } => Some((name.clone(), rtdb_kafka::KafkaClusterConfig {
-                bootstrap_servers: bootstrap_servers.clone(), properties_map: properties.iter().map(|(name, secret)| (name.clone(), secret.expose().to_owned())).collect(),
-                properties_file: properties_file.clone(), schema_registry_url: schema_registry_url.clone(),
-            })),
-            _ => None,
-        }).collect::<std::collections::BTreeMap<_, _>>();
-        let (warnings, publication) = rtdb_kafka::KafkaWarningMetrics::publish(metrics)?;
-        registrations.push(publication);
-        resources = resources.with_kafka_topic_creation(clusters, warnings, config.kafka_auto_create_topic, Arc::clone(memory))?;
-    }
-    #[cfg(feature = "s3")]
-    {
-        let remotes = config.remotes.iter().filter_map(|(name, remote)| match remote {
-            RemoteConfig::S3 { access_key, secret_key } => Some((name.clone(), rtdb_s3::S3Credentials { access_key: access_key.expose().into(), secret_key: secret_key.expose().into() })),
-            _ => None,
-        }).collect::<std::collections::BTreeMap<_, _>>();
-        resources = resources.with_s3(Arc::new(remotes))?;
-    }
-    #[cfg(feature = "azure")]
-    {
-        let remotes = config.remotes.iter().filter_map(|(name, remote)| match remote {
-            RemoteConfig::Azure { connection_string, storage_account_key } => Some((name.clone(), rtdb_azure::AzureCredentials {
-                connection_string: connection_string.as_ref().map(|secret| secret.expose().into()), storage_account_key: storage_account_key.as_ref().map(|secret| secret.expose().into()),
-            })),
-            _ => None,
-        }).collect::<std::collections::BTreeMap<_, _>>();
-        resources = resources.with_azure(Arc::new(remotes))?;
-    }
-    #[cfg(feature = "gcs")]
-    { resources = resources.with_gcs()?; }
-    Ok((resources, sources, registrations))
-}
-
-pub(crate) use open_backend_resources_with_keys as open;
 
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
@@ -301,90 +216,4 @@ mod key_home_bucket_tests {
 
 fn disk_error(error: std::io::Error) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/disk-cache", error.to_string())
-}
-
-/// The key home the native node's databases derive their lineage secrets from, with the store their birth records are
-/// kept in: the domain's key home and a `native` store beside its data where `domainStorage` is configured, else a key
-/// home under the classic key vault, else, for a playground node only, a key home that dies with the process.
-/// `None` leaves every native database refusing `rtdb/lineage-secrets-unconfigured` when it opens.
-#[cfg(feature = "multi")]
-pub(crate) async fn native_key_home(config: &NodeConfiguration) -> Result<Option<rtdb_db::KeyHomeLineageSecrets>> {
-    use keyhome::{FileKeyBucket, FileKms, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
-    use rtdb_storage::{LocalStore, MemoryStore, ObjectStore};
-
-    use crate::config::DomainObjects;
-
-    fn key_home_error(error: keyhome::Error) -> rtdb_types::Anomaly {
-        rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
-            format!("The native node's key home does not open: {error}"))
-    }
-
-    if let Some(settings) = &config.domain_storage {
-        let keyrings = domain_keyrings(settings).await?;
-        let store: Arc<dyn ObjectStore> = match &settings.objects {
-            DomainObjects::Files(path) => Arc::new(LocalStore::open(path.join("native"))?),
-            #[cfg(feature = "s3")]
-            DomainObjects::S3 { bucket, prefix } => {
-                let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
-                let mut objects = rtdb_s3::S3Config::new(bucket.clone());
-                objects.prefix = prefix.clone();
-                objects.region = aws.region().map(|region| region.as_ref().to_owned());
-                let root = rtdb_storage::ObjectKey::new(format!("data/{}/native", settings.domain))?;
-                objects.open(&root, &std::collections::BTreeMap::<String, rtdb_s3::S3Credentials>::new(), rtdb_storage::IoRegion::new()).await?
-            }
-            #[cfg(not(feature = "s3"))]
-            DomainObjects::S3 { .. } => return Err(rtdb_types::Anomaly::incorrect(
-                "rtdb.server/domain-storage", "domainStorage.bucket requires the s3 feature")),
-        };
-        return Ok(Some(rtdb_db::KeyHomeLineageSecrets::new(store, Arc::clone(keyrings.lineages()))));
-    }
-    let (primary, secondary, kms, store): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>, Arc<dyn keyhome::Kms>, Arc<dyn ObjectStore>) =
-        match &config.key_vaults.classic {
-            Some(vault) => {
-                let path = vault.join("keyhome");
-                std::fs::create_dir_all(&path).map_err(disk_error)?;
-                (Arc::new(FileKeyBucket::new("primary", path.join("primary"))),
-                 Arc::new(FileKeyBucket::new("secondary", path.join("secondary"))),
-                 Arc::new(FileKms::open(path.join("kms.key")).map_err(key_home_error)?),
-                 Arc::new(LocalStore::open(path.join("families"))?))
-            }
-            None if config.playground => (
-                Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")),
-                Arc::new(MemoryKms::new(Key32::random().map_err(key_home_error)?)), Arc::new(MemoryStore::default()),
-            ),
-            None => return Ok(None),
-        };
-    let home = KeyHome::open("native", primary, secondary).await.map_err(key_home_error)?;
-    Ok(Some(rtdb_db::KeyHomeLineageSecrets::new(store, Arc::new(LineageSecrets::new(Arc::new(home), kms)))))
-}
-
-#[cfg(all(test, feature = "multi"))]
-mod native_key_home_tests {
-    use rtdb_node::ResourceFactory;
-
-    use super::*;
-
-    async fn secret(config: &NodeConfiguration, database: [u8; 16]) -> Result<[u8; 32]> {
-        let families = native_key_home(config).await?.expect("a key home");
-        let resources = NativeResources::default().with_key_home(families);
-        resources.lineage_secrets()?.of(database).lineage_secret().await
-    }
-
-    #[tokio::test]
-    async fn a_native_database_founds_its_family_in_the_classic_vaults_key_home_and_keeps_its_secret_across_opens() {
-        let vault = tempfile::tempdir().unwrap();
-        let mut config = NodeConfiguration::from_yaml("").unwrap();
-        config.key_vaults.classic = Some(vault.path().to_owned());
-        let first = secret(&config, [1; 16]).await.unwrap();
-        assert_eq!(secret(&config, [1; 16]).await.unwrap(), first, "a reopened node derives the same iids");
-        assert_ne!(secret(&config, [2; 16]).await.unwrap(), first, "each native database founds its own family");
-    }
-
-    #[tokio::test]
-    async fn only_a_playground_node_runs_without_a_durable_key_home() {
-        let mut config = NodeConfiguration::from_yaml("").unwrap();
-        assert!(native_key_home(&config).await.unwrap().is_none());
-        config.playground = true;
-        secret(&config, [1; 16]).await.unwrap();
-    }
 }

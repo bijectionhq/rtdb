@@ -47,7 +47,7 @@ pub(crate) struct MultiSqlDelivery {
     pub(crate) name: String,
     pub(crate) attachment: Weak<Database>,
     /// The placement the producing attachment continued.
-    pub(crate) token: Option<Arc<crate::PlacementToken>>,
+    pub(crate) token: Arc<crate::PlacementToken>,
     pub(crate) groups: BTreeSet<CustodyGroupId>,
     /// What the read delivers under, where it holds a snapshot of rows.
     pub(crate) inflight: Option<InflightBasis>,
@@ -63,11 +63,11 @@ impl MultiSqlDelivery {
         {
             return Ok(attachment);
         }
-        let Some(token) = &self.token else { return Err(interrupted()) };
+        let token = &self.token;
         let deadline = tokio::time::Instant::now() + crate::REOPEN_WAIT;
         loop {
             if let Ok(current) = self.catalog.database(&self.name)
-                && current.placement_token().is_some_and(|continued| continued.continues(token))
+                && current.placement_token().continues(token)
             {
                 return Ok(current);
             }
@@ -81,7 +81,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let driver = attachment.serving_driver().ok_or_else(interrupted)?;
+        let driver = attachment.serving_driver();
         driver.check_read_delivery(None, &self.groups, cancellation).await?;
         if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(()))
@@ -90,7 +90,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
     async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let driver = attachment.serving_driver().ok_or_else(interrupted)?;
+        let driver = attachment.serving_driver();
         let permit = driver.release_read(None, &self.groups, cancellation).await?;
         if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(permit))
@@ -389,7 +389,7 @@ impl MultiServing {
                 let head = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
                 let floor = Basis::new(self.database_id, head.meta.store().history_floor());
-                let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), changes, floor).await?;
+                let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
         }).await
@@ -406,7 +406,7 @@ impl MultiServing {
                     let floor = Basis::new(self.database_id, head.meta.store().history_floor());
                     let through = head.cut().basis;
                     crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
-                    let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), watch.after, through).await?;
+                    let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, watch.after, through).await?;
                     let result = watch.inspect_page(&touches, floor)?;
                     if StoreWatch::answers(&result) || Instant::now() >= watch.deadline {
                         return Ok(result);
@@ -548,7 +548,7 @@ impl MultiServing {
 
     /// Flushed files keep every batch, so a change feed reads from position zero.
     fn change_source<'a>(&'a self, head: &'a HeadState) -> crate::serving::ChangeSource<'a> {
-        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None, recent: crate::serving::batches::Recent::none() }
+        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None }
     }
 
     async fn coalesced_head(&self) -> Result<Arc<HeadState>> {
@@ -3539,11 +3539,8 @@ mod tests {
 
     #[tokio::test]
     async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-        let services = crate::NodeServices {
-            resources: Arc::new(crate::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
-            ..crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), Arc::new(Placed))
-        };
-        let (node, driver) = crate::Node::open(crate::NodeOptions { membership: crate::Membership::Placed, ..crate::NodeOptions::default() }, services)
+        let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed));
+        let (node, driver) = crate::Node::open(crate::NodeOptions::default(), services)
             .await.unwrap();
         tokio::spawn(driver.run());
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -3552,7 +3549,7 @@ mod tests {
         let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
         let delivery = |attachment: &Arc<Database>| MultiSqlDelivery {
             catalog: Arc::clone(node.catalog()), name: "tenant".into(), attachment: Arc::downgrade(attachment),
-            token: attachment.placement_token().cloned(), groups: BTreeSet::new(), inflight: None,
+            token: Arc::clone(attachment.placement_token()), groups: BTreeSet::new(), inflight: None,
         };
         let under_a = delivery(&produced);
         assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");
@@ -3566,7 +3563,7 @@ mod tests {
 
         node.detach_local("tenant".into()).await.unwrap();
         let placed_afresh = attach(&node, &cell, "tenant", db_id, 4, 3).await;
-        assert!(!placed_afresh.placement_token().unwrap().continues(reopened.placement_token().unwrap()));
+        assert!(!placed_afresh.placement_token().continues(reopened.placement_token()));
         assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
             "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
     }

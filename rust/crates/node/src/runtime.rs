@@ -6,7 +6,7 @@ use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
 use rtdb_plan::{CatalogRuntime, CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_types::{Anomaly, Result, TableRef, Value};
+use rtdb_types::{Anomaly, Result, TableRef, Value, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
 use crate::{DatabaseCatalog, database::DatabaseFactory, statement::prepare_query};
@@ -35,17 +35,14 @@ impl CatalogMetrics for NodeCatalogRuntime {
 }
 #[async_trait]
 impl CatalogRuntime for NodeCatalogRuntime {
-    async fn open_inspection(&self, database: &str, request: rtdb_plan::InspectionRequest) -> Result<Box<dyn rtdb_plan::CatalogInspection>> {
-        crate::inspection::open(self.node.catalog.database(database)?, request, Arc::clone(&self.node.factory.memory)).await
-    }
     async fn memberships(&self) -> Result<CatalogRows<(String, String)>> {
         let empty = || Ok(CatalogRows::new(Vec::new(), self.node.factory.memory.reserve(0)?));
         let Ok(database) = self.node.catalog.database("xtdb") else { return empty(); };
-        let lease = self.node.factory.catalog_read_lease(&database).await?;
-        let snapshot = database.partition.snapshot();
-        if !snapshot.contains_table(&TableRef::new("xt", "role_membership")) { return empty(); }
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![database.partition.read(snapshot)?], Arc::clone(&database.storage)))]), false)?;
-        let catalog = match lease { Some(lease) => catalog.with_read_lease(lease), None => catalog };
+        let memberships = TableRef::new("xt", "role_membership");
+        let head = database.serving_driver().query_head(At::Latest, self.node.factory.clock.now(), &self.cancellation).await?;
+        let read = crate::serving::cut::read(&head.head, head.cut, &crate::serving::cut::Reads::Tables(vec![memberships.clone()])).await?;
+        if !read.snapshot().contains_table(&memberships) { return empty(); }
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage)))]), false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.node.factory.memory), self.node.factory.clock.now(), "UTC", QueryOptions::default(), &self.cancellation, &self.node.owner)?;
         let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?
             .execute(context, Vec::new()).await?;

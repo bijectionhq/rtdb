@@ -1,4 +1,4 @@
-use rtdb_node::{Membership, NodeOptions};
+use rtdb_node::NodeOptions;
 use rtdb_types::Result;
 
 use super::{NodeConfiguration, invalid};
@@ -20,30 +20,13 @@ impl NodeConfiguration {
         if cache_bytes >= allocation_limit_bytes { return Err(invalid("Memory cache must leave a positive ordinary execution allocation budget")); }
         let execution_memory_bytes = allocation_limit_bytes - cache_bytes;
         let mut options = NodeOptions::default();
-        options.membership = match &self.fixed_databases {
-            Some(databases) => Membership::Fixed(databases.clone()),
-            None => Membership::Durable { primary: self.primary.clone(), skipped: self.skipped_databases.clone() },
-        };
-        options.read_only = self.read_only_databases;
-        options.default_v1_serving = self.default_v1_serving;
         options.default_timezone = self.node_timezone().to_owned();
         options.query.join_build_rows = self.join_build_rows;
         if let Some(limit) = self.query_spill_limit_bytes { options.query.spill_limit_bytes = limit; }
         options.query.generate_series_end_exclusive = self.generate_series_end_exclusive;
         options.query.object_sort = self.object_sort;
-        options.cache_bytes = cache_bytes;
         options.execution_memory_bytes = execution_memory_bytes;
-        options.trie = rtdb_trie::TrieConfig::new(self.indexer.log_limit, self.indexer.page_limit)?;
-        options.replication.enabled = self.indexer.enabled;
-        options.replication.flush_max_age = self.indexer.flush_duration;
-        options.replication.skipped_transactions = self.indexer.skip_transactions.clone();
-        options.replication.node_id = self.node_id.clone();
         options.footprint_grants.optimistic_conflict_limit = self.indexer.optimistic_conflict_limit;
-        options.compaction.page_size = self.indexer.page_limit;
-        options.automatic_compaction = self.compactor.automatic;
-        options.compaction_threads = if self.fixed_databases.is_some() { 0 } else { self.compactor.threads };
-        options.automatic_gc = self.garbage.enabled;
-        options.artefact_threads = if self.fixed_databases.is_some() || !self.search.enabled { 0 } else { self.search.threads };
         Ok(options)
     }
 }

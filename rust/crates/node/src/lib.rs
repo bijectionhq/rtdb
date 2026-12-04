@@ -2,14 +2,11 @@
 
 mod session;
 mod sql_snapshots;
-mod resources;
 mod catalog;
 mod config;
 mod database;
 mod read_selection;
-mod table_retirement;
 mod node;
-mod backends;
 mod runtime;
 mod metrics;
 mod health;
@@ -24,23 +21,18 @@ mod kafka_connect;
 pub use kafka_connect::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactory};
 
 pub use session::*;
-pub use resources::*;
 mod placed_receipts;
-pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec};
-pub use catalog::{DatabaseCatalog, Membership, PlacementAt, PlacementToken};
+pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec, ProtectedReadIndex, ReplicaReadIndex};
+pub use catalog::{DatabaseCatalog, PlacementAt, PlacementToken};
 pub use config::*;
-pub use database::{ApplicationPlacement, CompactionRelay, Database};
+pub use database::{ApplicationPlacement, Database};
 pub mod serving;
-#[cfg(feature = "multi")]
 mod multi_serving;
 mod sql_write;
-#[cfg(feature = "multi")]
 pub use rtdb_db::ReclaimedKeys;
-#[cfg(feature = "multi")]
 pub use rtdb_db::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows};
-#[cfg(feature = "multi")]
-pub use multi_serving::{FollowerStoreDelivery, ManagedCheckpointRead, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
-#[cfg(all(feature = "multi", any(test, feature = "testing")))]
+pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
+#[cfg(any(test, feature = "testing"))]
 pub use multi_serving::cell::TestCell;
 pub use rtdb_tx::{ArchivedWorldConstraints, AssertionFenceClaim, AssertionFenceWorldWinner, HostedControlWrite, WorldConstraintArchive};
 pub use node::{OwnedPathReader, OwnedRowReader};
@@ -50,7 +42,6 @@ pub use node::{TypedExpiryCandidate, TypedExpiryCandidatePage};
 pub use node::{AppliedOwnedPoint, AppliedReadConfirmation, AppliedReadFloor};
 pub use node::{AssertionFenceStatus, CurrentAssertionFamilyRead, OriginalAssertionFamilyReader, RetiredOriginalFamilyRead, RetiredOriginalFamilySource, RootCatalogRead};
 pub use node::{SearchFileFormat, default_artefact_kinds};
-#[cfg(feature = "multi")]
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
 #[cfg(feature = "search")]
 pub use rtdb_search::{
@@ -65,8 +56,6 @@ pub use node::{ChangeEdgeOrder, OwnedChangeEdge, archived_changes_at_cut, archiv
 mod statement;
 pub use statement::{PreparedSql, ResultSignaturePolicy};
 mod control;
-mod inspection;
-mod inspection_render;
 pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
 
 /// The stack each runtime worker gets: a query's operators and expressions nest with the depth of the statement,

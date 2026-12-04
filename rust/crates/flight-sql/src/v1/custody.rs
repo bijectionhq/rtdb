@@ -446,7 +446,7 @@ impl Service {
             .map(Timestamp).ok_or_else(unavailable)?;
         let mut inventory = proto::CustodyReadInventory::default();
         if !contributors.is_empty() {
-            let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
+            let custody = database.serving_driver().custody().ok_or_else(unavailable)?;
             let read = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
             inventory.contributors.reserve(contributors.len());
             for &(group, commitment) in &contributors {
@@ -507,7 +507,7 @@ impl Service {
     async fn resolve_scoped_contributors(
         &self, call: &Call, database: &Database, read: &ScopedRead,
     ) -> Result<Vec<OriginalContributor>, Status> {
-        let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
+        let custody = database.serving_driver().custody().ok_or_else(unavailable)?;
         let inventory = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
         let mut resolved = Vec::with_capacity(read.contributors.len());
         for &(group, commitment) in &read.contributors {
@@ -527,7 +527,7 @@ impl Service {
         if read.contributors.is_empty() {
             return Ok(inventory);
         }
-        let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
+        let custody = database.serving_driver().custody().ok_or_else(unavailable)?;
         let read_inventory = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
         let mut encoded_length = 0;
         for &(group, commitment) in &read.contributors {
@@ -552,7 +552,7 @@ impl Service {
         let route = self.0.config.custody_providers.get(&call.database).map(Arc::as_ref).ok_or_else(denied)?;
         let caller = &call.session.caller;
         if !caller.verified_credential || route.owner().is_none() || caller.principal.user_id() != route.owner()
-            || !self.0.node.catalog().is_managed() || self.follower_only()
+            || self.follower_only()
             || call.session.fresh_replica
         {
             return Err(denied());
@@ -561,7 +561,7 @@ impl Service {
         let cutoff = grant.admit_original_custody(&call.database, authority, operation, self.0.node.now())
             .map_err(error::anomaly)?;
         let database = self.0.node.catalog().database(&call.database).map_err(error::anomaly)?;
-        if database.read_only() || database.serving_driver().is_none_or(|driver| driver.database_id() != authority.database_id) {
+        if database.database_id() != authority.database_id {
             return Err(unavailable());
         }
         self.check_attachment(call, &database)?;
@@ -871,7 +871,7 @@ impl Service {
         if !(1..=MAX_READ_PROOFS).contains(&proofs.len()) {
             return Err(unavailable());
         }
-        let tokens = database.token_authority().await.map_err(error::anomaly)?;
+        let tokens = database.token_authority().map_err(error::anomaly)?;
         let session = session_binding(call);
         let mut selected = None;
         let mut contributors = CustodyContributors::new();

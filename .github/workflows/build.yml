@@ -312,7 +312,6 @@ jobs:
         working-directory: rust/conformance
         run: >-
           python3 -m unittest test_corpus_summary test_corpus_ledger test_run_sql_logic_native
-          test_run_log_processor_sim test_replay_log_processor_sim
 
   native-slt:
     name: Native upstream SQL logic

@@ -25,51 +25,39 @@ pub use owned_changes::{ChangeEdgeOrder, OwnedChangeEdge, archived_changes_at_cu
 pub use owned_changes::{TypedExpiryCandidate, TypedExpiryCandidatePage};
 
 use rtdb_types::StructFields;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures::future::try_join_all;
-use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, read_value};
+use rtdb_columnar::{EntityIdRef, MemoryBudget, read_value};
 use rtdb_format::basis::decode_tx_basis;
-use rtdb_format::{database::proto::DatabaseConfig, envelope::{SourceBody, SourceMessage}, log::proto::{AttachDatabase, DetachDatabase, resolved_tx::DbOp}};
-use rtdb_maintenance::CollectionObserver;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
-use rtdb_storage::cache::{BufferPool, CacheBudget};
-use rtdb_tx::{IDEMPOTENCY_GUARD_RESULT, RetainedAnomaly, ScheduledOperation, SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, CatalogCut, EntityId, Interval, LogicalType, ReplicaPosition, Result, ScalarType, SourcePosition, TimeBasis, TimeUnit, Timestamp, TransactionKey, TxBasis, TxId, Value};
-use rtdb_format::PlacedAttempt;
-use rtdb_tx::PlacedDecision;
+use rtdb_tx::{ScheduledOperation, SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Interval, LogicalType, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value, rtdb_v1::At};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
-use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::{AwaitAuthority, Clock, Database, DatabaseAccess, DatabaseCatalog, ExternalSources, Membership, NativeResources, NodeOptions, PreparedSql, QueryBasis, ResourceFactory, ResultSignaturePolicy, Session, SessionIdentity, SessionService, SystemClock,
-    catalog::CatalogCommand, database::{DatabaseDriver, DatabaseFactory, OpenedDatabase}, placed_receipts::{PlacedToken, invalid_token, is_placed_token}, statement::prepare_query};
+use crate::{AwaitAuthority, Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, QueryBasis, Session, SessionIdentity, SessionService, SystemClock,
+    catalog::CatalogCommand, database::DatabaseFactory, placed_receipts::{invalid_token, is_placed_token}, statement::prepare_query};
 
 
 #[derive(Clone)]
 pub struct NodeServices {
-    pub resources: Arc<dyn ResourceFactory>,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
-    pub collection_observer: Arc<dyn CollectionObserver>,
-    pub external_sources: ExternalSources,
     pub clock: Arc<dyn Clock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
     pub catalog_users: Arc<dyn CatalogUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
-    /// Where a read-only database's compactor sends what it produced, to be published by the database's writer elsewhere.
-    /// Absent, a read-only database runs no compactor.
-    pub compaction_relay: Option<Arc<dyn crate::database::CompactionRelay>>,
     pub world_constraints: Option<Arc<dyn rtdb_tx::WorldConstraintArchive>>,
     /// Splits a placed database's large scans into fragments other nodes read; absent, every scan reads its tries here.
     pub scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
-    /// The kinds of derived artefact this node builds; empty disables the artefact lane.
+    /// The kinds of derived artefact the node's databases build; resolved writes record their events' origins when one reads
+    /// entity history.
     pub artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>,
     /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>>,
@@ -117,15 +105,15 @@ fn default_search(_format: SearchFileFormat) -> SearchServices {
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
 impl NodeServices {
-    pub fn local(authorization: Arc<dyn TransactionAuthorization>, observer: Arc<dyn CollectionObserver>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>) -> Self {
-        Self::local_with_search_format(authorization, observer, users, metrics, SearchFileFormat::default())
+    pub fn local(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>) -> Self {
+        Self::local_with_search_format(authorization, users, metrics, SearchFileFormat::default())
     }
 
-    pub fn local_with_search_format(authorization: Arc<dyn TransactionAuthorization>, observer: Arc<dyn CollectionObserver>,
+    pub fn local_with_search_format(authorization: Arc<dyn TransactionAuthorization>,
         users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat) -> Self {
         let search = default_search(format);
-        Self { resources: Arc::new(NativeResources::default()), transaction_authorization: authorization, collection_observer: observer, external_sources: BTreeMap::new(), clock: Arc::new(SystemClock), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
-            decision_clock: None, compaction_relay: None, world_constraints: None, scan_fragmenter: None,
+        Self { transaction_authorization: authorization, clock: Arc::new(SystemClock), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+            decision_clock: None, world_constraints: None, scan_fragmenter: None,
             artefact_kinds: search.artefact_kinds.into_iter().chain([
                 Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
                 Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
@@ -159,26 +147,7 @@ fn covers_transaction(selected: TransactionKey, floor: TransactionKey) -> bool {
         || (selected.tx_id > floor.tx_id && selected.system_time >= floor.system_time)
 }
 
-#[derive(Clone, Copy)]
-enum OutcomeQuery {
-    Historical,
-    Placed,
-    Await,
-    Bounded,
-    BySource,
-}
 
-impl OutcomeQuery {
-    fn sql(self) -> &'static str {
-        match self {
-            Self::Historical => rtdb_tx::HISTORICAL_KEYED_TRANSACTION_SQL,
-            Self::Placed => "SELECT tx_id, tx_system_time, committed FROM xt.placed_attempt_outcomes FOR ALL VALID_TIME WHERE _id = ?",
-            Self::Await => "SELECT system_time, committed, error, user_metadata FROM xt.txs FOR ALL VALID_TIME WHERE _id = ?",
-            Self::Bounded => "SELECT system_time, committed, error FROM xt.txs FOR ALL VALID_TIME WHERE _id = ?",
-            Self::BySource => "SELECT _id FROM xt.txs FOR ALL VALID_TIME WHERE source_position = ? LIMIT 2",
-        }
-    }
-}
 
 /// The node's run, which ends once, when the node shuts down or closes.
 /// `closed` answers the per-request check without taking the cancellation token's lock, which every session would share.
@@ -222,44 +191,16 @@ pub struct Node {
     run: Arc<NodeRun>,
     pub(crate) runtime: Arc<crate::runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
-    placement_slots: Option<Arc<Semaphore>>,
-    outcome_queries: Arc<[std::sync::Mutex<Option<PreparedSql>>; 5]>,
+    placement_slots: Arc<Semaphore>,
     shared_plans: Arc<rtdb_query::SharedPlans>,
 }
 
 pub struct NodeDriver {
     node: Node,
     commands: mpsc::Receiver<CatalogCommand>,
-    initial: Vec<(Arc<Database>, DatabaseDriver)>,
-    local_opens: BTreeMap<String, LocalOpen>,
 }
 
-type AttachResult = oneshot::Sender<Result<Option<Arc<Database>>>>;
-
-#[cfg(feature = "multi")]
 pub struct PlacedOpenPermit(OwnedSemaphorePermit);
-
-struct LocalOpen {
-    slot: OwnedSemaphorePermit,
-    completion: AttachResult,
-    queued: VecDeque<LocalRequest>,
-}
-
-enum LocalRequest {
-    Attach {
-        configuration: DatabaseConfig,
-        serving: Option<crate::database::PlacedServingAttachment>,
-        slot: OwnedSemaphorePermit,
-        completion: AttachResult,
-    },
-    Detach { completion: oneshot::Sender<Result<()>> },
-}
-
-enum DatabaseCompletion {
-    Worker { database: Arc<Database>, result: Result<()> },
-    Drained(Arc<Database>),
-    LocalOpened { name: String, result: Result<OpenedDatabase> },
-}
 
 const MAXIMUM_PLACED_OPENS: usize = 8;
 /// How long an owned read stays valid, and so how long the witness it issues vouches for its catalog. A constant of the
@@ -285,64 +226,29 @@ impl Node {
     }
     /// Authentication, source factories and the node may share this execution allocation ceiling.
     /// The budget limit must equal `options.execution_memory_bytes`.
-    pub async fn open_with_memory(options: NodeOptions, services: NodeServices, memory: Arc<MemoryBudget>) -> Result<(Self, NodeDriver)> {
-        let resources = Arc::clone(&services.resources);
-        match Box::pin(Self::open_region(options, services, memory)).await {
-            Ok(opened) => Ok(opened),
-            Err(error) => match resources.close().await { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) },
-        }
-    }
-    async fn open_region(mut options: NodeOptions, mut services: NodeServices, memory: Arc<MemoryBudget>) -> Result<(Self, NodeDriver)> {
+    pub async fn open_with_memory(mut options: NodeOptions, mut services: NodeServices, memory: Arc<MemoryBudget>) -> Result<(Self, NodeDriver)> {
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.node/invalid-memory-budget", "Node options and supplied execution budget have different limits")); }
-        if options.command_capacity == 0 || options.execution_memory_bytes == 0 || options.cache_bytes == 0 {
+        if options.command_capacity == 0 || options.execution_memory_bytes == 0 {
             return Err(Anomaly::incorrect("rtdb.node/invalid-options", "Node capacities must be positive"));
         }
         options.default_timezone = rtdb_expr::normalize_timezone(&options.default_timezone)?;
         rtdb_expr::host_defaults();
-        let catalog = DatabaseCatalog::new(options.membership.clone());
+        let catalog = DatabaseCatalog::new();
         let scan_fragmenter = services.scan_fragmenter.clone();
-        let compaction_slots = (matches!(options.membership, Membership::Placed) && options.compaction_threads > 0)
-            .then(|| Arc::new(Semaphore::new(options.compaction_threads.min(Semaphore::MAX_PERMITS))));
         services.scan_accelerators.insert(0, Arc::new(rtdb_ordered_index::OrderedIndexAccelerator));
-        let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory, cache: CacheBudget::new(options.cache_bytes),
-            resources: services.resources, authorization: services.transaction_authorization, observer: services.collection_observer, execution_observer: services.execution_observer, tracer: services.tracer,
-            external_sources: services.external_sources, quarantines: Default::default(), compaction_relay: services.compaction_relay, world_constraints: services.world_constraints, compaction_slots, clock: services.clock, decision_clock: services.decision_clock, artefact_kinds: services.artefact_kinds,
+        let write_event_origins = services.artefact_kinds.iter().any(|kind| kind.enables_event_history());
+        let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory,
+            authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
+            world_constraints: services.world_constraints, clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
             accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), options });
         let (commands, receiver) = mpsc::channel(factory.options.command_capacity);
-        let placement_slots = catalog.is_placed().then(|| Arc::new(Semaphore::new(MAXIMUM_PLACED_OPENS)));
+        let placement_slots = Arc::new(Semaphore::new(MAXIMUM_PLACED_OPENS));
         let shared_plans = Arc::new(rtdb_query::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(crate::runtime::RuntimeProviders { users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
-        let node = Self { catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots,
-            outcome_queries: Default::default(), shared_plans };
-        let mut initial = Vec::new();
-        match node.factory.options.membership.clone() {
-            Membership::Durable { primary, skipped } => {
-                if skipped.contains("xtdb") { return Err(Anomaly::incorrect("xtdb/cannot-skip-primary", "The primary database must run on this node")); }
-                let opened = node.factory.open("xtdb".into(), primary, None, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
-                let secondaries = opened.secondaries;
-                node.catalog.insert_open(Arc::clone(&opened.database))?;
-                initial.push((opened.database, opened.driver));
-                for (name, configuration) in secondaries {
-                    if name == "xtdb" { continue; }
-                    crate::resources::validate_database_shape(&name, &configuration)?;
-                    if node.catalog.skipped(&name) { node.catalog.insert_skipped(name, configuration)?; }
-                    else {
-                        let opened = node.factory.open(name, configuration, None, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
-                        node.catalog.insert_open(Arc::clone(&opened.database))?;
-                        initial.push((opened.database, opened.driver));
-                    }
-                }
-            }
-            Membership::Placed => {}
-            Membership::Fixed(databases) | Membership::Managed(databases) => for (name, configuration) in databases {
-                let opened = node.factory.open(name, configuration, None, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
-                node.catalog.insert_open(Arc::clone(&opened.database))?;
-                initial.push((opened.database, opened.driver));
-            },
-        }
-        Ok((node.clone(), NodeDriver { node, commands: receiver, initial, local_opens: BTreeMap::new() }))
+        let node = Self { catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots, shared_plans };
+        Ok((node.clone(), NodeDriver { node, commands: receiver }))
     }
     pub fn catalog(&self) -> &Arc<DatabaseCatalog> { &self.catalog }
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.factory.memory }
@@ -352,7 +258,6 @@ impl Node {
     fn query_memory_for(&self, memory: &Arc<MemoryBudget>) -> Arc<MemoryBudget> {
         if Arc::ptr_eq(memory, &self.factory.memory) { self.query_memory() } else { Arc::clone(memory) }
     }
-    pub fn cache_budget(&self) -> &Arc<CacheBudget> { &self.factory.cache }
     pub fn hold_active_call(&self, _database: &Database) -> Option<Box<dyn Send + Sync>> {
         None
     }
@@ -372,9 +277,6 @@ impl Node {
     pub fn query_instant(&self) -> rtdb_java_date::Instant { self.factory.clock.query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
-    pub fn critical_ingestion_error(&self) -> Option<Anomaly> {
-        self.catalog.open_databases().values().filter(|db| db.name() == "xtdb" || db.configuration().critical.unwrap_or(false)).find_map(|db| db.progress().fault())
-    }
     fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
 
     async fn admit(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<()> {
@@ -394,7 +296,7 @@ impl Node {
         self.ensure_open()?;
         let mut local = self.catalog.database(database).ok();
         // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
-        if matches!(self.factory.options.membership, Membership::Placed) && local.is_none() {
+        if local.is_none() {
             if self.catalog.reopen_settled(database, tokio::time::Instant::now() + REOPEN_WAIT).await {
                 local = self.catalog.database(database).ok();
             }
@@ -409,37 +311,16 @@ impl Node {
         self.ensure_open()?;
         identity.authorize_database(&database, DatabaseAccess::Read)?;
         let local = self.catalog.database(&database)?;
-        let placement = self.catalog.is_placed().then(|| SessionPlacement::new(&local));
+        let placement = SessionPlacement::new(&local);
         let memory = Arc::clone(self.memory());
         let service = Arc::new(NativeSessionService { node: self.clone(), identity, database: database.clone(), placement, memory });
         let state = Session::new(service.clone(), database, &self.factory.options.default_timezone, &self.run.token)?;
         Ok(NativeSession { state, service })
     }
-    pub fn snapshot_basis(&self) -> Result<TimeBasis> {
-        self.ensure_open()?;
-        Ok(TimeBasis { databases: self.catalog.open_database_map().iter().map(|(name, database)| {
-            let key = database.partition.value().live().latest_completed_tx();
-            (name.clone(), vec![key.map(|key| key.system_time.into())])
-        }).collect() })
-    }
-    pub fn latest_completed_transactions(&self) -> Result<BTreeMap<String, Vec<Option<TransactionKey>>>> {
-        self.ensure_open()?;
-        Ok(self.catalog.open_databases().into_iter().map(|(name, database)| (name, vec![database.partition.value().live().latest_completed_tx()])).collect())
-    }
-    pub fn latest_submitted_positions(&self) -> Result<BTreeMap<String, Vec<SourcePosition>>> {
-        self.ensure_open()?;
-        self.catalog.open_databases().into_iter().map(|(name, database)| Ok((name, vec![database.logs.latest_source_position()?]))).collect()
-    }
-    /// Awaiting indexed progress fails on a node whose indexer is disabled, as the reference's awaits do.
-    fn ensure_indexing(&self) -> Result<()> {
-        if self.factory.options.replication.enabled { Ok(()) } else { Err(Anomaly::fault("xtdb/log-processor-not-initialised", "log processor not initialised")) }
-    }
-
     async fn confirm_hosted_source_owner(
         &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
     ) -> Result<String> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.ensure_indexing()?;
         self.attached_database(database, placement)?;
         Err(hosted_source_unavailable())
     }
@@ -448,64 +329,9 @@ impl Node {
         &self, database: &str, identity: &dyn SessionIdentity, hosted: bool, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
     ) -> Result<Option<HostedSourceReceipt>> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.ensure_indexing()?;
-        let database = self.attached_database(database, placement)?;
-        let barrier = cancellation.run_until_cancelled(async {
-            if hosted {
-                return Err(hosted_source_unavailable());
-            }
-            let history: Option<String> = None;
-            let applied = database.await_durable_source(cancellation).await?;
-            let Some(history) = history else { return Ok(None); };
-            if !Arc::ptr_eq(&database, &self.catalog.database(database.name())?) {
-                return Err(hosted_source_unavailable());
-            }
-            Ok(Some(HostedSourceReceipt { history, applied }))
-        });
-        tokio::time::timeout(Duration::from_secs(60), barrier)
-            .await.map_err(|_| timeout_error())?.ok_or_else(cancelled)?
-    }
-
-    pub async fn await_basis(&self, basis: Option<TxBasis>, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
-        self.ensure_open()?;
-        let Some(basis) = basis else { return Ok(()); };
-        if basis.databases.values().any(|positions| !positions.is_empty()) { self.ensure_indexing()?; }
-        let waits = self.catalog.open_databases().into_iter().filter_map(|(name, database)| basis.databases.get(&name).and_then(|positions| positions.first()).copied().map(|position| async move {
-            if !matches!(database.await_authority, AwaitAuthority::SourcePosition) { return Err(invalid_token()); }
-            database.replication.await_source(SourcePosition(position.0), cancellation).await
-        }));
-        tokio::time::timeout(timeout, try_join_all(waits)).await.map_err(|_| timeout_error())??;
-        Ok(())
-    }
-    /// Submits a flush request to each open writable database and waits for its source position.
-    pub async fn flush_all(&self, timeout: Duration) -> Result<()> {
-        self.ensure_open()?;
-        let databases = self.catalog.open_database_snapshot(self.memory())?;
-        let work = async {
-            for database in databases.rows().iter().filter(|database| !database.read_only()) {
-                let position = database.flush().await?;
-                database.progress().await_source(position, &self.run.token).await?;
-            }
-            Ok(())
-        };
-        tokio::time::timeout(timeout, self.run.token.run_until_cancelled(work))
-            .await.map_err(|_| timeout_error())?.ok_or_else(closed)?
-    }
-    pub async fn sync_all(&self, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
-        self.ensure_open()?;
-        let work = async {
-            let mut seen = BTreeSet::new();
-            loop {
-                let fresh = self.catalog.open_databases().into_iter().filter(|(name, _)| !seen.contains(name)).collect::<Vec<_>>();
-                if fresh.is_empty() { return Ok(()); }
-                for (name, _) in &fresh { seen.insert(name.clone()); }
-                try_join_all(fresh.into_iter().map(|(_, database)| async move {
-                    let position = database.logs.latest_source_position()?;
-                    database.replication.await_source(position, cancellation).await
-                })).await?;
-            }
-        };
-        tokio::time::timeout(timeout, work).await.map_err(|_| timeout_error())?
+        self.attached_database(database, placement)?;
+        if hosted { return Err(hosted_source_unavailable()); }
+        Ok(None)
     }
 
     /// As `attached_database`, reusing the database admission found under that name with no suspension since.
@@ -518,7 +344,7 @@ impl Node {
     }
 
     fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
-        let current = self.catalog.database(database).map_err(|error| if self.catalog.is_placed() { lost_placement(database) } else { error })?;
+        let current = self.catalog.database(database).map_err(|_| lost_placement(database))?;
         if placement.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current))) {
             return Err(lost_placement(database));
         }
@@ -546,169 +372,106 @@ impl Node {
         self.query_context_in_placement(database, basis, identity, None, CatalogReadCut::Current, cancellation).await
     }
 
-    /// Captures one database with the node's clock and time zone.
-    /// `linearizable` establishes a fresh read barrier before capture.
+    /// Captures one database with the node's clock and time zone, from its writer's confirmed head when `linearizable`.
     /// An attachment change during the read invalidates the capture.
     pub async fn wire_query_context(
         &self, database: &str, identity: &dyn SessionIdentity, linearizable: bool,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let mut basis = QueryBasis {
-            snapshot: TimeBasis::default(), capture: None, resume_token: None,
-            has_await_floor: false, snapshot_time: None, current_time: self.query_instant(),
-            timezone: self.factory.options.default_timezone.clone(),
-        };
+        let current_time = self.query_instant();
         let local = self.catalog.database(database)?;
         let placement = Arc::downgrade(&local);
-        if linearizable {
+        let capture = if linearizable {
             self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-            if local.has_replica_read_index() {
-                let capture = local.capture_replica_snapshot(cancellation).await?;
-                basis.capture = Some(crate::QueryCapture::Replica(crate::ReplicaQueryCapture {
-                    attachment: placement.clone(), snapshot: Arc::new(capture),
-                }));
-            } else {
-                self.await_durable_source(database, identity, false, Some(&placement), cancellation).await?;
-            }
-        }
+            Some(crate::QueryCapture::DbLog(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?)))
+        } else { None };
+        let basis = QueryBasis {
+            snapshot: TimeBasis::default(), capture, resume_token: None,
+            has_await_floor: false, snapshot_time: None, current_time,
+            timezone: self.factory.options.default_timezone.clone(),
+        };
         self.query_context_in_placement(database, &basis, identity, Some(&placement), CatalogReadCut::Single, cancellation).await
     }
 
-    /// After admission, waits up to `timeout` for applied system time to reach or exceed `time`.
+    /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
     /// The caller captures its read context separately.
     pub async fn wire_await_time(&self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.ensure_indexing()?;
         let database = self.catalog.database(database)?;
-        tokio::time::timeout(timeout, database.progress().await_system_time(time, cancellation))
-            .await.map_err(|_| timeout_error())??;
-        Ok(())
+        await_applied_time(database.serving_driver(), time, self.now(), tokio::time::Instant::now() + timeout, cancellation).await
     }
 
+    /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
+    /// opens at the cut `cut` asks for.
     async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut<'_>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
-        let placed = self.catalog.is_placed();
-        let held = (placed || !matches!(cut, CatalogReadCut::Current)).then(|| self.admitted_database(admitted, database, placement)).transpose()?;
-        let replica_capture = match &basis.capture {
-            Some(crate::QueryCapture::Replica(capture)) => Some(capture),
-            _ => None,
-        };
-        #[cfg(feature = "multi")]
-        let log_capture = match &basis.capture {
-            Some(crate::QueryCapture::DbLog(capture)) => Some(capture),
-            _ => None,
-        };
-        #[cfg(feature = "multi")]
-        if let Some(capture) = log_capture
-            && !held.as_ref().is_some_and(|database| std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database)))
-        {
-            return Err(lost_placement(database));
-        }
-        if let Some(crate::QueryCapture::Transaction(capture)) = &basis.capture
-            && !held.as_ref().is_some_and(|database| std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database)))
-        {
-            return Err(lost_placement(database));
-        }
-        if let Some(capture) = replica_capture {
-            let same_attachment = held.as_ref().is_some_and(|database| {
-                std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database))
-            });
-            if !same_attachment { return Err(lost_placement(database)); }
-        }
-        if let CatalogReadCut::HostedApplied { .. } = cut {
-            self.ensure_indexing()?;
-            return Err(hosted_source_unavailable());
-        }
-
-        let query_cpu = held.as_ref().and_then(|database| database.query_cpu_tracker());
-        let fragment_origin = held.as_ref().and_then(|database| database.fragment_origin().cloned());
-        let mut snapshots = BTreeMap::new();
-        let mut lease: Option<Arc<rtdb_storage::ReadLease>> = None;
-        let mut applied = None;
-        // Collected before the loop: an iterator borrowing the map across its awaits would keep the future from being `Send`.
-        let databases: Vec<(String, Arc<Database>)> = match held {
-            Some(held) => vec![(database.to_owned(), held)],
-            None => self.catalog.open_database_map().iter().map(|(name, database)| (name.clone(), Arc::clone(database))).collect(),
-        };
-        for (name, database) in databases {
-            if !placed && identity.authorize_database(&name, DatabaseAccess::Read).is_err() { continue; }
-            let database_lease = match cut {
-                CatalogReadCut::HostedApplied { .. } => rtdb_storage::catalog_authority::of(&**database.object_store()).catalog_delivery_lease().await?,
-                CatalogReadCut::Current | CatalogReadCut::CurrentWriter | CatalogReadCut::Single | CatalogReadCut::Reserved(_) => self.catalog_read_lease(&database).await?,
-            };
-            if let Some(database_lease) = database_lease {
-                lease = Some(match lease { Some(lease) => lease.earlier(database_lease), None => database_lease });
+        let held = self.admitted_database(admitted, database, placement)?;
+        if let CatalogReadCut::HostedApplied { .. } = cut { return Err(hosted_source_unavailable()); }
+        let capture = match &basis.capture {
+            Some(crate::QueryCapture::DbLog(capture)) => {
+                if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(&held)) { return Err(lost_placement(database)); }
+                Arc::clone(capture)
             }
-            let snapshot = match cut {
-                CatalogReadCut::Current | CatalogReadCut::CurrentWriter | CatalogReadCut::Single => crate::read_selection::query_snapshot(
-                    replica_capture.map(|capture| (*capture.snapshot).clone()),
-                    || database.partition.snapshot(),
-                ),
-                CatalogReadCut::Reserved(reserved) => {
-                    let snapshot = database.partition.snapshot();
-                    if snapshot.tx_basis() != Some(reserved) {
-                        return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/capture-raced", "The exact reserved transaction is no longer the applied catalog head"));
-                    }
-                    snapshot
-                }
-                CatalogReadCut::HostedApplied { minimum, .. } => {
-                    let snapshot = database.partition.snapshot();
-                    let selected = snapshot.tx_basis().filter(|selected| covers_transaction(*selected, minimum))
-                        .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/applied-below-floor",
-                            "The local applied catalog does not cover the caller's transaction floor"))?;
-                    applied = Some(selected);
-                    snapshot
-                }
-            };
-            let requested = basis.snapshot.databases.get(&name).and_then(|partitions| partitions.first()).copied().flatten();
-            if let Some(requested) = requested.filter(|requested| !rtdb_query::head_covers(snapshot.tx_basis(), *requested)) {
-                return Err(rtdb_query::unindexed_tx(requested, snapshot.tx_basis()));
+            Some(crate::QueryCapture::Transaction(capture)) => {
+                if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(&held)) { return Err(lost_placement(database)); }
+                let context = self.placed_context(database, &held, capture.read.clone(), basis, cut, cancellation)?;
+                // The cap is the transaction's own system time, so that its writes are read with the snapshot below them.
+                let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
+                    catalog: Arc::clone(&self.catalog), name: database.to_owned(), attachment: capture.attachment.clone(),
+                    token: Arc::clone(held.placement_token()), groups: capture.groups.clone(), inflight: Some(capture.inflight.clone()),
+                });
+                return Ok(context.with_wire_snapshot_store(capture.read.clone(), None, capture.current_time, basis.current_time)?
+                    .with_delivery_guard(guard));
             }
-            let cap = requested.map(|time| time.as_micros()).transpose()?;
-            // An empty head cannot carry a cap, and has nothing for one to hide.
-            let cap = cap.filter(|_| snapshot.tx_basis().is_some());
-            let upper = applied.map(|selected| selected.system_time).or(basis.snapshot_time);
-            let cap = match (cap, upper) { (Some(time), Some(upper)) => Some(time.min(upper)), (time, _) => time };
-            let storage = Arc::clone(&database.storage);
-            let snapshot = if matches!(cut, CatalogReadCut::CurrentWriter) {
-                database.hold_current_writer_catalog(snapshot).await?
-            } else {
-                snapshot
-            };
-            // The capture reads under the partition's installed root, so `SNAPSHOT_TIME` below its floor is refused.
-            let read = database.partition.read(snapshot)?.with_system_time_cap(cap)?;
-            snapshots.insert(name, DatabaseSnapshot::new(vec![read], storage));
-        }
-        let applied_basis = applied.map(|selected| QueryBasis {
-            snapshot: TimeBasis { databases: BTreeMap::from([(database.to_owned(), vec![Some(selected.system_time.into())])]) },
-            capture: None,
-            resume_token: None,
-            has_await_floor: false,
-            snapshot_time: Some(selected.system_time),
-            current_time: basis.current_time,
-            timezone: basis.timezone.clone(),
+            None => {
+                let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
+                let at = if matches!(cut, CatalogReadCut::CurrentWriter) { At::Linearizable } else { At::AsOf(time) };
+                Arc::new(open_log_sql(&held, at, time, cancellation).await?)
+            }
+        };
+        let read = &capture.read;
+        let unloaded = crate::serving::cut::read(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
+        let context = self.placed_context(database, &held, unloaded.clone(), basis, cut, cancellation)?;
+        let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
+            catalog: Arc::clone(&self.catalog), name: database.to_owned(), attachment: capture.attachment.clone(),
+            token: Arc::clone(held.placement_token()), groups: read.custody_groups.clone(),
+            inflight: Some(rtdb_index::erase_inflight::InflightBasis::at(&read.head)),
         });
-        let basis = applied_basis.as_ref().unwrap_or(basis);
+        let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
+            .with_delivery_guard(guard);
+        if let Some(scan) = &read.custody_scan {
+            context = scan.install(database, context)?;
+        }
+        let residency = crate::session::CaptureResidency::new(Arc::clone(&capture), database, &context.catalog)?;
+        let catalog = &mut Arc::make_mut(&mut context).catalog;
+        *catalog = catalog.clone().with_statement_residency(Arc::new(residency));
+        Ok(context)
+    }
+
+    /// A query context over `read` of `held`, checked against the basis's requested time and the cut's reserved head.
+    fn placed_context(&self, database: &str, held: &Arc<Database>, read: rtdb_index::read::Read, basis: &QueryBasis, cut: CatalogReadCut<'_>,
+        cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
+        let applied = read.snapshot().tx_basis();
+        if let CatalogReadCut::Reserved(reserved) = cut && applied != Some(reserved) {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/capture-raced", "The exact reserved transaction is no longer the applied catalog head"));
+        }
+        let requested = basis.snapshot.databases.get(database).and_then(|partitions| partitions.first()).copied().flatten();
+        if let Some(requested) = requested.filter(|requested| !rtdb_query::head_covers(applied, *requested)) {
+            return Err(rtdb_query::unindexed_tx(requested, applied));
+        }
+        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&held.storage)))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
             .with_ordered_indexes(Arc::new(rtdb_ordered_index::Inventory));
         if !matches!(cut, CatalogReadCut::Single) {
             catalog = catalog.with_runtime(Arc::new(crate::runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
         }
-        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), fragment_origin);
-        if let Some(lease) = lease { catalog = catalog.with_read_lease(lease); }
-        let memory = match cut {
-            CatalogReadCut::HostedApplied { memory, .. } => Arc::clone(memory),
-            _ => Arc::clone(&self.factory.query_memory),
-        };
-        let context = QueryContext::with_owner(catalog, memory, basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
+        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
+        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
             .with_shared_plans(Arc::clone(&self.shared_plans));
-        context.with_accelerators(Arc::clone(&self.factory.accelerators))
-            .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)
-            .map(|context| context.with_query_cpu(query_cpu))
-    }
-
-    pub(crate) async fn catalog_read_lease(&self, database: &Database) -> Result<Option<Arc<rtdb_storage::ReadLease>>> {
-        self.factory.catalog_read_lease(database).await
+        Ok(context.with_accelerators(Arc::clone(&self.factory.accelerators))
+            .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
+            .with_query_cpu(held.query_cpu_tracker()))
     }
 
     /// Waits for this node's copy to reach the delegated fragment's transaction basis.
@@ -722,29 +485,22 @@ impl Node {
         cancellation: &CancellationToken) -> Result<rtdb_query::FragmentBytes> {
         self.ensure_open()?;
         let database = self.catalog.database(fragment.database())?;
-        if !fragment.origin.as_ref().is_some_and(|expected| database.fragment_origin() == Some(expected)) {
+        if fragment.origin.as_ref() != Some(database.fragment_origin()) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's attachment under this name is another database"));
         }
-        let basis = fragment.basis.tx_id;
-        let reached = || database.partition.value().live().latest_completed_tx().is_some_and(|head| head.tx_id >= basis);
+        let basis = rtdb_types::rtdb_v1::Basis::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
+            .map_err(|_| Anomaly::incorrect("rtdb.node/fragment-basis", "A fragment's basis has no log position"))?);
         let missed = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-basis", format!("{} did not reach the fragment's basis in time", database.name()));
-        if !reached() {
-            // The live index advances before progress publishes the transaction, so
-            // once `await_tx` returns the live index has reached the basis too.
-            let applied = tokio::time::timeout(catch_up, database.replication.await_tx(basis, cancellation));
-            cancellation.run_until_cancelled(applied).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
-            if !reached() { return Err(missed()); }
-        }
-        let lease = self.catalog_read_lease(&database).await?;
-        // A replay reads the basis as an exact cut of whatever covers it, so a flush or a newer capture since the
-        // fragment was planned does not refuse it.
-        let snapshot = database.partition.open_snapshot(Some(fragment.basis.tx_id));
-        let read = database.partition.read(snapshot)?.with_system_time_cap(Some(fragment.basis.system_time))?;
+        // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does
+        // not refuse it.
+        let head = tokio::time::timeout(catch_up, database.serving_driver().query_head(At::Exactly(basis), self.now(), cancellation));
+        let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
+        let read = crate::serving::cut::read(&head.head, head.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?
+            .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage)))]);
-        let mut catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
-        if let Some(lease) = &lease { catalog = catalog.with_read_lease(Arc::clone(lease)); }
+        let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
-        rtdb_storage::IoRegion::leased(lease, rtdb_query::evaluate_fragment_retained(context, fragment)).await
+        rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
@@ -777,332 +533,16 @@ impl Node {
     fn writable_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
         let database = self.attached_database(database, placement)?;
         database.require_writable()?;
-        if database.external_source() { return Err(Anomaly::incorrect("xtdb/submit-tx-to-external-source-db", "Cannot submit transactions to an external-source database").with_context("db-name", database.name().into())); }
         Ok(database)
     }
 
-    fn outcome_query(&self, query: OutcomeQuery, context: &Arc<QueryContext>, arguments: &[Value]) -> Result<PreparedQuery> {
-        let types = arguments.iter().map(Value::logical_type).collect::<Vec<_>>();
-        let slot = &self.outcome_queries[query as usize];
-        fn poisoned<T>(_: T) -> Anomaly { Anomaly::fault("rtdb.node/outcome-query", "Outcome statement cache was poisoned") }
-        let kept = slot.lock().map_err(poisoned)?.clone();
-        if let Some(prepared) = kept { return prepared.bind(context, &types, false); }
-        let options = rtdb_sql::PrepareOptions {
-            parameter_types: types.iter().cloned().enumerate().collect(),
-            default_timezone: context.timezone.clone(),
-            generate_series_end_exclusive: context.options.generate_series_end_exclusive,
-            ..Default::default()
-        };
-        let mut planning = Arc::clone(context);
-        Arc::make_mut(&mut planning).memory = Arc::clone(self.memory());
-        let prepared = PreparedSql::prepare(query.sql(), &planning, options, ResultSignaturePolicy::Dynamic)?;
-        let bound = prepared.bind(context, &types, false)?;
-        *slot.lock().map_err(poisoned)? = Some(prepared);
-        Ok(bound)
-    }
-
-    /// The committed outcome visible to the retry when its duplicate guard ran.
-    async fn historical_keyed_transaction(&self, database: &str, key: &str, retry_time: Timestamp, submitted_at: Timestamp, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<TransactionKey>> {
-        let basis = QueryBasis { snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
-        let context = self.query_context_in_placement(database, &basis, identity, placement, CatalogReadCut::CurrentWriter, cancellation).await?;
-        let timestamp = |time: Timestamp| Value::Timestamp { value: time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
-        let arguments = vec![timestamp(retry_time), timestamp(submitted_at), Value::Utf8(key.to_owned())];
-        let prepared = match self.outcome_query(OutcomeQuery::Historical, &context, &arguments) {
-            Ok(prepared) => prepared,
-            Err(error) if error.is(AnomalyKind::TableNotFound) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let mut cursor = prepared.execute(context, arguments).await?;
-        while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
-            if batch.num_rows() == 0 { continue; }
-            let (Some(id), Some(system_time)) = (outcome_id(outcome_cell(batch, 0))?, outcome_time(outcome_cell(batch, 1))?) else {
-                return Err(Anomaly::fault("rtdb.node/idempotency-result", "Stored idempotency outcome has no transaction key"));
-            };
-            return Ok(Some(TransactionKey { tx_id: TxId(id), system_time }));
-        }
-        Ok(None)
-    }
-    async fn placed_outcome(&self, database: &str, attempt: PlacedAttempt, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<PlacedDecision>> {
-        let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
-        let context = self.query_context_in_placement(database, &basis, identity, placement, CatalogReadCut::CurrentWriter, cancellation).await?;
-        let arguments = vec![Value::Utf8(attempt.outcome_key())];
-        let prepared = match self.outcome_query(OutcomeQuery::Placed, &context, &arguments) {
-            Ok(prepared) => prepared,
-            Err(error) if error.is(AnomalyKind::TableNotFound) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let mut cursor = prepared.execute(context, arguments).await?;
-        while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
-            if batch.num_rows() == 0 { continue; }
-            if let (Some(tx_id), Some(system_time), Some(committed)) = (
-                outcome_id(outcome_cell(batch, 0))?, outcome_time(outcome_cell(batch, 1))?, outcome_committed(outcome_cell(batch, 2))?,
-            )
-                && tx_id == attempt.position().0
-            {
-                return Ok(Some(PlacedDecision { key: TransactionKey { tx_id: TxId(tx_id), system_time }, committed }));
-            }
-            return Err(bad_attempt_outcome());
-        }
-        Ok(None)
-    }
-
-    async fn check_placed_receipt_window(&self, database: &str, submitted_at: Timestamp, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<()> {
-        let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
-        let cut = if self.factory.decision_clock.is_some() { CatalogReadCut::Current } else { CatalogReadCut::CurrentWriter };
-        let context = self.query_context_in_placement(database, &basis, identity, placement, cut, cancellation).await?;
-        let installed_time = match &self.factory.decision_clock {
-            Some(clock) => {
-                context.check_cancelled()?;
-                let sample = clock.observe().await?;
-                context.check_cancelled()?;
-                Some(sample.instant)
-            }
-            None => {
-                let [installed] = context.catalog.database(database)?.partitions() else {
-                    return Err(bad_attempt_outcome());
-                };
-                match installed.tx_basis() {
-                    Some(latest) => rtdb_tx::installed_receipt_time(context, latest).await?,
-                    None => None,
-                }
-            }
-        };
-        if installed_time.is_some_and(|value| value.0 >= submitted_at.0.saturating_add(rtdb_tx::RECEIPT_WINDOW_MICROS)) {
-            return Err(Anomaly::incorrect("rtdb/await-token-expired", "The transaction attempt receipt has expired"));
-        }
-        Ok(())
-    }
-
-    async fn redeem_placed_attempt(&self, db: &Database, attempt: PlacedAttempt, submitted_at: Timestamp, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<(TransactionResult, String)> {
-        let codec = db.await_authority.codec().ok_or_else(invalid_token)?;
-        let epoch = attempt.scope().writer_epoch();
-        let current = codec.scope().writer_epoch();
-        let through = match &db.await_authority {
-            AwaitAuthority::Checkpoint { through, .. } => {
-                if epoch > current { return Err(receipt_checkpoint_behind(db.name())); }
-                *through
-            }
-            AwaitAuthority::Live { recovery, .. } => {
-                if epoch > current { return Err(receipt_replica_behind(db.name())); }
-                if epoch == current {
-                    db.await_installed(|prefix| prefix.source >= attempt.position(), cancellation).await?
-                } else {
-                    // Search the authentic closed prefix before reporting an unresolved attempt.
-                    let offset = cancellation.run_until_cancelled(recovery.confirm()).await.ok_or_else(cancelled)?
-                        .map_err(|error| receipt_replica_behind(db.name()).with_context("cause", error.code.into()))?;
-                    let recovered = ReplicaPosition::from_epoch_offset(db.logs.replica_epoch, offset.0)?;
-                    db.await_installed(|prefix| prefix.replica >= recovered, cancellation).await?
-                }
-            }
-            _ => return Err(invalid_token()),
-        };
-        self.check_placed_receipt_window(db.name(), submitted_at, identity, placement, cancellation).await?;
-        let outcome = match db.progress().current().placed_outcome(attempt) {
-            Some(outcome) => Some(outcome),
-            None => self.placed_outcome(db.name(), attempt, identity, placement, cancellation).await?,
-        };
-        let Some(outcome) = outcome else {
-            return Err(match db.await_authority {
-                AwaitAuthority::Checkpoint { .. } => receipt_checkpoint_behind(db.name()),
-                _ if epoch < current => Anomaly::incorrect("rtdb/attempt-unresolved", "The closed writer epoch has no outcome for this transaction attempt"),
-                _ => Anomaly::new(AnomalyCategory::Unavailable, "rtdb/attempt-pending", "The transaction attempt has no installed outcome"),
-            });
-        };
-        let result = self.await_transaction_result(db.name(), outcome.key.tx_id, Some(outcome), identity, placement, cancellation).await?;
-        let token = PlacedToken::Applied { attempt, through }.seal(codec)?;
-        Ok((result, token))
-    }
-
-    async fn await_source_submission(
-        &self, database: &str, source: SourcePosition, identity: &dyn SessionIdentity,
-        placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
-    ) -> Result<TransactionResult> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.ensure_indexing()?;
-        let db = self.attached_database(database, placement)?;
-        if !matches!(db.await_authority, AwaitAuthority::SourcePosition) { return Err(invalid_token()); }
-        db.replication.progress().await_source(source, cancellation).await?;
-
-        let basis = QueryBasis {
-            snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false,
-            snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone(),
-        };
-        let cut = if placement.is_some() && !self.catalog.is_placed() { CatalogReadCut::Single } else { CatalogReadCut::Current };
-        let context = self.query_context_in_placement(database, &basis, identity, placement, cut, cancellation).await?;
-        let arguments = vec![Value::I64(source.0)];
-        let mut cursor = self.outcome_query(OutcomeQuery::BySource, &context, &arguments)?
-            .execute(context, arguments).await?;
-        let missing = || Anomaly::fault("xtdb/tx-await-source-missing", "The applied source has no exact transaction receipt");
-        let mut outcome = None;
-        while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
-            for row in 0..batch.num_rows() {
-                if row != 0 { return Err(missing()); }
-                let id = outcome_id(outcome_cell(batch, 0))?.ok_or_else(missing)?;
-                if outcome.replace(TxId(id)).is_some() { return Err(missing()); }
-            }
-        }
-        let tx_id = outcome.ok_or_else(missing)?;
-        self.await_transaction_result(database, tx_id, None, identity, placement, cancellation).await
-    }
-
-    async fn await_transaction_result(&self, database: &str, tx_id: TxId, expected: Option<PlacedDecision>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<TransactionResult> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.ensure_indexing()?;
-        let db = self.attached_database(database, placement)?;
-        if expected.is_none() && !matches!(db.await_authority, AwaitAuthority::SourcePosition) { return Err(invalid_token()); }
-        let latest = db.replication.progress().await_tx_with_recent_commits(tx_id, cancellation).await?
-            .filter(|result| expected.is_none_or(|outcome| outcome.key == result.tx_key()));
-        if expected.zip(latest.as_deref()).is_some_and(|(outcome, result)| outcome.committed != result.committed()) {
-            return Err(bad_attempt_outcome());
-        }
-        if let Some(result) = &latest && !result.error().is_some_and(is_historical_guard_abort) {
-            if !db.external_source()
-                && let Some(original) = result.error().map(rtdb_tx::private_replay_original).transpose()?.flatten()
-            {
-                return Ok(TransactionResult::Committed { tx_key: original });
-            }
-            if !db.external_source()
-                && let Some(original) = result.error().map(rtdb_tx::bounded_retry_original).transpose()?.flatten()
-            {
-                return self.read_bounded_outcome(database, tx_id, original, identity, placement, cancellation).await;
-            }
-            return Ok(if db.external_source() { result.as_ref().clone() } else { answer_duplicate(result.as_ref().clone()) });
-        }
-        let basis = QueryBasis { snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
-        let cut = if expected.is_some() {
-            CatalogReadCut::CurrentWriter
-        } else if placement.is_some() && !self.catalog.is_placed() {
-            CatalogReadCut::Single
-        } else {
-            CatalogReadCut::Current
-        };
-        let context = self.query_context_in_placement(database, &basis, identity, placement, cut, cancellation).await?;
-        let arguments = vec![Value::I64(tx_id.0)];
-        let mut cursor = self.outcome_query(OutcomeQuery::Await, &context, &arguments)?.execute(context, arguments).await?;
-        let batch = cursor.next_batch().await?.ok_or_else(|| Anomaly::fault("xtdb/tx-await-missing", format!("tx {tx_id} not found after await")))?;
-        let schema = batch.batch().schema();
-        let cell = |name: &str| -> Result<ArrowCell<'_>> {
-            let index = schema.index_of(name).map_err(|error| Anomaly::fault("rtdb.node/tx-result-schema", error.to_string()))?;
-            Ok(outcome_cell(batch.batch(), index))
-        };
-        let system_time = outcome_time(cell("system_time")?)?
-            .ok_or_else(|| Anomaly::fault("rtdb.node/tx-result-time", "Stored transaction result has no microsecond system-time"))?;
-        let tx_key = TransactionKey { tx_id, system_time };
-        let committed = outcome_committed(cell("committed")?)?;
-        if expected.is_some_and(|outcome| outcome.key != tx_key || committed != Some(outcome.committed)) {
-            return Err(bad_attempt_outcome());
-        }
-        match committed {
-            Some(true) => Ok(TransactionResult::Committed { tx_key }),
-            Some(false) => {
-                let error = if let Some(TransactionResult::Aborted { error, .. }) = latest.as_deref() {
-                    error.clone()
-                } else {
-                    outcome_error(cell("error")?, &self.factory.memory, || {
-                        Anomaly::fault("rtdb.node/tx-result-error", "Stored transaction error is not Transit")
-                    })?
-                };
-                if !db.external_source()
-                    && let Some(error) = &error
-                    && let Some(original) = rtdb_tx::private_replay_original(error)?
-                {
-                    return Ok(TransactionResult::Committed { tx_key: original });
-                }
-                if !db.external_source()
-                    && let Some(error) = &error
-                    && let Some(original) = rtdb_tx::bounded_retry_original(error)?
-                {
-                    return self.read_bounded_outcome(database, tx_id, original, identity, placement, cancellation).await;
-                }
-                if !db.external_source()
-                    && let Some(error) = &error
-                    && is_historical_guard_abort(error)
-                    && let Some(original) = rtdb_tx::attributed_historical_guard_original(error)?
-                {
-                    return Ok(TransactionResult::Committed { tx_key: original });
-                }
-                if !db.external_source()
-                    && let Some(error) = &error
-                    && is_historical_guard_abort(error)
-                    && let Some(key) = outcome_metadata_key(cell("user_metadata")?)?
-                    && let Some(submitted_at) = historical_guard_sample(error)
-                    && let Some(original) = self.historical_keyed_transaction(database, key.as_ref(), system_time, submitted_at, identity, placement, cancellation).await?
-                {
-                    return Ok(TransactionResult::Committed { tx_key: original });
-                }
-                let result = TransactionResult::Aborted { tx_key, error };
-                Ok(if db.external_source() { result } else { answer_duplicate(result) })
-            }
-            _ => Err(Anomaly::fault("rtdb.node/tx-result-status", "Stored transaction result has no commit status")),
-        }
-    }
-    async fn read_bounded_outcome(&self, database: &str, retry: TxId, original: TransactionKey, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<TransactionResult> {
-        let invalid = || Anomaly::fault("rtdb.node/bounded-retry-outcome", "The bounded retry has no matching original outcome");
-        if original.tx_id >= retry { return Err(invalid()); }
-        let basis = QueryBasis { snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
-        let context = self.query_context_in_placement(database, &basis, identity, placement, CatalogReadCut::CurrentWriter, cancellation).await?;
-        let arguments = vec![Value::I64(original.tx_id.0)];
-        let mut cursor = self.outcome_query(OutcomeQuery::Bounded, &context, &arguments)?.execute(context, arguments).await?;
-        while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
-            if batch.num_rows() == 0 { continue; }
-            if outcome_time(outcome_cell(batch, 0))? != Some(original.system_time) { return Err(invalid()); }
-            return match outcome_committed(outcome_cell(batch, 1))? {
-                Some(true) => Ok(TransactionResult::Committed { tx_key: original }),
-                Some(false) => {
-                    let error = outcome_error(outcome_cell(batch, 2), &self.factory.memory, invalid)?;
-                    Ok(TransactionResult::Aborted { tx_key: original, error })
-                }
-                _ => Err(invalid()),
-            };
-        }
-        Err(invalid())
-    }
-    pub async fn attach_database(&self, name: String, configuration: DatabaseConfig, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<TransactionResult> {
-        self.admit("xtdb", DatabaseAccess::Write, identity, cancellation).await?;
-        crate::resources::validate_database_shape(&name, &configuration)?;
-        let primary = self.catalog.database("xtdb")?;
-        primary.require_writable()?;
-        let message = SourceMessage::Protobuf(SourceBody::AttachDatabase(AttachDatabase { db_name: Some(name), config: Some(configuration) }));
-        let position = cancellation.run_until_cancelled(primary.replication.submit_source(&message, self.now())).await.ok_or_else(cancelled)??;
-        self.await_source_submission("xtdb", position, identity, None, cancellation).await
-    }
-    pub async fn detach_database(&self, name: String, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<TransactionResult> {
-        self.admit("xtdb", DatabaseAccess::Write, identity, cancellation).await?;
-        let primary = self.catalog.database("xtdb")?;
-        primary.require_writable()?;
-        let message = SourceMessage::Protobuf(SourceBody::DetachDatabase(DetachDatabase { db_name: Some(name) }));
-        let position = cancellation.run_until_cancelled(primary.replication.submit_source(&message, self.now())).await.ok_or_else(cancelled)??;
-        self.await_source_submission("xtdb", position, identity, None, cancellation).await
-    }
-    pub async fn database_or_attach(&self, name: String, configuration: DatabaseConfig) -> Result<Option<Arc<Database>>> {
-        self.attach_local_driver(name, configuration, None, None).await
-    }
-
-    /// Reserves one placed open before starting replay. Returns `None` while every slot is in use.
-    #[cfg(feature = "multi")]
-    pub fn try_reserve_placed_open(&self) -> Result<Option<PlacedOpenPermit>> {
-        self.ensure_open()?;
-        let slots = self.placement_slots.as_ref().ok_or_else(|| {
-            Anomaly::incorrect("rtdb/multi-attachment", "A cell attachment requires placed catalog membership")
-        })?;
-        match Arc::clone(slots).try_acquire_owned() {
-            Ok(slot) => Ok(Some(PlacedOpenPermit(slot))),
-            Err(tokio::sync::TryAcquireError::NoPermits) => Ok(None),
-            Err(tokio::sync::TryAcquireError::Closed) => Err(closed()),
-        }
-    }
-
     /// Attaches the exact serving database selected by a placed node's host.
-    #[cfg(feature = "multi")]
     pub async fn attach_multi(
         &self, name: String, driver: Arc<crate::MultiServing>, placement: crate::ApplicationPlacement,
         permit: PlacedOpenPermit,
     ) -> Result<Arc<Database>> {
-        if !self.placement_slots.as_ref().is_some_and(|slots| Arc::ptr_eq(slots, permit.0.semaphore())) {
+        self.ensure_open()?;
+        if !Arc::ptr_eq(&self.placement_slots, permit.0.semaphore()) {
             return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
         }
         let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
@@ -1110,114 +550,24 @@ impl Node {
             database: placement.installation, version: placement.directory_epoch, segment: placement.segment,
         });
         let serving = crate::database::PlacedServingAttachment { driver, placement, token, budget };
-        self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving), Some(permit.0))
-            .await?.ok_or_else(closed)
-    }
-
-    async fn attach_local_driver(
-        &self, name: String, configuration: DatabaseConfig, serving: Option<crate::database::PlacedServingAttachment>,
-        slot: Option<OwnedSemaphorePermit>,
-    ) -> Result<Option<Arc<Database>>> {
-        self.ensure_open()?;
         if let Ok(database) = self.catalog.database(&name) {
-            return same_serving_attachment(database, serving.as_ref());
+            return same_serving_attachment(database, &serving);
         }
-        let slot = match (slot, &self.placement_slots) {
-            (None, Some(slots)) => {
-                let permit = self.run.token.run_until_cancelled(Arc::clone(slots).acquire_owned()).await
-                    .ok_or_else(closed)?.map_err(|_| closed())?;
-                if let Ok(database) = self.catalog.database(&name) {
-                    return same_serving_attachment(database, serving.as_ref());
-                }
-                Some(permit)
-            }
-            (slot, _) => slot,
-        };
         let (completion, result) = oneshot::channel();
-        self.commands.send(CatalogCommand::AttachLocal { name, configuration, serving, slot, completion }).await.map_err(|_| closed())?;
+        self.commands.send(CatalogCommand::AttachLocal { name, serving, slot: permit.0, completion }).await.map_err(|_| closed())?;
         result.await.map_err(|_| closed())?
     }
-    /// Creates or reopens a database through the deployment host's durable registration.
-    pub async fn create_managed_deployment(&self, name: String, expected: Option<uuid::Uuid>) -> Result<uuid::Uuid> {
+
+    /// Reserves one placed open before starting replay. Returns `None` while every slot is in use.
+    pub fn try_reserve_placed_open(&self) -> Result<Option<PlacedOpenPermit>> {
         self.ensure_open()?;
-        if !self.catalog.is_managed() {
-            return Err(Anomaly::unsupported("rtdb/deployment-catalog", "The runtime has no ordered deployment catalog"));
+        match Arc::clone(&self.placement_slots).try_acquire_owned() {
+            Ok(slot) => Ok(Some(PlacedOpenPermit(slot))),
+            Err(tokio::sync::TryAcquireError::NoPermits) => Ok(None),
+            Err(tokio::sync::TryAcquireError::Closed) => Err(closed()),
         }
-        let (configuration, database_id) = self.factory.resources.provision_managed_database(&name, expected).await?;
-        let database = self.database_or_attach(name, configuration).await?.ok_or_else(closed)?;
-        self.catalog.with_current_attachment(&database, || {
-            if database.serving_driver().is_some_and(|driver| driver.database_id() == *database_id.as_bytes()) {
-                Ok(database_id)
-            } else {
-                Err(Anomaly::fault("rtdb/deployment-id", "The attachment differs from the ordered deployment registration"))
-            }
-        })
     }
 
-    /// Returns an export ordered by the managed source deployment's writer.
-    #[cfg(feature = "multi")]
-    pub async fn export_managed_checkpoint(
-        &self, source: &str, pin: uuid::Uuid, basis: rtdb_types::rtdb_v1::Basis,
-        until: Option<rtdb_types::Timestamp>, cancellation: &CancellationToken,
-    ) -> Result<Vec<u8>> {
-        self.ensure_open()?;
-        self.factory.resources.export_managed_database(source, pin, basis, until, cancellation).await
-    }
-
-    /// Makes the destination visible after the ordered catalog observes the restored backing.
-    #[cfg(feature = "multi")]
-    pub async fn transfer_managed_deployment(
-        &self, source: &str, destination: &str, transfer: crate::DeploymentTransfer,
-        cancellation: &CancellationToken,
-    ) -> Result<rtdb_types::rtdb_v1::Basis> {
-        self.ensure_open()?;
-        let (configuration, basis) = self.factory.resources
-            .transfer_managed_database(source, destination, transfer, cancellation).await?;
-        let database = self.database_or_attach(destination.to_owned(), configuration)
-            .await?.ok_or_else(closed)?;
-        self.catalog.with_current_attachment(&database, || {
-            if database.serving_driver().is_some_and(|driver| driver.database_id() == basis.database_id()) {
-                Ok(basis)
-            } else {
-                Err(Anomaly::fault("rtdb/deployment-id", "The attachment differs from the restored deployment"))
-            }
-        })
-    }
-
-    /// Checks a held inherited carrier before the Original owner opens it for delivery.
-    #[cfg(feature = "multi")]
-    pub async fn check_managed_checkpoint_read(
-        &self, destination: &str, read: crate::ManagedCheckpointRead<'_>, cancellation: &CancellationToken,
-    ) -> Result<()> {
-        use rtdb_storage::sealing::PlaintextView;
-        use sha2::{Digest, Sha256};
-
-        self.ensure_open()?;
-        let unavailable = || Anomaly::unsupported("rtdb/managed-checkpoint-read", "A managed carrier needs its held destination and plaintext delivery scope");
-        if !PlaintextView::has_delivery_scope() { return Err(unavailable()); }
-        let attachment = self.catalog.database(destination)?;
-        self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let database_id = attachment.serving_driver().ok_or_else(unavailable)?.database_id();
-        self.factory.resources.check_managed_checkpoint_read(destination, database_id, read, cancellation).await?;
-        let mut key = Sha256::new();
-        key.update(b"rtdb.multi/managed-checkpoint-attachment/v1\0");
-        key.update(database_id);
-        self.catalog.with_current_attachment(&attachment, || {
-            PlaintextView::track_release_check(key.finalize().into(), Arc::new(crate::multi_serving::MultiSqlDelivery {
-                catalog: Arc::clone(&self.catalog), name: destination.to_owned(), attachment: Arc::downgrade(&attachment),
-                token: attachment.placement_token().cloned(), groups: BTreeSet::new(), inflight: None,
-            }))
-        })
-    }
-
-    /// Returns the durable erasure evidence after the deployment host settles its storage custody.
-    pub async fn erase_managed_deployment(&self, name: &str) -> Result<(Vec<u8>, Timestamp)> {
-        self.ensure_open()?;
-        if !self.catalog.is_managed() {
-            return Err(Anomaly::unsupported("rtdb/deployment-erasure", "The runtime has no deployment erasure authority"));
-        }
-        self.factory.resources.erase_managed_database(name).await
-    }
     /// Starts a reopen of the placed database `name`: until the guard drops, the attachment that replaces its current one
     /// continues the current one's placement, and a command that finds no attachment, or whose attachment the reopen
     /// is tearing down, waits up to [`REOPEN_WAIT`] for the replacement rather than being told the node no longer
@@ -1233,8 +583,7 @@ impl Node {
         self.catalog.reopen_settled(name, tokio::time::Instant::now() + REOPEN_WAIT).await;
     }
 
-    /// Stops running a database this node holds under a placed catalog: its driver is cancelled and its resources drained.
-    /// Returns once the detach has begun; the name stays occupied until the drain completes.
+    /// Stops serving a database this node holds: its attachment leaves the catalog and is cancelled.
     pub async fn detach_local(&self, name: String) -> Result<()> {
         self.ensure_open()?;
         let (completion, result) = oneshot::channel();
@@ -1244,206 +593,71 @@ impl Node {
 }
 
 fn same_serving_attachment(
-    database: Arc<Database>, requested: Option<&crate::database::PlacedServingAttachment>,
-) -> Result<Option<Arc<Database>>> {
-    if requested.is_some_and(|requested| {
-        database.application_placement() != Some(requested.placement)
-            || database.serving_driver().is_none_or(|current| !std::ptr::addr_eq(current, requested.driver.as_ref()))
-    }) {
+    database: Arc<Database>, requested: &crate::database::PlacedServingAttachment,
+) -> Result<Arc<Database>> {
+    if database.application_placement() != requested.placement
+        || !std::ptr::addr_eq(database.serving_driver(), requested.driver.as_ref())
+    {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "Another database is attached at this name"));
     }
-    Ok(Some(database))
+    Ok(database)
 }
 
 impl NodeDriver {
-    /// Closes an unstarted node, drops its database drivers, and drains its resource region.
-    /// Use after listener setup fails or after read-only startup inspection; `run` consumes this same owner.
+    /// Closes an unstarted node and detaches anything attached to it.
+    /// Use after listener setup fails; `run` consumes this same owner.
     pub async fn close_without_run(mut self) -> Result<()> {
         self.node.shutdown();
-        self.commands.close();
-        while let Ok(command) = self.commands.try_recv() {
-            match command {
-                CatalogCommand::Apply { completion, .. } | CatalogCommand::DetachLocal { completion, .. } => { let _ = completion.send(Err(closed())); },
-                CatalogCommand::AttachLocal { completion, .. } => { let _ = completion.send(Err(closed())); }
-            }
-        }
-        self.node.catalog.cancel_all();
-        self.initial.clear();
-        futures::future::join_all(self.node.catalog.held_databases().into_iter().map(|database| async move { database.close_io().await })).await;
-        self.node.catalog.clear_after_join();
-        self.node.factory.resources.close().await
+        self.close();
+        Ok(())
     }
+
+    /// Applies attach and detach commands, one at a time, until the node shuts down.
     pub async fn run(mut self) -> Result<()> {
-        let mut tasks = JoinSet::new();
-        for (database, driver) in self.initial.drain(..) { tasks.spawn(async move { DatabaseCompletion::Worker { database, result: driver.run().await } }); }
-        let mut failure = None;
         loop {
-            if self.node.run.token.is_cancelled() { break; }
-            if self.node.catalog.is_placed() && let Some(completion) = tasks.try_join_next() {
-                match completion {
-                    Ok(completion) => { let _ = self.complete(completion, &mut tasks); }
-                    Err(error) => { failure = Some(Anomaly::fault("rtdb.node/database-task", error.to_string())); break; }
-                }
-                continue;
-            }
             tokio::select! {
                 biased;
                 _ = self.node.run.token.cancelled() => break,
                 command = self.commands.recv() => match command {
-                    Some(command) => {
-                        let token = self.node.run.token.clone();
-                        if token.run_until_cancelled(Box::pin(self.command(command, &mut tasks))).await.is_none() { break; }
-                    }
+                    Some(command) => self.command(command),
                     None => break,
-                },
-                completion = tasks.join_next(), if !tasks.is_empty() => match completion {
-                    Some(Ok(completion)) => { let _ = self.complete(completion, &mut tasks); }
-                    Some(Err(error)) => { failure = Some(Anomaly::fault("rtdb.node/database-task", error.to_string())); break; }
-                    None => (),
                 },
             }
         }
         self.node.shutdown();
+        self.close();
+        Ok(())
+    }
+
+    fn close(&mut self) {
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             match command {
-                CatalogCommand::Apply { completion, .. } | CatalogCommand::DetachLocal { completion, .. } => { let _ = completion.send(Err(closed())); },
                 CatalogCommand::AttachLocal { completion, .. } => { let _ = completion.send(Err(closed())); }
+                CatalogCommand::DetachLocal { completion, .. } => { let _ = completion.send(Err(closed())); }
             }
         }
         self.node.catalog.cancel_all();
-        while let Some(completion) = tasks.join_next().await {
-            match completion {
-                Ok(completion) => if let Err(error) = self.complete(completion, &mut tasks) { if failure.is_none() { failure = Some(error); } },
-                Err(error) => if failure.is_none() { failure = Some(Anomaly::fault("rtdb.node/database-task", error.to_string())); },
-            }
-        }
-        futures::future::join_all(self.node.catalog.held_databases().into_iter().map(|database| async move { database.close_io().await })).await;
-        self.node.catalog.clear_after_join();
-        if let Err(error) = self.node.factory.resources.close().await { if failure.is_none() { failure = Some(error); } }
-        failure.map_or(Ok(()), Err)
-    }
-    fn drain(database: Arc<Database>, tasks: &mut JoinSet<DatabaseCompletion>) {
-        tasks.spawn(async move { database.close_io().await; DatabaseCompletion::Drained(database) });
-    }
-    fn complete(&mut self, completion: DatabaseCompletion, tasks: &mut JoinSet<DatabaseCompletion>) -> Result<()> {
-        match completion {
-            DatabaseCompletion::Worker { database, result } => {
-                self.node.factory.quarantines.observe(database.name(), &result, std::time::Instant::now());
-                if let Err(error) = &result { database.progress().ingestion_failed(error.clone()); }
-                if self.node.catalog.driver_finished(&database) { Self::drain(database, tasks); }
-                result
-            }
-            DatabaseCompletion::Drained(database) => { self.node.catalog.teardown_finished(&database); Ok(()) }
-            DatabaseCompletion::LocalOpened { name, result } => {
-                self.finish_local_open(name, result, tasks);
-                Ok(())
-            }
-        }
+        self.node.catalog.clear();
     }
 
-    fn dispatch_local(&mut self, name: String, request: LocalRequest, tasks: &mut JoinSet<DatabaseCompletion>) {
-        if self.node.run.token.is_cancelled() {
-            match request {
-                LocalRequest::Attach { completion, .. } => { let _ = completion.send(Err(closed())); }
-                LocalRequest::Detach { completion } => { let _ = completion.send(Err(closed())); }
-            }
-            return;
-        }
-        if let Some(opening) = self.local_opens.get_mut(&name) {
-            opening.queued.push_back(request);
-            return;
-        }
-        match request {
-            LocalRequest::Attach { configuration, serving, slot, completion } => {
-                if let Ok(database) = self.node.catalog.database(&name) {
-                    let _ = completion.send(same_serving_attachment(database, serving.as_ref()));
-                    return;
-                }
-                if let Err(error) = self.node.catalog.check_local_attach(&name, &configuration) {
-                    let _ = completion.send(Err(error));
-                    return;
-                }
-                self.local_opens.insert(name.clone(), LocalOpen { slot, completion, queued: VecDeque::new() });
-                let node = self.node.clone();
-                tasks.spawn(async move {
-                    let prepare = node.factory.open(name.clone(), configuration, serving, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token);
-                    let result = node.run.token.run_until_cancelled(prepare).await.unwrap_or_else(|| Err(closed()));
-                    DatabaseCompletion::LocalOpened { name, result }
-                });
-            }
-            LocalRequest::Detach { completion } => {
-                let result = self.node.catalog.begin_local_detach(&name).map(|ready| {
-                    if let Some(database) = ready { Self::drain(database, tasks); }
-                });
-                let _ = completion.send(result);
-            }
-        }
-    }
-
-    fn finish_local_open(&mut self, name: String, result: Result<OpenedDatabase>, tasks: &mut JoinSet<DatabaseCompletion>) {
-        let opening = self.local_opens.remove(&name).expect("an open owns its name until it completes");
-        let result = result.and_then(|opened| {
-            let database = Arc::clone(&opened.database);
-            let admitted = if self.node.run.token.is_cancelled() { Err(closed()) }
-                else { self.node.catalog.insert_open(Arc::clone(&database)) };
-            match admitted {
-                Ok(()) => {
-                    tasks.spawn(async move { DatabaseCompletion::Worker { database: opened.database, result: opened.driver.run().await } });
-                    Ok(Some(database))
-                }
-                Err(error) => {
-                    drop(opened);
-                    Self::drain(database, tasks);
-                    Err(error)
-                }
-            }
-        });
-        drop(opening.slot);
-        let _ = opening.completion.send(result);
-        for request in opening.queued { self.dispatch_local(name.clone(), request, tasks); }
-    }
-
-    async fn command(&mut self, command: CatalogCommand, tasks: &mut JoinSet<DatabaseCompletion>) {
+    fn command(&mut self, command: CatalogCommand) {
         match command {
-            CatalogCommand::Apply { operation, completion } => {
-                let result = match operation {
-                    DbOp::AttachDatabase(attach) => self.attach(attach.db_name.unwrap_or_default(), attach.config.unwrap_or_default(), false, tasks).await.map(|_| ()),
-                    DbOp::DetachDatabase(detach) => self.node.catalog.begin_detach(detach.db_name.as_deref().unwrap_or_default()).map(|ready| {
-                        if let Some(database) = ready { Self::drain(database, tasks); }
+            CatalogCommand::AttachLocal { name, serving, slot, completion } => {
+                let result = match self.node.catalog.database(&name) {
+                    Ok(database) => same_serving_attachment(database, &serving),
+                    Err(_) => self.node.factory.open(name, serving, &self.node.run.token).and_then(|database| {
+                        self.node.catalog.insert_open(Arc::clone(&database))?;
+                        Ok(database)
                     }),
                 };
-                let _ = completion.send(result);
-            }
-            CatalogCommand::AttachLocal { name, configuration, serving, slot: Some(slot), completion } => {
-                self.dispatch_local(name, LocalRequest::Attach { configuration, serving, slot, completion }, tasks);
-            }
-            CatalogCommand::DetachLocal { name, completion } if self.node.catalog.is_placed() => {
-                self.dispatch_local(name, LocalRequest::Detach { completion }, tasks);
-            }
-            CatalogCommand::AttachLocal { name, configuration, slot: None, completion, .. } => {
-                let result = match self.node.catalog.database(&name) { Ok(database) => Ok(Some(database)), Err(_) => self.attach(name, configuration, true, tasks).await };
+                drop(slot);
                 let _ = completion.send(result);
             }
             CatalogCommand::DetachLocal { name, completion } => {
-                let result = self.node.catalog.begin_local_detach(&name).map(|ready| { if let Some(database) = ready { Self::drain(database, tasks); } });
-                let _ = completion.send(result);
+                let _ = completion.send(self.node.catalog.detach(&name));
             }
         }
-    }
-    async fn attach(&mut self, name: String, configuration: DatabaseConfig, local: bool, tasks: &mut JoinSet<DatabaseCompletion>) -> Result<Option<Arc<Database>>> {
-        if local { self.node.catalog.check_local_attach(&name, &configuration)?; } else { self.node.catalog.check_attach(&name, &configuration)?; }
-        if self.node.catalog.skipped(&name) { self.node.catalog.insert_skipped(name, configuration)?; return Ok(None); }
-        let opened = self.node.factory.open(name, configuration, None, Arc::clone(&self.node.catalog), self.node.commands.clone(), &self.node.run.token).await?;
-        let database = Arc::clone(&opened.database);
-        let published = self.node.catalog.insert_open(Arc::clone(&database));
-        if let Err(error) = published {
-            drop(opened);
-            database.close_io().await;
-            return Err(error);
-        }
-        tasks.spawn(async move { DatabaseCompletion::Worker { database: opened.database, result: opened.driver.run().await } });
-        Ok(Some(database))
     }
 }
 
@@ -2208,25 +1422,10 @@ impl OwnedReadSession {
         Ok(Arc::new(move || {
             let _charge = &charge;
             context.check_cancelled()?;
-            let current = node.attached_database(&database, Some(&placement))?.snapshot();
-            if current.contains_table(&obsolete) {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/purge-history-reset", "Owner-wide purge history requires a reset before native held reads"));
-            }
-            for (table, expected, lifetime, lifetime_frontier) in &frontiers {
-                if current.contains_table(lifetime) != lifetime_frontier.is_some() {
-                    return Err(lifetime_read_unavailable());
-                }
-                if let Some(frontier) = lifetime_frontier
-                    && current.relation_event_frontier(lifetime)? != *frontier
-                {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/lifetime-collected",
-                        "The held relation's lifetime replay admission changed"));
-                }
-                if current.relation_event_frontier(table)? != *expected {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/read-purged", "The held relation was revoked by an ordered erase"));
-                }
-            }
-            Ok(())
+            node.attached_database(&database, Some(&placement))?;
+            // The held relations' fences live in the writer's head, which this synchronous check cannot read.
+            Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/read-purged",
+                format!("The {} held relations cannot be re-checked on a placed attachment", frontiers.len())))
         }))
     }
 
@@ -3265,7 +2464,7 @@ impl NativeSession {
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden, "rtdb.owned/no-owner", "Owned relations require an authenticated principal"))?;
         let charge = self.service.memory.reserve(database.capacity().checked_add(owner.capacity()).and_then(|bytes| bytes.checked_add(2048))
             .ok_or_else(|| Anomaly::incorrect("rtdb.owned/read-size", "Retained read allocation overflow").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?)?;
-        let attached = node.attached_database(&database, self.service.placement().as_ref())?;
+        let attached = node.attached_database(&database, Some(&self.service.placement()))?;
         let attached_scope = match &attached.await_authority {
             AwaitAuthority::Live { codec, .. } => Some(codec.scope()),
             _ => None,
@@ -3275,7 +2474,6 @@ impl NativeSession {
         let cancellation = session_cancellation.child_token();
         let attachment = Arc::downgrade(&attached);
         let applied_memory;
-        let mut replica_capture = None;
         let mut floor_to_check = None;
         let (reserved, cut) = match read_basis {
             OwnedReadBasis::Applied { floor } => {
@@ -3283,24 +2481,7 @@ impl NativeSession {
                 applied_memory = node.query_memory_for(&self.service.memory);
                 (None, floor.cut(None, &applied_memory)?)
             }
-            OwnedReadBasis::Fresh { deployment, required } => {
-                if attached.replica_read_deployment() != Some(deployment)
-                    || deployment.is_nil() || required.is_some_and(|floor| floor.history() != deployment)
-                {
-                    return Err(hosted_source_unavailable());
-                }
-                node.admit(&database, DatabaseAccess::Read, identity.as_ref(), &cancellation).await?;
-                let snapshot = attached.capture_replica_snapshot(&cancellation).await?;
-                let present = snapshot.tx_basis().ok_or_else(hosted_source_unavailable)?;
-                if required.is_some_and(|floor| !covers_transaction(present, floor.minimum())) {
-                    return Err(hosted_source_unavailable());
-                }
-                replica_capture = Some(crate::ReplicaQueryCapture {
-                    attachment: attachment.clone(), snapshot: Arc::new(snapshot),
-                });
-                floor_to_check = required;
-                (None, CatalogReadCut::Current)
-            }
+            OwnedReadBasis::Fresh { .. } => return Err(hosted_source_unavailable()),
             OwnedReadBasis::ClockReservation => {
                 let present = self.reserve_ordered_present().await?;
                 (Some(present.system_time), CatalogReadCut::Reserved(present))
@@ -3312,12 +2493,10 @@ impl NativeSession {
         };
         let observed = receiver_observation.map_or_else(|| node.now(), |sample| sample.instant);
         let attached = attachment;
-        let selected = reserved.or_else(|| replica_capture.as_ref().and_then(|capture| {
-            capture.snapshot.tx_basis().map(|key| key.system_time)
-        }));
+        let selected = reserved;
         let basis = QueryBasis {
             snapshot: TimeBasis { databases: BTreeMap::from([(database.clone(), vec![selected.map(Into::into)])]) },
-            capture: replica_capture.map(crate::QueryCapture::Replica),
+            capture: None,
             resume_token: None,
             has_await_floor: false,
             snapshot_time: selected,
@@ -3370,7 +2549,7 @@ impl NativeSession {
         let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None,
             has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: self.state.session_timezone().to_owned() };
         let context = node.query_context_in_placement(self.state.database(), &basis, self.service.identity.as_ref(),
-            self.service.placement().as_ref(), CatalogReadCut::Current, self.state.cancellation()).await?;
+            Some(&self.service.placement()), CatalogReadCut::Current, self.state.cancellation()).await?;
         ordered_commit_observation(context, key).await
     }
 
@@ -3459,27 +2638,27 @@ pub(crate) struct NativeSessionService {
     pub(crate) node: Node,
     pub(crate) identity: Arc<dyn SessionIdentity>,
     pub(crate) database: String,
-    placement: Option<SessionPlacement>,
+    placement: SessionPlacement,
     memory: Arc<MemoryBudget>,
 }
 
 /// The attachment a session on a placed node was opened on, and the placement it continues.
 struct SessionPlacement {
     attachment: parking_lot::Mutex<Weak<Database>>,
-    token: Option<Arc<crate::PlacementToken>>,
+    token: Arc<crate::PlacementToken>,
 }
 
 impl SessionPlacement {
     fn new(attachment: &Arc<Database>) -> Self {
-        Self { attachment: parking_lot::Mutex::new(Arc::downgrade(attachment)), token: attachment.placement_token().cloned() }
+        Self { attachment: parking_lot::Mutex::new(Arc::downgrade(attachment)), token: Arc::clone(attachment.placement_token()) }
     }
 
     /// The attachment the session reads: `current`, the one now attached at its name, once a reopen replaced the
     /// session's in the same placement. Any other is a move, a park or a drop, which the session's commands refuse.
     fn attachment(&self, current: Option<Arc<Database>>) -> Weak<Database> {
         let mut attachment = self.attachment.lock();
-        if let (Some(current), Some(token)) = (current, &self.token)
-            && current.placement_token().is_some_and(|continued| continued.continues(token))
+        if let Some(current) = current
+            && current.placement_token().continues(&self.token)
         {
             *attachment = Arc::downgrade(&current);
         }
@@ -3515,44 +2694,12 @@ async fn ordered_commit_observation(
 }
 
 impl NativeSessionService {
-    fn placement(&self) -> Option<Weak<Database>> {
-        let placement = self.placement.as_ref()?;
-        Some(placement.attachment(self.node.catalog.database(&self.database).ok()))
+    fn placement(&self) -> Weak<Database> {
+        self.placement.attachment(self.node.catalog.database(&self.database).ok())
     }
 
     fn database(&self) -> Result<Arc<Database>> {
-        self.node.attached_database(&self.database, self.placement().as_ref())
-    }
-
-    async fn confirm_placed_token(&self, db: &Database, token: PlacedToken, timeout: Duration, cancellation: &CancellationToken) -> Result<Option<(TransactionResult, String)>> {
-        self.node.admit(db.name(), DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
-        self.node.ensure_indexing()?;
-        let work = async {
-            match token {
-                PlacedToken::Pending { attempt, submitted_at } => self.node.redeem_placed_attempt(db, attempt, submitted_at, self.identity.as_ref(), self.placement().as_ref(), cancellation).await.map(Some),
-                PlacedToken::Applied { attempt, through } => {
-                    let codec = db.await_authority.codec().ok_or_else(invalid_token)?;
-                    let within_history = attempt.scope().writer_epoch() <= codec.scope().writer_epoch()
-                        && through.epoch() == db.logs.replica_epoch;
-                    match &db.await_authority {
-                        AwaitAuthority::Checkpoint { through: checkpoint, .. } => {
-                            if !within_history || through > *checkpoint { return Err(receipt_checkpoint_behind(db.name())); }
-                        }
-                        AwaitAuthority::Live { .. } => {
-                            if !within_history { return Err(receipt_replica_behind(db.name())); }
-                            db.await_installed(|prefix| prefix.replica >= through, cancellation).await?;
-                        }
-                        _ => return Err(invalid_token()),
-                    }
-                    Ok(None)
-                }
-            }
-        };
-        let replica = db.read_only() && matches!(db.await_authority, AwaitAuthority::Live { .. });
-        let deadline = if replica { timeout.min(Duration::from_millis(250)) } else { timeout };
-        tokio::time::timeout(deadline, work).await.map_err(|_| {
-            if replica { receipt_replica_behind(db.name()) } else { timeout_error() }
-        })?
+        self.node.attached_database(&self.database, Some(&self.placement()))
     }
 
     pub(crate) async fn query_context(&self, database: &str, basis: &QueryBasis, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
@@ -3591,141 +2738,71 @@ impl NativeSessionService {
     /// after a pause, while its attachment continues that placement.
     async fn still_placed(&self, database: &str, deadline: tokio::time::Instant) -> bool {
         if self.node.catalog.reopen_settled(database, deadline).await { return true; }
-        let Some(token) = self.placement.as_ref().and_then(|placement| placement.token.as_ref()) else { return false };
-        let placed = self.node.catalog.database(database).is_ok_and(|current| {
-            current.placement_token().is_some_and(|continued| continued.continues(token))
-        });
+        let token = &self.placement.token;
+        let placed = self.node.catalog.database(database).is_ok_and(|current| current.placement_token().continues(token));
         placed && tokio::time::timeout_at(deadline, tokio::time::sleep(REOPEN_PAUSE)).await.is_ok()
     }
 
     async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis, cut: CatalogReadCut<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let admission = Arc::new(crate::sql_snapshots::SqlSnapshotAdmission {
-            node: self.node.clone(), identity: Arc::clone(&self.identity),
-        });
-        let context = self.node.query_context_in_placement(
-            database, basis, self.identity.as_ref(), self.placement().as_ref(), cut, cancellation,
-        ).await?;
-        if let Some(crate::QueryCapture::Transaction(capture)) = &basis.capture {
-            // The cap is the transaction's own system time, so that its writes are read with the snapshot below them.
-            #[cfg_attr(not(feature = "multi"), allow(unused_mut))]
-            let mut context = context.with_wire_snapshot_store(capture.read.clone(), None, capture.current_time, basis.current_time)?;
-            #[cfg(feature = "multi")]
-            {
-                let token = capture.attachment.upgrade().and_then(|attachment| attachment.placement_token().cloned());
-                context = context.with_delivery_guard(Arc::new(crate::multi_serving::MultiSqlDelivery {
-                    catalog: Arc::clone(self.node.catalog()), name: database.to_owned(), attachment: capture.attachment.clone(),
-                    token, groups: capture.groups.clone(), inflight: Some(capture.inflight.clone()),
-                }));
-            }
-            return Ok(context);
-        }
-        #[cfg(feature = "multi")]
-        {
-            use rtdb_types::rtdb_v1::At;
-            let capture = match &basis.capture {
-                Some(crate::QueryCapture::DbLog(capture)) => {
-                    self.node.attached_database(database, Some(&capture.attachment))?;
-                    Some(Arc::clone(capture))
-                }
-                _ => match self.node.catalog().database(database) {
-                    Ok(attachment) if attachment.log_native_sql => {
-                        let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-                        Some(Arc::new(open_log_sql(&attachment, At::AsOf(time), time, cancellation).await?))
-                    }
-                    _ => None,
-                },
-            };
-            if let Some(capture) = capture {
-                let read = &capture.read;
-                let token = capture.attachment.upgrade().and_then(|attachment| attachment.placement_token().cloned());
-                let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
-                    catalog: Arc::clone(self.node.catalog()), name: database.to_owned(), attachment: capture.attachment.clone(),
-                    token, groups: read.custody_groups.clone(),
-                    inflight: Some(rtdb_index::erase_inflight::InflightBasis::at(&read.head)),
-                });
-                let unloaded = crate::serving::cut::read(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
-                let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
-                    .with_delivery_guard(guard);
-                if let Some(scan) = &read.custody_scan {
-                    context = scan.install(database, context)?;
-                }
-                let residency = crate::session::CaptureResidency::new(Arc::clone(&capture), database, &context.catalog)?;
-                let catalog = &mut Arc::make_mut(&mut context).catalog;
-                *catalog = catalog.clone().with_statement_residency(Arc::new(residency));
-                return Ok(context);
-            }
-        }
-        let context = if let Some(token) = &basis.resume_token {
-            let view = admission.restore(token, &context, cancellation).await?;
-            context.with_snapshot_view(view, token.clone())?
-        } else {
-            context
-        };
-        let context = crate::sql_snapshots::with_issuer(context, self.user(), self.placement());
-        Ok(context.with_snapshot_admission(admission))
+        self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), cut, cancellation).await
     }
 
     pub(crate) async fn await_durable_source(&self, database: &str, hosted: bool, cancellation: &CancellationToken) -> Result<Option<HostedSourceReceipt>> {
-        self.node.await_durable_source(database, self.identity.as_ref(), hosted, self.placement().as_ref(), cancellation).await
+        self.node.await_durable_source(database, self.identity.as_ref(), hosted, Some(&self.placement()), cancellation).await
     }
 
     pub(crate) async fn confirm_hosted_source_owner(&self, database: &str, cancellation: &CancellationToken) -> Result<String> {
-        self.node.confirm_hosted_source_owner(database, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        self.node.confirm_hosted_source_owner(database, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
 
     pub(crate) fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {
-        let catalog = self.node.catalog();
-        if catalog.is_placed() {
-            let database = self.database()?;
-            Ok(BTreeMap::from([(self.database.clone(), database)]))
-        } else {
-            Ok(catalog.open_databases())
-        }
+        Ok(BTreeMap::from([(self.database.clone(), self.database()?)]))
     }
 
-    async fn fresh_snapshot_basis_once(&self, _default_sql_clock: Option<rtdb_java_date::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_java_date::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<crate::QueryCapture>)>
     {
-        if !self.node.catalog.is_placed() { return Ok((self.snapshot_basis()?, None)); }
         self.node.ensure_open()?;
         let database = self.database()?;
-        #[cfg(feature = "multi")]
-        if database.log_native_sql && let Some(clock) = _default_sql_clock {
-            let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
-            let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
-            let capture = open_log_sql(&attachment, rtdb_types::rtdb_v1::At::Linearizable, clock.as_micros()?, cancellation).await?;
-            self.node.attached_database(&self.database, Some(&capture.attachment))?;
-            return Ok((TimeBasis::default(), Some(crate::QueryCapture::DbLog(Arc::new(capture)))));
-        }
-        if !database.has_replica_read_index() { return Ok((self.snapshot_basis()?, None)); }
-        let snapshot = database.capture_current_writer_snapshot(cancellation).await?;
-        let snapshot = database.hold_current_writer_catalog(snapshot).await?;
-        if !Arc::ptr_eq(&database, &self.database()?) {
-            return Err(hosted_source_unavailable());
-        }
-        let time = snapshot.tx_basis().map(|key| key.system_time.into());
-        let basis = TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![time])]) };
-        Ok((basis, Some(crate::QueryCapture::Replica(crate::ReplicaQueryCapture {
-            attachment: Arc::downgrade(&database), snapshot: Arc::new(snapshot),
-        }))))
+        let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
+        let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
+        let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
+        let capture = open_log_sql(&attachment, At::Linearizable, clock.as_micros()?, cancellation).await?;
+        self.node.attached_database(&self.database, Some(&capture.attachment))?;
+        Ok((TimeBasis::default(), Some(crate::QueryCapture::DbLog(Arc::new(capture)))))
     }
 }
 
-#[cfg(feature = "multi")]
 async fn open_log_sql(
-    attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
+    attachment: &Arc<Database>, at: At, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<crate::LogQueryCapture> {
-    let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a log attachment"))?;
-    let read = driver.query_head(at, now, cancellation).await.map_err(|error| {
-        if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
+    let read = attachment.serving_driver().query_head(at, now, cancellation).await.map_err(|error| {
+        if at == At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
         } else {
             error
         }
     })?;
     Ok(crate::LogQueryCapture { attachment: Arc::downgrade(attachment), read })
+}
+
+/// Waits until `driver`'s writer-confirmed head reaches `time`, or `deadline`.
+async fn await_applied_time(
+    driver: &dyn crate::serving::ServingDriver, time: Timestamp, now: Timestamp, deadline: tokio::time::Instant, cancellation: &CancellationToken,
+) -> Result<()> {
+    let workload = driver.workload().ok_or_else(|| Anomaly::unsupported("rtdb/applied-watch", "The attachment applies no log to watch"))?;
+    let wait = async {
+        let mut applied = workload.watch_applied().await;
+        loop {
+            applied.mark_seen();
+            if driver.query_head(At::Latest, now, cancellation).await?.cut.system_time >= time { return Ok(()); }
+            if tokio::time::Instant::now() >= deadline { return Err(timeout_error()); }
+            applied.changed(deadline).await?;
+        }
+    };
+    cancellation.run_until_cancelled(wait).await.ok_or_else(cancelled)?
 }
 
 #[async_trait]
@@ -3735,33 +2812,24 @@ impl SessionService for NativeSessionService {
     fn user(&self) -> Option<&str> { self.identity.user() }
     fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;
-        let Some(placement) = &self.placement else { return Ok(()) };
         // A reopen of the session's own placement leaves it open: its reads wait for the replacement.
         match self.database() {
-            Err(_) if placement.token.as_ref().is_some_and(|token| self.node.catalog.reopens(&self.database, token)) => Ok(()),
+            Err(_) if self.node.catalog.reopens(&self.database, &self.placement.token) => Ok(()),
             attached => attached.map(drop),
         }
     }
     async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
     fn now(&self) -> Timestamp { self.node.now() }
     fn query_instant(&self) -> rtdb_java_date::Instant { self.node.query_instant() }
+    /// An uncapped basis: a fresh read of a writer-decided database captures its writer's head.
     fn snapshot_basis(&self) -> Result<TimeBasis> {
-        if !self.node.catalog.is_placed() { return self.node.snapshot_basis(); }
         self.node.ensure_open()?;
-        let database = self.database()?;
-        let time = database.partition.value().live().latest_completed_tx().map(|key| key.system_time.into());
-        Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![time])]) })
+        self.database()?;
+        Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![None])]) })
     }
     async fn fresh_query_instant(&self) -> Result<rtdb_java_date::Instant> {
         match &self.node.factory.decision_clock {
-            Some(_) => {
-                let receiver: rtdb_java_date::Instant = self.node.receiver_time().await?.into();
-                // The receiver clock is sampled, so it can trail the system time already given to a transaction this database applied.
-                let applied = if self.node.catalog.is_placed() {
-                    self.database()?.partition.value().live().latest_completed_tx().map(|key| rtdb_java_date::Instant::from(key.system_time))
-                } else { None };
-                Ok(applied.map_or(receiver, |applied| receiver.max(applied)))
-            }
+            Some(_) => Ok(self.node.receiver_time().await?.into()),
             None => Ok(self.node.query_instant()),
         }
     }
@@ -3772,44 +2840,18 @@ impl SessionService for NativeSessionService {
         self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await
     }
 
-    async fn await_basis(&self, basis: Option<TxBasis>, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
-        if !self.node.catalog.is_placed() { return self.node.await_basis(basis, timeout, cancellation).await; }
-        let Some(basis) = basis else { return Ok(()); };
-        let db = self.database()?;
-        // A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
-        if db.log_native_sql { return Ok(()); }
-        if !matches!(db.await_authority, AwaitAuthority::SourcePosition) { return Err(invalid_token()); }
-        let Some(position) = basis.databases.get(&self.database).and_then(|positions| positions.first()) else { return Ok(()); };
-        self.node.ensure_indexing()?;
-        tokio::time::timeout(timeout, db.replication.await_source(SourcePosition(position.0), cancellation)).await.map_err(|_| timeout_error())?
+    /// A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
+    async fn await_basis(&self, _basis: Option<TxBasis>, _timeout: Duration, _cancellation: &CancellationToken) -> Result<()> {
+        self.database().map(drop)
     }
     async fn await_client_token(&self, token: Option<&str>, timeout: Duration, cancellation: &CancellationToken) -> Result<Option<String>> {
         let Some(token) = token else { return Ok(None); };
-        if !is_placed_token(token) {
-            self.await_basis(Some(decode_tx_basis(token)?), timeout, cancellation).await?;
-            return Ok(None);
-        }
-        let db = self.database()?;
-        let authority = db.await_authority.codec().ok_or_else(invalid_token)?;
-        let token = PlacedToken::open(token, authority, self.identity.user())?;
-        Ok(self.confirm_placed_token(&db, token, timeout, cancellation).await?.map(|(_, applied)| applied))
+        if is_placed_token(token) { return Err(invalid_token()); }
+        self.await_basis(Some(decode_tx_basis(token)?), timeout, cancellation).await?;
+        Ok(None)
     }
-    async fn check_submission_basis(&self, database: &str, token: Option<&str>, cancellation: &CancellationToken) -> Result<()> {
-        if !self.node.catalog.is_placed() { return Ok(()); }
-        let Some(token) = token else { return Ok(()); };
-        let db = self.node.attached_database(database, self.placement().as_ref())?;
-        if matches!(db.await_authority, AwaitAuthority::SourcePosition) { return Ok(()); }
-        db.require_writable()?;
-        let authority = db.await_authority.codec().ok_or_else(invalid_token)?;
-        let token = PlacedToken::open(token, authority, self.identity.user())?;
-        if let PlacedToken::Pending { attempt, submitted_at } = token
-            && attempt.scope() == authority.scope()
-        {
-            self.node.check_placed_receipt_window(database, submitted_at, self.identity.as_ref(), self.placement().as_ref(), cancellation).await?;
-            // A later submission in this intake can only resolve after earlier attempts in the same epoch.
-            return Ok(());
-        }
-        self.confirm_placed_token(&db, token, Duration::from_secs(60), cancellation).await?;
+    async fn check_submission_basis(&self, database: &str, token: Option<&str>, _cancellation: &CancellationToken) -> Result<()> {
+        if token.is_some() { self.node.attached_database(database, Some(&self.placement()))?; }
         Ok(())
     }
     async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
@@ -3818,18 +2860,20 @@ impl SessionService for NativeSessionService {
 
     async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, permit: Option<crate::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         if permit.is_some() { return Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay")); }
-        self.node.submit(database, operations, options, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<Option<crate::OpenWrite>> {
-        self.node.open_write(database, options, self.identity.as_ref(), self.placement().as_ref(), cancellation).await.map(Some)
+        self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await.map(Some)
     }
     async fn commit_transaction(&self, database: &str, open: crate::OpenWrite, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
-    async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult> { self.node.await_transaction_result(database, tx_id, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await }
+    async fn await_transaction(&self, _database: &str, _tx_id: TxId, _cancellation: &CancellationToken) -> Result<TransactionResult> {
+        Err(Anomaly::unsupported("rtdb.node/await-transaction", "A database's writer settles each submission; there is no transaction to await by id"))
+    }
     async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
         let result = submitted.settled.clone()
             .ok_or_else(|| Anomaly::fault("rtdb.node/submission", "A database's writer returned no outcome"))?;
@@ -3837,76 +2881,12 @@ impl SessionService for NativeSessionService {
     }
 }
 
-/// A retry of a committed transaction under the same identity and body is answered with the original's outcome.
-fn answer_duplicate(result: TransactionResult) -> TransactionResult {
-    let TransactionResult::Aborted { error: Some(error), .. } = &result else { return result };
-    if error.code != "rtdb/idempotency-duplicate" { return result; }
-    let field = |name: &str| error.context.get(name).and_then(serde_json::Value::as_i64);
-    match (field("original-tx-id"), field("original-system-time-micros")) {
-        (Some(tx_id), Some(system_time)) => TransactionResult::Committed { tx_key: TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(system_time) } },
-        _ => result,
-    }
-}
 
-/// The `idempotency_key` a transaction's metadata carries, set with `BEGIN READ WRITE WITH (METADATA = {idempotency_key: '...'})`.
-fn outcome_cell(batch: &arrow_array::RecordBatch, column: usize) -> ArrowCell<'_> {
-    ArrowCell { field: batch.schema_ref().field(column), array: batch.column(column).as_ref(), row: 0 }
-}
 
-fn outcome_id(cell: ArrowCell<'_>) -> Result<Option<i64>> {
-    if let Some(id) = cell.int64() { return Ok(Some(id)); }
-    Ok(match read_value(cell.field, cell.array, cell.row)? { Value::I64(id) => Some(id), _ => None })
-}
 
-fn outcome_time(cell: ArrowCell<'_>) -> Result<Option<Timestamp>> {
-    use arrow_array::cast::AsArray;
-    use arrow_array::types::TimestampMicrosecondType;
-    if let Ok(physical) = cell.physical()
-        && matches!(physical.field.data_type(), arrow_schema::DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, _))
-        && physical.field.metadata().is_empty() && !physical.array.is_null(physical.row)
-    {
-        return Ok(Some(Timestamp(physical.array.as_primitive::<TimestampMicrosecondType>().value(physical.row))));
-    }
-    Ok(match read_value(cell.field, cell.array, cell.row)? {
-        Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } => Some(Timestamp(value)),
-        _ => None,
-    })
-}
 
-fn outcome_committed(cell: ArrowCell<'_>) -> Result<Option<bool>> {
-    use arrow_array::cast::AsArray;
-    if let Ok(physical) = cell.physical() && physical.field.data_type() == &arrow_schema::DataType::Boolean
-        && physical.field.metadata().is_empty() && !physical.array.is_null(physical.row)
-    {
-        return Ok(Some(physical.array.as_boolean().value(physical.row)));
-    }
-    Ok(match read_value(cell.field, cell.array, cell.row)? { Value::Bool(committed) => Some(committed), _ => None })
-}
 
-fn outcome_error(cell: ArrowCell<'_>, memory: &Arc<MemoryBudget>, invalid: impl FnOnce() -> Anomaly) -> Result<Option<RetainedAnomaly>> {
-    use arrow_array::cast::AsArray;
-    if let Ok(physical) = cell.physical()
-        && physical.field.data_type() == &arrow_schema::DataType::Binary
-        && physical.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == "xt/transit+msgpack")
-        && !physical.array.is_null(physical.row)
-    {
-        return RetainedAnomaly::from_transit(physical.array.as_binary::<i32>().value(physical.row), memory).map(Some);
-    }
-    match read_value(cell.field, cell.array, cell.row)? {
-        Value::Null | Value::Undefined => Ok(None),
-        Value::Transit(bytes) => RetainedAnomaly::from_transit(&bytes, memory).map(Some),
-        _ => Err(invalid()),
-    }
-}
 
-fn outcome_metadata_key(cell: ArrowCell<'_>) -> Result<Option<std::borrow::Cow<'_, str>>> {
-    if let Some(mut fields) = cell.structure()
-        && let Some(key) = fields.find(|field| field.field.name() == "idempotency_key").and_then(ArrowCell::utf8)
-    {
-        return Ok(Some(std::borrow::Cow::Borrowed(key)));
-    }
-    Ok(idempotency_key(&read_value(cell.field, cell.array, cell.row)?).map(|key| std::borrow::Cow::Owned(key.to_owned())))
-}
 
 fn idempotency_key(metadata: &Value) -> Option<&str> {
     let Value::Struct(fields) = metadata else { return None };
@@ -3928,13 +2908,7 @@ pub(crate) fn with_idempotency_key(metadata: Option<rtdb_tx::UserMetadata>, key:
     rtdb_tx::UserMetadata::new(Value::Struct(fields), memory)
 }
 
-fn historical_guard_sample(error: &Anomaly) -> Option<Timestamp> {
-    error.context.get(IDEMPOTENCY_GUARD_RESULT)?.as_i64().map(Timestamp)
-}
 
-fn is_historical_guard_abort(error: &Anomaly) -> bool {
-    error.is(AnomalyKind::OptimisticConflict) && historical_guard_sample(error).is_some()
-}
 
 /// How long a command waits for a reopen of its database ([`Node::reopen`]) to attach the replacement.
 pub const REOPEN_WAIT: Duration = Duration::from_secs(10);
@@ -3968,18 +2942,6 @@ fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/node-c
 fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled") }
 fn hosted_source_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/hosted-source-unavailable", "The host cannot confirm this database's durable history")
-}
-fn applied_catalog_unretained() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/applied-catalog-unretained", "The applied catalog has no exact storage retention")
-}
-fn bad_attempt_outcome() -> Anomaly {
-    Anomaly::fault("rtdb.node/attempt-outcome", "Installed attempt outcome does not match the durable transaction")
-}
-fn receipt_replica_behind(database: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, REPLICA_BEHIND, format!("This replica of {database} could not confirm the await token"))
-}
-fn receipt_checkpoint_behind(database: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/checkpoint-behind", format!("This checkpoint of {database} does not cover the await token"))
 }
 fn timeout_error() -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "xtdb/await-tx-timeout", "Timed out awaiting indexed progress") }
 

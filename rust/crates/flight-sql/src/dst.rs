@@ -23,16 +23,15 @@ use rtdb_format::db_log::ObjectId;
 use logkeeper_contract::{Lsn, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 use rtdb_logkeeper::testing::dst::{Effect, Io, Owner};
-use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{
-    ApplicationPlacement, Clock, Membership, MultiServing, NativeResources, Node, NodeOptions,
+    ApplicationPlacement, Clock, MultiServing, Node, NodeOptions,
     NodeServices, TestCell,
 };
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_storage::ReservedReads;
-use rtdb_types::{Anomaly, MemoryBudget, TableRef, Timestamp};
+use rtdb_types::{Anomaly, MemoryBudget, Timestamp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -280,27 +279,14 @@ impl Mount {
         .await?;
         let services = NodeServices {
             clock: clock.clone(),
-            resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new({
-                let clock = clock.clone();
-                move || Ok(clock.now())
-            }))),
             ..NodeServices::local(
                 authenticator.clone(),
-                Arc::new(Observer),
                 authenticator.clone(),
                 Arc::new(Metrics),
             )
         };
         let options = NodeOptions {
-            membership: Membership::Placed,
-            default_v1_serving: true,
             execution_memory_bytes: MEMORY,
-            cache_bytes: MEMORY / 4,
-            compaction_threads: 0,
-            artefact_threads: 0,
-            automatic_compaction: false,
-            automatic_gc: false,
-            automatic_artefacts: false,
             ..NodeOptions::default()
         };
         let (node, driver) = Node::open(options, services).await?;
@@ -410,13 +396,6 @@ impl HttpTransport for NoHttp {
             "dst/http",
             "Unexpected external HTTP request",
         ))
-    }
-}
-
-struct Observer;
-impl CollectionObserver for Observer {
-    fn table_failed(&self, _: Option<&TableRef>, error: &Anomaly) {
-        panic!("Unexpected collection failure: {error}");
     }
 }
 

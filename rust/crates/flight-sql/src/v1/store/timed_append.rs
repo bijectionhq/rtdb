@@ -100,12 +100,9 @@ impl Service {
         database: &Database,
         database_id: [u8; 16],
     ) -> Result<(), Status> {
-        let driver = database.serving_driver().ok_or_else(unavailable)?;
+        let driver = database.serving_driver();
         if driver.database_id() != database_id {
             return Err(Status::failed_precondition("The timed Store database id changed"));
-        }
-        if database.read_only() {
-            return Err(unavailable());
         }
         let admits = match driver.timed_store() {
             Some(timed) => timed.admits_timed_append().await,
@@ -122,9 +119,6 @@ impl Service {
     ) -> Result<(Arc<Database>, TimedStoreSession), Status> {
         let writer = self.timed_store_writer(caller)?;
         let catalog = self.0.node.catalog();
-        if !catalog.is_managed() && !catalog.is_placed() {
-            return Err(unavailable());
-        }
         if database.contains('@') {
             return Err(error::incorrect("The timed Store handshake names its database and database id separately"));
         }
@@ -228,7 +222,7 @@ impl Service {
         let drop_guard = call.cancellation.clone().drop_guard();
         let output: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _cancel_on_drop = drop_guard;
-            let timed = database.serving_driver().and_then(|driver| driver.timed_store()).ok_or_else(unavailable)?;
+            let timed = database.serving_driver().timed_store().ok_or_else(unavailable)?;
             let append = timed.append_timed_store(
                 TimedStoreAppend { preview, effect, application_log, decision_before, log_cutoff, authorize },
                 &call.cancellation,

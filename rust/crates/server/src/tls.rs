@@ -87,3 +87,34 @@ impl ResolvesServerCert for KeyResolver {
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.server/invalid-tls-keystore", error.to_string()) }
+
+/// The TLS identity a private Flight listener serves from `directory`'s `certificate.pem` and `key.pem`.
+pub(crate) fn private_flight_tls(directory: &std::path::Path) -> Result<rustls::ServerConfig> {
+    let certificate = read_private_input(&directory.join("certificate.pem"), 64 * 1024)?;
+    let key = Zeroizing::new(read_private_input(&directory.join("key.pem"), 64 * 1024)?);
+    from_pem_identity(&certificate, &key)
+}
+
+/// Reads a regular file no group or other user can read, of at most `limit` bytes.
+fn read_private_input(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
+    let refused = |message: String| Anomaly::incorrect("rtdb.server/private-input", message);
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| refused(format!("Read private input {name}: {error}")))?;
+    if !metadata.is_file() {
+        return Err(refused(format!("Private input {name} must be a regular file")));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err(refused(format!("Private input {name} must not be readable by group or others")));
+        }
+    }
+    let mut bytes = Vec::new();
+    File::open(path).map_err(|error| refused(format!("Read private input {name}: {error}")))?
+        .take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|error| refused(format!("Read private input {name}: {error}")))?;
+    if bytes.len() > limit {
+        return Err(refused(format!("Private input {name} exceeds its size limit")));
+    }
+    Ok(bytes)
+}

@@ -1,9 +1,9 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use rtdb_auth::{AuthConfig, Authenticator};
+use rtdb_auth::Authenticator;
 use rtdb_columnar::MemoryBudget;
 use rtdb_metrics::Registry;
-use rtdb_node::{Node, NodeDriver, NodeServices, SystemClock, TransactionClock, NativeResources, ResourceFactory};
+use rtdb_node::{Node, NodeDriver, NodeServices, SystemClock};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
@@ -32,12 +32,10 @@ pub struct ServerHandle {
     addresses: ListenerAddresses,
     primary_pgwire: Option<rtdb_pgwire::ServerHandle>,
     cancellation: CancellationToken,
-    #[cfg(feature = "multi")]
     disk_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
 }
 impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
-    #[cfg(feature = "multi")]
     pub fn disk_cache(&self) -> Option<&Arc<rtdb_storage::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
     pub async fn mount_original_custody_provider(
         &self, database: &str, installation: rtdb_node::serving::custody_release::CustodyProviderInstallation,
@@ -54,15 +52,9 @@ impl ServerHandle {
 
 type Tls = Arc<tokio_rustls::rustls::ServerConfig>;
 
-enum Backend {
-    Configured,
-    #[cfg(feature = "multi")]
-    PlacedApplication(Option<Tls>),
-    Installed { resources: Box<NativeResources>, tls: Option<Tls> },
-}
-
+/// The private timed Store writer `config` commissions, which needs the private TLS `tls` its Flight listener serves.
 fn kernel_timed_store_writer(
-    config: &NodeConfiguration, backend: &Backend,
+    config: &NodeConfiguration, tls: Option<&Tls>,
 ) -> Result<Option<rtdb_flight_sql::TimedStoreWriter>> {
     let Some((flight, principal)) = config.flight_sql.as_ref().and_then(|flight| {
         flight.kernel_timed_store_principal.as_ref().map(|principal| (flight, principal))
@@ -71,12 +63,7 @@ fn kernel_timed_store_writer(
     };
     let unavailable = || rtdb_tx::transact::funding_kernel_unavailable()
         .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS".into());
-    let private_writer = match backend {
-        #[cfg(feature = "multi")]
-        Backend::PlacedApplication(tls) => tls.is_some(),
-        Backend::Configured | Backend::Installed { .. } => false,
-    };
-    if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || !private_writer {
+    if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || tls.is_none() {
         return Err(unavailable());
     }
     Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks: Arc::new(rtdb_flight_sql::WitnessedClocks) }))
@@ -93,21 +80,10 @@ pub struct ServerDriver {
     metric_export: Option<(crate::metric_export::MetricExportHandle, crate::metric_export::MetricsExporter)>,
 }
 impl ServerDriver {
-    /// Opens catalogs and binds every listener before starting any driver.
+    /// Opens the placed application engine, with its direct, private timed Store writer listener where `config` commissions
+    /// one, and binds every listener before starting any driver.
     /// Run exactly once; request shutdown through the handle and join this run before releasing dependencies.
-    pub async fn open(config: NodeConfiguration, allocation_limit_bytes: usize) -> Result<(ServerHandle, Self)> {
-        let memory = MemoryBudget::new(config.node_options(allocation_limit_bytes)?.execution_memory_bytes);
-        Self::open_with_memory(config, allocation_limit_bytes, memory).await
-    }
-
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
-    /// Startup allocations retained by the caller may already hold reservations from this budget.
-    pub async fn open_with_memory(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, false, None, None, Backend::Configured).await
-    }
-
-    /// Opens the placed application engine, optionally with its direct, private timed Store writer listener.
-    #[cfg(feature = "multi")]
     pub async fn open_placed_application(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
     ) -> Result<(ServerHandle, Self)> {
@@ -115,56 +91,17 @@ impl ServerDriver {
             Some(settings) => {
                 let directory = settings.kernel_timed_store_tls_directory.as_deref()
                     .ok_or_else(rtdb_tx::transact::funding_kernel_unavailable)?;
-                Some(Arc::new(crate::cli::private_flight_tls(directory)?))
+                Some(Arc::new(crate::tls::private_flight_tls(directory)?))
             }
             None => None,
         };
-        Self::open_mode(
-            config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::PlacedApplication(tls),
-        ).await
+        Self::open_mode(config, allocation_limit_bytes, memory, placed, tls).await
     }
 
-    /// Uses a host clock for transactions appended to in-memory and local source logs.
-    pub async fn open_with_log_clock(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, clock: Arc<TransactionClock>) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, false, Some(clock), None, Backend::Configured).await
-    }
-
-    /// Runs compaction while following the replica log, with no transaction listeners or leader election.
-    /// A separate writer must process compaction notifications from the source log.
-    pub async fn open_compactor(config: NodeConfiguration, allocation_limit_bytes: usize) -> Result<(ServerHandle, Self)> {
-        let memory = MemoryBudget::new(config.node_options(allocation_limit_bytes)?.execution_memory_bytes);
-        Self::open_compactor_with_memory(config, allocation_limit_bytes, memory).await
-    }
-
-    /// Applies compactor-only startup options while retaining the supplied execution budget.
-    pub async fn open_compactor_with_memory(mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>) -> Result<(ServerHandle, Self)> {
-        config.server = None;
-        config.flight_sql = None;
-        config.indexer.enabled = true;
-        config.garbage.enabled = false;
-        Self::open_mode(config, allocation_limit_bytes, memory, true, None, None, Backend::Configured).await
-    }
-
-    pub(crate) async fn open_installed(config: NodeConfiguration, limit: usize, resources: NativeResources, tls: Option<Tls>) -> Result<(ServerHandle, Self)> {
-        if tls.is_none() && (config.server.is_some() || config.flight_sql.is_some()) {
-            return Err(Anomaly::incorrect("rtdb.server/standalone", "Installed listeners require TLS"));
-        }
-        let memory = MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
-        let backend = Backend::Installed { resources: Box::new(resources), tls };
-        Self::open_mode(config, limit, memory, false, None, None, backend).await
-    }
-
-    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, compactor_only: bool, transaction_clock: Option<Arc<TransactionClock>>, placed: Option<PlacedOptions>, backend: Backend) -> Result<(ServerHandle, Self)> {
-        let timed_store_writer = kernel_timed_store_writer(&config, &backend)?;
-        if matches!(&config.auth, AuthConfig::ManagedWorkloadOidc(_)) && placed.is_none() {
-            return Err(Anomaly::incorrect("rtdb.auth/managed-workload-oidc-config", "Managed workload OIDC requires a placed application node"));
-        }
-        let mut options = config.node_options(allocation_limit_bytes)?;
-        if placed.is_some() {
-            options.membership = rtdb_node::Membership::Placed;
-        }
+    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>) -> Result<(ServerHandle, Self)> {
+        let timed_store_writer = kernel_timed_store_writer(&config, placed_tls.as_ref())?;
+        let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
-        if compactor_only { options.replication.may_lead = false; }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory))?;
         let metric_export = crate::metric_export::MetricsExporter::open(&config.modules, metrics.clone(), Arc::clone(&memory)).await?;
         let tracing = if config.tracing.enabled {
@@ -175,68 +112,35 @@ impl ServerDriver {
             config.auth.clone(), Arc::clone(&memory), Arc::new(SystemClock), Duration::from_secs(30), 4 * 1024 * 1024,
         ).await?;
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
-        let (resources, external_sources, mut registrations, placed_tls, installed_tls): (_, _, _, Option<Tls>, Option<Tls>) = match backend {
-            Backend::Configured => {
-                let keys = crate::resources::open_domain_key_service(&config).await?;
-                let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics, keys)?;
-                (resources, sources, registrations, None, None)
-            }
-            #[cfg(feature = "multi")]
-            Backend::PlacedApplication(tls) => {
-                let keys = crate::resources::open_domain_key_service(&config).await?;
-                let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics, keys)?;
-                (resources, sources, registrations, tls, None)
-            }
-            Backend::Installed { resources, tls } => {
-                options.compaction_threads = config.compactor.threads;
-                options.artefact_threads = if config.search.enabled { config.search.threads } else { 0 };
-                (*resources, rtdb_node::ExternalSources::new(), Vec::new(), None, tls)
-            }
-        };
-        #[cfg(feature = "multi")]
-        let resources = match crate::resources::native_key_home(&config).await? {
-            Some(families) => resources.with_key_home(families),
-            None => resources,
-        };
-        let resources = match transaction_clock {
-            Some(clock) => resources.with_log_clock(clock),
-            None => resources,
-        };
-        let decision_clock = placed.as_ref().and_then(|placed| placed.decision_clock.clone());
-        let capabilities = placed.as_ref().and_then(|placed| placed.capabilities.clone());
-        let flight_peer = placed.as_ref().and_then(|placed| placed.flight_peer.clone());
-        let exact_replicas = placed.as_ref().and_then(|placed| placed.exact_replicas.clone());
-        let gateway_session_state = placed.is_some();
-        #[cfg(feature = "multi")]
-        let disk_cache = resources.disk_cache().cloned();
-        let resources = Arc::new(resources) as Arc<dyn ResourceFactory>;
-        if resources.log_native_sql() && let rtdb_node::Membership::Fixed(initial) = &mut options.membership {
-            options.membership = rtdb_node::Membership::Managed(std::mem::take(initial));
+        let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics)?;
+        let PlacedOptions { decision_clock, capabilities, flight_peer, exact_replicas } = placed;
+        let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
+            ..NodeServices::local_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format) };
+        if !config.search.enabled {
+            services.scan_accelerators.clear();
+            services.artefact_kinds.clear();
         }
-        let (collection, publication) = rtdb_maintenance::CollectionMetrics::publish(&metrics)?;
-        registrations.push(publication);
-        let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, decision_clock,
-            ..NodeServices::local_with_search_format(authority, collection, auth.clone(), metrics.clone(), config.search.write_format) };
-        if !config.search.enabled { services.scan_accelerators.clear(); }
-        let (node, driver) = Node::open_with_memory(options, services, memory).await?;
+        let (node, driver) = match Node::open_with_memory(options, services, memory).await {
+            Ok(opened) => opened,
+            Err(error) => {
+                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
+                return Err(error);
+            }
+        };
         let cancellation = CancellationToken::new();
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?)?);
-        registrations.push(rtdb_storage::cache_metrics::register_memory_cache(&metrics, node.cache_budget())?);
         registrations.push(rtdb_storage::cache_metrics::register_refused_retries(&metrics)?);
         let mut addresses = ListenerAddresses::default();
         let mut pgwire = Vec::new();
         if let Some(settings) = &config.server {
             let timezone = config.pgwire_timezone().to_owned();
-            let tls = match &installed_tls {
-                Some(tls) => Some(Arc::clone(tls)),
-                None => settings.ssl.as_ref().map(|settings| crate::tls::load(settings, node.memory())).transpose()?,
-            };
+            let tls = settings.ssl.as_ref().map(|settings| crate::tls::load(settings, node.memory())).transpose()?;
             for (port, read_only) in [(settings.port, false), (settings.read_only_port, true)] {
                 if port < 0 { continue; }
                 let mut configuration = rtdb_pgwire::ServerConfig { address: address(&settings.host, port).await?, maximum_connections: settings.connections,
-                    pending_connections: settings.connections, read_only, playground: config.playground, tls: tls.clone(), require_tls: installed_tls.is_some(),
-                    capabilities: capabilities.clone(), gateway_session_state, ..Default::default() };
+                    pending_connections: settings.connections, read_only, tls: tls.clone(),
+                    capabilities: capabilities.clone(), gateway_session_state: true, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::bind(configuration, node.clone(), auth.clone()).await?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?)?);
@@ -285,12 +189,11 @@ impl ServerDriver {
                 #[cfg(feature = "multi")]
                 adapter_lifecycle: config.adapter_lifecycle.clone(),
                 ..Default::default() };
-            let (handle, driver) = match (&installed_tls, &placed_tls) {
-                (Some(tls), _) => rtdb_flight_sql::ServerDriver::bind_standalone(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
+            let (handle, driver) = match &placed_tls {
                 #[cfg(feature = "multi")]
-                (None, Some(tls)) if settings.kernel_timed_store_principal.is_some() => rtdb_flight_sql::ServerDriver::bind_timed_store_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
-                (None, Some(tls)) => rtdb_flight_sql::ServerDriver::bind_loopback_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
-                (None, None) => rtdb_flight_sql::ServerDriver::bind(ordinary, node.clone(), auth.clone()).await?,
+                Some(tls) if settings.kernel_timed_store_principal.is_some() => rtdb_flight_sql::ServerDriver::bind_timed_store_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
+                Some(tls) => rtdb_flight_sql::ServerDriver::bind_loopback_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
+                None => rtdb_flight_sql::ServerDriver::bind(ordinary, node.clone(), auth.clone()).await?,
             };
             addresses.flight_sql = Some(handle.address());
             flight.push((handle, driver));
@@ -308,14 +211,16 @@ impl ServerDriver {
         }.await;
         let (addresses, pgwire, flight, health) = match listeners {
             Ok(listeners) => listeners,
-            Err(error) => return match driver.close_without_run().await { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) },
+            Err(error) => {
+                let closed = driver.close_without_run().await;
+                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
+                return match closed { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) };
+            }
         };
         let primary_pgwire = pgwire.iter().find(|(listener, _)| Some(listener.address()) == addresses.pgwire)
             .map(|(listener, _)| listener.clone());
         let handle = ServerHandle {
-            node, auth, metrics, addresses, primary_pgwire, cancellation,
-            #[cfg(feature = "multi")]
-            disk_cache,
+            node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache,
         };
         Ok((handle.clone(), Self { handle, node: driver, pgwire, flight, health, registrations, tracing, metric_export }))
     }
@@ -326,7 +231,9 @@ impl ServerDriver {
         drop(self.pgwire); drop(self.flight); drop(self.health);
         if let Some((handle, _)) = &self.tracing { handle.close(); }
         if let Some((handle, _)) = &self.metric_export { handle.close(); }
-        self.node.close_without_run().await
+        let closed = self.node.close_without_run().await;
+        if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
+        closed
     }
 
     pub async fn run(self) -> Result<()> {
@@ -364,6 +271,7 @@ impl ServerDriver {
         if let Some(tracing) = tracing { tracing.close(); }
         if let Some(metric_export) = metric_export { metric_export.close(); }
         while let Some(result) = exporters.join_next().await { if let Err(error) = result { remember(&mut failure, Err(Anomaly::fault("rtdb.tracing/task", error.to_string()))); } }
+        if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
         drop(guard);
         failure.map_or(Ok(()), Err)
     }
@@ -396,7 +304,8 @@ mod timed_store_configuration_tests {
             false,
         ).unwrap();
         assert_eq!(config.flight_sql.as_ref().unwrap().kernel_timed_store_principal.as_deref(), Some("xtdb"));
-        let error = ServerDriver::open(config, 128 * 1024 * 1024).await.err().unwrap();
+        let memory = MemoryBudget::new(config.node_options(128 * 1024 * 1024).unwrap().execution_memory_bytes);
+        let error = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, memory, PlacedOptions::default()).await.err().unwrap();
         assert_eq!(error.category, rtdb_types::AnomalyCategory::Unavailable);
         assert_eq!(error.code, "rtdb/funding-kernel-unavailable");
     }

@@ -279,10 +279,6 @@ struct Provider {
 }
 
 impl Settings {
-    pub(crate) fn matches_installation(&self, name: &str, id: Uuid) -> bool {
-        self.database == name && self.authority.database_id == *id.as_bytes()
-    }
-
     pub(crate) fn installation(
         &self,
         memory: Arc<MemoryBudget>,

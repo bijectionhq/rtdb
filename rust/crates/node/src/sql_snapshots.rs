@@ -139,8 +139,7 @@ impl SqlSnapshotAdmission {
         let partitions = current.catalog.database_names().map(|name| {
             Ok((name.to_owned(), read_at(times.databases.get(name).map(Vec::as_slice), &current.catalog.database(name)?.partitions())?))
         }).collect::<Result<BTreeMap<_, _>>>()?;
-        let mut view = rtdb_query::SqlSnapshotView::from_partitions(current, partitions)?;
-        if !self.node.catalog().is_placed() { view.token_basis = Some(times); }
+        let view = rtdb_query::SqlSnapshotView::from_partitions(current, partitions)?;
         self.node.admit_retained_catalog(&view.catalog, self.identity.as_ref(), cancellation).await?;
         Ok(view)
     }

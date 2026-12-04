@@ -156,50 +156,6 @@ The recorder uses the https://docs.junit.org/current/api/org.junit.platform.laun
 Run that command from the pinned reference checkout after Phase 2 begins, following `xtdb-testing` and delegating the resulting log for review.
 Use separate, newly created evidence directories for additional cloud, Docker, and tagged lanes.
 
-The reference processor pilot runs the original refused-claim method in `:xtdb-core:property-test` with one template invocation.
-After Phase 2 begins, run `python3 rust/conformance/run_log_processor_sim.py --phase-two --reference REFERENCE_CHECKOUT --output RUN_DIR` with clean implementation and reference checkouts and a new output directory outside both checkouts.
-The pilot accepts the upstream SHA in `upstream-commit.txt` and the historical C84 reference.
-Both revisions have identical source for the four overlaid test files.
-The runner creates a detached reference tree in the output directory and verifies the original and derived test sources.
-The native projection and replay receipt retain the SHA the capture actually used.
-Gradle loads the inventory adapter from the retained copy inside that directory.
-It records the seed, authored actions and role samples, dispatcher choices, actual claim refusals, ordered log enqueue and durability, tail delivery, external apply acknowledgements and the original assertions' completion.
-The version 2 tape records both original operands of `assertLiveIndexesCaughtUp` for all three nodes after the original simulation scope joins.
-The existing JUnit worker listener binds the trace bytes to the concrete successful invocation.
-The output retains the task selection, Gradle logs and report, and the worker's classpath and runtime evidence.
-The runtime receipt records the requested paths, their resolved roots, and the regular files found beneath selected directory roots at capture time.
-The capture keeps the resolved Java modules path from the worker and mirrors the selected external JVM files under its own artifact directory.
-Offline verification checks archived directory contents against the captured inventory and uses the worker and tape bytes it validates.
-Capture and offline verification require readable runtime directories and consistent resolutions for repeated path requests.
-The optional `--seed` uses the original simulation's explicit seed annotation to repeat the generated inputs.
-The runner writes `reference-capture.json` after verifying a successful capture.
-A failed or incomplete capture remains available for diagnosis.
-The pilot covers one reference invocation.
-
-After Phase 2 begins, run the native trial with the closed JVM capture and a conformance binary built from the current clean implementation checkout.
-Choose a new output directory outside both the checkout and the JVM capture.
-Create the JVM capture with a recorder that writes runtime receipt schema version 2.
-
-[source,shell]
-----
-python3 rust/conformance/replay_log_processor_sim.py --phase-two \
-  --capture JVM_RUN_DIR --native RTDB_CONFORMANCE_BINARY --output NATIVE_RUN_DIR
-----
-
-The launcher verifies the retained JVM worker, derived source and artifact receipts before projecting the native subcommand input.
-Three writable native processors share a memory source log, replica log and object store.
-The trial replays the recorded initial claim acceptance, refusal attempts, provider durability, append receipt release and offset-zero deliveries.
-It submits the recorded external actions and source flushes in their original stimulus order, including source appends reached before boot.
-The surviving writer uses the original typed UUIDs and the captured effective transaction times, supplied explicitly in microseconds.
-The launcher verifies each captured token against its action index, and the native driver submits that index in the original big-endian encoding.
-The native trace records the assigned and applied transaction keys, source position mapping and each processor's progress at its selected final observation.
-The native driver owns later scheduling and block production.
-With a version 2 tape, the trial joins all three native drivers, reads each retained live index and finds the maximum resolved transaction ID admitted by the production term fence over the complete native replica log.
-The launcher compares both operands for all three nodes and records the C84 source line and invocation in `matched_assertions` in `result.json`.
-Earlier valid captures with a version 1 tape still replay the boot and authored inputs.
-The launcher requires byte-for-byte equality between native stdout and `execution.json` before publishing `result.json`.
-Comparison of internal time samples, intermediate apply and role edges, and block and snapshot layouts remains pending.
-
 `list_native.py` reads Cargo JSON build messages and lists the already-built test executables, preserving target, feature configuration, binary digest, and exact test name.
 It requires a single terminal successful `build-finished` record and a `--selection` JSON manifest with `schema_version: 1`, the absolute `workspace`, `implementation_revision`, `configuration`, build `command` argv, and `targets`.
 Each target declares the exact Cargo `package_id`, `target` name and kind, and enabled `features`; missing or additional test artifacts fail selection validation.
@@ -258,73 +214,6 @@ Cancellation enters that same drain path; nested subprocess scopes suppress repe
 Client and server image artifacts remain available for reproduction.
 
 Docker builds, packaged servers, client suites, adapter tests and release tools remain unexecuted during Phase 1.
-
-== Historical-price lifecycle
-
-`fixtures/historical-prices.json` retains the five user transactions and seven query points from the migration design.
-The native `history` command creates a separate local database for each prefix and physical layout.
-Its node drivers are joined before artifact hashes are captured; an ordinary fixture error still drains the active node.
-The live receipt requires unflushed products, the flushed receipt requires adopted L0 products, and compacted/restarted receipts require a live products trie above level zero.
-Restart closes the original node and opens fresh native resources against the retained local logs and files.
-Each receipt records its user transaction basis separately from the physical source/replica positions, block boundary, term/sequence and live trie inventory.
-
-The 112 observations retain price and all four projected valid/system bounds, schema types, query instants, pruning mode and product identity.
-An unbounded upper temporal column remains a typed NULL; it is not rewritten into an integer timestamp sentinel.
-Temporal pruning bypass leaves the IID predicate and history resolver active.
-`history_results.py` checks the independently stated prices in each engine, requires every observation and layout, and compares schemas and complete typed rows across both engines and across layouts.
-Equal wrong prices, missing cases, duplicate receipts and unexecuted observations cannot pass.
-Checkpoint verification requires the exact retained file set, sizes and SHA256 digests.
-
-Read measurements identify their accounting boundary on every observation.
-Native measurements count successful object-store payload bytes behind the cache; JVM measurements count successful logical buffer-pool payloads, including cache hits, and exclude footer-only reads.
-Caches remain warm between sequential queries.
-These measurements describe the fixture's reads and are not matched physical-I/O or performance evidence.
-
-[source,shell]
-----
-python3 rust/conformance/run_history.py --phase-two \
-  --reference /absolute/path/to/pinned-reference \
-  --native /absolute/path/to/rtdb-conformance \
-  --output build/conformance/history-001
-----
-
-The output directory must not exist.
-The runner retains a repeated JVM reference, native observations, source/binary identities, process results, closed database artifacts and comparisons.
-The JVM adapter opens real local nodes from the pinned test runtime and closes each node before retaining its files.
-Its query-local BufferPool proxy borrows the node pool, counts each successful sync or suspend read once, and closes only its own metadata factory after the cursor.
-The adapter captures runtime artifacts before execution and checks them again before publishing its receipt.
-The separate `rtdbConformanceHistoryAdapterTest` Gradle task exercises measurement ownership, successful/failed read accounting, canonical type tags and fixture identity validation.
-The runner and adapter sources remain under review, and no history runner, adapter test or comparison test has executed.
-Successful history selection does not reconcile the complete assertion ledger.
-
-== Serialized parser diagnostics
-
-The scoped comparison records the pinned C84 query `SELEC 1` through PostgreSQL simple query and Flight SQL GetFlightInfo.
-The C84 API test asserts the category, error code and a message pattern through in-process ADBC, pgwire and Flight SQL.
-The supplemental input `extra SELECT 1` comes from the later authored parser source test.
-Each protocol keeps one session for both failures and the successful bigint answer from `SELECT 42::bigint AS answer`.
-
-After Phase 2 begins, use clean implementation and pinned reference checkouts, a conformance binary built from the implementation revision, and a new output directory outside both checkouts.
-
-[source,shell]
-----
-python3 rust/conformance/run_parser_wire.py --phase-two \
-  --reference /absolute/path/to/pinned-reference \
-  --native /absolute/path/to/rtdb-conformance \
-  --output /absolute/new/parser-wire
-----
-
-The PostgreSQL receipt retains each response frame and checks that each query ends at idle ReadyForQuery.
-The Flight clients require a server-issued cookie and accepted session options.
-Each later call presents that cookie and rejects any `Set-Cookie` header.
-The Flight receipt retains GetFlightInfo's status, description and binary anomaly metadata.
-The follow-up records the declared, DoGet and batch schemas and the ordered typed rows.
-The runner compares the diagnostic fields and serialized bytes from both engines independently for each of the four protocol and statement combinations.
-The comparison retains both observed diagnostics and identifies differing fields.
-A cross-engine difference in diagnostics or in the Flight follow-up schemas or rows retains `result.json` with the corresponding match field set to false and exits with status 1.
-Missing evidence or disagreement among one engine's declared, DoGet and batch schemas exits with status 2.
-The comparison covers the selected wire observations.
-Embedded parser cause compatibility remains a separate obligation.
 
 == Numeric differential trace
 
@@ -393,35 +282,6 @@ The runner verifies the live file bytes, runtime closure, exact assertion set, a
 The result binds the exact input, process, runtime, and execution receipt bytes that the runner verified.
 It also records SHA-256 digests for both process logs.
 A failed or incomplete worker run leaves its process logs and any available observations.
-
-The native comparison uses an independently written pair of local stores and a successful retained reference run from the command above.
-Both stores ingest the two original tick ranges with the reference block threshold, file-size target and default timezone.
-The harness waits for each explicit flush and compaction, keeps garbage collection disabled to retain evidence, and joins the first node owners before rewriting the mixed data.
-The rewrite re-encodes the IID column with signed 32-bit run ends in each compacted data file and retains the other Arrow arrays, metadata files and recorded catalog sizes.
-The reopened nodes synchronize their original local logs before the second ingest.
-Before PATCH, the native fixture verifies the layout of the live compacted `readings` files.
-The control layout uses plain IIDs, and the mixed layout includes a rewritten file and a newly compacted plain file.
-
-[source,shell]
-----
-python3 rust/conformance/run_mixed_iid_native.py --phase-two \
-  --reference /absolute/path/to/pinned-reference \
-  --reference-run /absolute/retained/mixed-iid-reference \
-  --native /absolute/path/to/rtdb-conformance \
-  --output /absolute/new/mixed-iid-native
-----
-
-Use a native executable built from the same clean implementation revision and a new output directory outside both checkouts and the retained reference evidence.
-Keep the reference run workspace and its JVM runtime artifacts available at the recorded paths.
-The comparison identifies the exact reference result bytes it consumed and verifies the retained inputs again before publishing success.
-The comparison uses the two ordered SQL projections, the direct IID join and self-intersection counts, and the ordered readback from the original PATCH.
-It retains each raw typed native row and compares timestamp instants and the non-null keys observed by the reference JDBC row builder.
-The receipt checks the exact user transaction action tape, physical file hashes and native build revision.
-Before either PATCH, the fixture captures ordered bigint and bytea columns through a PostgreSQL simple query.
-After both PATCH operations, Flight SQL GetFlightInfo and DoGet capture the signed IID values, declared schema, stream schema and every batch field.
-The runner compares the retained wire observations with the original JVM case after the native listeners and nodes have closed.
-The mixed Flight SQL result must span multiple batches under one declared fixed-size 16-byte binary field.
-All listeners bind to loopback on ephemeral ports and join before their node closes.
 
 == Native corpus
 
@@ -512,7 +372,7 @@ These authored cases record the two operator contracts separately from the pinne
 
 == Native CI coverage
 
-The native push jobs run Rust unit and integration targets for the transaction, query, node, pgwire, Flight SQL, FFI, format, conformance and simulation crates.
+The native push jobs run Rust unit and integration targets for the transaction, query, node, pgwire, Flight SQL, FFI, format and conformance crates.
 The native binding job also runs the upstream Clojure corpus, and the native SLT job runs the original direct SQL and numbered SQL logic selections.
 Both corpus jobs fetch the SHA in `upstream-commit.txt` and retain their summaries and available diagnostics as CI artifacts.
 The original JVM test, property, and SQL logic jobs continue to exercise the JVM implementation.

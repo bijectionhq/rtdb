@@ -1552,9 +1552,6 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
     running.stop().await;
 }
 
-#[path = "managed_workload_qualification.rs"]
-mod managed_workload_qualification;
-
 #[tokio::test]
 async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database() {
     use rtdb_flight_sql::{
@@ -1593,130 +1590,6 @@ async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database()
     let mut administrator = Client::connect(&running.server, Some("xtdb:secret")).await;
     error(administrator.action(action, body).await.unwrap_err(), v1::AnomalyCategory::Unsupported, "rtdb/key-reclamation");
     running.stop().await;
-}
-
-#[tokio::test]
-async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    use rtdb_auth::{Method, MethodRule, OidcConfig, WorkloadGrantConfig};
-    use rtdb_flight_sql::rtdb::admin::v1::{CreateDeploymentRequest, Deployment};
-    use serde_json::json;
-    use tokio::sync::Mutex;
-
-    struct Issuer(Arc<MemoryBudget>);
-
-    #[async_trait]
-    impl HttpTransport for Issuer {
-        async fn request(&self, request: HttpRequest) -> Result<HttpResponse> {
-            let body = match request {
-                HttpRequest::Get { bearer: None, .. } => json!({
-                    "issuer": "https://issuer.example",
-                    "token_endpoint": "https://issuer.example/token",
-                    "userinfo_endpoint": "https://issuer.example/userinfo",
-                }),
-                HttpRequest::Form { fields, .. } => {
-                    assert_eq!(fields["client_id"].expose(), "workload-create");
-                    json!({"access_token": "scoped", "expires_in": 60})
-                }
-                HttpRequest::Get { bearer: Some(_), .. } => {
-                    let grant_id = [17; 16];
-                    json!({"sub": "provisioner", "rtdb_workload_grant": {
-                        "version": 1, "audience": "cell", "database": "reports",
-                        "database_id": FIXTURE_DATABASE_ID, "grant_id": grant_id,
-                        "expires_at_micros": 60_000_000, "operations": ["create-deployment"],
-                    }})
-                }
-            };
-            HttpResponse::new(200, body, &self.0)
-        }
-    }
-
-    let memory = MemoryBudget::new(64 << 20);
-    let clock = Arc::new(ManualClock(AtomicI64::new(1_000_000)));
-    let auth = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
-        issuer_url: "https://issuer.example".parse().unwrap(),
-        issuer_ca_pem: None,
-        client_id: "rtdb".into(),
-        client_secret: Secret::new("configured"),
-        rules: vec![MethodRule::any(Method::ClientCredentials)],
-        workload_grants: Some(WorkloadGrantConfig::new("cell".into(), "workload-".into()).unwrap()),
-    }), memory.clone(), clock.clone(), Arc::new(Issuer(memory.clone()))).await.unwrap();
-    let uuid = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
-    let tokens = fixture_tokens(uuid).await;
-    let provisioned = Arc::new(Mutex::new(Vec::new()));
-    let resources = Arc::new(AppliedFixtureResources {
-        native: Default::default(),
-        driver: Arc::new(AppliedFixture {
-            applied: AppliedState::new(),
-            tokens,
-            memory,
-            admission: Default::default(),
-            hold_first: Default::default(),
-            waiting: Default::default(),
-            release: Default::default(),
-            restore: None,
-        }),
-        provisioned: Some(provisioned.clone()),
-    });
-    let options = NodeOptions {
-        membership: Membership::Managed(Default::default()),
-        automatic_compaction: false,
-        automatic_gc: false,
-        ..Default::default()
-    };
-    let services = NodeServices {
-        clock: clock.clone(),
-        resources,
-        ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics))
-    };
-    let (node, driver) = Node::open(options, services).await.unwrap();
-    let node_task = tokio::spawn(driver.run());
-    let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
-    let (server, driver) = ServerDriver::bind_with_clock(config, node.clone(), auth, clock.clone()).await.unwrap();
-    let server_task = tokio::spawn(driver.run());
-    let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
-    let mut client = Client { client: FlightServiceClient::new(channel), headers: MetadataMap::new() };
-    client.headers.insert("authorization", format!("Client {}", STANDARD.encode("workload-create:secret")).parse().unwrap());
-    let create = "rtdb.admin.v1.CreateDeployment";
-    let request = |name: &str, database_id| Bytes::from(CreateDeploymentRequest {
-        deployment: name.into(),
-        database_id,
-    }.encode_to_vec());
-    for (action, body) in [
-        (create, request("reports", None)),
-        (create, request("other", Some(FIXTURE_DATABASE_ID.to_vec()))),
-        (create, request("reports", Some(vec![7; 16]))),
-        ("rtdb.admin.v1.DeleteDeployment", Bytes::new()),
-        ("rtdb.v1.Transact", Bytes::new()),
-        ("rtdb.v1.ManagedWorkload", Bytes::new()),
-        ("rtdb.v1.TxStatus", Bytes::new()),
-        ("BeginTransaction", Bytes::new()),
-    ] {
-        assert!(client.action(action, body).await.is_err(), "{action}");
-    }
-    assert!(provisioned.lock().await.is_empty());
-
-    let body = request("reports", Some(FIXTURE_DATABASE_ID.to_vec()));
-    let first = client.action(create, body.clone()).await.unwrap();
-    let handshake = client.request(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
-    let response = client.client.handshake(handshake).await.unwrap();
-    client.headers.insert("authorization", response.metadata().get("authorization").unwrap().clone());
-    let _: Vec<_> = response.into_inner().try_collect().await.unwrap();
-    assert!(client.action("rtdb.v1.Capabilities", Bytes::new()).await.is_err());
-    let replay = client.action(create, body.clone()).await.unwrap();
-    let deployment = Deployment::decode(first[0].body.clone()).unwrap();
-    assert_eq!(deployment.deployment, "reports");
-    assert_eq!(deployment.database_id, FIXTURE_DATABASE_ID);
-    assert_eq!(replay[0].body, first[0].body);
-    assert_eq!(*provisioned.lock().await, [(String::from("reports"), uuid), (String::from("reports"), uuid)]);
-
-    clock.0.store(60_000_000, Ordering::Relaxed);
-    assert!(client.action(create, body).await.is_err());
-    assert_eq!(provisioned.lock().await.len(), 2);
-    server.shutdown();
-    tokio::time::timeout(Duration::from_secs(10), server_task).await.unwrap().unwrap().unwrap();
-    node.shutdown();
-    tokio::time::timeout(Duration::from_secs(10), node_task).await.unwrap().unwrap().unwrap();
 }
 
 fn input(sql: &str) -> v1::QueryRequest {
@@ -2838,59 +2711,10 @@ async fn rtdb_v1_remote_consumer() {
     assert!(trailer.basis.is_some());
 }
 
-const FIXTURE_DATABASE_ID: [u8; 16] = [41; 16];
-
-/// A transaction state over an empty head, with the in-memory pool its reads prefetch through.
-struct AppliedState {
-    state: tokio::sync::Mutex<rtdb_tx::transact::TransactState>,
-    storage: Arc<BufferPool>,
-}
-
-impl AppliedState {
-    fn new() -> Self {
-        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-        let head = rtdb_index::head::HeadState::empty(
-            rtdb_storage::reclaim::names::legacy_database_id(uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID)),
-            rtdb_index::fold_meta::FoldMeta::new(FIXTURE_DATABASE_ID), &store, rtdb_index::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
-            Default::default(), rtdb_types::LineageKeys::for_tests(),
-        );
-        Self {
-            state: tokio::sync::Mutex::new(rtdb_tx::transact::TransactState::new(head, MemoryBudget::new(1 << 27))),
-            storage: Arc::new(BufferPool::new(store, 1 << 24)),
-        }
-    }
-
-    async fn read(&self, head: &rtdb_index::head::HeadState, keys: &std::collections::BTreeSet<rtdb_query::ReadKey>,
-        at: rtdb_index::head::Cut) -> Result<rtdb_query::ReadSet> {
-        use rtdb_index::catalog::{Limits, UnpublishedBudget};
-        let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 24, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
-        rtdb_query::prefetch(head, &self.storage, keys, at, &mut admission).await
-    }
-}
-
-struct AppliedFixture {
-    applied: AppliedState,
-    tokens: rtdb_crypt::tokens::TokenAuthority,
-    memory: Arc<MemoryBudget>,
-    admission: std::sync::Mutex<Option<rtdb_tx::transact::ResolvedTransact>>,
-    hold_first: std::sync::atomic::AtomicBool,
-    waiting: tokio::sync::Notify,
-    release: tokio::sync::Notify,
-    restore: Option<rtdb_index::fold_meta::RestoreMark>,
-}
-
 struct FixtureTokenKeys(rtdb_crypt::tokens::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_crypt::ServiceGeneration {
     rtdb_crypt::ServiceGeneration { domain: rtdb_storage::reclaim::names::legacy_database_id(database), generation }
-}
-
-/// A token authority whose one key is generation 0 of `database`'s domain in a volatile key service.
-async fn fixture_tokens(database: uuid::Uuid) -> rtdb_crypt::tokens::TokenAuthority {
-    let keys: Arc<dyn rtdb_crypt::KeyService> = Arc::new(rtdb_crypt::LocalKeyService::default());
-    let generation = fixture_generation(database, 0);
-    let key = rtdb_crypt::tokens::TokenKey::create(keys.as_ref(), generation).await.unwrap();
-    rtdb_crypt::tokens::TokenAuthority::new(database, keys, generation.domain, Arc::new(FixtureTokenKeys(key)))
 }
 
 fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_crypt::DestructionGrant {
@@ -2923,221 +2747,6 @@ impl rtdb_crypt::tokens::TokenKeys for FixtureTokenKeys {
 
     async fn get(&self, number: u64) -> Result<Option<rtdb_crypt::tokens::TokenKey>> {
         Ok((number == self.0.generation().generation).then(|| self.0.clone()))
-    }
-}
-
-#[async_trait]
-impl rtdb_node::serving::ServingDriver for AppliedFixture {
-    fn database_id(&self) -> [u8; 16] {
-        FIXTURE_DATABASE_ID
-    }
-
-    fn token_authority(&self) -> Option<rtdb_crypt::tokens::TokenAuthority> { Some(self.tokens.clone()) }
-
-    fn features(&self) -> &[&str] {
-        &[
-            "query",
-            "query.track",
-            "query.page",
-            "linearizable",
-            "transact",
-            "tx-status",
-        ]
-    }
-
-    fn writer(&self) -> Option<&dyn rtdb_node::serving::Writer> { Some(self) }
-
-    fn feed(&self) -> Option<&dyn rtdb_node::serving::Feed> { Some(self) }
-
-    async fn query(
-        &self,
-        source: rtdb_node::serving::QuerySource,
-        _track: bool,
-        now: Timestamp,
-        _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_node::serving::QueryView> {
-        use rtdb_types::rtdb_v1::At;
-        let _ = now;
-        let head = self.applied.state.lock().await.head().clone();
-        let cut = rtdb_node::serving::cut::resolve(&head, &self.applied.storage, source.at).await?;
-        Ok(rtdb_node::serving::QueryView {
-            custody_groups: Default::default(),
-            custody_contributors: None,
-            scoped_source_basis: None, label_filter: None, custody_scan: None,
-            key_generation: None,
-            snapshot: rtdb_node::serving::cut::read(&head, cut, &source.reads).await?,
-            cut,
-            claim: None,
-        })
-    }
-}
-
-#[async_trait]
-impl rtdb_node::serving::Writer for AppliedFixture {
-    async fn transact(
-        &self,
-        request: rtdb_tx::transact::Transact,
-        _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_tx::transact::Receipt> {
-        use rtdb_tx::transact::{Resolved, TransactionRecord};
-        if request.key == [1; 16] && self.hold_first.swap(false, std::sync::atomic::Ordering::AcqRel) {
-            self.waiting.notify_one();
-            self.release.notified().await;
-        }
-        let claims = self.tokens.verify_claims(request.claims()).await;
-        let mut state = self.applied.state.lock().await;
-        let cut = state.cut();
-        let now = if cut.basis.position() == 0 {
-            Timestamp(1)
-        } else {
-            cut.system_time.next()?
-        };
-        let mut reads = self.applied.read(state.head(), &state.read_keys(&request, None), cut).await?;
-        loop {
-            match state.resolve(&request, &reads, cut.basis.position() + 1, now, rtdb_node::serving::ServingDriver::features(self), &claims)? {
-                Resolved::Answered(receipt) => return Ok(receipt),
-                Resolved::NeedReads(more) => {
-                    let more = self.applied.read(state.head(), &more, reads.cut()).await?;
-                    reads.merge(more)?;
-                }
-                Resolved::Decided(append, _) => {
-                    let record = TransactionRecord::decode(&append.record().encode()?)?;
-                    if request.key == [1; 16] {
-                        let TransactionRecord::Tx(admitted) = &record else { unreachable!("an admission produces a Tx record"); };
-                        *self.admission.lock().unwrap() = Some(admitted.clone());
-                    }
-                    return Ok(state.apply(append.position(), record)?.unwrap());
-                }
-            }
-        }
-    }
-
-    async fn tx_status(
-        &self,
-        key: &[u8],
-        _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_tx::transact::Receipt> {
-        use rtdb_tx::transact::{Lookup, TransactState};
-        let state = self.applied.state.lock().await;
-        let keys = std::collections::BTreeSet::from([TransactState::receipt_read_key(key, None)]);
-        let mut reads = self.applied.read(state.head(), &keys, state.cut()).await?;
-        loop {
-            match state.tx_status(&reads, key, None)? {
-                Lookup::Found(receipt) => return Ok(receipt),
-                Lookup::NeedReads(more) => {
-                    let more = self.applied.read(state.head(), &more, reads.cut()).await?;
-                    reads.merge(more)?;
-                }
-            }
-        }
-    }
-}
-
-#[async_trait]
-impl rtdb_node::serving::Feed for AppliedFixture {
-    async fn changes(
-        &self,
-        request: rtdb_node::serving::Changes,
-        _: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_node::serving::ChangePage> {
-        use rtdb_node::serving::{ChangeGroup, ChangeKind, ChangePage, ChangeRow};
-        use rtdb_types::{AnomalyCategory, EntityId, TableRef};
-        let cut = self.applied.state.lock().await.cut();
-        if request.after.is_none() {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb/cursor-expired",
-                "History was trimmed",
-            ));
-        }
-        if let (Some(mark), Some(after)) = (self.restore, request.after)
-            && mark.position < after.position() && after.position() < mark.at
-        {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/feed-restored", "The database was restored before this position"));
-        }
-        Ok(ChangePage {
-            restored: self.restore,
-            scoped_custody: None,
-            groups: vec![ChangeGroup {
-                cut,
-                rows: vec![ChangeRow {
-                    table: TableRef::new("public", "wire_applied"),
-                    id: EntityId::Integer(2),
-                    valid: None,
-                    kind: ChangeKind::Erased,
-                    erased_written_basis: None,
-                    before: None,
-                    after: None,
-                }],
-            }],
-            through: cut.basis,
-            complete: true,
-            custody_groups: Default::default(),
-            key_generation: None,
-        })
-    }
-}
-
-struct AppliedFixtureResources {
-    native: rtdb_node::NativeResources,
-    driver: Arc<AppliedFixture>,
-    provisioned: Option<Arc<tokio::sync::Mutex<Vec<(String, uuid::Uuid)>>>>,
-}
-
-#[async_trait]
-impl rtdb_node::ResourceFactory for AppliedFixtureResources {
-    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
-    async fn provision_managed_database(
-        &self,
-        name: &str,
-        expected: Option<uuid::Uuid>,
-    ) -> Result<(rtdb_format::database::proto::DatabaseConfig, uuid::Uuid)> {
-        let provisioned = self.provisioned.as_ref().unwrap();
-        let database_id = expected.unwrap();
-        provisioned.lock().await.push((name.into(), database_id));
-        Ok((Default::default(), database_id))
-    }
-
-    fn serving_driver(
-        &self,
-        _: &str,
-        _: &rtdb_format::database::proto::DatabaseConfig,
-        _: &tokio_util::sync::CancellationToken,
-    ) -> Result<Option<Arc<dyn rtdb_node::serving::ServingDriver>>> {
-        Ok(Some(self.driver.clone()))
-    }
-
-    fn validate(
-        &self,
-        name: &str,
-        config: &rtdb_format::database::proto::DatabaseConfig,
-    ) -> Result<()> {
-        self.native.validate(name, config)
-    }
-
-    async fn open_storage(
-        &self,
-        name: &str,
-        config: &rtdb_format::database::proto::DatabaseConfig,
-    ) -> Result<rtdb_node::DatabaseStorage> {
-        self.native.open_storage(name, config).await
-    }
-
-    async fn open_logs(
-        &self,
-        name: &str,
-        config: &rtdb_format::database::proto::DatabaseConfig,
-        access: rtdb_node::LogAccess,
-        cancellation: tokio_util::sync::CancellationToken,
-        storage: &rtdb_node::DatabaseStorage,
-    ) -> Result<rtdb_node::OpenedLogs> {
-        self.native
-            .open_logs(name, config, access, cancellation, storage)
-            .await
-    }
-
-    async fn close(&self) -> Result<()> {
-        self.native.close().await
     }
 }
 
@@ -3291,8 +2900,7 @@ async fn native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overla
     use arrow_array::{BinaryArray, Float64Array, ListArray, types::Float32Type};
     use rtdb_types::rtdb_v1::{Basis, RANKED_IVF};
 
-    let options = NodeOptions { file_size_target: 1, ..Default::default() };
-    let running = Running::start_with_options(None, FlightConfig::default(), &[], None, options).await;
+    let running = Running::start(None, FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let declaration = transact_wire(&mut client, v1::TransactRequest {
         key: vec![1; 16],
@@ -3529,8 +3137,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
 async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     use v1::{receipt::Outcome, version::Expect};
 
-    let options = NodeOptions { default_v1_serving: true, ..Default::default() };
-    let running = Running::start_with_options(None, FlightConfig::default(), &[], None, options).await;
+    let running = Running::start(None, FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let caps = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
     let caps = v1::CapabilitiesResponse::decode(caps[0].body.clone()).unwrap();

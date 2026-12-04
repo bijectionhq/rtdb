@@ -8,7 +8,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::read_value;
-use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -30,8 +29,6 @@ impl SessionIdentity for Authority {
     async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
     fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
 }
-struct Observer;
-impl CollectionObserver for Observer { fn table_failed(&self, table: Option<&TableRef>, error: &Anomaly) { panic!("unexpected collection failure for {table:?}: {error}"); } }
 struct CatalogFixtures;
 impl CatalogUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -66,11 +63,10 @@ impl ScanFragmenter for Loopback {
 }
 
 async fn start() -> (Placed, Arc<Loopback>) {
-    let mut options = Placed::options();
-    options.trie = rtdb_trie::TrieConfig::new(16, 32).unwrap();
+    let options = Placed::options();
     let clock = TestClock::starting_at(1_000_000);
     let fragmenter = Arc::new(Loopback::default());
-    let local = NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
+    let local = NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
     let services = NodeServices { scan_fragmenter: Some(fragmenter.clone()), ..Placed::services(clock.clone(), local) };
     let placed = Placed::start_with(options, services, clock).await;
     placed.attach(DATABASE).await;

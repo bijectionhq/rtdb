@@ -6,22 +6,18 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[[bin]]
-name = "rtdb"
-path = "src/main.rs"
-
 [features]
 default = []
 checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
-multi = ["rtdb-node/multi", "rtdb-flight-sql/multi", "dep:rtdb-db", "dep:rtdb-identity", "dep:rtdb-index", "serde_json/arbitrary_precision"]
+multi = ["rtdb-flight-sql/multi", "dep:rtdb-db", "dep:rtdb-identity", "dep:rtdb-index", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
-kafka = ["rtdb-node/kafka", "dep:rtdb-kafka"]
+kafka = ["dep:rtdb-kafka"]
 kafka-connect = ["multi", "kafka", "rtdb-node/kafka-connect", "dep:rtdb-kafka-connect"]
-s3 = ["rtdb-node/s3", "dep:rtdb-s3", "rtdb-crypt/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
+s3 = ["dep:rtdb-s3", "rtdb-crypt/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
-azure = ["rtdb-node/azure", "dep:rtdb-azure"]
-gcs = ["rtdb-node/gcs"]
+azure = ["dep:rtdb-azure"]
+gcs = []
 pg-source = ["multi", "rtdb-node/pg-source", "dep:rtdb-pg-source"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source", "cloudwatch", "backup-object-holds"]
@@ -50,7 +46,6 @@ ring = "0.17"
 rtdb-tx.workspace = true
 rtdb-auth.workspace = true
 rtdb-pgwire.workspace = true
-rtdb-replication.workspace = true
 rtdb-types.workspace = true
 rtdb-tls.workspace = true
 rtdb-columnar.workspace = true

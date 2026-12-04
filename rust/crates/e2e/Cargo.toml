@@ -31,7 +31,7 @@ logkeeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-multi.workspace = true
-rtdb-node = { workspace = true, features = ["multi", "testing"] }
+rtdb-node = { workspace = true, features = ["testing"] }
 rtdb-server = { workspace = true, features = ["multi"] }
 rtdb-storage.workspace = true
 rtdb-tx.workspace = true

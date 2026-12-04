@@ -191,7 +191,6 @@ Packaging records the Multi executable and its compiled build report.
 
 The link:../../rust/conformance/README.adoc[conformance runners] retain upstream case identities, selections, actual execution outcomes and precise typed mismatches.
 The link:../../rust/conformance/sql-logic.adoc[SQL logic runner] retains original record expectations and separately reports skipped, suppressed, malformed and unqualified observations.
-Historical-price comparisons cover live, flushed, compacted and restarted layouts with temporal pruning enabled and bypassed.
 The assertion ledger and runtime denominator remain delivery requirements.
 
 == Reading after a durable source barrier

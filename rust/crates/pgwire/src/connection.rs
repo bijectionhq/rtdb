@@ -145,7 +145,6 @@ async fn startup(process: i32, transport: &mut Option<Stream>, address: SocketAd
                 let gateway_settings = requested.remove(GATEWAY_SETTINGS_PARAMETER).as_deref() == Some("on")
                     && gateway_session_state;
                 let database = requested.get("database").map_or("xtdb", String::as_str);
-                if config.playground { node.database_or_attach(database.to_owned(), Default::default()).await?; }
                 node.reopen_settled(database).await;
                 let local = node.catalog().database(database).map_err(|_| Anomaly::incorrect("xtdb.pgwire/invalid-catalog", format!("database '{database}' does not exist")).with_context("sql-state", "3D000".into()))?;
                 let verified_attachment = if let Some(required) = &required_installation {

@@ -2,7 +2,32 @@ use rtdb_storage::log::LogOffset;
 use rtdb_types::{Anomaly, ReplicaPosition, Result, Timestamp};
 use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
-use crate::ReplicaReadIndex;
+
+#[async_trait::async_trait]
+pub trait ReplicaReadIndex: Send + Sync {
+    fn deployment(&self) -> Option<uuid::Uuid> { None }
+    fn requires_anchored_catalog(&self) -> bool { false }
+
+    /// Bounds writes completed before the call on the replica log opened with this capability.
+    async fn confirm(&self) -> Result<LogOffset>;
+
+    /// Keeps the protected source basis alive until the database applies it.
+    async fn protect(&self, _applied: LogOffset) -> Result<ProtectedReadIndex> {
+        Ok(ProtectedReadIndex {
+            offset: self.confirm().await?,
+            wait: std::time::Duration::from_millis(20),
+            retention: None,
+            certified_read: None,
+        })
+    }
+}
+
+pub struct ProtectedReadIndex {
+    pub offset: LogOffset,
+    pub wait: std::time::Duration,
+    pub retention: Option<std::sync::Arc<dyn Send + Sync>>,
+    pub certified_read: Option<std::sync::Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
+}
 
 const TOKEN_PREFIX: &str = "rtdb1.";
 

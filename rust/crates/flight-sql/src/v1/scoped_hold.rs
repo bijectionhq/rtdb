@@ -61,7 +61,7 @@ impl Service {
         let request: Request = serde_json::from_slice(bytes)
             .map_err(|_| error::incorrect("Invalid projected hold request"))?;
         let database = self.wire_attachment(call, DatabaseAccess::Read).await?;
-        let driver = database.serving_driver().ok_or_else(hold_unavailable)?;
+        let driver = database.serving_driver();
         let scope = self
             .serving_scope(call, driver)?
             .ok_or_else(hold_unavailable)?;

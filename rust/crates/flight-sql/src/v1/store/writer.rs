@@ -116,7 +116,7 @@ impl Service {
         if scope.is_some() {
             return Err(Status::permission_denied("A key-scoped Store credential cannot read writer handoff receipts"));
         }
-        let custody = database.serving_driver().and_then(|driver| driver.custody())
+        let custody = database.serving_driver().custody()
             .ok_or_else(|| error::unsupported(READ_WRITER_HANDOFF))?;
         let receipt = custody.store_writer_handoff_receipt(handoff, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
@@ -169,10 +169,7 @@ impl Service {
         } else {
             self.store_database(call, DatabaseAccess::Write, Some(&expected)).await?.0
         };
-        if database.read_only() {
-            return Err(error::unsupported(FENCE_WRITER));
-        }
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported(FENCE_WRITER))?;
+        let driver = database.serving_driver();
         if driver.database_id() != expected {
             return Err(Status::failed_precondition("The store database id changed"));
         }

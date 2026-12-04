@@ -10,7 +10,6 @@ use prost::Message;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_columnar::MemoryBudget;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
-use rtdb_node::{Membership, Node, NodeOptions, NodeServices};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
@@ -19,7 +18,7 @@ mod adapter;
 
 #[path = "support/multi.rs"]
 mod support;
-use support::{DEFAULT_DATABASE, ManualClock, Metrics, NoHttp, Observer, Running, TickClock};
+use support::{DEFAULT_DATABASE, ManualClock, Metrics, NoHttp, Running, TickClock};
 
 struct Client { client: FlightServiceClient<Channel>, headers: MetadataMap }
 impl Client {
@@ -359,30 +358,6 @@ async fn inspection_ticket_issued_in_a_transaction_reads_that_transaction_connec
     client.end(transaction, false).await.unwrap();
     let request = client.request(inside.endpoint[0].ticket.clone().unwrap());
     assert_eq!(client.client.do_get(request).await.unwrap_err().code(), tonic::Code::NotFound);
-    running.stop().await;
-}
-
-#[tokio::test]
-#[ignore = "multi: a basis names its database's id, so a database attached afresh under the name cannot continue a ticket's basis by name"]
-async fn query_ticket_reads_a_database_attached_again_under_its_name_at_the_same_basis() {
-    let running = Running::start(None, FlightConfig::default()).await;
-    running.attach("other").await;
-    let mut client = Client::connect(&running.server, None).await;
-    let mut other = Client::connect_with_database(&running.server, None, Some("other")).await;
-    other.update("INSERT INTO docs (_id) VALUES (1)", None).await;
-    let info = client.info("SELECT count(*) AS n FROM other.public.docs", None).await;
-    assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 1);
-    running.detach("other").await;
-    running.attach("other").await;
-    let request = client.request(info.endpoint[0].ticket.clone().unwrap());
-    let refused = client.client.do_get(request).await.unwrap_err();
-    assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{refused:?}");
-    assert!(refused.message().contains("after the latest completed tx"), "{refused:?}");
-    // Once the new history passes the basis, the ticket redeems at that basis: the later write is not visible.
-    let mut other = Client::connect_with_database(&running.server, None, Some("other")).await;
-    other.update("INSERT INTO docs (_id) VALUES (2)", None).await;
-    assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 0);
-    assert_eq!(integer(&client.query("SELECT count(*) AS n FROM other.public.docs").await[0], 0, 0), 1);
     running.stop().await;
 }
 

@@ -89,7 +89,7 @@ impl Service {
             return false;
         }
         let Ok(database) = self.0.node.catalog().database(&call.database) else { return false; };
-        let Some(lifecycle) = database.serving_driver().and_then(|driver| driver.lifecycle()) else { return false; };
+        let Some(lifecycle) = database.serving_driver().lifecycle() else { return false; };
         self.check_hold_attachment(call, &database).is_ok() && lifecycle.orders_writes().await
     }
 
@@ -101,7 +101,7 @@ impl Service {
         let principal = &call.session.caller.principal;
         let (stated, operation) = decode_request(request)?;
         let (database, database_id, _) = self.store_database(call, DatabaseAccess::Read, Some(&stated)).await?;
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported(HOLD_VERSION))?;
+        let driver = database.serving_driver();
         let reader = reader_identity(database_id, account);
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;
@@ -126,9 +126,6 @@ impl Service {
     }
 
     fn check_hold_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
-        if database.read_only() {
-            return Err(error::unsupported(HOLD_VERSION));
-        }
         if call.session.closed() || call.session.placed_database().is_some() && !call.session.holds_attachment(database) {
             return Err(error::unavailable("The Flight session cannot use this database attachment"));
         }

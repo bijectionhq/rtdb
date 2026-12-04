@@ -1,7 +1,6 @@
-//! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from the engine's recent
-//! batches or below them from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
+//! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
 
-use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
@@ -13,41 +12,9 @@ use rtdb_query::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
-use rtdb_replication::ChangedBatch;
 use tokio_util::sync::CancellationToken;
 
 use super::reads;
-
-static NO_BATCHES: VecDeque<ChangedBatch> = VecDeque::new();
-
-/// The batches the engine recorded as it applied them, ascending; older batches are read from `rtdb$batches`.
-#[derive(Clone, Copy)]
-pub(crate) struct Recent<'a>(pub &'a VecDeque<ChangedBatch>);
-
-impl Recent<'static> {
-    pub(crate) fn none() -> Self { Self(&NO_BATCHES) }
-}
-
-impl Recent<'_> {
-    fn batch(&self, position: u64) -> Option<&ChangedBatch> {
-        let index = self.0.binary_search_by_key(&position, |batch| batch.cut.basis.position()).ok()?;
-        self.0.get(index)
-    }
-
-    fn cuts(&self, position: u64) -> Option<(Cut, Cut)> { self.batch(position).map(|batch| (batch.cut, batch.previous)) }
-
-    fn time(&self, position: u64) -> Option<Timestamp> {
-        self.batch(position).map(|batch| batch.cut.system_time)
-            .or_else(|| self.0.front().filter(|first| first.previous.basis.position() == position).map(|first| first.previous.system_time))
-    }
-
-    /// The last batch at or before `time`, when the recent batches reach back that far.
-    fn at(&self, time: Timestamp) -> Option<u64> {
-        if self.0.front().is_none_or(|first| time < first.cut.system_time) { return None; }
-        let index = self.0.partition_point(|batch| batch.cut.system_time <= time);
-        Some(self.0[index - 1].cut.basis.position())
-    }
-}
 
 /// The bytes the rows, batch times and identities of one change read may hold; a read past it refuses `Overloaded`.
 pub(crate) const CHANGE_READ_BYTES: u64 = 32 << 20;
@@ -86,7 +53,7 @@ pub(crate) fn store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 /// restore undid refuses `rtdb/feed-restored`; a change page bounds `upper` and reports the marker by
 /// `Lineage::feed_bound` before it reads.
 pub(crate) async fn read(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: Recent<'_>, tables: &BTreeSet<TableRef>,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
 ) -> Result<Vec<AppliedBatch>> {
     head.meta.lineage().check_feed_resume(after)?;
@@ -98,16 +65,8 @@ pub(crate) async fn read(
     let window = Window {
         after,
         upper,
-        from: match recent.time(after) {
-            _ if after == 0 => Timestamp::MIN,
-            Some(time) => time,
-            None => reads::batch_time(head, storage, after).await?,
-        },
-        through: match recent.time(upper) {
-            _ if upper == current.basis.position() => current.system_time,
-            Some(time) => time,
-            None => reads::batch_time(head, storage, upper).await?,
-        },
+        from: if after == 0 { Timestamp::MIN } else { reads::batch_time(head, storage, after).await? },
+        through: if upper == current.basis.position() { current.system_time } else { reads::batch_time(head, storage, upper).await? },
     };
     let tables = if tables.is_empty() {
         head.snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
@@ -161,10 +120,7 @@ pub(crate) async fn read(
         let position = match placements.get(&event.system_from) {
             Some(&position) => position,
             None => {
-                let position = match recent.at(event.system_from) {
-                    Some(position) => position,
-                    None => reads::batch_written_at(head, storage, event.system_from).await?,
-                };
+                let position = reads::batch_written_at(head, storage, event.system_from).await?;
                 placements.insert(event.system_from, position);
                 position
             }
@@ -177,21 +133,19 @@ pub(crate) async fn read(
         let Some(id) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };
         by_batch.entry(position).or_default().push(BatchWrite { table, id, event });
     }
-    let cuts = batch_cuts(head, storage, recent, by_batch.keys().copied()).await?;
+    let cuts = batch_cuts(head, storage, by_batch.keys().copied()).await?;
     Ok(by_batch.into_iter().map(|(position, writes)| {
         let (cut, previous) = cuts[&position];
         AppliedBatch { cut, previous, writes }
     }).collect())
 }
 
-/// Each position's cut and the cut before it: from the recent batches, else from one read of `rtdb$batches`.
+/// Each position's cut and the cut before it, from one read of `rtdb$batches`.
 async fn batch_cuts(
-    head: &HeadState, storage: &Arc<BufferPool>, recent: Recent<'_>, positions: impl Iterator<Item = u64>,
+    head: &HeadState, storage: &Arc<BufferPool>, positions: impl Iterator<Item = u64>,
 ) -> Result<BTreeMap<u64, (Cut, Cut)>> {
-    let (known, positions): (Vec<_>, Vec<_>) = positions.map(|position| (position, recent.cuts(position)))
-        .partition(|(_, cuts)| cuts.is_some());
-    let mut found = known.into_iter().filter_map(|(position, cuts)| Some((position, cuts?))).collect::<BTreeMap<_, _>>();
-    let positions = positions.into_iter().map(|(position, _)| position).collect::<Vec<_>>();
+    let positions = positions.collect::<Vec<_>>();
+    let mut found = BTreeMap::new();
     if positions.is_empty() { return Ok(found); }
     let keys = positions.iter()
         .flat_map(|&position| [position, position.saturating_sub(1)])
@@ -268,11 +222,6 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
 mod tests {
     use super::*;
 
-    fn batch(position: u64, time: i64) -> ChangedBatch {
-        let cut = |position: u64, time: i64| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
-        ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10) }
-    }
-
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
     /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
     async fn head_without_the_later_docs_file() -> (HeadState, Arc<BufferPool>) {
@@ -303,10 +252,10 @@ mod tests {
         };
         let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
-        for (at, record) in (3..).zip(rtdb_replication::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
+        for (at, record) in (3..).zip(rtdb_db::flush_cut::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
         }
-        let later = rtdb_replication::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap();
+        let later = rtdb_db::flush_cut::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap();
         let data = later.iter().find(|record| catalog.published_table(record).unwrap() == &docs()).unwrap().publication().outputs[0].name;
         for (at, record) in (7..).zip(later) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
@@ -328,7 +277,7 @@ mod tests {
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
         let head = HeadState { meta: Arc::new(meta), ..head };
         let memory = MemoryBudget::new(1 << 20);
-        let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None, recent: Recent::none() };
+        let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None };
         let request = Changes {
             tables: BTreeSet::from([TableRef::new("public", "untouched")]),
             after: Some(Basis::new([1; 16], 2)), until: Some(Basis::new([1; 16], until)),
@@ -360,7 +309,7 @@ mod tests {
         let cap = projected(&head, &storage, &memory, &labels,
             Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
         let scope = ServingScope { labels, receipt_namespace: [0; 32], custody_evidence: true, hold: None };
-        let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None, recent: Recent::none() };
+        let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None };
         let request = Changes {
             tables: BTreeSet::new(), after: Some(cap), until: None,
             order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
@@ -398,21 +347,21 @@ mod tests {
         let tip = head.cut().basis;
         let at = |position| Basis::new(tip.database_id(), position);
 
-        let touches = store_touches(&head, &storage, &memory, Recent::none(), at(2), tip).await.unwrap();
+        let touches = store_touches(&head, &storage, &memory, at(2), tip).await.unwrap();
         assert_eq!((touches.restored, touches.through), (Some(mark), at(2)),
             "the record lies past the head, so the watch stays at the cap with the marker");
-        let below = store_touches(&head, &storage, &memory, Recent::none(), at(1), tip).await.unwrap();
+        let below = store_touches(&head, &storage, &memory, at(1), tip).await.unwrap();
         assert_eq!((below.restored, below.through), (None, at(2)), "a watch from below the cap stops at the cap");
 
         let ranges = || vec![rtdb_index::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let from_cap = StoreChanges::new(ranges(), at(2), tip, None, 10).unwrap();
-        let page = changed_store_keys(&head, &storage, &memory, Recent::none(), &from_cap, at(0)).await.unwrap();
+        let page = changed_store_keys(&head, &storage, &memory, &from_cap, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)));
         let from_below = StoreChanges::new(ranges(), at(1), tip, None, 10).unwrap();
-        let page = changed_store_keys(&head, &storage, &memory, Recent::none(), &from_below, at(0)).await.unwrap();
+        let page = changed_store_keys(&head, &storage, &memory, &from_below, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (None, at(2)), "a changed-keys page from below the cap ends at the cap");
         let continued = StoreChanges::new(ranges(), at(2), tip, Some(b"a".to_vec()), 10).unwrap();
-        let page = changed_store_keys(&head, &storage, &memory, Recent::none(), &continued, at(0)).await.unwrap();
+        let page = changed_store_keys(&head, &storage, &memory, &continued, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)),
             "a continuation into the undone interval gets the marker and restarts rather than refusing");
     }
@@ -420,7 +369,7 @@ mod tests {
     #[tokio::test]
     async fn applied_batches_are_read_without_opening_files_that_start_after_the_upper_bound() {
         let (head, storage) = head_without_the_later_docs_file().await;
-        let batches = read(&head, &storage, &MemoryBudget::new(1 << 20), Recent::none(), &BTreeSet::from([docs()]), 0, 2).await.unwrap();
+        let batches = read(&head, &storage, &MemoryBudget::new(1 << 20), &BTreeSet::from([docs()]), 0, 2).await.unwrap();
         assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(batches.iter().map(|batch| batch.writes[0].id.clone()).collect::<Vec<_>>(), vec![EntityId::Integer(1), EntityId::Integer(2)]);
     }
@@ -432,19 +381,5 @@ mod tests {
             "the catalog's publish records at 3 and 4 carry batch 2's time");
         assert_eq!(reads::batch_written_at(&head, &storage, Timestamp(20)).await.unwrap(), 2);
         assert_eq!(reads::batch_written_at(&head, &storage, Timestamp(10)).await.unwrap(), 1);
-    }
-
-    #[test]
-    fn recent_batches_answer_only_the_positions_and_times_they_cover() {
-        let batches = VecDeque::from([batch(5, 50), batch(6, 60), batch(7, 70)]);
-        let recent = Recent(&batches);
-        assert_eq!(recent.cuts(6).map(|(cut, previous)| (cut.system_time, previous.system_time)), Some((Timestamp(60), Timestamp(50))));
-        assert_eq!(recent.cuts(4), None);
-        assert_eq!(recent.time(4), Some(Timestamp(40)));
-        assert_eq!(recent.time(3), None);
-        assert_eq!(recent.at(Timestamp(65)), Some(6));
-        assert_eq!(recent.at(Timestamp(70)), Some(7));
-        assert_eq!(recent.at(Timestamp(49)), None);
-        assert_eq!(Recent::none().at(Timestamp(65)), None);
     }
 }

@@ -429,7 +429,7 @@ mod erase {
     use prost::Message;
     use rtdb_adapter::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
     use rtdb_flight_sql::{FlightConfig, NodeErase};
-    use rtdb_node::{ApplicationPlacement, Membership, MultiServing, NodeOptions, TestCell, serving::{QuerySource, cut::Reads}};
+    use rtdb_node::{ApplicationPlacement, MultiServing, NodeOptions, TestCell, serving::{QuerySource, cut::Reads}};
     use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::At};
     use tokio_util::sync::CancellationToken;
@@ -496,7 +496,7 @@ mod erase {
     /// The ids of `ids` that read in `name` at `at` through the node's served driver, and how many rows `name` holds.
     async fn visible(running: &Running, name: &str, at: At, ids: &[EntityId]) -> (Vec<EntityId>, u64) {
         let database = running.node.catalog().database("tenant").unwrap();
-        let driver = database.serving_driver().unwrap();
+        let driver = database.serving_driver();
         let files = driver.files().unwrap();
         let source = QuerySource::new(at, Reads::Tables(vec![table(name)]));
         let view = driver.query(source, false, Timestamp(10), &CancellationToken::new()).await.unwrap();
@@ -511,7 +511,7 @@ mod erase {
             FlightConfig { adapter_erase: Some(Arc::new(NodeErase)), ..Default::default() },
             &[],
             None,
-            NodeOptions { membership: Membership::Placed, ..NodeOptions::default() },
+            NodeOptions::default(),
         ).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;

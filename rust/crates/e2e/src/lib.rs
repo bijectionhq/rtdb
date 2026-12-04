@@ -674,7 +674,7 @@ impl Node {
     /// confirm it covers every commit refuses (`NOT_HELD`).
     pub async fn fresh_read(&self, db: Db, ids: &[i64]) -> Result<(Lsn, BTreeMap<i64, String>, u64)> {
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
-        let driver = database.serving_driver().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-driver", "A placed database serves through a driver"))?;
+        let driver = database.serving_driver();
         let files = driver.files().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-files", "A placed database reads through its own pool"))?;
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
         let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
@@ -788,7 +788,7 @@ impl Node {
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
-        let writer = database.serving_driver().and_then(|driver| driver.writer())
+        let writer = database.serving_driver().writer()
             .ok_or_else(|| Anomaly::fault("rtdb.e2e/no-writer", "A placed database takes transactions through its driver"))?;
         let request = Transact {
             custody_request_digest: None,
@@ -827,7 +827,7 @@ impl Node {
     /// How many search files the files of `docs` in `db` carry, as a linearizable read on this node sees them.
     pub async fn search_files(&self, db: Db) -> Result<usize> {
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
-        let driver = database.serving_driver().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-driver", "A placed database serves through a driver"))?;
+        let driver = database.serving_driver();
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
         let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
         let tries = view.snapshot.head().catalog.tries(&docs()).await?;

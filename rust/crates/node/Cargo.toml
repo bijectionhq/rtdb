@@ -8,19 +8,13 @@ publish.workspace = true
 
 [features]
 default = ["search"]
-checkpoint-bench = ["rtdb-replication/checkpoint-bench"]
-multi = ["dep:rtdb-db"]
-dst = ["multi", "rtdb-db/dst"]
-testing = ["multi", "rtdb-db/test-util", "rtdb-types/test-key"]
+checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-storage/checkpoint-bench"]
+dst = ["rtdb-db/dst"]
+testing = ["rtdb-db/test-util", "rtdb-types/test-key"]
 search = ["dep:rtdb-search", "dep:rtdb-text"]
 fts-experiments = ["search", "rtdb-search/experiments"]
-kafka = ["dep:rtdb-kafka"]
-kafka-connect = ["multi", "kafka", "dep:rtdb-kafka-connect"]
-s3 = ["dep:rtdb-s3", "rtdb-s3/versioning"]
-azure = ["dep:rtdb-azure"]
-gcs = ["dep:rtdb-gcs"]
-pg-source = ["multi", "dep:rtdb-pg-source"]
-all-backends = ["kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source"]
+kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
+pg-source = ["dep:rtdb-pg-source"]
 
 [dependencies]
 rtdb-java-date.workspace = true
@@ -53,15 +47,11 @@ rtdb-xtql.workspace = true
 rtdb-expr.workspace = true
 rtdb-query.workspace = true
 rtdb-tx.workspace = true
-rtdb-db = { workspace = true, optional = true }
+rtdb-db.workspace = true
 rtdb-log.workspace = true
-rtdb-replication.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-kafka = { workspace = true, optional = true }
 rtdb-kafka-connect = { workspace = true, optional = true }
-rtdb-s3 = { workspace = true, optional = true }
-rtdb-azure = { workspace = true, optional = true }
-rtdb-gcs = { workspace = true, optional = true }
 rtdb-pg-source = { workspace = true, optional = true }
 rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
@@ -90,10 +80,6 @@ rtdb-lineage.workspace = true
 rtdb-identity.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-node = { path = ".", features = ["testing"] }
-
-[[example]]
-name = "fts_architecture_bench"
-required-features = ["search"]
 
 [lints]
 workspace = true

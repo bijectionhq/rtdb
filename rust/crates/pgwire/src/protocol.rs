@@ -2047,8 +2047,10 @@ mod tests {
         }
     }
 
-    async fn test_frontend(replication_enabled: bool) -> (ProtocolSession, rtdb_node::NodeDriver) {
+    /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
+    async fn test_frontend() -> (ProtocolSession, rtdb_node::NodeDriver, rtdb_node::TestCell) {
         use rtdb_columnar::MemoryBudget;
+        use rtdb_node::Clock;
 
         struct Services;
         #[async_trait::async_trait]
@@ -2056,9 +2058,6 @@ mod tests {
             async fn request(&self, _: rtdb_auth::HttpRequest) -> Result<rtdb_auth::HttpResponse> {
                 panic!("static authentication does not use HTTP");
             }
-        }
-        impl rtdb_maintenance::CollectionObserver for Services {
-            fn table_failed(&self, _: Option<&rtdb_types::TableRef>, error: &Anomaly) { panic!("{error}"); }
         }
         impl rtdb_observe::CatalogMetrics for Services {
             fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
@@ -2072,20 +2071,24 @@ mod tests {
             MemoryBudget::new(1 << 20), Arc::new(rtdb_node::SystemClock), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
-        let resources = Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)));
-        let services = rtdb_node::NodeServices { resources, ..rtdb_node::NodeServices::local(auth.clone(), fixtures.clone(), auth, fixtures) };
-        let mut options = rtdb_node::NodeOptions { automatic_compaction: false, automatic_gc: false, ..Default::default() };
-        options.replication.enabled = replication_enabled;
-        let (node, driver) = Node::open(options, services).await.unwrap();
+        let services = rtdb_node::NodeServices::local(auth.clone(), auth, fixtures);
+        let (node, driver) = Node::open(rtdb_node::NodeOptions::default(), services).await.unwrap();
+        let cell = rtdb_node::TestCell::new(Arc::new(|| rtdb_node::SystemClock.now()));
+        let database = uuid::Uuid::from_u128(0x5047_5749_5245);
+        cell.create(database).await;
+        let multi = Arc::new(rtdb_node::MultiServing::new(cell.writer(database, 1).await, Arc::clone(&cell.memory)));
+        let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
+        let placement = rtdb_node::ApplicationPlacement { installation: database, directory_epoch: 1, segment: 0 };
+        node.attach_multi("xtdb".to_owned(), multi, placement, permit).await.unwrap();
         let session = node.session("xtdb", identity).unwrap();
         let startup = Startup { parameters: BTreeMap::new(), gateway_session_state: false, gateway_settings: false, _reservation: node.memory().reserve(0).unwrap() };
         let frontend = ProtocolSession::new(session, node, Arc::new(ServerConfig::default()), startup, Arc::new(CancellationSlot::default()));
-        (frontend, driver)
+        (frontend, driver, cell)
     }
 
     #[tokio::test]
     async fn a_gateway_key_is_installed_without_a_reply_and_rejection_ends_the_session() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let key = "00000000000000000000000000000001";
         let frame = |key: &str| Frame {
@@ -2106,7 +2109,7 @@ mod tests {
 
     #[tokio::test]
     async fn retried_writes_stay_keyed_through_session_reset_and_malformed_metadata() {
-        let (mut frontend, driver) = test_frontend(true).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         frontend.startup.gateway_session_state = true;
         let node = frontend.node.clone();
         let driver = tokio::spawn(driver.run());
@@ -2142,7 +2145,7 @@ mod tests {
 
     #[tokio::test]
     async fn replay_permits_bind_one_autocommit_write_and_refuse_batches_and_expired_submissions() {
-        let (mut frontend, driver) = test_frontend(true).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         frontend.startup.gateway_session_state = true;
         let node = frontend.node.clone();
         let driver = tokio::spawn(driver.run());
@@ -2184,7 +2187,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_single_autocommit_write_reports_success_only_after_commit() {
-        let (mut frontend, driver) = test_frontend(true).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let node = frontend.node.clone();
         let memory = Arc::clone(node.memory());
         let driver = tokio::spawn(driver.run());
@@ -2227,7 +2230,7 @@ mod tests {
             fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
         }
 
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let baseline = memory.used_bytes();
         let input = b"Q\0\0\0\x0cSELEC 1\0";
@@ -2246,7 +2249,7 @@ mod tests {
 
     #[tokio::test]
     async fn bind_argument_slots_are_admitted_before_publishing_a_portal() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let prepared = frontend.prepare_client("SET TIME ZONE 'UTC'", Vec::new(), None).await.unwrap();
         frontend.register_statement(Cow::Borrowed("zone"), prepared).unwrap();
@@ -2285,7 +2288,7 @@ mod tests {
 
     #[tokio::test]
     async fn bind_distinguishes_argument_memory_exhaustion_from_malformed_input() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let prepared = frontend.prepare_client("SELECT $1 AS v", vec![23], None).await.unwrap();
         frontend.register_statement(Cow::Borrowed("p"), prepared).unwrap();
@@ -2332,7 +2335,7 @@ mod tests {
 
     #[tokio::test]
     async fn extended_namespace_rewrite_holds_syntax_growth_through_plan_admission() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let baseline = memory.used_bytes();
         let original = DBEAVER_NAMESPACE_QUERY;
@@ -2443,7 +2446,7 @@ mod tests {
         assert!(portal_peak <= execution_peak);
         assert!(batch_bytes + writer_probe.peak_bytes() < execution_peak);
 
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
 
         let initial_timezone = frontend.session.state().effective_timezone().to_owned();
@@ -2495,7 +2498,7 @@ mod tests {
         let (requested, _) = expected.message.as_deref().unwrap().split_once(" from budget ").unwrap();
         assert_eq!(short.used_bytes(), 0);
 
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let baseline = memory.used_bytes();
         let old = frontend.prepare_client("SET TIME ZONE 'Europe/Paris'", Vec::new(), None).await.unwrap();
@@ -2546,7 +2549,7 @@ mod tests {
 
     #[tokio::test]
     async fn retained_prepare_outlives_parse_frame_and_retries_after_leaf_admission_failure() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let baseline = memory.used_bytes();
         let leaf = "SET TIME ZONE 'UTC'";
@@ -2604,7 +2607,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_large_bind_holds_its_arguments_and_not_its_frame() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let prepared = frontend.prepare_client("SELECT $1 AS v", vec![25], None).await.unwrap();
         frontend.register_statement(Cow::Borrowed("large"), prepared).unwrap();
@@ -2643,7 +2646,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_prepared_statement_charges_its_retained_text_not_a_multiple_of_it() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let baseline = memory.used_bytes();
         let sql = format!("SELECT /*{}*/ 1 AS v", "x".repeat(1 << 20));
@@ -2658,7 +2661,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_encoding_environment_follows_parameters_and_the_effective_timezone() {
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let memory = Arc::clone(frontend.node.memory());
         let baseline = memory.used_bytes();
         let first = frontend.environment().unwrap();
@@ -2744,7 +2747,7 @@ mod tests {
             fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
         }
 
-        let (mut frontend, driver) = test_frontend(false).await;
+        let (mut frontend, driver, _cell) = test_frontend().await;
         let node = frontend.node.clone();
         let driver = tokio::spawn(driver.run());
         let memory = Arc::clone(node.memory());

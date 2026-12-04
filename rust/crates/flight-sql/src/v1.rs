@@ -8,7 +8,7 @@ use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
-use tonic::{Response, Status, metadata::MetadataMap};
+use tonic::{Response, Status};
 
 use crate::{
     rtdb::v1 as proto,
@@ -41,7 +41,6 @@ const MAX_PAGE_ROWS: u32 = 4096;
 const MAX_CHANGE_GROUPS: u32 = 256;
 const MAX_WAIT: Duration = Duration::from_secs(30);
 pub(crate) const CAPABILITIES: &str = "rtdb.v1.Capabilities";
-pub(crate) const MANAGED_CREATE: &str = "rtdb.admin.v1.CreateDeployment";
 pub(crate) const MANAGED_WORKLOAD: &str = "rtdb.v1.ManagedWorkload";
 pub(crate) const TRANSACT: &str = "rtdb.v1.Transact";
 pub(crate) const TX_STATUS: &str = "rtdb.v1.TxStatus";
@@ -155,7 +154,7 @@ impl Service {
             CAPABILITIES if call.session.caller.principal.workload_grant().is_some() => Box::pin(async {
                 decode::<proto::CapabilitiesRequest>(action.body)?;
                 let database = self.require_workload_root_read(&call).await?;
-                let driver = database.serving_driver().ok_or_else(|| error::unsupported("managed-workload.read-root"))?;
+                let driver = database.serving_driver();
                 let custody_reader = call.session.caller.principal.workload_grant()
                     .is_some_and(rtdb_auth::VerifiedWorkloadGrant::is_custody_reader);
                 let mut features = if custody_reader {
@@ -216,25 +215,22 @@ impl Service {
                         .map(str::to_owned),
                     );
                     if let Ok(database) = self.0.node.catalog().database(&call.database) {
-                        if let Some(driver) = database.serving_driver() {
-                            features = driver
-                                .features()
-                                .iter()
-                                .map(|feature| (*feature).to_owned())
-                                .collect();
-                            if driver.row_visibility().is_some() && !features.iter().any(|feature| feature == ROW_VISIBILITY) {
-                                features.push(ROW_VISIBILITY.into());
+                        let driver = database.serving_driver();
+                        features = driver
+                            .features()
+                            .iter()
+                            .map(|feature| (*feature).to_owned())
+                            .collect();
+                        if driver.row_visibility().is_some() && !features.iter().any(|feature| feature == ROW_VISIBILITY) {
+                            features.push(ROW_VISIBILITY.into());
+                        }
+                        if driver.features().contains(&ROW_CUSTODY) {
+                            if match driver.custody() {
+                                Some(custody) => custody.current_custody(&call.cancellation).await.is_err(),
+                                None => true,
+                            } {
+                                features.retain(|feature| feature != ROW_CUSTODY);
                             }
-                            if driver.features().contains(&ROW_CUSTODY) {
-                                if database.read_only() || match driver.custody() {
-                                    Some(custody) => custody.current_custody(&call.cancellation).await.is_err(),
-                                    None => true,
-                                } {
-                                    features.retain(|feature| feature != ROW_CUSTODY);
-                                }
-                            }
-                        } else if database.wire_linearizable_reads() {
-                            features.push("query.linearizable".into());
                         }
                         if features.iter().any(|feature| feature == "query") {
                             features.extend(["sql.search-analyzer-stats", "sql.cosine-distance-f32", "sql.ranked-window", "sql.spatial-predicates"]
@@ -246,15 +242,13 @@ impl Service {
                                     features.push(feature.into());
                                 }
                             }
-                            if database.serving_driver().is_some() {
-                                if database.serving_driver().is_some_and(|driver| driver.ranked_ivf().is_some()) {
-                                    features.push(RANKED_IVF.into());
-                                }
-                                if call.session.caller.verified_credential {
-                                    features.push(APPLIED_POSITION.into());
-                                    if features.iter().any(|feature| feature == "changes") {
-                                        features.push(changes::APPLIED_POSITIONS.into());
-                                    }
+                            if database.serving_driver().ranked_ivf().is_some() {
+                                features.push(RANKED_IVF.into());
+                            }
+                            if call.session.caller.verified_credential {
+                                features.push(APPLIED_POSITION.into());
+                                if features.iter().any(|feature| feature == "changes") {
+                                    features.push(changes::APPLIED_POSITIONS.into());
                                 }
                             }
                         } else {
@@ -265,7 +259,7 @@ impl Service {
                 let scoped = call.session.caller.principal.label_scope().is_some();
                 if scoped {
                     let admitted = self.0.node.catalog().database(&call.database).is_ok_and(|database| {
-                        database.serving_driver().is_some_and(|driver| self.serving_scope(&call, driver).is_ok())
+                        self.serving_scope(&call, database.serving_driver()).is_ok()
                     });
                     features.retain(|feature| admitted && matches!(feature.as_str(), ROW_VISIBILITY | "query" |
                         "query.track" | "query.page" | "query.linearizable" | "changes" | "transact" |
@@ -360,9 +354,7 @@ impl Service {
             DatabaseAccess::Write
         };
         let database = self.wire_attachment(call, access).await?;
-        let driver = database.serving_driver().ok_or_else(|| {
-            error::unsupported(request.require.first().map_or("transact", String::as_str))
-        })?;
+        let driver = database.serving_driver();
         let mut transaction = transact::request(request, call.memory())?;
         transaction.request_memory = Some(call.request_reservation());
         if transaction.uses_reviewed_custody() {
@@ -399,8 +391,7 @@ impl Service {
         }
         let database = self.wire_attachment(call, DatabaseAccess::Write).await?;
         let driver = database
-            .serving_driver()
-            .ok_or_else(|| error::unsupported("tx-status"))?;
+            .serving_driver();
         let target = transaction_writer(driver, self.serving_scope(call, driver)?, "tx-status")?;
         let receipt = target.tx_status(&request.key, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
@@ -414,7 +405,6 @@ impl Service {
         &self,
         call: Call,
         ticket: Ticket,
-        metadata: &MetadataMap,
     ) -> Result<Response<Output<FlightData>>, Status> {
         match ticket {
             Ticket::Query(body) => match decode(body) {
@@ -422,7 +412,7 @@ impl Service {
                 Err(status) => Err(call.error(status)),
             },
             Ticket::Changes(body) => match decode(body) {
-                Ok(request) => self.v1_changes(call, request, metadata).await,
+                Ok(request) => self.v1_changes(call, request).await,
                 Err(status) => Err(call.error(status)),
             },
         }
@@ -471,7 +461,7 @@ impl Service {
             self.0.node.catalog().database(&call.database).map_err(error::anomaly)?
         };
         if scoped {
-            let driver = database.serving_driver().ok_or_else(|| error::unsupported(ROW_VISIBILITY))?;
+            let driver = database.serving_driver();
             self.serving_scope(call, driver)?;
         }
         Ok(database)
@@ -500,9 +490,6 @@ impl Service {
         linearizable: bool,
     ) -> Result<Arc<QueryContext>, Status> {
         if call.session.caller.principal.label_scope().is_some() { return Err(error::unsupported(ROW_VISIBILITY)); }
-        if linearizable && !database.wire_linearizable_reads() {
-            return Err(error::unsupported("query.linearizable"));
-        }
         let context = call
             .cancellation
             .run_until_cancelled(self.0.node.wire_query_context(
@@ -549,13 +536,6 @@ fn check_key(key: &[u8]) -> Result<(), Status> {
     }
 }
 
-fn head(context: &QueryContext, database: &str) -> Result<Timestamp, Status> {
-    let database = context.catalog.database(database).map_err(error::anomaly)?;
-    Ok(database.partitions()[0]
-        .tx_basis()
-        .map_or(Timestamp::MIN, |basis| basis.system_time))
-}
-
 fn trailer(message: impl Message) -> FlightData {
     FlightData {
         app_metadata: message.encode_to_vec().into(),
@@ -577,7 +557,7 @@ mod store_only_tests {
 
     #[test]
     fn a_store_only_listener_admits_the_store_and_administration_alone() {
-        for action in [store::READ, store::APPEND, store::WATCH, store::STORAGE_SIZES, MANAGED_CREATE, "rtdb.admin.v1.DeleteDeployment"] {
+        for action in [store::READ, store::APPEND, store::WATCH, store::STORAGE_SIZES, crate::admin::RECLAIM_KEYS] {
             assert!(store_only_admits(action), "{action}");
         }
         for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", custody::RELEASE] {

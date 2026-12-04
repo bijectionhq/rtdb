@@ -26,10 +26,7 @@ use rtdb_node::serving::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_types::{StructFields, TableRef, TimeUnit, Timestamp, Value, rtdb_v1::Basis};
-use tonic::{
-    Response, Status,
-    metadata::{MetadataMap, MetadataValue},
-};
+use tonic::{Response, Status};
 
 use crate::{
     service::{Call, Output, Service},
@@ -37,7 +34,7 @@ use crate::{
 };
 
 use super::{
-    MAX_CHANGE_GROUPS, MAX_WAIT, error, head, proto,
+    MAX_CHANGE_GROUPS, MAX_WAIT, error, proto,
     tokens::{self, cursor_expired},
     trailer,
 };
@@ -813,153 +810,12 @@ impl Service {
         &self,
         call: Call,
         request: proto::ChangesRequest,
-        metadata: &MetadataMap,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let offered = metadata.get_all(IMAGE_HEADER);
-        let mut offered = offered.iter();
-        let shared_images = !request.progress_only
-            && request.images != proto::Images::None as i32
-            && offered.next().is_some_and(|value| value == IMAGE_STREAM)
-            && offered.next().is_none();
         let database = self
             .wire_database(&call, &request.branch, proto::Layer::Merged)
             .await
             .map_err(|status| call.error(status))?;
-        if database.serving_driver().is_some() {
-            return self.applied_changes(call, database, request).await;
-        }
-        if request.observe_applied_positions {
-            return Err(call.error(error::unsupported(APPLIED_POSITIONS)));
-        }
-        if request.custody_release_evidence {
-            return Err(call.error(error::unsupported(super::custody::SCOPED_CUSTODY)));
-        }
-        let (database, page) = self
-            .open_change_page(&call, database, request, shared_images)
-            .await
-            .map_err(|status| call.error(status))?;
-        let scope = database.wire_database_id().await.map_err(error::anomaly)?;
-        let through = tokens::basis(scope, page.through).into();
-        let service = self.clone();
-        let schema = schema();
-        let first = page.readers[0]
-            .delivery_grant()
-            .await
-            .map_err(error::anomaly)?;
-        let (mut headers, cutoff) = call
-            .delivery_headers(&first, true)
-            .map_err(error::map_status)?;
-        if shared_images {
-            headers.insert(IMAGE_HEADER, MetadataValue::from_static(IMAGE_STREAM));
-        }
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            service.check_attachment(&call, &database)?;
-            call.handoff(first, cutoff).map_err(error::map_status)?;
-            yield wire::schema_data(&schema, call.memory()).map_err(error::map_status)?;
-            for (reader, frames) in page.frames {
-                for frame in frames {
-                    service.check_attachment(&call, &database)?;
-                    call.handoff(page.readers[reader].delivery_grant().await.map_err(error::anomaly)?, cutoff).map_err(error::map_status)?;
-                    yield frame;
-                }
-            }
-            service.check_attachment(&call, &database)?;
-            for reader in page.readers {
-                call.handoff(reader.delivery_grant().await.map_err(error::anomaly)?, cutoff).map_err(error::map_status)?;
-            }
-            yield trailer(proto::ChangesTrailer { through: Some(through), complete: page.complete, custody_release_proof: None });
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
-    }
-
-    async fn open_change_page(
-        &self,
-        call: &Call,
-        database: Arc<Database>,
-        request: proto::ChangesRequest,
-        shared_images: bool,
-    ) -> Result<(Arc<Database>, Page), Status> {
-        let scope = database.wire_database_id().await.map_err(error::anomaly)?;
-        let tables = tables(&request.tables)?;
-        let read_basis = |basis| tokens::read_basis(scope, basis).map_err(|_| cursor_expired());
-        let after = request
-            .after
-            .as_ref()
-            .map(read_basis)
-            .transpose()?
-            .unwrap_or(Timestamp::MIN);
-        let until = request.until.as_ref().map(read_basis).transpose()?;
-        let wait = Duration::from_millis(request.wait_millis.unwrap_or_default());
-        let order = proto::Order::try_from(request.order)
-            .map_err(|_| error::incorrect("Unknown change order"))?;
-        let images = proto::Images::try_from(request.images)
-            .map_err(|_| error::incorrect("Unknown change images"))?;
-        if wait > MAX_WAIT
-            || !(1..=MAX_CHANGE_GROUPS).contains(&request.limit)
-            || until.is_some_and(|until| until < after)
-        {
-            return Err(error::incorrect("Invalid Changes interval, limit or wait"));
-        }
-        if request.progress_only && images != proto::Images::None {
-            return Err(error::incorrect("Progress-only Changes requires IMAGES_NONE"));
-        }
-        let request = Request {
-            tables,
-            after,
-            until,
-            wait,
-            images,
-            progress_only: request.progress_only,
-            shared_images,
-            descending: order == proto::Order::Descending,
-            limit: request.limit as usize,
-        };
-        let pack_limit = self.0.config.maximum_message_bytes.min(MAX_PACKED_BYTES);
-        let deadline = tokio::time::Instant::now() + request.wait;
-        loop {
-            let context = self.wire_context(call, &database, false).await?;
-            let present = head(&context, &call.database)?;
-            let catalog = context
-                .catalog
-                .database(&call.database)
-                .map_err(error::anomaly)?;
-            let snapshot = &catalog.partitions()[0];
-            let floor = snapshot
-                .live()
-                .flushed()
-                .map_or(Timestamp::MIN, |tx| tx.system_time);
-            if request.after < floor {
-                return Err(cursor_expired());
-            }
-            if request.after > present {
-                return Err(error::unavailable(
-                    "Database has not applied the Changes cursor",
-                ));
-            }
-            let upper = request.until.unwrap_or(present).min(present);
-            let page = change_page(context, &request, upper, call.memory(), pack_limit).await?;
-            if page.has_changes
-                || request.until.is_some_and(|until| until <= present)
-                || tokio::time::Instant::now() >= deadline
-            {
-                return Ok((database, page));
-            }
-            let next = Timestamp(present.0.saturating_add(1));
-            let update = tokio::time::timeout_at(
-                deadline,
-                database
-                    .progress()
-                    .await_system_time(next, &call.cancellation),
-            )
-            .await;
-            match update {
-                Ok(Ok(_)) => continue,
-                Ok(Err(anomaly)) => return Err(error::anomaly(anomaly)),
-                Err(_) => return Ok((database, page)),
-            }
-        }
+        self.applied_changes(call, database, request).await
     }
 
     async fn applied_changes(
@@ -971,7 +827,7 @@ impl Service {
         let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
         let (page, images, context, initial, headers, cutoff, custody_release_proof) = async {
-            let driver = database.serving_driver().expect("checked serving driver");
+            let driver = database.serving_driver();
             let mut visibility = self.serving_scope(&call, driver)?;
             if request.custody_release_evidence {
                 self.authorize_scoped_custody(&call)?;

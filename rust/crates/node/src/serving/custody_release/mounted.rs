@@ -140,7 +140,7 @@ impl DatabaseCatalog {
         )?;
         let custody = attachment
             .serving_driver()
-            .and_then(|driver| driver.custody())
+            .custody()
             .ok_or_else(release_unavailable)?;
         cancellation
             .run_until_cancelled(async {

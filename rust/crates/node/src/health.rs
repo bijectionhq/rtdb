@@ -33,7 +33,7 @@ impl HealthChecks {
             match health(database).map(|health| health.status()) {
                 Some(AttachmentHealth::Failed(error)) => {
                     unhealthy += 1;
-                    if database.is_critical() { critical.push(format!("{name} (ingestion error: {error})")); }
+                    if name == "xtdb" { critical.push(format!("{name} (ingestion error: {error})")); }
                 }
                 Some(AttachmentHealth::Writing { unflushed_bytes, .. }) => {
                     writing += 1;
@@ -75,5 +75,5 @@ impl HealthChecks {
 }
 
 fn health(database: &Database) -> Option<&dyn Health> {
-    database.serving_driver().and_then(|driver| driver.health())
+    database.serving_driver().health()
 }

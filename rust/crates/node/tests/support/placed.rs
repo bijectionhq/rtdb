@@ -16,7 +16,7 @@ use rtdb_index::{HeadState, TrieCatalog, artefact::ArtefactKind, catalog::Decisi
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::JobReply;
 use rtdb_node::{
-    ApplicationPlacement, Clock, Database, Membership, MultiServing, NativeResources, Node, NodeOptions, NodeServices,
+    ApplicationPlacement, Clock, Database, MultiServing, Node, NodeOptions, NodeServices,
     SearchFileFormat, TestCell, default_artefact_kinds,
 };
 use rtdb_storage::MemoryStore;
@@ -103,23 +103,12 @@ pub struct Placed {
 }
 
 impl Placed {
-    /// The defaults the classic suites ran on, with membership placed.
-    pub fn options() -> NodeOptions {
-        let mut options = NodeOptions::default();
-        options.membership = Membership::Placed;
-        options.automatic_compaction = false;
-        options.automatic_gc = false;
-        options.automatic_artefacts = false;
-        options
-    }
+    /// The node defaults.
+    pub fn options() -> NodeOptions { NodeOptions::default() }
 
     /// Services over `clock`, which the cell's writers stamp their transactions with too.
     pub fn services(clock: Arc<TestClock>, local: NodeServices) -> NodeServices {
-        NodeServices {
-            resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
-            clock,
-            ..local
-        }
+        NodeServices { clock, ..local }
     }
 
     /// A placed node with `xtdb` attached, under `local`'s identities, observers and catalog providers.
@@ -136,9 +125,9 @@ impl Placed {
     /// [`Self::start_with`], whose cell's writers build `artefact_kinds`: pass the kinds of the search runtime the node's
     /// services read with, so the writer publishes what the node's queries read.
     pub async fn start_building(
-        mut options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
+        options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
     ) -> Self {
-        let placed = Self::open(&mut options, services, clock, artefact_kinds).await;
+        let placed = Self::open(&options, services, clock, artefact_kinds).await;
         placed.attach("xtdb").await;
         placed
     }
@@ -146,11 +135,10 @@ impl Placed {
     /// A placed node with nothing attached.
     pub async fn empty(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
-        Self::open(&mut Self::options(), Self::services(clock.clone(), local), clock, default_artefact_kinds(SearchFileFormat::default())).await
+        Self::open(&Self::options(), Self::services(clock.clone(), local), clock, default_artefact_kinds(SearchFileFormat::default())).await
     }
 
-    async fn open(options: &mut NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>) -> Self {
-        options.membership = Membership::Placed;
+    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>) -> Self {
         let (node, driver) = Node::open(options.clone(), services).await.unwrap();
         let cell = TestCell::building(
             Arc::new(MemoryStore::default()),
@@ -197,7 +185,6 @@ impl Placed {
     /// from what the cell holds durably: a restart of `name`.
     pub async fn restart(&self, name: &str) -> Arc<Database> {
         self.node.detach_local(name.into()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(10), self.node.catalog().detached(name)).await.unwrap();
         self.serving(name).shutdown_writer().await.unwrap();
         self.attach(name).await
     }

@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
-use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_query::QueryCursor;
 use rtdb_tx::{TransactionAuthorization, TxOp};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
+use rtdb_types::{Result, TableRef, Timestamp, Value};
 use uuid::Uuid;
 
 #[path = "support/placed.rs"]
@@ -23,8 +22,6 @@ impl SessionIdentity for Authority {
     async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
     fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
 }
-struct Observer;
-impl CollectionObserver for Observer { fn table_failed(&self, table: Option<&TableRef>, error: &Anomaly) { panic!("unexpected collection failure for {table:?}: {error}"); } }
 struct CatalogFixtures;
 impl CatalogUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -32,7 +29,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged)
+    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged)
 }
 
 async fn ids(mut cursor: QueryCursor) -> Vec<i64> {

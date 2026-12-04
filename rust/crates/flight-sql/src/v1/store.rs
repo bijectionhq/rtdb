@@ -298,7 +298,7 @@ impl Service {
         } else {
             self.wire_attachment(call, access).await?
         };
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let driver = database.serving_driver();
         let current = driver.database_id();
         if let Some(expected) = call.session.timed_store_database_id()
             && (expected != current || !call.session.holds_attachment(&database))
@@ -510,7 +510,7 @@ impl Service {
             return false;
         }
         self.store_database(call, DatabaseAccess::Write, None).await.is_ok_and(|(database, _, scope)| {
-            scope.is_none() && !database.read_only() && self.check_attachment(call, &database).is_ok()
+            scope.is_none() && self.check_attachment(call, &database).is_ok()
         })
     }
 
@@ -526,7 +526,7 @@ impl Service {
         let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Write, Some(&input.request.database_id)).await?;
         let admits_retained_basis = call.session.caller.verified_credential
             && scope.is_none() && !call.session.fresh_replica && !self.follower_only();
-        let admits_native_write = scope.is_none() && !call.minted && !database.read_only()
+        let admits_native_write = scope.is_none() && !call.minted
             && self.admits_native_store_write(call);
         if !FACT_CLOSE_PROVIDER_READY && input.address_closes.iter().any(|close| matches!(close, StoreClose::Fact(_))) {
             return Err(error::unsupported(FACT_CLOSE_CAPABILITY));
@@ -536,7 +536,7 @@ impl Service {
         }
         let (transaction, validation) = input.transaction(database_id, scope, admits_retained_basis,
             admits_native_write, call.request_reservation())?;
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let driver = database.serving_driver();
         let trace_key = dst_trace::enabled().then(|| dst_trace::digest(&transaction.key));
         if let Some(key_sha256) = &trace_key {
             dst_trace::record("store_request", || serde_json::json!({"key_sha256": key_sha256}));
@@ -1256,5 +1256,5 @@ fn store_restored(mark: rtdb_index::fold_meta::RestoreMark) -> proto::StoreResto
 }
 
 fn store_surface(database: &rtdb_node::Database) -> Result<&dyn StoreSurface, Status> {
-    database.serving_driver().and_then(|driver| driver.store()).ok_or_else(|| error::unsupported("rtdb.store.v1"))
+    database.serving_driver().store().ok_or_else(|| error::unsupported("rtdb.store.v1"))
 }

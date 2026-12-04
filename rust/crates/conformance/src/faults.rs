@@ -492,30 +492,3 @@ impl LogRange for FaultRange {
         self.owner.around(Operation::RangeNext, None, self.inner.next(reservation)).await
     }
 }
-
-pub struct FaultResources { inner: Arc<dyn rtdb_node::ResourceFactory>, schedule: Arc<FaultSchedule> }
-impl FaultResources {
-    /// Names checkpoints `database/source`, `database/replica`, and `database/store` while forwarding the original drivers and shutdown.
-    pub fn new(inner: Arc<dyn rtdb_node::ResourceFactory>, schedule: Arc<FaultSchedule>) -> Arc<Self> {
-        Arc::new(Self { inner, schedule })
-    }
-}
-#[async_trait]
-impl rtdb_node::ResourceFactory for FaultResources {
-    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.inner.lineage_secrets() }
-    fn validate(&self, name: &str, configuration: &rtdb_format::database::proto::DatabaseConfig) -> rtdb_types::Result<()> {
-        self.inner.validate(name, configuration)
-    }
-    async fn open_storage(&self, name: &str, configuration: &rtdb_format::database::proto::DatabaseConfig) -> rtdb_types::Result<rtdb_node::DatabaseStorage> {
-        let mut resources = self.inner.open_storage(name, configuration).await?;
-        resources.store = FaultStore::new(resources.store, format!("{name}/store"), Arc::clone(&self.schedule));
-        Ok(resources)
-    }
-    async fn open_logs(&self, name: &str, configuration: &rtdb_format::database::proto::DatabaseConfig, access: rtdb_node::LogAccess, cancellation: CancellationToken, storage: &rtdb_node::DatabaseStorage) -> rtdb_types::Result<rtdb_node::OpenedLogs> {
-        let mut logs = self.inner.open_logs(name, configuration, access, cancellation, storage).await?;
-        logs.source = FaultLog::new(logs.source, format!("{name}/source"), Arc::clone(&self.schedule));
-        logs.replica = FaultLog::new(logs.replica, format!("{name}/replica"), Arc::clone(&self.schedule));
-        Ok(logs)
-    }
-    async fn close(&self) -> rtdb_types::Result<()> { self.inner.close().await }
-}

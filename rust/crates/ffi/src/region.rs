@@ -1,8 +1,7 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_node::TransactionClock;
-use rtdb_server::{ServerDriver, ServerHandle, config::{ParsedConfiguration, ProcessEnvironment}};
+use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::{ParsedConfiguration, ProcessEnvironment}};
 use rtdb_types::{Anomaly, Result};
 use tokio::{runtime::Runtime, task::JoinHandle};
 
@@ -18,7 +17,7 @@ pub(crate) struct EmbeddedRegion {
 }
 
 impl EmbeddedRegion {
-    pub fn open(yaml: &str, memory_bytes: usize, properties: &str, transaction_clock: Option<Arc<TransactionClock>>) -> Result<Arc<Self>> {
+    pub fn open(yaml: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         let bootstrap = MemoryBudget::new(memory_bytes);
@@ -29,10 +28,7 @@ impl EmbeddedRegion {
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let configuration = Box::new(configuration);
         let (server, driver) = Self::run_on(&runtime, move || async move {
-            match transaction_clock {
-                Some(clock) => ServerDriver::open_with_log_clock(*configuration, memory_bytes, memory, clock).await,
-                None => ServerDriver::open_with_memory(*configuration, memory_bytes, memory).await,
-            }
+            ServerDriver::open_placed_application(*configuration, memory_bytes, memory, PlacedOptions::default()).await
         })?;
         let reservation = match server.node().memory().reserve(std::mem::size_of::<Self>() + 8192) {
             Ok(reservation) => reservation,

@@ -1,20 +1,15 @@
 use async_trait::async_trait;
-use bytes::Bytes;
 use regex::Regex;
 use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_format::database::proto::DatabaseConfig;
-use rtdb_maintenance::CollectionObserver;
-use rtdb_node::{AutonomousTxOptions, DatabaseAccess, LogAccess, NativeResources, NativeSession, Node, NodeOptions, NodeServices, ResourceFactory, SessionIdentity};
+use rtdb_node::{ApplicationPlacement, AutonomousTxOptions, DatabaseAccess, MultiServing, NativeSession, Node, NodeOptions, NodeServices, SessionIdentity, TestCell};
 use rtdb_plan::{Catalog, CatalogUser, CatalogUsers, Identifier, QualifiedTable, Statement, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::PreparedQuery;
-use rtdb_storage::log::{AppendReceipt, Log, LogOffset, LogRange, LogRecord, LogTail};
 use rtdb_tx::{Documents, TransactionAuthorization, TxOp};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, Value};
 use serde_json::{Value as Json, json};
 use sqlparser::{ast, dialect::GenericDialect, parser::Parser};
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
-use tokio_util::sync::CancellationToken;
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
 use rtdb_types::StructFields;
 use super::{Error, Options, Record, format};
@@ -37,70 +32,39 @@ impl CatalogUsers for RuntimeCatalog {
 impl CatalogMetrics for RuntimeCatalog {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
 }
-#[derive(Default)]
-struct Observer(parking_lot::Mutex<Option<Anomaly>>);
-impl CollectionObserver for Observer { fn table_failed(&self, _: Option<&TableRef>, error: &Anomaly) { self.0.lock().get_or_insert_with(|| error.clone()); } }
+/// The one clock the node and the cell's writer read: from 2020-01-01, a millisecond on at each reading.
+struct TickClock(AtomicI64);
+impl TickClock { fn tick(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::SeqCst)) } }
+impl rtdb_node::Clock for TickClock { fn now(&self) -> Timestamp { self.tick() } }
 
-struct ClockedLog { delegate: Arc<dyn Log>, next: AtomicI64 }
-#[async_trait]
-impl Log for ClockedLog {
-    async fn enqueue(&self, payload: Bytes, timestamp: Timestamp) -> rtdb_storage::Result<AppendReceipt> {
-        let timestamp = if rtdb_format::envelope::SourceMessage::is_transaction_encoded(&payload).map_err(|error| rtdb_storage::Error::Task(error.to_string()))? {
-            Timestamp(self.next.fetch_add(86_400_000_000, Ordering::SeqCst))
-        } else { timestamp };
-        self.delegate.enqueue(payload, timestamp).await
-    }
-    fn latest(&self) -> rtdb_storage::Result<LogOffset> { self.delegate.latest() }
-    fn position_at_offset(&self, offset: LogOffset) -> rtdb_storage::Result<rtdb_types::kernel::Pos> {
-        self.delegate.position_at_offset(offset)
-    }
-    fn offset_at_position(&self, position: rtdb_types::kernel::Pos) -> rtdb_storage::Result<LogOffset> {
-        self.delegate.offset_at_position(position)
-    }
-    async fn retained_floor(&self) -> rtdb_storage::Result<Option<LogOffset>> { self.delegate.retained_floor().await }
-    async fn retained_replay_start(
-        &self,
-    ) -> rtdb_storage::Result<Option<rtdb_storage::log::RetainedReplayStart>> {
-        self.delegate.retained_replay_start().await
-    }
-    async fn recovery_tail(&self, after: LogOffset) -> rtdb_storage::Result<Option<Box<dyn LogTail>>> { self.delegate.recovery_tail(after).await }
-    async fn tail(&self, after: LogOffset) -> rtdb_storage::Result<Box<dyn LogTail>> { self.delegate.tail(after).await }
-    async fn range(&self, from: LogOffset, to: LogOffset) -> rtdb_storage::Result<Box<dyn LogRange>> { self.delegate.range(from, to).await }
-    async fn read_range(&self, from: LogOffset, to: LogOffset) -> rtdb_storage::Result<Vec<LogRecord>> { self.delegate.read_range(from, to).await }
-}
-struct Resources(NativeResources);
-#[async_trait]
-impl ResourceFactory for Resources {
-    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.0.lineage_secrets() }
-    fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> { self.0.validate(name, configuration) }
-    async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<rtdb_node::DatabaseStorage> { self.0.open_storage(name, configuration).await }
-    async fn open_logs(&self, name: &str, configuration: &DatabaseConfig, access: LogAccess, cancellation: CancellationToken, storage: &rtdb_node::DatabaseStorage) -> Result<rtdb_node::OpenedLogs> {
-        let mut logs = self.0.open_logs(name, configuration, access, cancellation, storage).await?;
-        logs.source = Arc::new(ClockedLog { delegate: logs.source, next: AtomicI64::new(1_577_836_800_000_000) });
-        Ok(logs)
-    }
-    async fn close(&self) -> Result<()> { self.0.close().await }
-}
+const DATABASE: uuid::Uuid = uuid::Uuid::from_u128(0x534c_545f_6c6f_6769_63);
 
-pub(super) struct Running { pub node: Node, owner: tokio::task::JoinHandle<Result<()>>, observer: Arc<Observer> }
+/// A node serving `xtdb`, a Multi writer placed on an in-memory test cell.
+pub(super) struct Running { pub node: Node, owner: tokio::task::JoinHandle<Result<()>>, serving: Arc<MultiServing>, _cell: TestCell }
 impl Running {
     pub async fn open() -> std::result::Result<Self, Error> {
-        let mut options = NodeOptions::default();
-        options.default_timezone = "Europe/London".into();
-        options.automatic_gc = false;
-        options.automatic_compaction = false;
-        options.replication.assertion_interval = Duration::from_millis(10);
-        let observer = Arc::new(Observer::default());
-        let services = NodeServices { resources: Arc::new(Resources(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)))),
-            ..NodeServices::local(Arc::new(Identity), observer.clone(), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog)) };
+        let clock = Arc::new(TickClock(AtomicI64::new(1_577_836_800_000_000)));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || clock.tick())
+        });
+        cell.create(DATABASE).await;
+        let serving = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)).with_writer_gate());
+        let options = NodeOptions { default_timezone: "Europe/London".into(), ..NodeOptions::default() };
+        let services = NodeServices { clock: clock.clone(),
+            ..NodeServices::local(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog)) };
         let (node, driver) = Node::open(options, services).await?;
-        Ok(Self { node, owner: tokio::spawn(driver.run()), observer })
+        let owner = tokio::spawn(driver.run());
+        let permit = node.try_reserve_placed_open()?.ok_or_else(|| gap("A fresh node has no placed open slot"))?;
+        let placement = ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 0 };
+        node.attach_multi("xtdb".into(), Arc::clone(&serving), placement, permit).await?;
+        Ok(Self { node, owner, serving, _cell: cell })
     }
     pub async fn close(self) -> std::result::Result<(), Error> {
+        let closed = self.serving.close_writer().await.map_err(Error::from);
         self.node.shutdown();
         let joined = match self.owner.await { Ok(result) => result.map_err(Error::from), Err(error) => Err(Error::from(error)) };
-        let observed = self.observer.0.lock().take().map_or(Ok(()), |error| Err(Error::from(error)));
-        super::combine(joined, observed)
+        super::combine(joined, closed)
     }
 }
 

@@ -78,13 +78,6 @@ fn managed_workload_oidc_has_disjoint_issuer_enrollments_and_one_authority_point
     }
 }
 
-#[tokio::test]
-async fn default_runtime_refuses_the_managed_workload_oidc_profile() {
-    let config = decode(MANAGED_WORKLOAD_OIDC).unwrap();
-    let result = rtdb_server::ServerDriver::open(config, 1 << 30).await;
-    assert_eq!(result.err().expect("Default requires another profile").code, "rtdb.auth/managed-workload-oidc-config");
-}
-
 #[test]
 fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
     let environment = |name: &str| match name {
@@ -99,7 +92,7 @@ fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
         include_str!("../../../release/cluster-default.yaml"), &environment, false,
     ).unwrap();
     assert!(matches!(config.primary.storage, Some(rtdb_format::database::proto::database_config::Storage::RemoteStorage(_))));
-    assert!(config.node_options(1 << 30).unwrap().default_v1_serving);
+    assert!(config.default_v1_serving);
     let cache = config.disk_cache.unwrap();
     assert_eq!(cache.path, std::path::Path::new("/var/lib/rtdb/cache"));
     assert_eq!(cache.maximum_bytes, Some(8 << 30));
@@ -119,10 +112,8 @@ fn default_image_config_starts_without_a_password_and_takes_xtdb_password_like_u
 #[test]
 fn embedded_node_defaults_are_the_server_defaults() {
     let config = decode("{}").unwrap();
-    let embedded = rtdb_node::NodeOptions::default();
-    assert_eq!(embedded.replication.flush_max_age, config.indexer.flush_duration);
-    assert_eq!(config.compactor.threads, rtdb_node::NodeOptions::default_compaction_threads(|_| None));
-    assert_eq!(config.node_options(1 << 30).unwrap().replication.node_id, config.node_id);
+    assert_eq!(config.indexer.flush_duration, Duration::from_secs(15 * 60));
+    assert_eq!(config.compactor.threads, rtdb_server::config::default_compaction_threads(|_| None));
 }
 
 #[test]
@@ -545,19 +536,10 @@ fn compactor_config_reads_scheduling_without_a_layout_environment_setting() {
 }
 
 #[test]
-fn node_options_apply_indexer_compactor_gc_and_shared_memory_settings() {
-    let config = decode("memoryCache: {maxSizeBytes: 1024}\nindexer: {enabled: false, pageLimit: 16, logLimit: 8, skipTxs: [3, 9], flushDuration: PT5S}\ncompactor: {threads: 0}\ngarbageCollector: {enabled: false}\nreadOnlyDatabases: true").unwrap();
+fn node_options_split_the_shared_memory_between_cache_and_execution() {
+    let config = decode("memoryCache: {maxSizeBytes: 1024}").unwrap();
     let options = config.node_options(8192).unwrap();
-    assert_eq!(options.cache_bytes, 1024);
     assert_eq!(options.execution_memory_bytes, 7168);
-    assert!(!options.replication.enabled);
-    assert_eq!(options.replication.flush_max_age, Duration::from_secs(5));
-    assert_eq!(options.replication.skipped_transactions.len(), 2);
-    assert_eq!(options.trie.page_limit(), 16);
-    assert_eq!(options.trie.log_limit(), 8);
-    assert_eq!(options.compaction_threads, 0);
-    assert!(!options.automatic_gc);
-    assert!(options.read_only);
     assert!(config.node_options(1024).is_err());
 }
 
@@ -571,14 +553,13 @@ fn removed_block_and_garbage_window_keys_are_rejected() {
 
 #[test]
 fn search_is_on_by_default_and_switches_off_without_touching_other_settings() {
-    let defaults = decode("{}").unwrap().node_options(8192).unwrap();
-    assert_eq!(defaults.artefact_threads, 1);
-    let configured = decode("search: {threads: 3}").unwrap().node_options(8192).unwrap();
-    assert_eq!(configured.artefact_threads, 3);
-    let off = decode("search: {enabled: false}").unwrap().node_options(8192).unwrap();
-    assert_eq!(off.artefact_threads, 0);
-    assert!(off.scan_acceleration && defaults.scan_acceleration);
-    assert_eq!(off.compaction_threads, defaults.compaction_threads);
+    let defaults = decode("{}").unwrap();
+    assert!(defaults.search.enabled);
+    assert_eq!(decode("search: {threads: 3}").unwrap().search.threads, 3);
+    let off = decode("search: {enabled: false}").unwrap();
+    assert!(!off.search.enabled);
+    assert!(off.node_options(8192).unwrap().scan_acceleration && defaults.node_options(8192).unwrap().scan_acceleration);
+    assert_eq!(off.compactor.threads, defaults.compactor.threads);
     assert!(decode("search: {threads: 0}").is_err());
     assert!(decode("search: {unknown: 1}").is_err());
 }
@@ -646,17 +627,6 @@ fn default_erasure_reads_yaml_then_its_historical_environment_variables() {
 }
 
 #[test]
-fn configured_kafka_erasure_reaches_backend_resource_validation() {
-    let config = decode("defaultV1Serving: true\ndefaultKafkaErasure: true\nserver: null\nflightSql: null").unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
-    let metrics = rtdb_metrics::Registry::new("fixture", std::sync::Arc::clone(&memory)).unwrap();
-    match rtdb_server::open_backend_resources(&config, &memory, &metrics) {
-        Err(error) => assert_eq!(error.code, "rtdb.server/kafka-erasure"),
-        Ok(_) => panic!("Kafka erasure without its key vaults opened"),
-    }
-}
-
-#[test]
 fn key_vaults_are_captured_from_the_startup_environment() {
     let environment = |name: &str| match name {
         "RTDB_CLASSIC_KEY_VAULT" => Some("/vaults/classic".into()),
@@ -671,34 +641,7 @@ fn key_vaults_are_captured_from_the_startup_environment() {
 }
 
 #[test]
-fn checkpoint_generations_refuse_without_a_domain_key_service() {
-    let directory = tempfile::tempdir().unwrap();
-    let environment = |name: &str| (name == "RTDB_V1_CHECKPOINT_KEY_VAULT").then(|| directory.path().to_str().unwrap().to_owned());
-    let config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
-    let metrics = rtdb_metrics::Registry::new("fixture", std::sync::Arc::clone(&memory)).unwrap();
-    match rtdb_server::open_backend_resources(&config, &memory, &metrics) {
-        Err(error) => assert_eq!(error.code, "rtdb.server/key-vault"),
-        Ok(_) => panic!("checkpoint generations opened without a key service"),
-    }
-    let keys: std::sync::Arc<dyn rtdb_crypt::KeyService> = std::sync::Arc::new(rtdb_crypt::LocalKeyService::default());
-    assert!(rtdb_server::open_backend_resources_with_keys(&config, &memory, &metrics, Some(keys)).is_ok());
-}
-
-#[test]
-fn backend_resources_open_the_configured_classic_key_vault() {
-    let missing = tempfile::tempdir().unwrap().path().join("classic-vault");
-    let environment = |name: &str| (name == "RTDB_CLASSIC_KEY_VAULT").then(|| missing.to_str().unwrap().to_owned());
-    let config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false).unwrap();
-    let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
-    let metrics = rtdb_metrics::Registry::new("fixture", std::sync::Arc::clone(&memory)).unwrap();
-    assert!(rtdb_server::open_backend_resources(&config, &memory, &metrics).is_err(), "a missing configured vault opened");
-}
-
-#[test]
-fn apple_sync_is_validated_from_the_startup_environment_and_threaded_per_node() {
-    use rtdb_node::ResourceFactory;
-
+fn apple_sync_is_validated_from_the_startup_environment() {
     let typo = |name: &str| (name == rtdb_server::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
     assert_eq!(rtdb_server::config::apple_sync(&typo).unwrap_err().code, "rtdb.storage/apple-sync");
     assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false).unwrap_err().code, "rtdb.storage/apple-sync");
@@ -711,12 +654,6 @@ fn apple_sync_is_validated_from_the_startup_environment_and_threaded_per_node() 
     assert_eq!(full_config.apple_sync, rtdb_storage::AppleSync::Full);
     assert_eq!(fsync_config.apple_sync, rtdb_storage::AppleSync::Fsync);
 
-    let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
-    let metrics = rtdb_metrics::Registry::new("fixture", std::sync::Arc::clone(&memory)).unwrap();
-    let (full_resources, _, _) = rtdb_server::open_backend_resources(&full_config, &memory, &metrics).unwrap();
-    let (fsync_resources, _, _) = rtdb_server::open_backend_resources(&fsync_config, &memory, &metrics).unwrap();
-    assert_eq!(full_resources.apple_sync(), rtdb_storage::AppleSync::Full);
-    assert_eq!(fsync_resources.apple_sync(), rtdb_storage::AppleSync::Fsync);
 }
 
 #[test]

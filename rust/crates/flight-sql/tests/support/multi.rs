@@ -14,8 +14,7 @@ use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransp
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
-use rtdb_maintenance::CollectionObserver;
-use rtdb_node::{ApplicationPlacement, Clock, Membership, MultiServing, Node, NodeOptions, NodeServices, TestCell, serving::ServingDriver};
+use rtdb_node::{ApplicationPlacement, Clock, MultiServing, Node, NodeOptions, NodeServices, TestCell, serving::ServingDriver};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result, TableIids, TableRef, Timestamp};
 use sha2::{Digest, Sha256};
@@ -27,8 +26,6 @@ pub const DEFAULT_DATABASE: &str = "xtdb";
 pub struct NoHttp;
 #[async_trait]
 impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) } }
-pub struct Observer;
-impl CollectionObserver for Observer { fn table_failed(&self, _: Option<&TableRef>, error: &Anomaly) { panic!("Unexpected collection failure: {error}"); } }
 pub struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 pub struct TickClock(pub AtomicI64);
@@ -83,7 +80,7 @@ impl Running {
     pub fn start_with_tracer<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>) -> StartFuture<'a> {
         Self::start_with_options(password, config, placements, tracer, NodeOptions::default())
     }
-    /// `options` is the node's, with placed membership and no background compaction, collection or artefact work.
+    /// `options` is the node's.
     pub fn start_with_options<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
         let setup = Setup { password: password.map(str::to_owned), config, options, tracer };
         Box::pin(async move {
@@ -103,18 +100,9 @@ impl Running {
     async fn open(setup: Setup, cell: Arc<TestCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn Clock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
-        let resources = Arc::new(rtdb_node::NativeResources::default()
-            .with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new({
-                let clock = node_clock.clone();
-                move || Ok(clock.now())
-            })));
-        let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(), resources,
-            ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
-        let options = NodeOptions {
-            membership: Membership::Placed, automatic_compaction: false, automatic_gc: false, automatic_artefacts: false,
-            ..setup.options.clone()
-        };
-        let (node, driver) = Node::open(options, services).await.unwrap(); let node_task = tokio::spawn(driver.run());
+        let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
+            ..NodeServices::local(auth.clone(), auth.clone(), Arc::new(Metrics)) };
+        let (node, driver) = Node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), ..setup.config.clone() };
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let (server, driver) = ServerDriver::bind_with_clock(config, node.clone(), auth, clock.clone()).await.unwrap(); let server_task = tokio::spawn(driver.run());
@@ -147,12 +135,9 @@ impl Running {
         self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving });
     }
 
-    /// Detaches `name`, waits until its attachment has drained and closes its writer.
+    /// Detaches `name` and closes its writer.
     pub async fn detach(&self, name: &str) {
         self.node.detach_local(name.to_owned()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while self.node.catalog().is_draining(name) { tokio::task::yield_now().await; }
-        }).await.unwrap();
         let placed = self.names.lock().unwrap().0.get_mut(name).and_then(|(_, attached)| attached.take()).expect("an attached name");
         placed.serving.close_writer().await.unwrap();
     }

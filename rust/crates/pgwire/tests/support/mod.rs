@@ -5,11 +5,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_columnar::MemoryBudget;
-use rtdb_maintenance::CollectionObserver;
-use rtdb_node::{ApplicationPlacement, Clock, Membership, MultiServing, Node, NodeOptions, NodeServices, TestCell};
+use rtdb_node::{ApplicationPlacement, Clock, MultiServing, Node, NodeOptions, NodeServices, TestCell};
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
+use rtdb_types::{Anomaly, Result, Timestamp};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
@@ -22,8 +21,6 @@ const FLUSH_AGE_MICROS: i64 = 61_000_000;
 struct NoHttp;
 #[async_trait]
 impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) } }
-struct Observer;
-impl CollectionObserver for Observer { fn table_failed(&self, _: Option<&TableRef>, error: &Anomaly) { panic!("Unexpected collection failure: {error}"); } }
 struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 
@@ -61,16 +58,9 @@ impl Running {
 
         let node_clock: Arc<dyn Clock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
-        let resources = Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)));
-        let mut services = NodeServices { clock: node_clock, resources, ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
+        let mut services = NodeServices { clock: node_clock, ..NodeServices::local(auth.clone(), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);
-        let options = NodeOptions {
-            membership: Membership::Placed,
-            automatic_compaction: false,
-            automatic_gc: false,
-            ..NodeOptions::default()
-        };
-        let (node, driver) = Node::open(options, services).await.unwrap();
+        let (node, driver) = Node::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 0 };

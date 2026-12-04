@@ -42,7 +42,6 @@ memmap2.workspace = true
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }
 async-trait.workspace = true
-rtdb-maintenance.workspace = true
 rtdb-node = { workspace = true, features = ["testing"] }
 
 [lints]

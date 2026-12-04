@@ -1,29 +1,19 @@
 use bytes::Bytes;
 use prost::Message;
-use rtdb_auth::{Principal, WorkloadOperation};
-use rtdb_types::{Anomaly, Timestamp, rtdb_v1::Basis};
+use rtdb_auth::Principal;
 use tonic::Status;
-use uuid::Uuid;
 
 use crate::{
-    rtdb::{admin::v1 as proto, v1 as data},
+    rtdb::admin::v1 as proto,
     service::{Call, Service},
     v1::error,
 };
 
-pub(crate) use crate::v1::MANAGED_CREATE as CREATE;
-pub(crate) const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
 pub(crate) const RECLAIM_KEYS: &str = "rtdb.admin.v1.ReclaimKeys";
-pub(crate) const ACTIONS: [&str; 3] = [CREATE, DELETE, RECLAIM_KEYS];
+pub(crate) const ACTIONS: [&str; 1] = [RECLAIM_KEYS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentAdminAction<'a> {
-    Create {
-        deployment: &'a str,
-    },
-    Delete {
-        deployment: &'a str,
-    },
     ReclaimKeys {
         deployment: &'a str,
     },
@@ -39,17 +29,6 @@ pub trait DeploymentAdminAuthority: std::fmt::Debug + Send + Sync {
 }
 
 impl Service {
-    pub(crate) fn supports_admin_action(&self, call: &Call, name: &str) -> bool {
-        if !self.has_admin_route(call) {
-            return false;
-        }
-        let catalog = self.0.node.catalog();
-        match name {
-            CREATE | DELETE => catalog.is_managed(),
-            _ => true,
-        }
-    }
-
     pub(crate) fn has_admin_route(&self, call: &Call) -> bool {
         let principal = &call.session.caller.principal;
         self.0.config.deployment_admin.is_some()
@@ -68,26 +47,6 @@ impl Service {
     ) -> Result<Vec<u8>, Status> {
         let principal = &call.session.caller.principal;
         let catalog = self.0.node.catalog();
-        if let Some(grant) = principal.workload_grant() {
-            if name != CREATE
-                || !catalog.is_managed()
-                || !call.session.caller.verified_credential
-                || call.session.fresh_replica
-            {
-                return Err(Status::permission_denied("The session cannot create a managed deployment"));
-            }
-            let request: proto::CreateDeploymentRequest = decode(body)?;
-            let database_id = request.database_id.as_deref().ok_or_else(|| {
-                error::incorrect("An explicit deployment id is required for this grant")
-            }).and_then(deployment_id)?;
-            grant.admit(
-                WorkloadOperation::CreateDeployment,
-                &request.deployment,
-                *database_id.as_bytes(),
-                self.0.node.now(),
-            ).map_err(error::anomaly)?;
-            return self.create_deployment(request.deployment, Some(database_id)).await;
-        }
         let authority = self
             .0
             .config
@@ -100,42 +59,6 @@ impl Service {
             ));
         }
         match name {
-            CREATE => {
-                let request: proto::CreateDeploymentRequest = decode(body)?;
-                authority
-                    .authorize(
-                        principal,
-                        DeploymentAdminAction::Create {
-                            deployment: &request.deployment,
-                        },
-                    )
-                    .map_err(error::anomaly)?;
-                let expected = request.database_id.as_deref().map(deployment_id).transpose()?;
-                self.create_deployment(request.deployment, expected).await
-            }
-            DELETE => {
-                let request: proto::DeleteDeploymentRequest = decode(body)?;
-                authority
-                    .authorize(
-                        principal,
-                        DeploymentAdminAction::Delete {
-                            deployment: &request.deployment,
-                        },
-                    )
-                    .map_err(error::anomaly)?;
-                let (proof, unreadable_by) = self
-                    .0
-                    .node
-                    .erase_managed_deployment(&request.deployment)
-                    .await
-                    .map_err(error::anomaly)?;
-                Ok(proto::ErasureProof {
-                    deployment: request.deployment,
-                    proof,
-                    unreadable_by_micros: unreadable_by.0,
-                }
-                .encode_to_vec())
-            }
             RECLAIM_KEYS => {
                 let request: proto::ReclaimKeysRequest = decode(body)?;
                 authority
@@ -147,7 +70,7 @@ impl Service {
                     )
                     .map_err(error::anomaly)?;
                 let database = catalog.database(&request.deployment).map_err(error::anomaly)?;
-                let lifecycle = database.serving_driver().and_then(|driver| driver.lifecycle())
+                let lifecycle = database.serving_driver().lifecycle()
                     .ok_or_else(|| error::anomaly(rtdb_types::Anomaly::unsupported(
                         "rtdb/key-reclamation", "The attachment revokes no custody keys",
                     )))?;
@@ -156,16 +79,6 @@ impl Service {
             }
             _ => Err(error::unsupported("admin")),
         }
-    }
-
-    async fn create_deployment(&self, deployment: String, expected: Option<Uuid>) -> Result<Vec<u8>, Status> {
-        let database_id = self.0.node.create_managed_deployment(deployment.clone(), expected)
-            .await.map_err(error::anomaly)?;
-        Ok(proto::Deployment {
-            deployment,
-            basis: None,
-            database_id: database_id.as_bytes().to_vec(),
-        }.encode_to_vec())
     }
 }
 
@@ -178,31 +91,6 @@ fn reclaimed_keys(deployment: String, reclaimed: rtdb_node::ReclaimedKeys) -> pr
 
 fn decode<M: Message + Default>(bytes: Bytes) -> Result<M, Status> {
     M::decode(bytes).map_err(|_| error::incorrect("Invalid deployment administration request"))
-}
-
-fn basis(basis: Option<data::Basis>) -> Result<Basis, Status> {
-    let basis = basis.ok_or_else(|| error::incorrect("An exact source basis is required"))?;
-    Basis::from_bytes(&basis.value).map_err(error::anomaly)
-}
-
-fn basis_wire(basis: Basis) -> data::Basis {
-    data::Basis {
-        value: basis.to_bytes().to_vec(),
-    }
-}
-
-fn pin(bytes: &[u8]) -> Result<Uuid, Status> {
-    Uuid::from_slice(bytes)
-        .ok()
-        .filter(|pin| !pin.is_nil())
-        .ok_or_else(|| error::incorrect("A nonzero checkpoint pin ID is required"))
-}
-
-fn deployment_id(bytes: &[u8]) -> Result<Uuid, Status> {
-    Uuid::from_slice(bytes)
-        .ok()
-        .filter(|database_id| !database_id.is_nil())
-        .ok_or_else(|| error::incorrect("A nonzero deployment id UUID is required"))
 }
 
 #[cfg(test)]

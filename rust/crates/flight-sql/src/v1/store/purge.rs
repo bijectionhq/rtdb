@@ -66,7 +66,7 @@ impl Service {
             return false;
         }
         let Ok(database) = self.0.node.catalog().database(&call.database) else { return false; };
-        let Some(lifecycle) = database.serving_driver().and_then(|driver| driver.lifecycle()) else { return false; };
+        let Some(lifecycle) = database.serving_driver().lifecycle() else { return false; };
         lifecycle.orders_writes().await && self.check_purge_attachment(call, &database).is_ok()
     }
 
@@ -74,9 +74,6 @@ impl Service {
         self.check_attachment(call, database)?;
         if call.session.placed_database().is_some() && !call.session.holds_attachment(database) {
             return Err(error::unavailable("The Flight session belongs to a different database attachment"));
-        }
-        if database.read_only() {
-            return Err(error::unsupported(PURGE_FLOOR));
         }
         Ok(())
     }
@@ -88,7 +85,7 @@ impl Service {
         require_purge_credential(call)?;
         let PurgePlan { since, keep_from, retention_micros, reads, writer } = request.try_into()?;
         let (database, database_id, _) = self.store_database(call, DatabaseAccess::Write, Some(&since.database_id())).await?;
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported(PURGE_FLOOR))?;
+        let driver = database.serving_driver();
         call.session.caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_purge_attachment(call, &database)?;
         let lifecycle = driver.lifecycle().ok_or_else(|| error::purge_floor(rtdb_node::serving::purge_floor_unsupported()))?;

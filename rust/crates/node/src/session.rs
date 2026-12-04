@@ -65,34 +65,17 @@ pub trait SessionService: Send + Sync {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ReplicaQueryCapture {
-    pub(crate) attachment: std::sync::Weak<crate::Database>,
-    pub(crate) snapshot: Arc<rtdb_index::Snapshot>,
-}
-
-impl PartialEq for ReplicaQueryCapture {
-    fn eq(&self, other: &Self) -> bool {
-        self.attachment.ptr_eq(&other.attachment) && Arc::ptr_eq(&self.snapshot, &other.snapshot)
-    }
-}
-
-impl Eq for ReplicaQueryCapture {}
-
-#[cfg(feature = "multi")]
 pub struct LogQueryCapture {
     pub(crate) attachment: std::sync::Weak<crate::Database>,
     pub(crate) read: crate::serving::QueryHead,
 }
 
-#[cfg(feature = "multi")]
 impl std::fmt::Debug for LogQueryCapture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LogQueryCapture").field("cut", &self.read.cut).finish_non_exhaustive()
     }
 }
 
-#[cfg(feature = "multi")]
 impl LogQueryCapture {
     /// The capture's partition with `tables` resident.
     pub(crate) async fn resident(&self, tables: &[rtdb_types::TableRef]) -> Result<rtdb_index::read::Read> {
@@ -102,14 +85,12 @@ impl LogQueryCapture {
 
 /// A log capture's residency for the statements of one query context: the capture's own database from its head, and
 /// any other database the context holds as the context captured it.
-#[cfg(feature = "multi")]
 pub(crate) struct CaptureResidency {
     pub(crate) capture: Arc<LogQueryCapture>,
     pub(crate) database: String,
     pub(crate) others: std::collections::BTreeSet<String>,
 }
 
-#[cfg(feature = "multi")]
 impl CaptureResidency {
     pub(crate) fn new(capture: Arc<LogQueryCapture>, database: &str, catalog: &rtdb_query::CatalogSnapshot) -> Result<Self> {
         let others = catalog.database_names().filter(|name| *name != database).map(str::to_owned).collect();
@@ -117,7 +98,6 @@ impl CaptureResidency {
     }
 }
 
-#[cfg(feature = "multi")]
 #[async_trait]
 impl rtdb_query::StatementResidency for CaptureResidency {
     async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Option<Vec<rtdb_index::read::Read>>> {
@@ -148,8 +128,6 @@ impl std::fmt::Debug for TransactionCapture {
 
 #[derive(Clone, Debug)]
 pub enum QueryCapture {
-    Replica(ReplicaQueryCapture),
-    #[cfg(feature = "multi")]
     DbLog(Arc<LogQueryCapture>),
     Transaction(Arc<TransactionCapture>),
 }
@@ -157,8 +135,6 @@ pub enum QueryCapture {
 impl PartialEq for QueryCapture {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Replica(left), Self::Replica(right)) => left == right,
-            #[cfg(feature = "multi")]
             (Self::DbLog(left), Self::DbLog(right)) => Arc::ptr_eq(left, right),
             (Self::Transaction(left), Self::Transaction(right)) => Arc::ptr_eq(left, right),
             _ => false,
@@ -705,10 +681,9 @@ impl Session {
                 (basis, capture, None)
             }
         };
-        #[cfg(feature = "multi")]
         let current_time = match &capture {
             Some(QueryCapture::DbLog(db_log)) => current_time.max(db_log.read.cut.system_time.into()),
-            _ => current_time,
+            None => current_time,
         };
         Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
     }
@@ -1010,7 +985,7 @@ fn replay_operation_count() -> Anomaly {
     Anomaly::incorrect("rtdb.node/private-replay-operation-count", "Private replay requires exactly one buffered write operation")
 }
 
-#[cfg(all(test, feature = "multi"))]
+#[cfg(test)]
 mod capture_tests {
     use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 

@@ -2,7 +2,6 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
-use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -10,7 +9,7 @@ use rtdb_query::QueryCursor;
 use rtdb_tx::{TransactionAuthorization, TxOp};
 use rtdb_index::fold_meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell, Declaration, Op, Outcome, Receipt, Row, ValidTime};
-use rtdb_types::{Anomaly, EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_types::{EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -24,8 +23,6 @@ impl SessionIdentity for Authority {
     async fn revalidate(&self, _: Timestamp) -> Result<()> { Ok(()) }
     fn authorize_database(&self, _: &str, _: DatabaseAccess) -> Result<()> { Ok(()) }
 }
-struct Observer;
-impl CollectionObserver for Observer { fn table_failed(&self, table: Option<&TableRef>, error: &Anomaly) { panic!("unexpected collection failure for {table:?}: {error}"); } }
 struct CatalogFixtures;
 impl CatalogUsers for CatalogFixtures {
     fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -33,7 +30,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn services() -> NodeServices {
-    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), rtdb_node::SearchFileFormat::Paged)
+    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), rtdb_node::SearchFileFormat::Paged)
 }
 fn options() -> NodeOptions { Placed::options() }
 /// A placed node with `xtdb` attached, opened with `options` and `services`, whose writer builds the artefacts of
@@ -157,9 +154,7 @@ async fn search_index_definitions_are_documents_as_of_their_transaction() {
 
 #[tokio::test]
 async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_table() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..20 {
@@ -216,7 +211,6 @@ async fn verify_owned_search_empty_corpus(wrapped: bool) {
 
     let mut options = options();
     options.owned_relations = true;
-    options.automatic_artefacts = false;
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -278,8 +272,6 @@ async fn verify_owned_search_artefacts(format: u32, wrapped: bool) {
 
     let mut options = options();
     options.owned_relations = true;
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
     let runtime = match format {
         14 => rtdb_search::SearchRuntime::with_tree_files(16 << 20),
         15 => rtdb_search::SearchRuntime::with_search_packs(16 << 20),
@@ -403,8 +395,6 @@ async fn held_spatial_reads_resolve_moved_rows_and_replaced_generations_across_c
     use rtdb_fold::OwnedSchema;
     let mut options = options();
     options.owned_relations = true;
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -498,7 +488,6 @@ async fn unindexed_spatial_reads_decode_only_geometry_visible_at_the_held_cut() 
 
     let mut options = options();
     options.owned_relations = true;
-    options.automatic_artefacts = false;
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -584,8 +573,6 @@ async fn spatial_path_backfills_original_values_across_live_writes() {
 
     let mut options = options();
     options.owned_relations = true;
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -654,9 +641,7 @@ impl rtdb_query::ScanAccelerator for Counting {
 
 #[tokio::test]
 async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_every_basis() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let counting = Arc::new(Counting { inner: rtdb_search::SearchAccelerator::default(), narrowed: Default::default() });
     let services = NodeServices { scan_accelerators: vec![counting.clone()], ..services() };
     let placed = placed(options, services).await;
@@ -743,9 +728,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
 
 #[tokio::test]
 async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -780,9 +763,7 @@ async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
 
 #[tokio::test]
 async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -810,9 +791,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
 
 #[tokio::test]
 async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -840,9 +819,7 @@ async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
 
 #[tokio::test]
 async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -897,7 +874,6 @@ async fn live_rows_written_between_queries_are_found_as_the_live_index_grows() {
 async fn plain_match_scans_when_the_index_build_cannot_fit() {
     let mut options = options();
     options.execution_memory_bytes = 16 << 20;
-    options.automatic_artefacts = false;
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -915,10 +891,7 @@ async fn plain_match_scans_when_the_index_build_cannot_fit() {
 
 #[tokio::test]
 async fn plain_match_scans_historical_pages_with_independent_recency_order() {
-    let mut options = options();
-    options.automatic_artefacts = false;
-    options.compaction.page_size = 1;
-    options.compaction.within_file_recency_branching = true;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -960,9 +933,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
 
 #[tokio::test]
 async fn a_ranked_cutoff_counts_only_rows_that_pass_every_match() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1055,9 +1026,7 @@ async fn explicit_search_statistics_rank_the_admitted_corpus() {
 
 #[tokio::test]
 async fn a_ranked_limit_returns_the_same_rows_as_ranking_everything_and_keeping_the_first() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1137,9 +1106,7 @@ async fn the_arrow_tree_resolves_and_reuses_winning_rows_after_live_replacements
 }
 
 async fn verify_ranked_integer_ties(tree: bool) {
-    let mut settings = options();
-    settings.file_size_target = 1;
-    settings.automatic_artefacts = false;
+    let settings = options();
     let runtime = if tree { rtdb_search::SearchRuntime::with_tree_files(64 << 20) }
         else { rtdb_search::SearchRuntime::new(64 << 20) };
     let mut accelerator = rtdb_search::SearchAccelerator::with_runtime(Arc::clone(&runtime));
@@ -1191,9 +1158,7 @@ async fn verify_ranked_integer_ties(tree: bool) {
 
 #[tokio::test]
 async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
-    let mut settings = options();
-    settings.file_size_target = 1;
-    settings.automatic_artefacts = false;
+    let settings = options();
     let runtime = rtdb_search::SearchRuntime::new(16 << 20);
     let services = NodeServices { scan_accelerators: vec![runtime.accelerator()], artefact_kinds: vec![runtime.artefacts()], ..services() };
     let placed = placed(settings, services).await;
@@ -1256,9 +1221,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     use rtdb_index::{LiveIndex, Snapshot};
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
 
-    let mut settings = options();
-    settings.file_size_target = 1;
-    settings.automatic_artefacts = false;
+    let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20);
     let placed = placed(settings, NodeServices {
         artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services()
@@ -1317,9 +1280,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
 
 #[tokio::test]
 async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], ..services() };
     let placed = placed(options, services).await;
@@ -1399,9 +1360,7 @@ async fn partition_search(
 
 #[tokio::test]
 async fn randomized_ranked_windows_over_partitions_match_exhaustive_sql() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "late", "red"];
@@ -1469,9 +1428,7 @@ use rtdb_query::FileMatches;
 
 #[tokio::test]
 async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_returns() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let answering = Arc::new(Answering { inner: Arc::new(rtdb_search::SearchAccelerator::default()), answered: Default::default() });
     let services = NodeServices { scan_accelerators: vec![answering.clone()], ..services() };
     let placed = placed(options, services).await;
@@ -1528,9 +1485,7 @@ async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_ret
 
 #[tokio::test]
 async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_historical_file() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1569,9 +1524,7 @@ async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_
 
 #[tokio::test]
 async fn resolved_document_scores_are_unmoved_by_compaction() {
-    let mut options = options();
-    options.file_size_target = 1;
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1612,8 +1565,7 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
 
 #[tokio::test]
 async fn same_transaction_writes_score_only_the_visible_document() {
-    let mut options = options();
-    options.automatic_artefacts = false;
+    let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1645,8 +1597,7 @@ async fn same_transaction_writes_score_only_the_visible_document() {
 #[tokio::test]
 async fn packed_search_preserves_rank_across_commit_flush_correction_and_restart() {
 
-    let mut settings = options();
-    settings.automatic_artefacts = false;
+    let settings = options();
     let statement = "SELECT _id, body, SEARCH_SCORE(body, 'report') AS score FROM docs WHERE MATCH(body, '\"audit report\"') ORDER BY score DESC, _id ASC LIMIT 1";
     let exhaustive = "SELECT _id, body, SEARCH_SCORE(body, 'report') AS score FROM docs WHERE MATCH(body, '\"audit report\"') OR _id = -99 ORDER BY score DESC, _id ASC LIMIT 1";
     let table = TableRef::new("public", "docs");
@@ -1688,9 +1639,7 @@ async fn packed_search_preserves_rank_across_commit_flush_correction_and_restart
 #[tokio::test]
 async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payload() {
 
-    let mut settings = options();
-    settings.automatic_artefacts = false;
-    settings.automatic_gc = false;
+    let settings = options();
     let ranked = "SELECT _id, body, SEARCH_SCORE(body, 'report') AS score FROM docs WHERE MATCH(body, '\"audit report\"') ORDER BY score DESC, _id ASC LIMIT 1";
     let oracle = "SELECT _id, body, SEARCH_SCORE(body, 'report') AS score FROM docs WHERE MATCH(body, '\"audit report\"') OR _id = -99 ORDER BY score DESC, _id ASC LIMIT 1";
     let point = "SELECT body FROM docs WHERE _id = 1";
@@ -1786,8 +1735,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     use rtdb_storage::ObjectKey;
     use rtdb_types::kernel::Pos;
 
-    let mut settings = options();
-    settings.automatic_artefacts = false;
+    let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
@@ -1844,8 +1792,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
 
 #[tokio::test]
 async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
-    let mut settings = options();
-    settings.automatic_artefacts = false;
+    let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
@@ -1901,9 +1848,7 @@ fn a_missing_logical_run_becomes_gap_work_while_healthy_runs_keep_ranking() {
 
 async fn check_missing_logical_run_repair() {
 
-    let mut settings = options();
-    settings.automatic_artefacts = false;
-    settings.automatic_gc = false;
+    let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;
@@ -2017,8 +1962,7 @@ impl rtdb_query::ScanAccelerator for NarrowingProbe {
 #[tokio::test]
 async fn gap_nomination_charges_only_uncovered_directory_rows() {
 
-    let mut settings = options();
-    settings.automatic_artefacts = false;
+    let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20);
     let services = NodeServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()], ..services() };
     let placed = placed(settings, services).await;

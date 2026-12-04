@@ -563,17 +563,13 @@ impl Agent {
         }
     }
 
-    /// Closes the node's view of `db_id`: it stops answering for it.
+    /// Closes the node's view of `db_id`: it stops answering for it once the detach returns.
     async fn close_view(&self, db_id: LineageDbId) {
         let name = catalog_name(db_id);
         if self.node.catalog().database(&name).is_ok()
-            && let Err(error) = self.node.detach_local(name.clone()).await
+            && let Err(error) = self.node.detach_local(name).await
         {
             tracing::warn!(%db_id, code = %error.code, "The local detach failed");
-        }
-        tokio::select! {
-            _ = self.node.catalog().detached(&name) => {}
-            _ = self.node.cancellation().cancelled() => {}
         }
     }
 

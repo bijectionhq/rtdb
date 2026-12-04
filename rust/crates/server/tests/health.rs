@@ -1,17 +1,15 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
-use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{Node, NodeOptions, NodeServices};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_server::{health::{HealthConfig, HealthDriver}, prometheus};
 use rtdb_tx::TransactionAuthorization;
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 
 struct Fixtures;
 impl TransactionAuthorization for Fixtures { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-impl CollectionObserver for Fixtures { fn table_failed(&self, _: Option<&TableRef>, error: &Anomaly) { panic!("{error}"); } }
 impl CatalogUsers for Fixtures {
     fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
     fn is_superuser(&self, _: &str) -> bool { false }
@@ -24,14 +22,8 @@ impl CatalogMetrics for Fixtures {
 
 #[tokio::test]
 async fn health_listener_routes_real_requests_and_joins_idle_connections() {
-    let mut options = NodeOptions::default();
-    options.automatic_compaction = false;
-    options.automatic_gc = false;
-    let services = NodeServices {
-        resources: Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
-        ..NodeServices::local(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures))
-    };
-    let (node, node_driver) = Node::open(options, services).await.unwrap();
+    let services = NodeServices::local(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let (node, node_driver) = Node::open(NodeOptions::default(), services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
     let (health, driver) = HealthDriver::bind(config, node.clone(), Arc::new(Fixtures), &CancellationToken::new()).await.unwrap();
@@ -55,41 +47,6 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
     drop(idle);
     assert!(tokio::net::TcpStream::connect(health.address()).await.is_err());
-    node.shutdown();
-    node_task.await.unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn node_metrics_report_the_memory_cache_and_available_compaction_jobs() {
-    let mut options = NodeOptions::default();
-    options.automatic_compaction = false;
-    options.automatic_gc = false;
-    let services = NodeServices {
-        resources: Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
-        ..NodeServices::local(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures))
-    };
-    let (node, node_driver) = Node::open(options, services).await.unwrap();
-    let node_task = tokio::spawn(node_driver.run());
-    let rows = node.metrics_provider().unwrap().metrics().unwrap();
-    let gauge = |expected: &str| rows.rows().iter().find_map(|metric| match metric { CatalogMetric::Gauge { name, value, .. } if name == expected => Some(*value), _ => None });
-    let (retained, limit) = (gauge("rtdb.cache.retained.bytes").unwrap(), gauge("rtdb.cache.limit.bytes").unwrap());
-    assert_eq!(gauge("memory-cache.pinnedBytes"), Some(retained));
-    assert_eq!(gauge("memory-cache.evictableBytes"), Some(0.0));
-    assert_eq!(gauge("memory-cache.freeBytes"), Some(limit - retained));
-    assert!(rows.rows().iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, tags, value, .. }
-        if name == "compactor.jobs.available" && *value == 0.0 && tags.get("db").is_some_and(|db| db == "xtdb"))));
-    let allocator_gauge = |expected: &str, allocator: &str, database: &str| rows.rows().iter().find_map(|metric| match metric {
-        CatalogMetric::Gauge { name, tags, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value }
-            if name == expected && tags.get("allocator").map(String::as_str) == Some(allocator) && tags.get("database").map(String::as_str) == Some(database) => Some(*value),
-        _ => None,
-    });
-    assert_eq!(allocator_gauge("xtdb.allocator.memory.allocated", "memory-cache", ""), Some(retained));
-    assert_eq!(allocator_gauge("xtdb.allocator.memory.limit", "memory-cache", ""), Some(limit));
-    assert!(allocator_gauge("xtdb.allocator.memory.allocated", "query", "").is_some());
-    assert!(allocator_gauge("xtdb.allocator.memory.limit", "query", "").is_some());
-    assert!(allocator_gauge("xtdb.allocator.memory.allocated", "buffer-pool", "xtdb").is_some());
-    assert_eq!(allocator_gauge("xtdb.allocator.memory.limit", "buffer-pool", "xtdb"), Some(limit));
-    drop(rows);
     node.shutdown();
     node_task.await.unwrap().unwrap();
 }

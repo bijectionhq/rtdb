@@ -14,10 +14,8 @@ use rtdb_index::store::{StoreReads, StoreView};
 use rtdb_query::{QueryContext, ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
-#[cfg(feature = "multi")]
 pub use rtdb_log::LogId;
 pub use rtdb_db::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
-pub use rtdb_replication::{NativeCheckpointAuthority, NativeServingAuthority};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::{At, Basis, Claim, ClaimScope, Layer},
@@ -25,13 +23,9 @@ use rtdb_types::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-#[cfg(feature = "multi")]
 pub(crate) mod adapter_read;
-#[cfg(feature = "multi")]
 pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterRow, AdapterRows, AdapterWork};
-#[cfg(feature = "multi")]
 pub(crate) mod adapter_changes;
-#[cfg(feature = "multi")]
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore};
 pub(crate) mod batches;
 pub(crate) mod custody;
@@ -41,7 +35,6 @@ mod reads;
 pub mod restart;
 mod sizes;
 pub(crate) use sizes::store_size_snapshot;
-pub(crate) mod default;
 pub mod ranked_ivf;
 mod store_changes;
 mod store_watch_window;
@@ -297,14 +290,13 @@ pub(crate) struct ChangeSource<'a> {
     pub memory: &'a Arc<MemoryBudget>,
     pub floor: u64,
     pub generation: Option<u64>,
-    pub recent: batches::Recent<'a>,
 }
 
 impl ChangeSource<'_> {
     fn through(&self) -> u64 { self.head.cut().basis.position() }
 
     async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<batches::AppliedBatch>> {
-        batches::read(self.head, self.storage, self.memory, self.recent, tables, after, upper).await
+        batches::read(self.head, self.storage, self.memory, tables, after, upper).await
     }
 }
 
@@ -487,25 +479,12 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
 }
 
-#[cfg(feature = "multi")]
 pub use rtdb_db::AppliedWatch;
-#[cfg(feature = "multi")]
 pub use rtdb_db::{StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
-/// Without `multi` no attachment applies a log, so there is no position to watch.
-#[cfg(not(feature = "multi"))]
-pub enum AppliedWatch {}
-
-#[cfg(not(feature = "multi"))]
-impl AppliedWatch {
-    pub fn mark_seen(&mut self) { match *self {} }
-
-    pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
-}
 
 /// The byte-table adapter's exchange with a database: ranged reads, the feed of touches after a cursor, and submits and
 /// handoffs under the writer epoch an exchange binds.
-#[cfg(feature = "multi")]
 #[async_trait]
 pub trait Adapter: Send + Sync {
     /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
@@ -533,7 +512,6 @@ pub trait Adapter: Send + Sync {
 }
 
 /// Store appends decided before a deadline that the log's cell limits let a witness bound.
-#[cfg(feature = "multi")]
 #[async_trait]
 pub trait TimedStore: Send + Sync {
     /// Whether a timed append is ordered here now: the attachment holds the writer seat on a log with cell limits.
@@ -550,15 +528,12 @@ pub trait Lifecycle: Send + Sync {
     async fn orders_writes(&self) -> bool;
 
     /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
-    #[cfg(feature = "multi")]
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
+        async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
 
     /// The adapter's erase, through the database's one erase entry point.
-    #[cfg(feature = "multi")]
-    async fn erase_rows(&self, request: rtdb_db::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows>;
+        async fn erase_rows(&self, request: rtdb_db::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows>;
 
-    #[cfg(feature = "multi")]
-    async fn store_version_hold(
+        async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
     ) -> Result<StoreVersionHoldReply>;
 
@@ -569,8 +544,7 @@ pub trait Lifecycle: Send + Sync {
     ) -> Result<()>;
 
     /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
-    #[cfg(feature = "multi")]
-    async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys>;
+        async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys>;
 }
 
 /// The refusal of a purge floor by an attachment without the Lifecycle capability.
@@ -604,8 +578,7 @@ pub trait StoreSurface: Send + Sync {
         Ok(pages)
     }
 
-    #[cfg(feature = "multi")]
-    async fn read_store_batch_in_turn(
+        async fn read_store_batch_in_turn(
         &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
         at: At, now: Timestamp, retained: Option<StoreReadTurn>, cancellation: &CancellationToken,
     ) -> Result<(Vec<StorePage>, Option<StoreReadTurn>)> {
@@ -621,30 +594,26 @@ pub trait StoreSurface: Send + Sync {
     /// Revalidate a materialized Store reply before release.
     async fn check_local_store_basis(
         &self, _basis: Basis, _ranges: &[KeyRange], _cancellation: &CancellationToken,
-        #[cfg(feature = "multi")] _turn: Option<&StoreReadTurn>,
+        _turn: Option<&StoreReadTurn>,
     ) -> Result<()> {
         Ok(())
     }
 
-    #[cfg(feature = "multi")]
-    async fn enter_local_store_read(&self, _at: At, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
+        async fn enter_local_store_read(&self, _at: At, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         Ok(None)
     }
 
-    #[cfg(feature = "multi")]
-    async fn enter_local_store_watch(&self, _after: Basis, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
+        async fn enter_local_store_watch(&self, _after: Basis, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         Ok(None)
     }
 
-    #[cfg(feature = "multi")]
-    async fn enter_held_store_read(
+        async fn enter_held_store_read(
         &self, _at: At, _retention_window: bool, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store read"))
     }
 
-    #[cfg(feature = "multi")]
-    async fn enter_held_store_watch(
+        async fn enter_held_store_watch(
         &self, _after: Basis, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store watch"))
@@ -654,8 +623,7 @@ pub trait StoreSurface: Send + Sync {
 
     async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult>;
 
-    #[cfg(feature = "multi")]
-    async fn watch_store_in_turn(
+        async fn watch_store_in_turn(
         &self, watch: &mut StoreWatch, turn: Option<&StoreReadTurn>, cancellation: &CancellationToken,
     ) -> Result<StoreWatchResult> {
         if let Some(turn) = turn.filter(|turn| turn.delivery_deadline().is_some()) {
@@ -826,11 +794,9 @@ pub trait ServingDriver: Send + Sync {
     /// the node database's.
     fn files(&self) -> Option<Arc<BufferPool>> { None }
 
-    #[cfg(feature = "multi")]
-    fn timed_store(&self) -> Option<&dyn TimedStore> { None }
+        fn timed_store(&self) -> Option<&dyn TimedStore> { None }
 
-    #[cfg(feature = "multi")]
-    fn adapter(&self) -> Option<&dyn Adapter> { None }
+        fn adapter(&self) -> Option<&dyn Adapter> { None }
 
     fn writer(&self) -> Option<&dyn Writer> { None }
 
@@ -948,7 +914,7 @@ impl StoreReads for WholeStore<'_> {
 /// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_index::fold_meta::Lineage::feed_bound`] allows: a
 /// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub(crate) async fn store_touches(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: batches::Recent<'_>, after: Basis, through: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
 ) -> Result<StoreTouches> {
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
     let bound = if after.position() <= through.position() {
@@ -956,7 +922,7 @@ pub(crate) async fn store_touches(
     } else {
         rtdb_index::fold_meta::FeedBound { restored: None, through: through.position(), stop: None }
     };
-    let batches = batches::read(head, storage, memory, recent, &store, after.position(), bound.through).await?;
+    let batches = batches::read(head, storage, memory, &store, after.position(), bound.through).await?;
     Ok(StoreTouches {
         index: batches::store_touches(&batches),
         through: Basis::new(through.database_id(), bound.through),
@@ -966,7 +932,7 @@ pub(crate) async fn store_touches(
 
 /// One page of the store keys changed in `(changes.after, changes.through]`, retained above `floor`.
 pub(crate) async fn changed_store_keys(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: batches::Recent<'_>, changes: &StoreChanges, floor: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, changes: &StoreChanges, floor: Basis,
 ) -> Result<StoreChangedKeys> {
     require_store_closure_ready(head, storage, changes.ranges(), changes.after).await?;
     let through = head.cut().basis;
@@ -980,7 +946,7 @@ pub(crate) async fn changed_store_keys(
     } else {
         changes
     };
-    let batches = batches::read(head, storage, memory, recent, &store, changes.after.position(), bound.through).await?;
+    let batches = batches::read(head, storage, memory, &store, changes.after.position(), bound.through).await?;
     let groups = batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
     let page = changes.page(floor, through, Basis::new(through.database_id(), bound.through), groups)?;
     Ok(StoreChangedKeys { restored: bound.restored, ..page })

@@ -28,7 +28,7 @@ impl Service {
         call: &Call,
     ) -> Result<(Arc<Database>, rtdb_node::serving::WorkloadReadCut), Status> {
         let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving_driver().ok_or_else(denied)?;
+        let driver = database.serving_driver();
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
@@ -88,7 +88,7 @@ impl Service {
         body: Bytes,
     ) -> Result<Vec<u8>, Status> {
         let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving_driver().ok_or_else(denied)?;
+        let driver = database.serving_driver();
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
@@ -111,7 +111,7 @@ impl Service {
         key: Vec<u8>,
     ) -> Result<Vec<u8>, Status> {
         let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving_driver().ok_or_else(denied)?;
+        let driver = database.serving_driver();
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
@@ -158,7 +158,6 @@ impl Service {
             .workload_grant()
             .ok_or_else(denied)?;
         if !call.session.caller.verified_credential
-            || !self.0.node.catalog().is_managed()
             || self.follower_only()
             || call.session.fresh_replica
         {

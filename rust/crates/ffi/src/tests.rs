@@ -28,61 +28,6 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_types::Anomaly
 struct Native { database: u64, session: u64, retained: Vec<u64> }
 
 #[test]
-fn flush_all_validates_timeout_and_refuses_closed_handles() {
-    let native = Native::open();
-    let mut error = 0;
-    for timeout in [0, -1] {
-        let status = unsafe { rtdb_v1_database_flush_all(native.database, timeout, &mut error) };
-        incorrect(status, error, "rtdb.ffi/invalid-argument");
-    }
-    ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
-    let status = unsafe { rtdb_v1_database_flush_all(native.database, 1_000_000, &mut error) };
-    incorrect(status, error, "rtdb.ffi/closed");
-}
-
-#[test]
-fn sync_all_validates_timeout_waits_on_an_open_node_and_refuses_closed_handles() {
-    let native = Native::open();
-    let mut error = 0;
-    for timeout in [0, -1] {
-        let status = unsafe { rtdb_v1_database_sync_all(native.database, timeout, &mut error) };
-        incorrect(status, error, "rtdb.ffi/invalid-argument");
-    }
-    ok(unsafe { rtdb_v1_database_sync_all(native.database, 1_000_000_000, &mut error) }, error);
-    ok(unsafe { rtdb_v1_close(native.database, &mut error) }, error);
-    let status = unsafe { rtdb_v1_database_sync_all(native.database, 1_000_000, &mut error) };
-    incorrect(status, error, "rtdb.ffi/closed");
-}
-
-#[test]
-fn compact_waits_for_manual_output_to_become_visible() {
-    let mut native = Native::open_yaml(b"server: null\nflightSql: null\ncompactor: {threads: 1, automatic: false}\n");
-    let node = handles::database(native.database).unwrap().0.server.node().clone();
-    let database = node.catalog().database("xtdb").unwrap();
-    let table = rtdb_types::TableRef::new("public", "docs");
-    let mut error = 0;
-    for value in [1, 2] {
-        let handle = native.statement(&format!("INSERT INTO docs (_id) VALUES ({value})"));
-        let statement = handles::statement(handle).unwrap();
-        let token = handles::cancellation(native.operation(), &statement.session).unwrap();
-        statement.update(&token).unwrap();
-        ok(unsafe { rtdb_v1_database_flush_all(native.database, 5_000_000_000, &mut error) }, error);
-    }
-    let before = database.trie_catalog();
-    let before = before.current_tries(&table);
-    assert_eq!(before.len(), 2);
-    assert!(before.iter().all(|trie| trie.key.level() == 0));
-
-    let name = b"xtdb";
-    let status = unsafe { rtdb_v1_database_compact(native.database, name.as_ptr(), name.len(), 0, &mut error) };
-    incorrect(status, error, "rtdb.ffi/invalid-argument");
-    ok(unsafe { rtdb_v1_database_compact(native.database, name.as_ptr(), name.len(), 5_000_000_000, &mut error) }, error);
-    let after = database.trie_catalog();
-    let after = after.current_tries(&table);
-    assert!(!after.is_empty() && after.iter().all(|trie| trie.key.level() > 0));
-}
-
-#[test]
 fn pgwire_port_reports_the_bound_listener_or_its_absence() {
     let port = |native: &Native| { let mut port = 0; let mut error = 0; ok(unsafe { rtdb_v1_database_pgwire_port(native.database, &mut port, &mut error) }, error); port };
     assert_eq!(port(&Native::open()), -1);
@@ -338,53 +283,6 @@ fn adbc_virtual_endpoints_keep_declared_schema_and_conformed_null_buffers() {
     assert_eq!(array.child(0).null_count(), 1);
     assert!(cursor.next().unwrap().is_none());
     drop(array); drop(schema);
-}
-
-#[test]
-fn statement_captures_creation_catalog_for_prepare_schema_and_reexecution() {
-    let mut native = Native::open();
-    let operation = native.operation();
-    let session = handles::session(native.session).unwrap();
-    let token = handles::cancellation(operation, &session).unwrap();
-    let insert = native.statement("INSERT INTO docs (_id, label) VALUES (1, 'first')");
-    handles::statement(insert).unwrap().update(&token).unwrap();
-    let prepared = native.statement("SELECT label FROM docs");
-    let prepared = handles::statement(prepared).unwrap();
-    prepared.prepare(&token).unwrap();
-    let deferred = native.statement("SELECT label FROM docs");
-    let deferred = handles::statement(deferred).unwrap();
-    let dml = native.statement("INSERT INTO docs (_id, label) VALUES (3, 'third')");
-    {
-        let session_handle = Arc::clone(&session);
-        let token = token.clone();
-        session.region.run(move || async move {
-            let mut state = session_handle.state.lock().await;
-            state.execute_control(&rtdb_plan::ControlStatement::AttachDatabase { name: "other".into(), configuration_yaml: None, source: "ATTACH DATABASE other".into() }, &[], &token).await?;
-            state.state_mut().set_database("other")
-        }).unwrap();
-    }
-    let insert = native.statement("INSERT INTO docs (_id, label) VALUES (2, 'second')");
-    handles::statement(insert).unwrap().update(&token).unwrap();
-    handles::statement(dml).unwrap().update(&token).unwrap();
-    for statement in [&prepared, &deferred] {
-        statement.prepare(&token).unwrap();
-        assert_eq!(statement.schema(false, &token).unwrap().schema.field(0).name(), "label");
-        for _ in 0..2 {
-            let cursor = statement.query(&token).unwrap();
-            let batch = cursor.next().unwrap().unwrap();
-            assert_eq!(batch.batch().num_rows(), 1);
-            assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_types::Value::Utf8("first".into()));
-            assert!(cursor.next().unwrap().is_none());
-            drop(cursor);
-            assert!(!token.is_cancelled());
-        }
-    }
-    deferred.replace_source("SELECT label FROM docs", false).unwrap();
-    let batch = deferred.query(&token).unwrap().next().unwrap().unwrap();
-    assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_types::Value::Utf8("first".into()));
-    let current = native.statement("SELECT label FROM docs");
-    assert_eq!(handles::statement(current).unwrap().query(&token).unwrap().next().unwrap().unwrap().batch().num_rows(), 2);
-    assert_eq!(session.state.blocking_lock().state().database(), "other");
 }
 
 #[test]
@@ -775,8 +673,6 @@ fn adbc_embedded_vectors_stay_typed_from_bulk_ingest_through_bound_top_k() {
         Arc::new(StringArray::from(vec![Some("old"), None, None, Some("new")]))]).unwrap());
     assert_eq!(statement.update(&token).unwrap(), 4);
 
-    let mut error = 0;
-    ok(unsafe { rtdb_v1_database_flush_all(native.database, 5_000_000_000, &mut error) }, error);
     statement.replace_source("SELECT _id, COSINE_DISTANCE(embedding, ?) AS d, embedding, label FROM vectors ORDER BY d NULLS LAST, _id OFFSET 1 LIMIT 3", false).unwrap();
     statement.prepare(&token).unwrap();
     let query = FixedSizeListArray::try_new(item, 2, Arc::new(Float32Array::from(vec![1.0, 0.0])), None).unwrap();
@@ -1594,32 +1490,19 @@ fn jvm_adbc_metadata_distinguishes_null_and_empty_nested_lists() {
 
 #[test]
 fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
-    use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_format::transit::{TransitValue as T, encode_msgpack};
-
-    unsafe extern "C" fn host_clock(context: usize, seconds: *mut i64, nanos: *mut u32) -> i32 {
-        let counter = unsafe { &*(context as *const AtomicI64) };
-        let step = counter.fetch_add(1, Ordering::Relaxed);
-        unsafe {
-            *seconds = 1_700_000_000 + step;
-            *nanos = 0;
-        }
-        0
-    }
 
     std::thread::Builder::new()
         .name("small-host-stack".into())
         .stack_size(512 * 1024)
         .spawn(|| {
-            let ticks = AtomicI64::new(0);
             let yaml = b"server: null\nflightSql: null\nnodeId: ffi-small-stack\n";
             let props = b"{}";
             let (mut database, mut session, mut operation, mut error) = (0, 0, 0, 0);
             ok(unsafe {
-                rtdb_v1_database_open_with_log_clock(
+                rtdb_v1_database_open_with_properties(
                     yaml.as_ptr(), yaml.len(), 256 * 1024 * 1024,
                     props.as_ptr(), props.len(),
-                    Some(host_clock), (&ticks as *const AtomicI64) as usize,
                     &mut database, &mut error,
                 )
             }, error);
@@ -1643,7 +1526,6 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
             let mut tx_bytes = 0;
             ok(unsafe { rtdb_v1_session_transact(session, operation, payload.as_ptr(), payload.len(), &mut tx_bytes, &mut error) }, error);
             ok(unsafe { rtdb_v1_release(tx_bytes, &mut error) }, error);
-            assert!(ticks.load(Ordering::Relaxed) > 0);
 
             let sql = b"SELECT _id, v FROM docs";
             let (mut statement, mut cursor, mut row_bytes) = (0, 0, 0);
@@ -1686,8 +1568,6 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
             ok(unsafe { rtdb_v1_close(ra_cursor, &mut error) }, error);
             ok(unsafe { rtdb_v1_release(ra_cursor, &mut error) }, error);
 
-            ok(unsafe { rtdb_v1_database_flush_all(database, 5_000_000_000, &mut error) }, error);
-            ok(unsafe { rtdb_v1_database_sync_all(database, 5_000_000_000, &mut error) }, error);
             ok(unsafe { rtdb_v1_release(operation, &mut error) }, error);
             ok(unsafe { rtdb_v1_close(session, &mut error) }, error);
             ok(unsafe { rtdb_v1_release(session, &mut error) }, error);

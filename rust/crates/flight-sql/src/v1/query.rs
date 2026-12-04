@@ -33,9 +33,9 @@ use crate::{
 };
 
 use super::{
-    MAX_PAGE_ROWS, MAX_WAIT, error, head,
+    MAX_PAGE_ROWS, error,
     proto::{self, at::Selection},
-    tokens::{self, cursor_expired},
+    tokens::cursor_expired,
     trailer,
 };
 
@@ -336,8 +336,8 @@ impl Service {
         match target {
             QueryTarget::Catalog(database) => {
                 self.check_scoped_query_delivery(call, database, basis, generation, groups, read).await?;
-                if let (Some(inflight), Some(driver)) = (inflight, database.serving_driver()) {
-                    driver.check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
+                if let Some(inflight) = inflight {
+                    database.serving_driver().check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
                 }
                 self.check_attachment(call, database)
             }
@@ -577,10 +577,9 @@ impl Service {
         let exact_read = request.exact_read_scope.as_deref()
             .map(|handle| self.exact_read(call, &database, handle)).transpose()?;
         let driver = database.serving_driver();
-        let mut visibility = driver.map(|driver| self.serving_scope(call, driver)).transpose()?.flatten();
+        let mut visibility = self.serving_scope(call, driver)?;
         let scoped_hold = match request.scoped_hold.as_deref() {
             Some(handle) => {
-                let driver = driver.ok_or_else(super::scoped_hold::hold_unavailable)?;
                 let scope = visibility.as_ref().ok_or_else(super::scoped_hold::hold_unavailable)?;
                 let Some(Selection::Exactly(basis)) = selection else { return Err(super::scoped_hold::hold_unavailable()); };
                 let hold = self.read_scoped_hold(call, &database, driver, scope, handle).await?;
@@ -597,14 +596,14 @@ impl Service {
         if request.require_clear_rank_input && (
             !request.track || !matches!(selection, Some(Selection::Exactly(_)))
                 || request.custody_release_evidence || visibility.is_some()
-                || driver.is_none_or(|driver| !driver.features().contains(&super::CLEAR_RANK_INPUT))
+                || !driver.features().contains(&super::CLEAR_RANK_INPUT)
                 || !database.wire_tokens_supported()
         ) {
             return Err(error::unsupported(super::CLEAR_RANK_INPUT));
         }
         if request.verify_ranked_artefacts && (
             !request.require_clear_rank_input || request.page.is_some()
-                || driver.is_none_or(|driver| !driver.features().contains(&super::RANKED_ARTEFACT_READINESS))
+                || !driver.features().contains(&super::RANKED_ARTEFACT_READINESS)
         ) {
             return Err(error::unsupported(super::RANKED_ARTEFACT_READINESS));
         }
@@ -612,7 +611,7 @@ impl Service {
             if !request.require_clear_rank_input {
                 return Err(error::unsupported(super::RANKED_IVF));
             }
-            let ranked = driver.and_then(|driver| driver.ranked_ivf())
+            let ranked = driver.ranked_ivf()
                 .ok_or_else(|| error::unsupported(super::RANKED_IVF))?;
             if !request.sql.is_empty() || request.params_ipc.is_some() || request.page.is_some() || request.verify_ranked_artefacts {
                 return Err(error::incorrect("Ranked IVF supplies its own query body and returns a single bounded window"));
@@ -627,7 +626,6 @@ impl Service {
         if request.observe_applied_position && (
             !call.session.caller.verified_credential || visibility.is_some()
                 || call.session.fresh_replica
-                || driver.is_none()
                 || !database.wire_tokens_supported()
         ) {
             return Err(error::unsupported(super::APPLIED_POSITION));
@@ -637,7 +635,7 @@ impl Service {
                 self.authorize_scoped_custody(call)?;
             } else {
                 self.custody_route(call)?;
-                if driver.is_none() || !database.wire_tokens_supported() {
+                if !database.wire_tokens_supported() {
                     return Err(error::unsupported("custody release proof"));
                 }
             }
@@ -650,17 +648,13 @@ impl Service {
             if !database.wire_tokens_supported() {
                 return Err(error::unsupported(if request.track { "query.track" } else { "query.page" }));
             }
-            Some(database.token_authority().await.map_err(error::anomaly)?)
+            Some(database.token_authority().map_err(error::anomaly)?)
         } else { None };
-        let raw_scope = match driver {
-            Some(driver) => uuid::Uuid::from_bytes(driver.database_id()),
-            None => database.wire_database_id().await.map_err(error::anomaly)?,
-        };
+        let raw_scope = uuid::Uuid::from_bytes(driver.database_id());
         let scope = visibility.as_ref().map_or(raw_scope, |scope| {
             uuid::Uuid::from_bytes(scope.labels.main_read_database_id(*raw_scope.as_bytes()))
         });
         let workload_binding = workload.map(|grant| {
-            let driver = driver.ok_or_else(|| error::unsupported("managed-workload.read-root"))?;
             let (authority, _, _) = grant.assignment(&call.database, driver.database_id(), self.0.node.now())
                 .map_err(error::anomaly)?;
             authority.assignment_binding().map_err(error::anomaly)?
@@ -715,7 +709,7 @@ impl Service {
             let page = PageToken { basis, clock: read.time, offset, request: request_hash };
             let progress = request.observe_applied_position.then(|| (basis.position(), read.assignment.clone()));
             (context, page, read.time, None, BTreeSet::new(), None, None, None, progress, None)
-        } else if let Some(driver) = driver {
+        } else {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
             let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
@@ -758,57 +752,6 @@ impl Service {
             let context = install_view_scans(context, &call.database, view.label_filter.as_ref(), view.custody_scan.as_ref())?;
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
             (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower, Some(inflight))
-        } else {
-            let minimum = match (continuation, selection) {
-                (Some(page), _) => Some(tokens::read_basis(scope, &page.basis.into())?),
-                (None, Some(Selection::AtLeast(basis))) => Some(tokens::read_basis(scope, basis)?),
-                _ => None,
-            };
-            if let Some(minimum) = minimum.filter(|minimum| *minimum != Timestamp::MIN) {
-                self.0.node.wire_await_time(
-                    &call.database, call.session.caller.principal.as_ref(), minimum, MAX_WAIT, &call.cancellation,
-                ).await.map_err(error::anomaly)?;
-            }
-            let context = self
-                .wire_context(
-                    call,
-                    &database,
-                    continuation.is_none() && matches!(selection, Some(Selection::Linearizable(_))),
-                )
-                .await?;
-            let present = head(&context, &call.database)?;
-            let page = match continuation {
-                Some(page) => page,
-                None => {
-                    let now = self.0.node.now();
-                    let (cut, clock) = match selection {
-                        Some(Selection::AsOfMicros(time)) => {
-                            (present.min(Timestamp(*time)), Timestamp(*time))
-                        }
-                        Some(Selection::Exactly(basis)) => {
-                            let cut = tokens::read_basis(scope, basis)?;
-                            (cut, cut)
-                        }
-                        _ => (present, now),
-                    };
-                    PageToken {
-                        basis: tokens::basis(scope, cut),
-                        clock,
-                        offset: 0,
-                        request: request_hash,
-                    }
-                }
-            };
-            let cut = tokens::read_basis(scope, &page.basis.into())?;
-            if cut > present {
-                return Err(error::unavailable(
-                    "Database has not applied the requested basis",
-                ));
-            }
-            let context = context
-                .with_wire_cut(cut, page.clock.into())
-                .map_err(error::anomaly)?;
-            (context, page, cut, None, BTreeSet::new(), None, None, None, None, None)
         };
         if request.require_clear_rank_input && (
             !custody_groups.is_empty() || !custody_contributors.as_ref().is_some_and(BTreeSet::is_empty)
@@ -905,7 +848,7 @@ fn read_ranked_ivf(ranked: proto::RankedIvf) -> Result<ranked_ivf::Request, Stat
 
 pub(super) async fn check_read_delivery(call: &Call, database: &Database, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
     if generation.is_none() && groups.is_empty() { return Ok(()); }
-    let driver = database.serving_driver().ok_or_else(|| error::unsupported("read delivery authority"))?;
+    let driver = database.serving_driver();
     driver.check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)
 }
 

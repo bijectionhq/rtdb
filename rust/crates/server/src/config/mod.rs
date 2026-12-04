@@ -13,8 +13,6 @@ use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
 use rtdb_format::{config::{Yaml, YamlFields, default_database_config, decode_database_value, decode_log, decode_storage, parse_yaml, resolve_env_vars, scalar_string}, database::proto::DatabaseConfig};
 use rtdb_types::{Anomaly, Result, SourcePosition};
-use rtdb_node::NodeOptions;
-use rtdb_replication::ReplicationConfig;
 
 pub use remotes::RemoteConfig;
 pub use crate::custody_provider::Settings as CustodyProviderSettings;
@@ -449,7 +447,7 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "indexer")?;
     let log_limit = positive(integer(&mut fields, "logLimit", 64)?, "logLimit")?;
     let page_limit = positive(integer(&mut fields, "pageLimit", 1024)?, "pageLimit")?;
-    let flush_duration = duration(&mut fields, "flushDuration", ReplicationConfig::DEFAULT_FLUSH_MAX_AGE.as_secs())?;
+    let flush_duration = duration(&mut fields, "flushDuration", DEFAULT_FLUSH_SECONDS)?;
     let skip_transactions = match fields.sequence("skipTxs")? {
         Some(values) => values.iter().map(|value| scalar_string(value, "skipTxs")?.parse::<i64>().map(SourcePosition).map_err(|_| invalid("skipTxs must contain message IDs"))).collect::<Result<_>>()?,
         None => environment("XTDB_SKIP_TXS").into_iter().flat_map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>()).map(|value| value.parse::<i64>().map(SourcePosition).map_err(|_| invalid("XTDB_SKIP_TXS must contain message IDs"))).collect::<Result<_>>()?,
@@ -462,9 +460,20 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
     fields.finish()?;
     Ok(IndexerSettings { log_limit, page_limit, flush_duration, skip_transactions, enabled, optimistic_conflict_limit })
 }
+/// The reference's `indexer.flushDuration` default.
+const DEFAULT_FLUSH_SECONDS: u64 = 15 * 60;
+
+/// The reference's `CompactorConfig` default: a parseable `XTDB_COMPACTOR_THREADS`, else half the available processors and at least one.
+pub fn default_compaction_threads(environment: impl Fn(&str) -> Option<String>) -> usize {
+    match environment("XTDB_COMPACTOR_THREADS").and_then(|value| value.parse::<i32>().ok()) {
+        Some(threads) => threads.max(0) as usize,
+        None => (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
+    }
+}
+
 fn compactor(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -> Result<CompactorSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "compactor")?;
-    let threads = fields.integer("threads")?.map_or_else(|| NodeOptions::default_compaction_threads(environment), |threads| threads.max(0) as usize);
+    let threads = fields.integer("threads")?.map_or_else(|| default_compaction_threads(environment), |threads| threads.max(0) as usize);
     let automatic = fields.boolean("automatic")?.unwrap_or(true);
     fields.finish()?;
     Ok(CompactorSettings { threads, automatic })

@@ -105,10 +105,8 @@ impl OwnedReadSession {
         let unavailable = hosted_source_unavailable;
         if self.witness_scope != Some(scope) { return Err(unavailable()); }
         let catalog = self.context.catalog.database(&self.database)?;
-        let [held] = catalog.partitions() else { return Err(unavailable()); };
-        let installation = TableRef::new("public", INSTALLATION);
+        let [_held] = catalog.partitions() else { return Err(unavailable()); };
         let restore = TableRef::new("public", RESTORE);
-        let expected = [held.relation_event_frontier(&installation)?, held.relation_event_frontier(&restore)?];
         let point = read_carrier_point(&self.context, INSTALLATION, "authority").await?;
         let (row, revision) = point.row.ok_or_else(unavailable)?;
         let row = row.batch();
@@ -128,23 +126,16 @@ impl OwnedReadSession {
                 return Err(unavailable());
             }
         }
-        let receipt = self.node.await_durable_source(&self.database, self.identity.as_ref(), true,
-            Some(&self.attachment), &self.cancellation).await?.ok_or_else(unavailable)?;
-        let applied = receipt.applied.filter(|applied| covers_transaction(*applied, self.present))
-            .ok_or_else(unavailable)?;
+        self.node.await_durable_source(&self.database, self.identity.as_ref(), true,
+            Some(&self.attachment), &self.cancellation).await?;
         let node = self.node.clone();
         let database = self.database.clone();
         let attachment = self.attachment.clone();
+        // A placed attachment's applied state lives in its writer's head, which this synchronous fence cannot read.
         let guard = move || {
             let attached = node.attached_database(&database, Some(&attachment))?;
-            let current = attached.snapshot();
-            if attached.placed_writer_scope() != Some(scope)
-                || !current.tx_basis().is_some_and(|tip| covers_transaction(tip, applied))
-                || [current.relation_event_frontier(&installation)?, current.relation_event_frontier(&restore)?] != expected
-            {
-                return Err(unavailable());
-            }
-            Ok(())
+            if attached.placed_writer_scope() != Some(scope) { return Err(unavailable()); }
+            Err(unavailable())
         };
         guard()?;
         Ok(guard)

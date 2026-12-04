@@ -53,7 +53,6 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
                 "standard_conforming_strings" => vec![(name.as_str(), LogicalType::Scalar(ScalarType::Bool).maybe())],
                 "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", LogicalType::Scalar(ScalarType::Transit).maybe()), ("await_token", text.maybe())],
                 "latest_completed_txs" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
-                "latest_submitted_msg_ids" | "latest_processed_msg_ids" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("msg_id", integer)],
                 _ => vec![(name.as_str(), text.maybe())],
             }
         }
@@ -310,22 +309,6 @@ impl NativeSession {
                 allocation.reserve(table.iter().try_fold(256usize, |bytes, identifier| size(bytes, size(identifier.text.len(), 128)?))?)?;
                 Ok(ControlResult::CopyIn { table: table.clone(), format: *format, allocation })
             }
-            ControlStatement::AttachDatabase { name, configuration_yaml, source } => {
-                self.check_database_control("attach", name, options)?;
-                let configuration = configuration_yaml.as_deref().map(rtdb_format::config::decode_database_yaml).transpose()
-                    .map_err(|error| Anomaly::incorrect("xtdb/invalid-database-config", format!("Invalid database config in `ATTACH DATABASE`: {}", error.message.as_deref().unwrap_or("null")))
-                        .with_context("sql", source.clone().into()))?
-                    .unwrap_or_else(rtdb_format::config::default_database_config);
-                let result = self.service.node.attach_database(name.clone(), configuration, self.service.identity.as_ref(), cancellation).await?;
-                if let Some(error) = result.error() { return Err(error.clone()); }
-                Ok(ControlResult::Command { tag: "ATTACH DATABASE".into(), transaction: Some(CommitResult::Executed(result)), parameter_status: None, allocation })
-            }
-            ControlStatement::DetachDatabase { name } => {
-                self.check_database_control("detach", name, options)?;
-                let result = self.service.node.detach_database(name.clone(), self.service.identity.as_ref(), cancellation).await?;
-                if let Some(error) = result.error() { return Err(error.clone()); }
-                Ok(ControlResult::Command { tag: "DETACH DATABASE".into(), transaction: Some(CommitResult::Executed(result)), parameter_status: None, allocation })
-            }
         }
     }
 
@@ -344,13 +327,6 @@ impl NativeSession {
     fn control_context<'a>(&'a self, parameters: Parameters<'a>, allocation: &'a EvaluationScope, catalog: Option<&'a dyn rtdb_expr::PgCatalogLookup>) -> EvalContext<'a> {
         let current_time = self.service.node.query_instant();
         EvalContext { parameters, parameter_types: None, current_time, timezone: self.state.effective_timezone(), outer_rows: &[], snapshot_token: None, allocation: Some(allocation), catalog }
-    }
-
-    fn check_database_control(&self, action: &str, name: &str, options: ControlExecutionOptions) -> Result<()> {
-        self.state.require_open_world()?;
-        if self.state.database() != "xtdb" { return Err(Anomaly::incorrect(format!("xtdb.pgwire/{action}-db-on-secondary"), format!("Can only {action} databases when connected to the primary 'xtdb' database.")).with_context("db", self.state.database().into())); }
-        if self.state.status() != TransactionStatus::Idle && !options.implicit_transaction { return Err(Anomaly::incorrect(format!("xtdb.pgwire/{action}-db-in-tx"), format!("Cannot {action} a database in a transaction.")).with_context("db-name", name.into())); }
-        Ok(())
     }
 
     async fn show_transaction_isolation_level(&mut self, cancellation: &CancellationToken) -> Result<QueryCursor> {
@@ -374,7 +350,7 @@ impl NativeSession {
         if let Some(token) = &snapshot_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
         let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(LastSubmittedTx::Executed(tx))) => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
-        let databases = if ["latest_completed_txs", "latest_submitted_msg_ids", "latest_processed_msg_ids"].contains(&name) {
+        let databases = if name == "latest_completed_txs" {
             crate::SessionService::await_client_token(self.service.as_ref(), self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
             self.service.visible_databases()?
         } else { Default::default() };
@@ -421,17 +397,9 @@ impl NativeSession {
             }
             "latest_completed_txs" => {
                 let fields = vec![("db_name", text.clone()), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe())];
-                let rows = databases.iter().map(|(name, database)| {
-                    let key = database.progress().current().tx_key;
-                    vec![Value::Utf8(name.clone()), Value::I32(0), key.map_or(Value::Null, |key| Value::I64(key.tx_id.0)), key.map_or(Value::Null, |key| timestamp(key.system_time))]
-                }).collect();
-                (fields, rows)
-            }
-            "latest_submitted_msg_ids" | "latest_processed_msg_ids" => {
-                let fields = vec![("db_name", text.clone()), ("part", LogicalType::Scalar(ScalarType::I32)), ("msg_id", integer.clone().maybe())];
-                let rows = databases.iter().map(|(database_name, database)| {
-                    let position = if name == "latest_submitted_msg_ids" { database.latest_submitted_position()? } else { database.progress().current().source_position };
-                    Ok(vec![Value::Utf8(database_name.clone()), Value::I32(0), Value::I64(position.0)])
+                let rows = databases.keys().map(|name| {
+                    let key = context.catalog.database(name)?.partitions().first().and_then(|partition| partition.tx_basis());
+                    Ok(vec![Value::Utf8(name.clone()), Value::I32(0), key.map_or(Value::Null, |key| Value::I64(key.tx_id.0)), key.map_or(Value::Null, |key| timestamp(key.system_time))])
                 }).collect::<Result<Vec<_>>>()?;
                 (fields, rows)
             }

@@ -10,7 +10,7 @@ mod transit;
 use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use handles::Handle;
 
 #[repr(C)]
@@ -45,8 +45,8 @@ unsafe fn call(error: *mut u64, work: impl FnOnce() -> Result<()>) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn rtdb_v1_abi_version() -> u32 { 1 }
 
-fn open_database(out: &mut u64, yaml: &str, memory_bytes: usize, properties: &str, clock: Option<Arc<rtdb_node::TransactionClock>>) -> Result<()> {
-    let region = region::EmbeddedRegion::open(yaml, memory_bytes, properties, clock)?;
+fn open_database(out: &mut u64, yaml: &str, memory_bytes: usize, properties: &str) -> Result<()> {
+    let region = region::EmbeddedRegion::open(yaml, memory_bytes, properties)?;
     *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
     Ok(())
 }
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn rtdb_v1_database_open(yaml: *const u8, yaml_length: usi
     unsafe { call(error, || {
         let out = output(out)?;
         *out = 0;
-        open_database(out, text(yaml, yaml_length)?, memory_bytes, "{}", None)
+        open_database(out, text(yaml, yaml_length)?, memory_bytes, "{}")
     }) }
 }
 #[unsafe(no_mangle)]
@@ -65,74 +65,7 @@ pub unsafe extern "C" fn rtdb_v1_database_open_with_properties(yaml: *const u8, 
         let out = output(out)?;
         *out = 0;
         if properties_length > 4096 { return Err(invalid("Native system properties exceed 4096 bytes")); }
-        open_database(out, text(yaml, yaml_length)?, memory_bytes, text(properties, properties_length)?, None)
-    }) }
-}
-
-pub type RtdbInstantSource = unsafe extern "C" fn(context: usize, seconds: *mut i64, nanos: *mut u32) -> i32;
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_open_with_log_clock(
-    yaml: *const u8, yaml_length: usize, memory_bytes: usize, properties: *const u8, properties_length: usize,
-    clock: Option<RtdbInstantSource>, context: usize, out: *mut u64, error: *mut u64,
-) -> i32 {
-    unsafe { call(error, || {
-        let out = output(out)?;
-        *out = 0;
-        if properties_length > 4096 { return Err(invalid("Native system properties exceed 4096 bytes")); }
-        let clock = clock.ok_or_else(|| invalid("The log clock callback is null"))?;
-        let clock = Arc::new(move || {
-            let mut seconds = 0;
-            let mut nanos = 0;
-            if clock(context, &mut seconds, &mut nanos) != 0 {
-                return Err(Anomaly::fault("rtdb.ffi/clock", "The host log clock failed"));
-            }
-            Timestamp::from_epoch_parts(seconds, nanos as i32)
-        });
-        open_database(out, text(yaml, yaml_length)?, memory_bytes, text(properties, properties_length)?, Some(clock))
-    }) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_flush_all(handle: u64, timeout_nanos: i64, error: *mut u64) -> i32 {
-    unsafe { call(error, || {
-        if timeout_nanos <= 0 { return Err(invalid("Flush timeout must be positive")); }
-        let database = handles::database(handle)?;
-        let _admitted = database.0.enter()?;
-        let node = database.0.server.node().clone();
-        let timeout = std::time::Duration::from_nanos(timeout_nanos as u64);
-        database.0.run(move || async move { node.flush_all(timeout).await })
-    }) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_sync_all(handle: u64, timeout_nanos: i64, error: *mut u64) -> i32 {
-    unsafe { call(error, || {
-        if timeout_nanos <= 0 { return Err(invalid("Sync timeout must be positive")); }
-        let database = handles::database(handle)?;
-        let _admitted = database.0.enter()?;
-        let node = database.0.server.node().clone();
-        let timeout = std::time::Duration::from_nanos(timeout_nanos as u64);
-        database.0.run(move || async move { node.sync_all(timeout, node.cancellation()).await })
-    }) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rtdb_v1_database_compact(
-    handle: u64, name: *const u8, name_length: usize, timeout_nanos: i64, error: *mut u64,
-) -> i32 {
-    unsafe { call(error, || {
-        if timeout_nanos <= 0 { return Err(invalid("Compaction timeout must be positive")); }
-        let database = handles::database(handle)?;
-        let _admitted = database.0.enter()?;
-        let node = database.0.server.node().clone();
-        let target = node.catalog().database(text(name, name_length)?)?;
-        let timeout = std::time::Duration::from_nanos(timeout_nanos as u64);
-        database.0.run(move || async move {
-            let compaction = target.compaction().ok_or_else(|| invalid("Compaction is disabled for this database"))?;
-            tokio::time::timeout(timeout, node.cancellation().run_until_cancelled(compaction.compact_all()))
-                .await.map_err(|_| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.ffi/compaction-timeout", "Timed out awaiting compaction"))?
-                .ok_or_else(closed)?
-        })
+        open_database(out, text(yaml, yaml_length)?, memory_bytes, text(properties, properties_length)?)
     }) }
 }
 
@@ -879,14 +812,22 @@ pub unsafe extern "C" fn rtdb_v1_database_catalog_status(database: u64, out: *mu
         let database = handles::database(database)?;
         let _admitted = database.0.enter()?;
         let memory = database.0.memory();
-        let snapshot = database.0.server.node().catalog().open_database_map();
+        let node = database.0.server.node().clone();
+        let snapshot = node.catalog().open_database_map();
         let bound = snapshot.keys().try_fold(4096, |size, name| add(size, add(1024, mul(16, name.len())?)?))?;
         let reservation = memory.reserve(bound)?;
-        let status = T::Map(snapshot.iter().map(|(name, database)| {
-            let key = database.progress().current().tx_key.map_or(T::Null, |key| {
-                T::Array(vec![T::Integer(key.tx_id.0), T::Integer(key.system_time.0)])
-            });
-            (T::String(name.clone()), T::Array(vec![key]))
+        let applied = database.0.run(move || async move {
+            let mut applied = Vec::with_capacity(snapshot.len());
+            for (name, attached) in snapshot.iter() {
+                let head = attached.serving_driver().query_head(rtdb_types::rtdb_v1::At::Latest, node.now(), node.cancellation()).await?;
+                let read = rtdb_node::serving::cut::read(&head.head, head.cut, &rtdb_node::serving::cut::Reads::Tables(Vec::new())).await?;
+                applied.push((name.clone(), read.snapshot().tx_basis()));
+            }
+            Ok(applied)
+        })?;
+        let status = T::Map(applied.into_iter().map(|(name, key)| {
+            let key = key.map_or(T::Null, |key| T::Array(vec![T::Integer(key.tx_id.0), T::Integer(key.system_time.0)]));
+            (T::String(name), T::Array(vec![key]))
         }).collect());
         let value = rtdb_tx::RetainedBytes::with_reservation(encode_json(&status)?, reservation)?;
         *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
