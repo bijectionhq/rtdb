@@ -53,6 +53,24 @@ def gated (basis : Basis) (event : Event Key Value) : Bool :=
 def erases [DecidableEq Key] (eraser event : Event Key Value) : Bool :=
   eraser.iid == event.iid && event.earlier eraser && eraser.op.erasesAt event.time
 
+def admittedMask [DecidableEq Key] (basis : Basis) (eraser event : Event Key Value) : Bool :=
+  eraser.time ≤ basis.seen && erases eraser event
+
+def capturedHistory [DecidableEq Key] (events : List (Event Key Value)) (basis : Basis) :
+    List (Event Key Value) :=
+  events.filter fun event => event.op.isErase || !(events.any (admittedMask basis · event))
+
+theorem captured_non_erase_iff [DecidableEq Key] (events : List (Event Key Value)) (basis : Basis)
+    (event : Event Key Value) (ordinary : event.op.isErase = false) :
+    event ∈ capturedHistory events basis ↔ event ∈ events ∧
+      ∀ erase ∈ events, admittedMask basis erase event = false := by
+  simp [capturedHistory, ordinary, List.any_eq_false]
+
+theorem captured_erase_preserves_a_same_time_later_ordinal [DecidableEq Key]
+    (basis : Basis) (eraser event : Event Key Value) (time : event.time = eraser.time)
+    (after : eraser.ordinal < event.ordinal) : admittedMask basis eraser event = false := by
+  simp [admittedMask, erases, Event.earlier, time, Nat.not_lt_of_ge (Nat.le_of_lt after)]
+
 def liveIn [DecidableEq Key] (throughCut : List (Event Key Value)) (basis : Basis)
     (event : Event Key Value) : Bool :=
   gated basis event && !event.op.isErase && !(throughCut.any (erases · event))
@@ -290,6 +308,10 @@ def rows [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : 
   let live := (liveEvents events basis).mergeSort newestFirst
   live.flatMap fun event =>
     rowsFor event (live.filter fun candidate => candidate.iid == event.iid && event.earlier candidate)
+
+def capturedAnswer [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : Basis)
+    (window : Window) : List (Row Key Value) :=
+  (rows (capturedHistory events basis) basis).filterMap (project window)
 
 def Erased (events : List (Event Key Value)) (basis : Basis) (meets : Key → Bool) : Prop :=
   ∃ event ∈ events, event.op.isErase = true ∧ basis.cut < event.time ∧

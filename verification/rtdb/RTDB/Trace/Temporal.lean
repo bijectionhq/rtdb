@@ -67,22 +67,18 @@ private def render (test : Nat) (range : Bool) (input : Scenario) : Except Strin
   let window := input.window
   let meets := (· == input.iid)
   let relevant := input.events.filter (fun event => meets event.iid)
-  let expected := answer relevant input.basis meets window
-  let computed := fold (relevant.mergeSort newestFirst) input.basis meets window
-  let equal := match expected, computed with
-    | .error left, .error right => left == right
-    | .ok left, .ok right => left == right
-    | _, _ => false
-  if !equal then
-    throw s!"temporal reference and fold disagree at case {test}"
+  let expected := capturedAnswer relevant input.basis window
+  let captured := capturedHistory relevant input.basis
+  let computed := fold (captured.mergeSort newestFirst) { input.basis with seen := input.basis.cut } meets window
+  match computed with
+  | .error _ => throw s!"temporal fold refused the captured history at case {test}"
+  | .ok actual =>
+    if expected != actual then throw s!"temporal reference and fold disagree at case {test}"
   let header := fields (if range then "range" else "point")
     [toString input.basis.cut, toString input.basis.seen, toString input.basis.cap,
       toString input.iid, toString window.valid.lo, toString window.valid.hi,
       toString window.system.lo, toString window.system.hi, if window.clampValid then "1" else "0"]
-  let expectedFields := match expected with
-    | .error .erasedUnderView => ["expect-refuse"]
-    | .error .unsorted => ["expect-unsorted"]
-    | .ok rows => rows.map rowFields
+  let expectedFields := expected.map rowFields
   return String.intercalate "\n" (fields "case" [toString test] ::
     historyFields none input.events ++ header :: expectedFields ++ ["end"])
 

@@ -55,7 +55,6 @@ fn replay_kernel_fixture(input: &str) {
     let mut batch = Timestamp::MIN;
     let mut read = None;
     let mut expected = Vec::new();
-    let mut refused = false;
     let mut traces = 0;
     let mut point_traces = 0;
     let mut range_traces = 0;
@@ -75,7 +74,6 @@ fn replay_kernel_fixture(input: &str) {
             ["case", label] => {
                 events.clear();
                 expected.clear();
-                refused = false;
                 name = label;
             }
             ["batch", system_time] => batch = time(system_time),
@@ -135,7 +133,6 @@ fn replay_kernel_fixture(input: &str) {
                     span(slo, shi),
                 ));
             }
-            ["expect-refuse"] => refused = true,
             ["time", ..] => assert!(read.is_none()),
             ["end"] => {
                 let (basis, bounds, target, clamp) = read.take().unwrap();
@@ -166,35 +163,32 @@ fn replay_kernel_fixture(input: &str) {
                             Ok(())
                         })
                     });
-                if refused {
-                    result.unwrap();
-                    assert!(actual.is_empty(), "a later erase through the admission head masks the entity: {name}");
-                } else {
-                    result.unwrap();
-                    assert_eq!(actual, expected, "{name}");
-                    let in_cut = || events.iter().filter(|(event, _)| {
-                        event.iid == target && basis.cut().is_some_and(|cut| event.system_from <= cut)
-                    });
-                    if let Some(mut point) = PointCell::new_with_basis(bounds, clamp, basis).unwrap() {
-                        let actual = events.iter().filter(|(event, _)| event.iid == target).find_map(|(event, payload)| {
-                            match point.resolve(*event).unwrap() {
-                                ControlFlow::Continue(()) => None,
-                                ControlFlow::Break(None) => Some(None),
-                                ControlFlow::Break(Some(fragment)) => Some(Some((
-                                    event.iid, event.system_from, event.commit_position, payload.unwrap(),
-                                    fragment.valid_time, fragment.system_time,
-                                ))),
-                            }
-                        }).flatten();
-                        assert_eq!(actual.as_slice(), expected.as_slice(), "point cell, {name}");
-                    }
-                    let identity = |event: &EventHeader| (event.iid, event.system_from, event.commit_position);
-                    let rectangles = visibility(in_cut().map(|(event, _)| (event, identity(event)))).unwrap();
-                    let matching: BTreeSet<_> = rectangles.into_iter().filter(|(_, row)| row.meets(bounds))
-                        .map(|(source, _)| source).collect();
-                    let membership: BTreeSet<_> = expected.iter().map(|row| (row.0, row.1, row.2)).collect();
-                    assert_eq!(matching, membership, "rectangles, {name}");
+                result.unwrap();
+                assert_eq!(actual, expected, "{name}");
+                let admitted = events.iter().filter(|(event, _)| {
+                    event.iid == target
+                        && (if event.op == EventOp::Erase { basis.seen() } else { basis.cut() })
+                            .is_some_and(|bound| event.system_from <= bound)
+                });
+                if let Some(mut point) = PointCell::new_with_basis(bounds, clamp, basis).unwrap() {
+                    let actual = events.iter().filter(|(event, _)| event.iid == target).find_map(|(event, payload)| {
+                        match point.resolve(*event).unwrap() {
+                            ControlFlow::Continue(()) => None,
+                            ControlFlow::Break(None) => Some(None),
+                            ControlFlow::Break(Some(fragment)) => Some(Some((
+                                event.iid, event.system_from, event.commit_position, payload.unwrap(),
+                                fragment.valid_time, fragment.system_time,
+                            ))),
+                        }
+                    }).flatten();
+                    assert_eq!(actual.as_slice(), expected.as_slice(), "point cell, {name}");
                 }
+                let identity = |event: &EventHeader| (event.iid, event.system_from, event.commit_position);
+                let rectangles = visibility(admitted.map(|(event, _)| (event, identity(event)))).unwrap();
+                let matching: BTreeSet<_> = rectangles.into_iter().filter(|(_, row)| row.meets(bounds))
+                    .map(|(source, _)| source).collect();
+                let membership: BTreeSet<_> = expected.iter().map(|row| (row.0, row.1, row.2)).collect();
+                assert_eq!(matching, membership, "rectangles, {name}");
                 traces += 1;
             }
             _ => panic!("{name}: malformed trace row {line}"),
