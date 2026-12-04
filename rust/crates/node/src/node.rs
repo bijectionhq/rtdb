@@ -722,8 +722,10 @@ impl Node {
             if !reached() { return Err(missed()); }
         }
         let lease = self.catalog_read_lease(&database).await?;
+        // A replay reads the basis as an exact cut of whatever covers it, so a flush or a newer capture since the
+        // fragment was planned does not refuse it.
         let snapshot = database.partition.open_snapshot(Some(fragment.basis.tx_id));
-        let read = database.partition.read(snapshot)?;
+        let read = database.partition.read(snapshot)?.with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage)))]);
         let mut catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         if let Some(lease) = &lease { catalog = catalog.with_read_lease(Arc::clone(lease)); }

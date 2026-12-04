@@ -11,8 +11,10 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::ipc::{ArrowStream, OwnedStream, RecordSpans};
-use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, Timestamp, TransactionKey, Value};
+use rtdb_index::Snapshot;
+use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Scan, TemporalFilter};
+use rtdb_storage::cache::BufferPool;
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, TimeUnit, Timestamp, TransactionKey, Value};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
@@ -188,17 +190,48 @@ pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &S
 async fn evaluate_retained_fragment(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<FragmentBytes> {
     let database = context.catalog.database(fragment.database())?.clone();
     let [snapshot] = database.partitions.as_slice() else { return Err(invalid("fragment-partitions", "A fragment reads a database of one partition")) };
-    if snapshot.tx_basis() != Some(fragment.basis) || snapshot.has_overlays() {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.query/fragment-basis", format!("This node cannot serve the fragment's basis {:?}", fragment.basis)));
-    }
     let memory = Arc::clone(&context.memory);
     let mut arguments = crate::BoundParameters::new(Vec::new(), Vec::new(), &memory)?;
     arguments.use_execution_budget(&memory);
     let execution = Execution { parameters: Arc::new(arguments), outer: OuterRows::empty(&memory)?, context, bindings: None, analysis: None };
+    if snapshot.has_overlays() || snapshot.system_time_cap() != Some(fragment.basis.system_time)
+        || !Box::pin(records_transaction(snapshot, &database.storage, &execution, fragment.database(), fragment.basis)).await?
+    {
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.query/fragment-basis", format!("This node cannot serve the fragment's basis {:?}", fragment.basis)));
+    }
     let mut batches = crate::scan::PartitionScan::fragment(snapshot.clone(), Arc::clone(&database.storage), fragment, execution)?;
     let mut encoded = FragmentBytes::new(&memory)?;
     while let Some(batch) = batches.next_batch().await? { encode_batch(&batch, &memory, &mut encoded)?; }
     Ok(encoded)
+}
+
+/// Whether `basis` names a transaction, committed or aborted, that `xt.txs` records in `snapshot`, read at its cut.
+async fn records_transaction(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, execution: &Execution, database: &str, basis: TransactionKey,
+) -> Result<bool> {
+    let txs = TableRef::new("xt", "txs");
+    let qualified = QualifiedTable { database: database.to_owned(), table: txs.clone() };
+    let Some(table) = execution.context.catalog.table(&qualified)? else { return Ok(false); };
+    let column = Field {
+        id: ColumnId(0), name: "system_time".into(), qualifier: None, qualified_only: false, unnamed: false,
+        data_type: table.scan_column_type("system_time"),
+    };
+    let iids = [snapshot.iids(&txs).of(&EntityId::Integer(basis.tx_id.0))].into();
+    let scan = Scan {
+        table, columns: vec![column], valid_time: TemporalFilter::All, system_time: TemporalFilter::Default, clamp_valid_time: false,
+        iids: Some(iids), predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+    };
+    let mut cursor = crate::scan::PartitionScan::of_partition(snapshot.clone(), Arc::clone(storage), scan, execution.clone()).await?;
+    while let Some(page) = Box::pin(cursor.next_batch()).await? {
+        for row in 0..page.len {
+            if let Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } = page.columns[0].value(row)?
+                && value == basis.system_time.0
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 const COLUMN_KEY: &str = "rtdb.fragment.column";

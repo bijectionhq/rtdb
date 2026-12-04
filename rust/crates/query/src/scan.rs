@@ -2114,6 +2114,12 @@ impl PartitionScan {
             output: VecDeque::new(), output_reservation: None, filter: None, evidence: None, counts: ScanCounts::default(), pushdowns, canonical_entity_iids,
             observe_join_iids, confined }
     }
+    /// `scan` of one partition's `snapshot` alone, its temporal filters evaluated here.
+    pub(crate) async fn of_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan: Scan, execution: Execution) -> Result<Self> {
+        let bounds = bounds(&scan, &snapshot, &execution).await?;
+        Ok(Self::new(snapshot, storage, scan, execution, bounds, None, false, None))
+    }
+
     /// The scan another node asked this one for: its fragment's rows within the bounds that node evaluated.
     pub(crate) fn fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragment: &ScanFragment, execution: Execution) -> Result<BoxBatchCursor> {
         let mut scan = Self::new(snapshot, storage, fragment.scan.clone(), execution.clone(), fragment.bounds, None, false, Some(fragment.prefix.range()));

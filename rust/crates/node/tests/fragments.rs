@@ -133,6 +133,14 @@ async fn populate(node: &Node, session: &mut NativeSession) {
     execute(session, TxOp::Sql { sql: "DELETE FROM orders WHERE _id < 20".into(), args: None }).await;
     execute(session, TxOp::Sql { sql: "UPDATE orders SET total = 0 WHERE _id BETWEEN 100 AND 130".into(), args: None }).await;
     execute(session, TxOp::Sql { sql: "UPDATE orders SET total = total + 0.5 WHERE _id % 7 = 0".into(), args: None }).await;
+    flush(node).await;
+    execute(session, put(node, "orders", (600..700).map(order).collect())).await;
+    execute(session, TxOp::Sql { sql: "UPDATE orders SET note = 'tail' WHERE _id BETWEEN 200 AND 260".into(), args: None }).await;
+    execute(session, TxOp::Sql { sql: "DELETE FROM items WHERE qty = 0".into(), args: None }).await;
+}
+
+/// Flushes the live index through its head and waits for the root that publishes it.
+async fn flush(node: &Node) {
     let database = node.catalog().database(DATABASE).unwrap();
     let through = u64::try_from(database.snapshot().tx_basis().unwrap().tx_id.0).unwrap();
     database.flush().await.unwrap();
@@ -141,9 +149,6 @@ async fn populate(node: &Node, session: &mut NativeSession) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }).await.unwrap();
-    execute(session, put(node, "orders", (600..700).map(order).collect())).await;
-    execute(session, TxOp::Sql { sql: "UPDATE orders SET note = 'tail' WHERE _id BETWEEN 200 AND 260".into(), args: None }).await;
-    execute(session, TxOp::Sql { sql: "DELETE FROM items WHERE qty = 0".into(), args: None }).await;
 }
 
 const QUERIES: [&str; 7] = [
@@ -222,6 +227,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     other_store.origin.as_mut().unwrap().storage = Arc::from("other-store");
     let error = node.scan_fragment(&other_store, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
     assert_eq!(error.code, "rtdb.node/fragment-origin");
+    let at_first_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
 
     let mut ahead = fragment.clone();
     ahead.basis.tx_id = rtdb_types::TxId(fragment.basis.tx_id.0 + 1);
@@ -236,8 +242,8 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     let error = tokio::time::timeout(Duration::from_secs(10), waiting).await
         .expect("the wait ends when the basis is applied, not at the catch-up deadline").unwrap().unwrap_err();
     assert_eq!(error.code, "rtdb.query/fragment-basis", "the reader reached the basis and then compared its exact transaction key");
-    let error = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.query/fragment-basis", "the catch-up probe advanced the retained snapshot");
+    let displaced = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
+    assert!(displaced == at_first_basis, "a capture the catch-up probe displaced is still read as of its basis");
 
     let _ = answers(&mut session).await;
     let fragment = fragmenter.last.lock().clone().unwrap();
@@ -252,7 +258,40 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     execute(&mut session, put(&node, "users", vec![StructFields::from([("_id".to_owned(), Value::I64(1000)), ("name".to_owned(), Value::Utf8("later".into()))])])).await;
     let _ = rows(session.query_sql("SELECT name FROM users WHERE _id = 1000", vec![]).await.unwrap()).await;
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
-    assert!(replayed == at_basis, "the reader still holds the fragment's exact basis and answers as of it");
+    assert!(replayed == at_basis, "the reader answers as of the fragment's basis after later writes");
+
+    let database = node.catalog().database(DATABASE).unwrap();
+    let before = database.snapshot().tx_basis().unwrap();
+    let aborted = session.state_mut().execute_operation(TxOp::Sql { sql: "ASSERT FALSE".into(), args: None }).await.unwrap_err();
+    assert_eq!(aborted.code, "xtdb/assert-failed");
+    let aborted = database.snapshot().tx_basis().unwrap();
+    assert!(aborted.tx_id > before.tx_id, "the aborted transaction advances the basis");
+    let _ = answers(&mut session).await;
+    let fragment = fragmenter.last.lock().clone().unwrap();
+    assert_eq!(fragment.basis, aborted, "a capture's basis may be an aborted transaction");
+    let at_aborted = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
+    execute(&mut session, put(&node, "users", vec![StructFields::from([("_id".to_owned(), Value::I64(1001)), ("name".to_owned(), Value::Utf8("after".into()))])])).await;
+    let _ = answers(&mut session).await;
+    let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
+    assert!(replayed == at_aborted, "a basis naming an aborted transaction is read as of it");
+    stop(&node, driver).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_block_flush_past_a_fragments_basis_does_not_refuse_its_replay() {
+    let (node, driver, fragmenter) = start().await;
+    let mut session = node.session(DATABASE, Arc::new(Authority)).unwrap();
+    populate(&node, &mut session).await;
+    fragmenter.enabled.store(true, Ordering::Relaxed);
+    let _ = answers(&mut session).await;
+    let fragment = fragmenter.last.lock().clone().unwrap();
+    let at_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
+
+    execute(&mut session, TxOp::Sql { sql: "UPDATE orders SET later = 1".into(), args: None }).await;
+    execute(&mut session, TxOp::Sql { sql: "DELETE FROM users".into(), args: None }).await;
+    flush(&node).await;
+    let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
+    assert!(replayed == at_basis, "a flush past the basis leaves the replay reading as of it");
     stop(&node, driver).await;
 }
 
