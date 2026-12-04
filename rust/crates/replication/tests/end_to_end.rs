@@ -400,3 +400,97 @@ async fn a_writer_whose_sketch_page_an_erase_punctured_drops_its_sketches_and_ke
     assert_eq!(drops, 1, "the drop is a logged record every replica folds");
     running.stop().await;
 }
+
+#[tokio::test]
+async fn recovery_reopens_a_retained_local_log() -> rtdb_storage::Result<()> {
+    use std::{fs, time::Duration};
+
+    use bytes::Bytes;
+    use rtdb_storage::{
+        Error,
+        log::{LocalLog, LocalLogOptions, Log, LogOffset, ReadOnlyLocalLog, SharedLog},
+        object_store::ReadReservation,
+    };
+    use rtdb_types::{Timestamp, kernel::Pos};
+    use tokio_util::sync::CancellationToken;
+
+    let options = || LocalLogOptions {
+        maximum_message_bytes: 4096,
+        queue_capacity: 2,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("REPLICA_LOG");
+    let (log, writer) = LocalLog::open(&path, options())?;
+    let stop = CancellationToken::new();
+    let worker = tokio::spawn(writer.run(stop.clone()));
+    let previous = log
+        .enqueue(Bytes::from(vec![0xBC; 700]), Timestamp(41))
+        .await?
+        .durable()
+        .await?;
+    let payload = Bytes::from_static(b"surviving frame");
+    let surviving = log
+        .enqueue_stored(payload.clone(), Timestamp(42))
+        .await?
+        .durable()
+        .await?;
+    stop.cancel();
+    worker.await.unwrap()?;
+    drop(log);
+
+    let lineage = uuid::Uuid::new_v4();
+    let before = fs::read(&path).unwrap();
+    let first = surviving.metadata.offset;
+    let mut retained = Vec::from(*b"\x1aRTDBJ02");
+    retained.extend_from_slice(lineage.as_bytes());
+    retained.extend_from_slice(&1u64.to_be_bytes());
+    retained.extend_from_slice(&previous.offset.0.to_be_bytes());
+    retained.extend_from_slice(&first.0.to_be_bytes());
+    retained.extend_from_slice(&before[first.0 as usize..]);
+    assert!(retained.len() < before.len());
+    fs::write(&path, retained).unwrap();
+
+    let (writer_log, writer) = LocalLog::open(&path, options())?;
+    let reader = ReadOnlyLocalLog::open(&path, Default::default())?;
+    for log in [&*writer_log as &dyn Log, &*reader as &dyn Log] {
+        let start = log.retained_replay_start().await?.unwrap();
+        assert_eq!(log.log_lineage(), Some(lineage));
+        assert_eq!(log.latest()?, first);
+        assert_eq!((start.after, start.first), (previous.offset, first));
+        assert_eq!(log.position_at_offset(previous.offset)?, Pos(1));
+        assert_eq!(log.position_at_offset(first)?, Pos(2));
+        assert_eq!(log.offset_at_position(Pos(2))?, first);
+        assert!(
+            matches!(log.tail(LogOffset(-1)).await, Err(Error::UnavailableLogRange {
+            requested: -1, first_retained,
+        }) if first_retained == first.0)
+        );
+        assert!(
+            matches!(log.read_range(previous.offset, first).await, Err(Error::UnavailableLogRange {
+            requested, first_retained,
+        }) if requested == previous.offset.0 && first_retained == first.0)
+        );
+        let mut tail = log.tail(previous.offset).await?;
+        let next = tail.poll_head(Duration::ZERO).await?.unwrap();
+        let record = tail
+            .read_stored_head(next, ReadReservation::new(next.allocation_bound, ()))
+            .await?;
+        assert_eq!(record.record.metadata, surviving.metadata);
+        assert_eq!(record.record.payload, payload);
+        assert_eq!(record.digest, surviving.digest);
+    }
+
+    let stop = CancellationToken::new();
+    let worker = tokio::spawn(writer.run(stop.clone()));
+    let appended = writer_log
+        .enqueue(Bytes::from_static(b"new append"), Timestamp(43))
+        .await?
+        .durable()
+        .await?;
+    assert_eq!(appended.offset, LogOffset(before.len() as i64));
+    assert_eq!(writer_log.position_at_offset(appended.offset)?, Pos(3));
+    assert_eq!(reader.position_at_offset(appended.offset)?, Pos(3));
+    stop.cancel();
+    worker.await.unwrap()?;
+    Ok(())
+}

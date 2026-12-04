@@ -1,10 +1,10 @@
-use super::log_file::LogFile;
+use super::log_file::{LogFile, RetainedBase};
 use super::local::{
     LocalPositions, corrupt, inspect_record, inspect_record_body, is_record_separator, physical_maximum,
     read_record, read_record_header_at, read_stored_record_body,
 };
 use super::{
-    AppendReceipt, Log, LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead, StoredLogRecord,
+    AppendReceipt, Log, LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead, RetainedReplayStart, StoredLogRecord,
 };
 use crate::{
     Error, IoRegion, Result,
@@ -103,13 +103,14 @@ fn latest_in_file(file: &mut LogFile, path: &Path, maximum: usize) -> Result<(Lo
 enum TipInspection { CurrentFile, CapturedPrefix }
 
 fn latest_at_length(file: &mut LogFile, path: &Path, maximum: usize, length: u64, inspection: TipInspection) -> Result<LogOffset> {
-    if length == 0 { return Ok(LogOffset(-1)); }
-    if length < 21 || length >= 1 << 48 { return Err(corrupt(path, length, "local log length is outside its framing bounds")); }
+    let first = file.first_offset();
+    if length == first { return Ok(file.replay_start().after); }
+    if length < first + 21 || length >= 1 << 48 { return Err(corrupt(path, length, "local log length is outside its framing bounds")); }
     file.seek(SeekFrom::Start(length - 8)).map_err(|error| Error::io(path, error))?;
     let mut trailer = [0; 8];
     file.read_exact(&mut trailer).map_err(|error| corrupt(path, length - 8, format!("incomplete final offset: {error}")))?;
     let offset = i64::from_be_bytes(trailer);
-    if offset < 0 || offset as u64 >= length { return Err(corrupt(path, length - 8, "final offset is outside the log")); }
+    if offset < first as i64 || offset as u64 >= length { return Err(corrupt(path, length - 8, "final offset is outside the log")); }
     let metadata = match inspection {
         TipInspection::CurrentFile => {
             file.seek(SeekFrom::Start(offset as u64)).map_err(|error| Error::io(path, error))?;
@@ -124,7 +125,11 @@ fn latest_at_length(file: &mut LogFile, path: &Path, maximum: usize, length: u64
     Ok(metadata.offset)
 }
 
-fn unavailable(position: LogOffset) -> Error { Error::UnavailableLogRange { requested: position.0, first_retained: 0 } }
+fn unavailable(position: LogOffset) -> Error { unavailable_from(position, LogOffset(0)) }
+
+fn unavailable_from(position: LogOffset, first: LogOffset) -> Error {
+    Error::UnavailableLogRange { requested: position.0, first_retained: first.0 }
+}
 
 fn read_batch(file: &mut LogFile, path: &Path, options: &ReadOnlyLocalLogOptions, from: u64, to: u64, latest: LogOffset, keys: Option<&ClassicObjectKeys>) -> Result<(Vec<LogRecord>, u64)> {
     file.seek(SeekFrom::Start(from)).map_err(|error| Error::io(path, error))?;
@@ -142,6 +147,13 @@ fn read_batch(file: &mut LogFile, path: &Path, options: &ReadOnlyLocalLogOptions
 }
 
 impl ReadOnlyLocalLog {
+    fn view(&self) -> Result<(LogOffset, Option<RetainedBase>)> {
+        let _discovery = self.reads.admit_read(self.path.clone(), ())?;
+        let Some(mut file) = LogFile::open(&self.path, self.lineage)? else { return Ok((LogOffset(-1), None)); };
+        let (latest, _) = latest_in_file(&mut file, &self.path, self.options.maximum_message_bytes)?;
+        Ok((latest, file.retained_base()))
+    }
+
     fn open_tail(&self, after: LogOffset) -> Result<ReadOnlyTail> {
         if after.0 < -1 { return Err(unavailable(after)); }
         let _discovery = self.reads.admit_read(self.path.clone(), after)?;
@@ -150,8 +162,9 @@ impl ReadOnlyLocalLog {
             None => return Err(unavailable(after)),
             Some(mut file) => {
                 let (latest, end) = latest_in_file(&mut file, &self.path, self.options.maximum_message_bytes)?;
-                if after > latest { return Err(unavailable(after)); }
-                let next = if after.0 == -1 { 0 } else {
+                let start = file.replay_start();
+                if after < start.after || after > latest { return Err(unavailable_from(after, start.first)); }
+                let next = if after == start.after { start.first.0 as u64 } else {
                     file.seek(SeekFrom::Start(after.0 as u64)).map_err(|error| Error::io(self.path.as_ref(), error))?;
                     inspect_record(&mut file, &self.path, self.options.maximum_message_bytes)?;
                     file.stream_position().map_err(|error| Error::io(self.path.as_ref(), error))?
@@ -177,9 +190,7 @@ impl super::SharedLog for ReadOnlyLocalLog {
     }
 
     fn latest(&self) -> Result<LogOffset> {
-        let _discovery = self.reads.admit_read(self.path.clone(), ())?;
-        let Some(mut file) = LogFile::open(&self.path, self.lineage)? else { return Ok(LogOffset(-1)); };
-        latest_in_file(&mut file, &self.path, self.options.maximum_message_bytes).map(|(latest, _)| latest)
+        self.view().map(|(latest, _)| latest)
     }
 
     async fn read_after(&self, after: LogOffset) -> Result<Box<dyn LogReplayTail>> {
@@ -199,17 +210,25 @@ impl Log for ReadOnlyLocalLog {
     fn position_at_offset(&self, offset: LogOffset) -> Result<Pos> {
         if offset == LogOffset(-1) { return Ok(Pos(0)); }
         let _read = self.reads.admit_read(self.path.clone(), offset)?;
-        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, None, |_, raw| raw.cmp(&offset))?
+        let (latest, retained) = self.view()?;
+        let first = retained.map_or(LogOffset(0), |base| base.replay_start().first);
+        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, latest, None, retained, |_, raw| raw.cmp(&offset))?
             .map(|(position, _)| position)
-            .ok_or_else(|| unavailable(offset))
+            .ok_or_else(|| unavailable_from(offset, first))
     }
     fn offset_at_position(&self, position: Pos) -> Result<LogOffset> {
         if position == Pos(0) { return Ok(LogOffset(-1)); }
         let _read = self.reads.admit_read(self.path.clone(), position)?;
-        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, None, |at, _| at.cmp(&position))?
+        let (latest, retained) = self.view()?;
+        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, latest, None, retained, |at, _| at.cmp(&position))?
             .map(|(_, offset)| offset)
             .ok_or_else(|| Error::Task("No local log frame occupies the requested position".into()))
     }
+    async fn retained_replay_start(&self) -> Result<Option<RetainedReplayStart>> {
+        let _discovery = self.reads.admit_read(self.path.clone(), ())?;
+        Ok(LogFile::open(&self.path, self.lineage)?.and_then(|file| file.retained_base()).map(RetainedBase::replay_start))
+    }
+
     async fn tail(&self, after: LogOffset) -> Result<Box<dyn LogTail>> {
         Ok(Box::new(self.open_tail(after)?))
     }
@@ -222,7 +241,8 @@ impl Log for ReadOnlyLocalLog {
             return if from.0 == 0 { Ok(Vec::new()) } else { Err(unavailable(from)) };
         };
         let (latest, end) = latest_in_file(&mut file, &self.path, self.options.maximum_message_bytes)?;
-        if from.0 as u64 > end { return Err(unavailable(from)); }
+        let first = file.replay_start().first;
+        if from < first || from.0 as u64 > end { return Err(unavailable_from(from, first)); }
         if from.0 as u64 == end { return Ok(Vec::new()); }
         if from == to {
             file.seek(SeekFrom::Start(from.0 as u64)).map_err(|error| Error::io(self.path.as_ref(), error))?;
@@ -257,19 +277,21 @@ pub(super) fn file_range(reads: Arc<IoRegion>, path: Arc<PathBuf>, maximum: usiz
     let mut file = LogFile::open(&path, lineage)?;
     let end = if let Some(file) = &mut file {
         let length = file.records_len().map_err(|error| Error::io(path.as_ref(), error))?;
+        let start = file.replay_start();
+        if from < start.first { return Err(unavailable_from(from, start.first)); }
         let latest = match durable {
             Some(latest) => latest,
-            None if length == 0 => LogOffset(-1),
+            None if length == file.first_offset() => start.after,
             None => {
-                if length < 21 || length >= 1 << 48 { return Err(corrupt(&path, length, "invalid log length")); }
+                if length < file.first_offset() + 21 || length >= 1 << 48 { return Err(corrupt(&path, length, "invalid log length")); }
                 file.seek(SeekFrom::Start(length - 8)).map_err(|error| Error::io(path.as_ref(), error))?;
                 let mut trailer = [0; 8];
                 file.read_exact(&mut trailer).map_err(|error| corrupt(&path, length - 8, error.to_string()))?;
                 LogOffset(i64::from_be_bytes(trailer))
             }
         };
-        let end = if latest.0 == -1 { 0 } else {
-            if latest.0 < 0 || latest.0 as u64 >= length { return Err(corrupt(&path, length, "invalid final offset")); }
+        let end = if latest == start.after { file.first_offset() } else {
+            if latest < start.first || latest.0 as u64 >= length { return Err(corrupt(&path, length, "invalid final offset")); }
             frame_end(file, &path, latest.0 as u64, maximum)?
         };
         if durable.is_none() && end != length { return Err(corrupt(&path, end, "final record does not end at file length")); }
@@ -307,6 +329,10 @@ impl ReadOnlyCursor {
         let Some(mut file) = LogFile::open(path, self.lineage)? else {
             return if self.observed_length == 0 { Ok(None) } else { Err(corrupt(path, self.next, "observed log disappeared")) };
         };
+        let first = file.replay_start().first;
+        if self.next < first.0 as u64 {
+            return Err(unavailable_from(LogOffset(self.next as i64), first));
+        }
         let (latest, end) = latest_in_file(&mut file, path, maximum)?;
         if end < self.observed_length || end < self.next || latest < self.after {
             return Err(corrupt(path, end, "observed log was truncated"));
@@ -340,6 +366,10 @@ impl ReadOnlyCursor {
         }
         let mut file = LogFile::open(path, self.lineage)?
             .ok_or_else(|| corrupt(path, self.next, "observed log disappeared"))?;
+        let first = file.replay_start().first;
+        if head.metadata.offset < first {
+            return Err(unavailable_from(head.metadata.offset, first));
+        }
         let length = file.records_len().map_err(|error| Error::io(path, error))?;
         if length < self.observed_length { return Err(corrupt(path, length, "observed log was truncated")); }
         let latest = latest_at_length(&mut file, path, maximum, self.observed_length, TipInspection::CapturedPrefix)?;

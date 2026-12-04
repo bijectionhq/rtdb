@@ -6,11 +6,51 @@ use std::path::Path;
 use fs2::FileExt;
 use uuid::Uuid;
 
-use super::local::corrupt;
+use rtdb_types::kernel::Pos;
+
+use super::{LogOffset, RetainedReplayStart, local::{HEADER_BYTES, TRAILER_BYTES, corrupt}};
 use crate::{AppleSync, Error, Result, sync_directory, sync_file};
 
 const MAGIC: [u8; 8] = *b"\x1aRTDBJ01";
+const RETAINED_MAGIC: [u8; 8] = *b"\x1aRTDBJ02";
 const LINEAGE_HEADER_BYTES: u64 = 24;
+const RETAINED_HEADER_BYTES: u64 = LINEAGE_HEADER_BYTES + 24;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RetainedBase {
+    through: Pos,
+    after: LogOffset,
+    first: LogOffset,
+}
+
+impl RetainedBase {
+    pub(super) fn new(through: Pos, after: LogOffset, first: LogOffset) -> Option<Self> {
+        let minimum_frame = (HEADER_BYTES + TRAILER_BYTES) as i64;
+        (through.0 > 0
+            && after.0 >= 0
+            && first.0 >= minimum_frame
+            && first.0 < (1 << 48)
+            && after.0 <= first.0 - minimum_frame
+            && through.0 - 1 <= (after.0 / minimum_frame) as u64)
+            .then_some(Self { through, after, first })
+    }
+
+    pub(super) fn through(self) -> Pos { self.through }
+
+    pub(super) fn replay_start(self) -> RetainedReplayStart {
+        RetainedReplayStart { after: self.after, first: self.first }
+    }
+
+    fn read(file: &mut File) -> Option<Self> {
+        let mut bytes = [0; 24];
+        file.read_exact(&mut bytes).ok()?;
+        Self::new(
+            Pos(u64::from_be_bytes(bytes[..8].try_into().unwrap())),
+            LogOffset(i64::from_be_bytes(bytes[8..16].try_into().unwrap())),
+            LogOffset(i64::from_be_bytes(bytes[16..].try_into().unwrap())),
+        )
+    }
+}
 
 fn initialization_name(destination: &Path) -> OsString {
     let mut name = OsString::from(".");
@@ -39,6 +79,7 @@ fn sync_parent_directory(path: &Path, apple_sync: AppleSync) -> Result<()> {
 pub(crate) struct LogFile {
     file: File,
     lineage: Option<Uuid>,
+    retained: Option<RetainedBase>,
     apple_sync: AppleSync,
 }
 
@@ -56,20 +97,25 @@ impl LogFile {
 
     fn inspect_header(mut file: File, path: &Path, apple_sync: AppleSync) -> Result<Self> {
         let mut magic = [0; MAGIC.len()];
-        let lineage = if file.read(&mut magic[..1]).map_err(|error| Error::io(path, error))? == 1 && magic[0] == MAGIC[0] {
+        let (lineage, retained) = if file.read(&mut magic[..1]).map_err(|error| Error::io(path, error))? == 1 && magic[0] == MAGIC[0] {
             let invalid = || corrupt(path, 0, "invalid replica log lineage header");
             file.read_exact(&mut magic[1..]).map_err(|_| invalid())?;
-            if magic != MAGIC { return Err(invalid()); }
+            if magic != MAGIC && magic != RETAINED_MAGIC { return Err(invalid()); }
             let mut id = [0; 16];
             file.read_exact(&mut id).map_err(|_| invalid())?;
             let lineage = Uuid::from_bytes(id);
             if lineage.is_nil() { return Err(invalid()); }
-            Some(lineage)
+            let retained = if magic == RETAINED_MAGIC {
+                Some(RetainedBase::read(&mut file).ok_or_else(invalid)?)
+            } else {
+                None
+            };
+            (Some(lineage), retained)
         } else {
             file.rewind().map_err(|error| Error::io(path, error))?;
-            None
+            (None, None)
         };
-        Ok(Self { file, lineage, apple_sync })
+        Ok(Self { file, lineage, retained, apple_sync })
     }
 
     /// Whether `path` still names this open file, so that reading through it reads the log at that path.
@@ -137,12 +183,27 @@ impl LogFile {
         sync_file(staged.as_file(), apple_sync).map_err(io)?;
         let file = staged.persist(&destination).map_err(|error| io(error.error))?;
         sync_directory(directory, apple_sync).map_err(io)?;
-        Ok(Self { file, lineage: Some(lineage), apple_sync })
+        Ok(Self { file, lineage: Some(lineage), retained: None, apple_sync })
     }
 
     pub(super) fn lineage(&self) -> Option<Uuid> { self.lineage }
 
-    fn records_start(&self) -> u64 { if self.lineage.is_some() { LINEAGE_HEADER_BYTES } else { 0 } }
+    pub(super) fn retained_base(&self) -> Option<RetainedBase> { self.retained }
+
+    pub(super) fn first_offset(&self) -> u64 { self.retained.map_or(0, |base| base.first.0 as u64) }
+
+    pub(super) fn replay_start(&self) -> RetainedReplayStart {
+        self.retained.map_or(
+            RetainedReplayStart { after: LogOffset(-1), first: LogOffset(0) },
+            RetainedBase::replay_start,
+        )
+    }
+
+    fn records_start(&self) -> u64 {
+        if self.retained.is_some() { RETAINED_HEADER_BYTES }
+        else if self.lineage.is_some() { LINEAGE_HEADER_BYTES }
+        else { 0 }
+    }
 
     pub(super) fn records_len(&self) -> io::Result<u64> {
         let metadata = self.file.metadata()?;
@@ -153,8 +214,10 @@ impl LogFile {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "log file was unlinked"));
             }
         }
-        metadata.len().checked_sub(self.records_start())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "replica log lineage header was truncated"))
+        let stored = metadata.len().checked_sub(self.records_start())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "replica log lineage header was truncated"))?;
+        stored.checked_add(self.first_offset())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "log offset overflow"))
     }
 
     pub(super) fn truncate_records(&self, length: u64) -> io::Result<()> {
@@ -171,7 +234,8 @@ impl LogFile {
     }
 
     fn physical_offset(&self, offset: u64) -> io::Result<u64> {
-        offset.checked_add(self.records_start()).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "log offset overflow"))
+        offset.checked_sub(self.first_offset()).and_then(|offset| offset.checked_add(self.records_start()))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "offset is outside the retained log"))
     }
 }
 
@@ -192,7 +256,8 @@ impl Seek for LogFile {
             position => position,
         };
         self.file.seek(position)?.checked_sub(self.records_start())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek into replica log lineage header"))
+            .and_then(|offset| offset.checked_add(self.first_offset()))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek is outside the retained log"))
     }
 }
 

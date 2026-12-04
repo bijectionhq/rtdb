@@ -1,7 +1,7 @@
-use super::log_file::LogFile;
+use super::log_file::{LogFile, RetainedBase};
 use super::{
     AppendReceipt, AppendTimestampSource, LOG_RECORD_OVERHEAD_BYTES, Log, LogMetadata, LogOffset,
-    LogRecord, LogReplayTail, LogTail, Progress, ReplayHead, StoredAppend, SuppliedTimestamp,
+    LogRecord, LogReplayTail, LogTail, Progress, ReplayHead, RetainedReplayStart, StoredAppend, SuppliedTimestamp,
     await_tip, stored_frame_digest,
 };
 use crate::write_vectored::write_all_vectored;
@@ -32,8 +32,8 @@ use uuid::Uuid;
 pub(crate) mod erasure;
 
 
-const HEADER_BYTES: u64 = 13;
-const TRAILER_BYTES: u64 = 8;
+pub(super) const HEADER_BYTES: u64 = 13;
+pub(super) const TRAILER_BYTES: u64 = 8;
 const RECORD_SEPARATOR: u8 = 0x1e;
 const RETIRED_SEPARATOR: u8 = 0x1d;
 const SEALED_SEPARATOR: u8 = 0x1c;
@@ -111,6 +111,7 @@ pub struct LocalLog {
     reads: Arc<IoRegion>,
     recent: Arc<RecentFrames>,
     positions: LocalPositions,
+    retained: Option<RetainedBase>,
     apple_sync: AppleSync,
 }
 
@@ -229,22 +230,35 @@ impl LocalPositions {
         maximum: usize,
         tip: LogOffset,
         recent_frames: Option<&RecentFrames>,
+        retained: Option<RetainedBase>,
         compare: impl Fn(rtdb_types::kernel::Pos, LogOffset) -> std::cmp::Ordering,
     ) -> Result<Option<(rtdb_types::kernel::Pos, LogOffset)>> {
         use std::cmp::Ordering::{Equal, Greater, Less};
         use rtdb_types::kernel::Pos;
 
+        let mut first = LogOffset(0);
+        let mut first_position = Pos(1);
+        if let Some(base) = retained {
+            let start = base.replay_start();
+            match compare(base.through(), start.after) {
+                Equal => return Ok(Some((base.through(), start.after))),
+                Greater => return Ok(None),
+                Less => {}
+            }
+            first = start.first;
+            first_position = Pos(base.through().0 + 1);
+        }
         let mut recent = self.0.lock();
         let before = recent.iter().rev().copied().find(|frame| {
-            frame.offset <= tip && compare(frame.position, frame.offset) != Greater
+            frame.offset >= first && frame.offset <= tip && compare(frame.position, frame.offset) != Greater
         });
         if let Some(frame) = before
             && compare(frame.position, frame.offset) == Equal
         {
             return Ok(Some((frame.position, frame.offset)));
         }
-        let mut offset = before.map_or(0, |frame| frame.end);
-        let mut position = before.map_or(Pos(1), |frame| Pos(frame.position.0 + 1));
+        let mut offset = before.map_or(first.0 as u64, |frame| frame.end);
+        let mut position = before.map_or(first_position, |frame| Pos(frame.position.0 + 1));
         let mut reader = None;
         while tip.0 >= 0 && offset <= tip.0 as u64 {
             let header = if let Some(header) = recent_frames.and_then(|frames| frames.get(offset)) {
@@ -383,7 +397,7 @@ pub(super) fn inspect_record_body(file: &mut LogFile, path: &Path, header: Recor
 }
 
 pub(crate) fn prefix_end(file: &mut LogFile, path: &Path, maximum: usize, boundary: LogOffset) -> Result<u64> {
-    let mut next = 0;
+    let mut next = file.first_offset();
     let length = file.records_len().map_err(|error| Error::io(path, error))?;
     let boundary = u64::try_from(boundary.0).map_err(|_| corrupt(path, 0, "negative checkpoint log boundary"))?;
     while next <= boundary && next < length {
@@ -400,8 +414,8 @@ pub(crate) fn prefix_end(file: &mut LogFile, path: &Path, maximum: usize, bounda
 fn inspect(file: &mut LogFile, path: &Path, maximum: usize, sealed: bool) -> Result<LogOffset> {
     let length = file.records_len().map_err(|error| Error::io(path, error))?;
     if length >= 1 << 48 { return Err(corrupt(path, length, "local log exceeds the 48-bit offset space")); }
-    file.seek(SeekFrom::Start(0)).map_err(|error| Error::io(path, error))?;
-    let mut latest = LogOffset(-1);
+    file.seek(SeekFrom::Start(file.first_offset())).map_err(|error| Error::io(path, error))?;
+    let mut latest = file.replay_start().after;
     while file.stream_position().map_err(|error| Error::io(path, error))? < length {
         let header = read_record_header(file, path, maximum)?;
         if header.sealed != sealed {
@@ -530,8 +544,8 @@ impl LocalLog {
     fn recover_unsealed_append_tail(file: &mut LogFile, path: &Path, maximum: usize) -> Result<LogOffset> {
         let length = file.records_len().map_err(|error| Error::io(path, error))?;
         if length >= 1 << 48 { return Err(corrupt(path, length, "local log exceeds the 48-bit offset space")); }
-        let mut offset = 0;
-        let mut latest = LogOffset(-1);
+        let mut offset = file.first_offset();
+        let mut latest = file.replay_start().after;
         while offset < length {
             file.seek(SeekFrom::Start(offset)).map_err(|error| Error::io(path, error))?;
             let mut bytes = [0; HEADER_BYTES as usize];
@@ -593,12 +607,13 @@ impl LocalLog {
             file.sync_open(file_path)?;
         }
         let lineage = file.lineage();
+        let retained = file.retained_base();
         let writer = Writer::new(file, path.clone(), timestamps, keys.clone())?;
         let progress = Arc::new(Progress::new(latest));
         let recent = Arc::new(RecentFrames::default());
         let (send, queue) = mpsc::channel(options.queue_capacity);
         let log = Arc::new(Self { path, lineage, queue: send, progress: progress.clone(),
-            maximum_message_bytes: options.maximum_message_bytes, keys, reads, recent: recent.clone(), positions: LocalPositions::default(), apple_sync });
+            maximum_message_bytes: options.maximum_message_bytes, keys, reads, recent: recent.clone(), positions: LocalPositions::default(), retained, apple_sync });
         Ok((log, LocalLogDriver {
             writer, queue, progress, recent,
             #[cfg(target_vendor = "apple")]
@@ -894,15 +909,23 @@ impl LocalLog {
             .map_err(|_| Error::Closed("local append queue ended".into()))
     }
 
+    fn replay_start(&self) -> RetainedReplayStart {
+        self.retained.map_or(
+            RetainedReplayStart { after: LogOffset(-1), first: LogOffset(0) },
+            RetainedBase::replay_start,
+        )
+    }
+
     async fn open_tail(&self, after: LogOffset) -> Result<LocalTail> {
         let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
         let (path, progress) = (self.path.clone(), self.progress.clone());
         let lineage = self.lineage;
         let latest = progress.latest()?;
-        if after.0 < -1 || after > latest {
-            return Err(Error::UnavailableLogRange { requested: after.0, first_retained: 0 });
+        let start = self.replay_start();
+        if after < start.after || after > latest {
+            return Err(Error::UnavailableLogRange { requested: after.0, first_retained: start.first.0 });
         }
-        let held = if after.0 < 0 { None } else {
+        let held = if after == start.after { None } else {
             Some(self.reads.read(path.clone(), after, move |path, &after| {
                 let mut held = HeldLog::at(None, path, lineage, after.0 as u64)?;
                 let header = held.read_header(path, maximum)?;
@@ -911,7 +934,7 @@ impl LocalLog {
                 Ok(held)
             }).await?)
         };
-        let next = held.as_ref().map_or(0, |held| held.position);
+        let next = held.as_ref().map_or(start.first.0 as u64, |held| held.position);
         if let Some(keys) = &self.keys { keys.require_local_offset(next as i64)?; }
         Ok(LocalTail { path, lineage, progress, maximum, after, next, reads: Arc::clone(&self.reads), keys: self.keys.clone(), held,
             recent: Arc::clone(&self.recent) })
@@ -983,16 +1006,22 @@ impl Log for LocalLog {
         if offset == LogOffset(-1) { return Ok(rtdb_types::kernel::Pos(0)); }
         let _read = self.reads.admit_read(self.path.clone(), offset)?;
         let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
-        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, Some(&self.recent), |_, raw| raw.cmp(&offset))?
+        let retained = self.retained;
+        let first = retained.map_or(LogOffset(0), |base| base.replay_start().first);
+        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, Some(&self.recent), retained, |_, raw| raw.cmp(&offset))?
             .map(|(position, _)| position)
-            .ok_or(Error::UnavailableLogRange { requested: offset.0, first_retained: 0 })
+            .ok_or(Error::UnavailableLogRange { requested: offset.0, first_retained: first.0 })
+    }
+
+    async fn retained_replay_start(&self) -> Result<Option<RetainedReplayStart>> {
+        Ok(self.retained.map(RetainedBase::replay_start))
     }
 
     fn offset_at_position(&self, position: rtdb_types::kernel::Pos) -> Result<LogOffset> {
         if position == rtdb_types::kernel::Pos(0) { return Ok(LogOffset(-1)); }
         let _read = self.reads.admit_read(self.path.clone(), position)?;
         let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
-        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, Some(&self.recent), |at, _| at.cmp(&position))?
+        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, Some(&self.recent), self.retained, |at, _| at.cmp(&position))?
             .map(|(_, offset)| offset)
             .ok_or_else(|| Error::Task("No local log frame occupies the requested position".into()))
     }
@@ -1009,14 +1038,18 @@ impl Log for LocalLog {
         if from.0 < 0 { return Err(Error::UnavailableLogRange { requested: from.0, first_retained: 0 }); }
         if to < from { return Err(Error::Task("log range end precedes its start".into())); }
         self.reads.read(self.path.clone(), (from, to, latest), move |path, &(from, to, latest)| {
-            let mut file = open_at(path, lineage, 0)?;
+            let mut file = LogFile::open(path, lineage)?.ok_or_else(|| corrupt(path, 0, "local log file disappeared"))?;
+            let start = file.replay_start();
+            if from < start.first {
+                return Err(Error::UnavailableLogRange { requested: from.0, first_retained: start.first.0 });
+            }
             if from > latest {
-                let end = if latest.0 < 0 { 0 } else {
+                let end = if latest == start.after { start.first.0 } else {
                     file.seek(SeekFrom::Start(latest.0 as u64)).map_err(|error| Error::io(path.as_path(), error))?;
                     read_record(&mut file, path, maximum, keys.as_deref())?;
                     file.stream_position().map_err(|error| Error::io(path.as_path(), error))? as i64
                 };
-                if from.0 != end { return Err(Error::UnavailableLogRange { requested: from.0, first_retained: 0 }); }
+                if from.0 != end { return Err(Error::UnavailableLogRange { requested: from.0, first_retained: start.first.0 }); }
                 return Ok(Vec::new());
             }
             file.seek(SeekFrom::Start(from.0 as u64)).map_err(|error| Error::io(path.as_path(), error))?;
@@ -1112,6 +1145,10 @@ impl HeldLog {
 
 fn open_at(path: &Path, lineage: Option<Uuid>, next: u64) -> Result<LogFile> {
     let mut file = LogFile::open(path, lineage)?.ok_or_else(|| corrupt(path, next, "local log file disappeared"))?;
+    let first = file.first_offset();
+    if next < first {
+        return Err(Error::UnavailableLogRange { requested: next as i64, first_retained: first as i64 });
+    }
     file.seek(SeekFrom::Start(next)).map_err(|error| Error::io(path, error))?;
     Ok(file)
 }

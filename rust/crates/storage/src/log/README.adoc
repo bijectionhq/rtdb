@@ -24,6 +24,10 @@ Its payload limit is the greater of 128 MiB and the maximum accepted message siz
 It reads a record only when the remaining budget covers a maximum-size message.
 The next poll resumes at the first unread byte position.
 
+A retained local log records its last removed frame's byte offset and ordinal, and the first surviving byte offset.
+After reopen, a replay cursor at that predecessor reads the first surviving frame.
+The survivors retain their original byte offsets, ordinals and stored payload bytes.
+
 `ReadOnlyLocalLog` is a passive view of an external append-only file.
 Its cursor is a single-owner transient.
 Direct batch polling performs bounded file reads inline and sleeps on the caller's task between attempts.

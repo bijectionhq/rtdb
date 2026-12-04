@@ -552,7 +552,7 @@ pub trait Log: Send + Sync {
         Err(Error::GuardedAppendUnsupported)
     }
     fn latest(&self) -> Result<LogOffset>;
-    /// Resolves a physical record offset to the one-based log position.
+    /// Resolves a record or retained predecessor offset to its original one-based log position.
     fn position_at_offset(&self, offset: LogOffset) -> Result<Pos> {
         if offset == LogOffset(-1) {
             return Ok(Pos(0));

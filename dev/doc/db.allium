@@ -109,6 +109,7 @@
 -- A committed database operation updates the folded attachment set before it reaches the node's attachment effect.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
 -- Recovery opens replay at the provider's retained cursor and checks that its first delivery is the first retained record.
+-- A reopened local log keeps surviving frames at their original offsets and positions after a persisted retained base.
 -- Replay of the retained suffix certifies the candidate before installation.
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the published cut.
 -- The publication also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
