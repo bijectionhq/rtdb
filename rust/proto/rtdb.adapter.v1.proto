@@ -735,6 +735,49 @@ message HeadsReply {
   }
 }
 
+// rtdb.adapter.v1.pool_watch. Unary, with no rows. Served by a node of pool.
+// Each reply scans a bounded page of names in that pool.
+message PoolWatchRequest {
+  string pool = 1;
+  // Omit to begin a sweep. Echo the previous page's next_name to continue it.
+  optional string after_name = 2;
+  // Up to 1024 distinct databases. Omit a database's cursor to read from birth.
+  repeated PoolWatchCursor cursors = 3;
+}
+
+message PoolWatchCursor {
+  bytes database_id = 1;
+  // The last seal processed for this database, copied from a watch reply.
+  SealEvidence last = 2;
+}
+
+message PoolWatchReply {
+  oneof outcome {
+    PoolWatchPage page = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message PoolWatchPage {
+  // Omitted at the end of the sweep. There can be an empty page before the end.
+  optional string next_name = 1;
+  repeated PoolWatchChange changes = 2;
+}
+
+message PoolWatchChange {
+  bytes database_id = 1;
+  oneof outcome {
+    PoolWatchSeals changed = 2;
+    Refusal refusal = 3;
+  }
+  string name = 4;
+}
+
+message PoolWatchSeals {
+  // One or more committed batches, in log order. Each seal includes its genesis.
+  repeated SealEvidence batches = 1;
+}
+
 // One database's head, as its head register held it at version.
 message HeadEvidence {
   bytes database_id = 1;

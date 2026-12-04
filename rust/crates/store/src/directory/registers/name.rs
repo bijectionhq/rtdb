@@ -54,6 +54,15 @@ impl NameRegisters<'_> {
         read(self.store, &Self::name_key(pool, name)?).await
     }
 
+    /// Names in lexical order, including dropped names and names that moved.
+    pub async fn page(&self, pool: &Pool, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
+        component("pool", pool.as_str())?;
+        let prefix = format!("name/{pool}/");
+        let after = after.map(|name| Self::name_key(pool, name)).transpose()?;
+        let keys = self.store.list(&prefix, after.as_deref(), limit).await?;
+        Ok(keys.into_iter().filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned)).collect())
+    }
+
     /// A CAS on a name by a node of `pool`, from `observed` (absent: create-only). The legal moves:
     /// - bind: absent, `Dropped` or `Moved` → `Bound{db}` with a database the name did not just drop;
     /// - drop: `Bound{db}` → `Dropped{db}`;

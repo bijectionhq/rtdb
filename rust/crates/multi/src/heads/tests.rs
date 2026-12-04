@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
 use logkeeper_contract::{
-    CellId, DbRef, EMPTY_CHAIN, Ending, IdentityVerifier, Next, NoRoots, NodeId, PoolId, Record, Scope, Writer as _,
+    CellId, DbRef, EMPTY_CHAIN, Ending, FetchedRoot, IdentityVerifier, Next, NodeId, PoolId, Record, RootBasis, RootFetch,
+    Scope, Writer as _, root_digest,
 };
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use rtdb_adapter_server::protocol::seal_evidence::{decode, verify};
@@ -13,6 +14,7 @@ use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, rou
 use rtdb_store::directory::{FileStore, Pool};
 use rtdb_adapter_server::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, SeatWriter, scoped_head::ScopedHeadRegisters};
+use rtdb_testkit::memory_store::MemoryStore;
 use uuid::Uuid;
 
 use super::*;
@@ -125,6 +127,20 @@ struct Fixture {
     reads: Arc<BatchedReads>,
     registers: Registers,
     heads: Arc<NodeHeads>,
+    memory: MemoryKeepers,
+    segment_keys: Arc<MemorySegmentKeys>,
+    scoped_heads: Arc<ScopedHeadRegisters>,
+    roots: Arc<WatchRoots>,
+    archive: Arc<MemoryStore>,
+}
+
+#[derive(Default)]
+struct WatchRoots(std::sync::Mutex<Vec<FetchedRoot>>);
+
+impl RootFetch for WatchRoots {
+    fn fetch_root(&self, db: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+        self.0.lock().unwrap().iter().find(|root| root.db == *db && root_digest(&root.bytes) == *digest).cloned()
+    }
 }
 
 impl Fixture {
@@ -133,15 +149,19 @@ impl Fixture {
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
         let head_registers = CountingRegisters::new(Arc::new(MemoryRegisters::new()));
         let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
+        let segment_keys = Arc::new(MemorySegmentKeys::new());
+        let roots = Arc::new(WatchRoots::default());
         let log = Arc::new(Log::new(
-            keepers.clone(), scoped_heads.clone(), Arc::new(MemorySegmentKeys::new()), KeeperSet::new(memory.members()),
-            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::new(NoRoots),
+            keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
+            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), roots.clone(),
         ).unwrap());
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let reads = Arc::new(BatchedReads { inner: Arc::clone(&log), batches: Default::default(), unlink: Default::default() });
-        let logs = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, reads: Arc::clone(&reads), verifier: memory.identities() });
+        let logs = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: scoped_heads.clone(), reads: Arc::clone(&reads), verifier: memory.identities() });
         let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
-        Self { keepers, head_registers, log, reads, registers, heads }
+        let archive = Arc::new(MemoryStore::default());
+        heads.attach_pool_watch(Pool::new("pool"), "domain", archive.clone());
+        Self { keepers, head_registers, log, reads, registers, heads, memory, segment_keys, scoped_heads, roots, archive }
     }
 
     /// A database bound to `name` in the pool, born parked.
@@ -162,10 +182,179 @@ impl Fixture {
     async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
         HeadsRoute(Arc::clone(&self.heads)).bind(principal, None).heads(queries.to_vec()).await.unwrap()
     }
+
+    fn other_log(&self) -> Log {
+        Log::new(
+            self.memory.port([2; 32], NodeId(2), cell_id(), pool_id()), self.scoped_heads.clone(),
+            self.segment_keys.clone(), KeeperSet::new(self.memory.members()),
+            cell_id(), pool_id(), LogConfig::new(Q), self.memory.identities(), self.roots.clone(),
+        ).unwrap()
+    }
+
+    async fn watch(&self, principal: &Arc<Principal>, cursors: Vec<proto::PoolWatchCursor>) -> proto::PoolWatchPage {
+        HeadsRoute(self.heads.clone()).bind(principal.clone(), None)
+            .pool_watch(proto::PoolWatchRequest { pool: "pool".into(), after_name: None, cursors })
+            .await.unwrap()
+    }
+
+    async fn archive(&self, db: Db, segment: &SegmentRef, at: u64) {
+        let seal = self.log.seal_holding(segment, Lsn(at)).await.unwrap();
+        let writer = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
+        let mut bytes = b"RTDB-CUT\x01".to_vec();
+        bytes.extend_from_slice(&[0; 32]);
+        bytes.extend_from_slice(&writer.bytes().unwrap());
+        rtdb_keys::storage::receipt_seals::record_cut(self.archive.as_ref(), "domain", db.0, at, bytes.into()).await.unwrap();
+    }
 }
 
 fn query(db: Db, since_last: Option<u64>) -> proto::HeadQuery {
     proto::HeadQuery { database_id: Bytes::copy_from_slice(db.0.as_bytes()), since_last }
+}
+
+fn watched(page: proto::PoolWatchPage, db: Db) -> Vec<(Lsn, proto::PoolWatchCursor)> {
+    let [change] = page.changes.as_slice() else { panic!("expected one changed database: {page:?}") };
+    assert_eq!(change.database_id.as_ref(), db.0.as_bytes());
+    let Some(proto::pool_watch_change::Outcome::Changed(changed)) = &change.outcome else { panic!("{change:?}") };
+    changed.batches.iter().map(|batch| {
+        let (genesis, seal) = decode(batch, None).unwrap();
+        let last = verify(&genesis, &seal.unwrap()).unwrap().seal.last;
+        (last, proto::PoolWatchCursor { database_id: change.database_id.clone(), last: Some(batch.clone()) })
+    }).collect()
+}
+
+#[tokio::test]
+async fn pool_watch_resumes_every_batch_and_does_not_wake_parked_databases() {
+    let fixture = Fixture::new();
+    let watched_db = fixture.create("orders", 1).await;
+    let parked_db = fixture.create("parked", 2).await;
+    fixture.create("hidden", 3).await;
+    let principal = reader(&["orders", "parked"]).await;
+    fixture.take();
+    assert!(fixture.watch(&principal, vec![]).await.changes.is_empty());
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 2)])));
+
+    let db = address(watched_db);
+    let cold = fixture.log.head(&db).await.unwrap().unwrap();
+    let (_, writer) = fixture.log.seal(&db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    for at in 1..=19 {
+        writer.append(Lsn(at), vec![Record::plain(Bytes::from_static(b"entry"))]).await.unwrap();
+    }
+    fixture.take();
+
+    let first = fixture.watch(&principal, vec![]).await;
+    assert_eq!(fixture.watch(&principal, vec![]).await, first);
+    let first = watched(first, watched_db);
+    assert_eq!(first.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), (1..=16).collect::<Vec<_>>());
+    let rest = watched(fixture.watch(&principal, vec![first.last().unwrap().1.clone()]).await, watched_db);
+    assert_eq!(rest.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [17, 18, 19]);
+    assert!(fixture.watch(&principal, vec![rest.last().unwrap().1.clone()]).await.changes.is_empty());
+    let parked_addr = address(parked_db);
+    let parked = fixture.log.head(&parked_addr).await.unwrap().unwrap();
+    assert!(matches!(parked.value, Head::Cold { through: Lsn(0), .. }));
+    assert_eq!(fixture.take().1.get("put"), None);
+
+    let (_, second) = fixture.log.seal(&parked_addr, parked.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    second.unwrap().append(Lsn(1), vec![Record::plain(Bytes::from_static(b"second database"))]).await.unwrap();
+    let second = watched(fixture.watch(&principal, vec![rest.last().unwrap().1.clone()]).await, parked_db);
+    assert_eq!(second[0].0, Lsn(1));
+}
+
+#[tokio::test]
+async fn pool_watch_delivers_unseen_batches_across_roll_and_failover() {
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 1).await;
+    let address = address(db);
+    let principal = reader(&["orders"]).await;
+    let cold = fixture.log.head(&address).await.unwrap().unwrap();
+    let (_, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = SeatWriter::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    let first_segment = writer.segment();
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
+    let mut cursor = watched(fixture.watch(&principal, vec![]).await, db).pop().unwrap().1;
+    writer.append(Lsn(2), vec![Record::plain(Bytes::from_static(b"two"))]).await.unwrap();
+    writer.roll(first_segment.id, None).await.unwrap();
+    let second_segment = writer.segment();
+    writer.append(Lsn(3), vec![Record::plain(Bytes::from_static(b"three"))]).await.unwrap();
+    let rolled = fixture.log.head(&address).await.unwrap().unwrap();
+    let other = fixture.other_log();
+    let (_, writer) = other.seal(&address, rolled.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    let third_segment = writer.segment().clone();
+    assert_ne!(third_segment.genesis.writer, second_segment.genesis.writer);
+    writer.append(Lsn(4), vec![Record::plain(Bytes::from_static(b"four"))]).await.unwrap();
+    fixture.take();
+
+    for (last, segment) in [(2, first_segment.id), (3, second_segment.id), (4, third_segment.id)] {
+        let page = watched(fixture.watch(&principal, vec![cursor]).await, db);
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].0, Lsn(last));
+        cursor = page[0].1.clone();
+        assert_eq!(cursor.last.as_ref().unwrap().segment_id.as_ref(), segment.0.to_be_bytes());
+    }
+    assert!(fixture.watch(&principal, vec![cursor]).await.changes.is_empty());
+    assert_eq!(fixture.take().1.get("put"), None);
+}
+
+#[tokio::test]
+async fn pool_watch_resumes_after_segment_reclamation_park_and_wake() {
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 1).await;
+    let address = address(db);
+    let principal = reader(&["orders"]).await;
+    let cold = fixture.log.head(&address).await.unwrap().unwrap();
+    let (_, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = SeatWriter::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
+    let first_segment = writer.segment();
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
+    let first = watched(fixture.watch(&principal, vec![]).await, db).pop().unwrap().1;
+    writer.append(Lsn(2), vec![Record::plain(Bytes::from_static(b"two"))]).await.unwrap();
+    writer.roll(first_segment.id, None).await.unwrap();
+    let second_segment = writer.segment();
+    writer.append(Lsn(3), vec![Record::plain(Bytes::from_static(b"three"))]).await.unwrap();
+    let last = writer.append(Lsn(4), vec![Record::plain(Bytes::from_static(b"four"))]).await.unwrap();
+    for (segment, positions) in [(&first_segment, [1, 2]), (&second_segment, [3, 4])] {
+        for at in positions { fixture.archive(db, segment, at).await; }
+    }
+    let compacted = Bytes::from_static(b"compacted@4");
+    let checkpoint = writer.checkpoint(Lsn(4), root_digest(&compacted), Lsn(0)).await.unwrap();
+    fixture.roots.0.lock().unwrap().push(FetchedRoot {
+        bytes: compacted, db: address.clone(), through: Lsn(4), chain: last.chain,
+        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+    });
+    fixture.log.drop_segment(&first_segment, &checkpoint).await.unwrap();
+    assert_eq!(fixture.log.seal_holding(&first_segment, Lsn(2)).await, Err(Refusal::Punctured));
+    let reclaimed = watched(fixture.watch(&principal, vec![first]).await, db);
+    assert_eq!(reclaimed.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [2]);
+    let first = reclaimed[0].1.clone();
+
+    let hot = fixture.log.head(&address).await.unwrap().unwrap();
+    let root = Bytes::from_static(b"root@4");
+    let parked = fixture.log.seal(&address, hot.version, Next::Park {
+        root: root.clone(), through: Lsn(4), chain: last.chain, last_masking: Lsn(0),
+    }).await.unwrap().into_head();
+    let checkpoint = parked.value.checkpoint().unwrap();
+    fixture.roots.0.lock().unwrap().push(FetchedRoot {
+        bytes: root, db: address.clone(), through: Lsn(4), chain: last.chain,
+        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+    });
+    fixture.log.drop_segment(&second_segment, checkpoint).await.unwrap();
+    assert_eq!(fixture.log.seal_holding(&second_segment, Lsn(3)).await, Err(Refusal::Punctured));
+    fixture.take();
+
+    let backlog = watched(fixture.watch(&principal, vec![first]).await, db);
+    assert_eq!(backlog.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [3, 4]);
+    let cursor = backlog.last().unwrap().1.clone();
+    assert!(fixture.watch(&principal, vec![cursor.clone()]).await.changes.is_empty());
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 2)])));
+    assert_eq!(fixture.log.head(&address).await.unwrap().unwrap(), parked);
+
+    let (_, writer) = fixture.log.seal(&address, parked.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    assert!(fixture.watch(&principal, vec![cursor.clone()]).await.changes.is_empty());
+    writer.append(Lsn(5), vec![Record::plain(Bytes::from_static(b"after wake"))]).await.unwrap();
+    let woke = watched(fixture.watch(&principal, vec![cursor]).await, db);
+    assert_eq!(woke.iter().map(|(last, _)| last.0).collect::<Vec<_>>(), [5]);
 }
 
 #[tokio::test]

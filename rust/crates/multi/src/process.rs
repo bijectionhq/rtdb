@@ -78,6 +78,7 @@ pub struct NodeSettings {
     pub registers: rtdb_store::directory::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     pub logs: Arc<dyn rtdb_cell::Logs>,
+    pub heads: Arc<crate::heads::NodeHeads>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -147,6 +148,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let opened = async {
         let own_log = settings.logs.of(&pool)?;
         let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
+        settings.heads.attach_pool_watch(pool.clone(), storage.domain_name(), Arc::clone(storage.store()));
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log,
@@ -189,6 +191,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         logs: settings.logs, databases, sources: settings.sources, node: server.node().clone(), addr, standing: settings.standing,
         options: agent_options,
     })?;
+    settings.heads.attach(Arc::downgrade(&(Arc::clone(&agent) as Arc<dyn crate::heads::LocalTips>)));
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, registers: settings.registers.clone(), tls: settings.client_tls, listeners });

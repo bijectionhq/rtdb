@@ -39,7 +39,7 @@ mod obligations;
 mod obligation_sink;
 pub(crate) mod fork;
 pub mod adapter_submit;
-mod cut_evidence;
+pub(crate) mod cut_evidence;
 pub mod ingest;
 pub mod backup;
 pub mod restore;

@@ -163,7 +163,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let sources = crate::source_factories(&credentials, &memory, runtime_clock);
     let running = process::start_node(NodeSettings {
         runtime_clock,
-        identity, registers: registers.clone(), logs, standing, configuration,
+        identity, registers: registers.clone(), logs, heads, standing, configuration,
         allocation_limit_bytes, memory,
         peer, client, client_tls,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
@@ -173,7 +173,6 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         sources,
         agent,
     }).await?;
-    heads.attach(Arc::downgrade(&(Arc::clone(&running.agent) as Arc<dyn crate::heads::LocalTips>)));
     Ok(StartedNode { running, registers, lifecycle, _renewal: renewal })
 }
 

@@ -48,6 +48,7 @@ pub enum Verb {
     Handoff,
     Erase,
     Heads,
+    PoolWatch,
     ServingScope,
     Create,
     Drop,
@@ -85,6 +86,7 @@ impl Verb {
             b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
             b"rtdb.adapter.v1.erase" => Some(Self::Erase),
             b"rtdb.adapter.v1.heads" => Some(Self::Heads),
+            b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
             b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
             b"rtdb.adapter.v1.create" => Some(Self::Create),
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
@@ -312,12 +314,14 @@ pub trait HeadsBackend: Send + Sync + 'static {
     /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
+    async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
 }
 
 #[async_trait::async_trait]
 impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
+    async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
 }
 
 /// Kernel execution on one authenticated database route.
@@ -459,12 +463,13 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
-    if !matches!(verb, Verb::Heads | Verb::ServingScope) {
-        return Err(Status::unimplemented("expected adapter heads or serving_scope command"));
+    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::ServingScope) {
+        return Err(Status::unimplemented("expected an adapter directory read"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
         match verb {
             Verb::ServingScope => serving_scope(&backend, frame, &options).await,
+            Verb::PoolWatch => pool_watch(&backend, frame, &options).await,
             _ => heads(&backend, frame, &options).await,
         }
     }))
@@ -491,8 +496,8 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::ServingScope => Err(Status::unimplemented(
-            "adapter heads are served without a database route",
+        Verb::Heads | Verb::PoolWatch | Verb::ServingScope => Err(Status::unimplemented(
+            "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
             unary(bound, &backend, verb, frame, &options).await
@@ -719,7 +724,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::ServingScope => unreachable!("directory reads are served by heads_exchange"),
+        Verb::Heads | Verb::PoolWatch | Verb::ServingScope => unreachable!("directory reads are served by heads_exchange"),
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
         | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
@@ -932,6 +937,21 @@ async fn serving_scope(
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
     encode_frame(proto::ServingScopeReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+async fn pool_watch(
+    backend: &impl HeadsBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::pool_watch_reply::Outcome;
+    let request: proto::PoolWatchRequest = decode_control(frame)?;
+    validate::pool_watch(&request)?;
+    let outcome = match backend.pool_watch(request).await {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(proto::PoolWatchReply { outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn lifecycle(

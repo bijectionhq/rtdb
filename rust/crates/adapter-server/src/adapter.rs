@@ -909,7 +909,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
-        if matches!(verb, Some(Verb::Heads | Verb::ServingScope)) {
+        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::ServingScope)) {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }
         let route = match verb {

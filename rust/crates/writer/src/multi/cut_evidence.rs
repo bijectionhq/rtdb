@@ -44,6 +44,16 @@ fn invalid_evidence() -> Anomaly {
     Anomaly::fault("rtdb.adapter/cut-evidence", "The committed frame and its Exact seal failed verification")
 }
 
+/// Reads the archived frame digest and batch seal using only the domain's object store.
+pub async fn read_kept_cut(
+    store: &dyn rtdb_keys::storage::ObjectStore, domain: &str, database: Uuid, at: Lsn,
+) -> Result<Option<([u8; 32], WriterSeal)>> {
+    receipt_seals::cut(store, domain, database, at.0).await?
+        .map(|bytes| CutEvidence::decode(&bytes, database, at)
+            .map(|evidence| (evidence.frame_digest, evidence.seal)))
+        .transpose()
+}
+
 impl WriteView<'_> {
     /// Reads a retained frame's stable digest and original seal.
     /// `None` means the frame committed and its seal is pending.
@@ -93,10 +103,7 @@ impl WriteView<'_> {
 
     pub(super) async fn kept_cut(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
         let options = &self.database.options;
-        receipt_seals::cut(self.database.store.as_ref(), &options.domain, options.database, position).await?
-            .map(|bytes| CutEvidence::decode(&bytes, options.database, Lsn(position))
-                .map(|evidence| (evidence.frame_digest, evidence.seal)))
-            .transpose()
+        read_kept_cut(self.database.store.as_ref(), &options.domain, options.database, Lsn(position)).await
     }
 
     /// The seal originally stored with the append. A re-sign can change the signed commit watermark.

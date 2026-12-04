@@ -569,6 +569,26 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
 /// The most databases one heads read names.
 pub(crate) const MAX_HEADS: usize = 1024;
 
+pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
+    let component = |name: &str| {
+        !name.is_empty() && !matches!(name, "." | "..")
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    };
+    require(component(&request.pool), "adapter pool watch requires a pool name")?;
+    require(request.after_name.as_deref().is_none_or(component), "invalid adapter pool watch name cursor")?;
+    require(request.cursors.len() <= MAX_HEADS, "an adapter pool watch accepts at most 1024 cursors")?;
+    let mut ids = BTreeSet::new();
+    for cursor in &request.cursors {
+        database(&cursor.database_id)?;
+        require(ids.insert(&cursor.database_id), "adapter pool watch repeats a database cursor")?;
+        let valid = cursor.last.as_ref().is_some_and(|last| {
+            last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES
+        });
+        require(valid, "adapter pool watch cursors require a segment genesis and a batch seal")?;
+    }
+    Ok(())
+}
+
 pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
     require(request.databases.len() <= MAX_HEADS, "an adapter heads read names at most 1024 databases")?;
     let mut named = BTreeSet::new();

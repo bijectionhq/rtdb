@@ -1120,6 +1120,12 @@ rule DisposeNativeApplication {
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
 -- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), log/src/keeper/tier.rs (keeper_discovery, keeper_directory, LogTier::refresh_keepers)
+-- A pool watch lists bound names in the serving pool, admits each name for read, and reads their heads in a batch.
+-- Each database's watch cursor is the writer's last processed batch seal, qualified by its segment.
+-- The watch reports consecutive committed batches above each cursor from retained segments or the archive of covered segments.
+-- A parked database answers from its head and archive, so a poll performs no keeper call for it and leaves its head unchanged.
+-- An empty successor segment contributes no batch, and a discontinuity refuses that database without advancing its cursor.
+-- See: multi/src/heads/pool_watch.rs and dev/doc/adapter-pool-watch.md.
 
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.

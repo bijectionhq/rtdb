@@ -24,6 +24,8 @@ use rtdb_types::{Anomaly, Result};
 
 use crate::lifecycle_api::{gone_for, refusal};
 
+mod pool_watch;
+
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
 
@@ -48,11 +50,12 @@ pub struct NodeHeads {
     logs: Arc<dyn Logs>,
     cell: Cell,
     local: OnceLock<Weak<dyn LocalTips>>,
+    pool_watch: OnceLock<pool_watch::PoolWatch>,
 }
 
 impl NodeHeads {
     pub fn new(registers: Registers, logs: Arc<dyn Logs>, cell: Cell) -> Arc<Self> {
-        Arc::new(Self { registers, logs, cell, local: OnceLock::new() })
+        Arc::new(Self { registers, logs, cell, local: OnceLock::new(), pool_watch: OnceLock::new() })
     }
 
     /// The writers this node holds; until attached, every awake head is read from its keepers.
@@ -268,6 +271,14 @@ struct BoundHeads {
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
+    }
+
+    async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
+        if self.writer_epoch.is_some() {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        watch.poll(&self.heads, &self.principal, request).await
     }
 
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {

@@ -29,6 +29,7 @@ mod log_cell {
     rtdb_testkit::log_cell_fixture!();
 }
 pub use multi::erasure::{ErasureView, ErasureWork};
+pub use multi::cut_evidence::read_kept_cut;
 pub use multi::flush::{FlushRead, FlushWriter};
 pub use multi::pipeline::{WriteView, Writes};
 pub use multi::restore::Restored;
