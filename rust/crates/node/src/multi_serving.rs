@@ -25,11 +25,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    Adapter, AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
+    AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
     claim_scope,
 };
-use rtdb_session::{CustodyScan, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_unlabelled_store};
+use rtdb_session::{Adapter, AdapterLifecycle, CustodyScan, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_unlabelled_store};
 
 use crate::{Database, DatabaseCatalog};
 
@@ -1197,7 +1197,7 @@ impl TimedStore for MultiServing {
 }
 
 #[async_trait]
-impl Lifecycle for MultiServing {
+impl AdapterLifecycle for MultiServing {
     async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_index::meta::Cut> {
         self.serve(async { self.database.lock().await.forks().hold_feed(&name, after, until).await }).await
     }
@@ -1206,6 +1206,10 @@ impl Lifecycle for MultiServing {
         self.serve(async { self.database.lock().await.erase_rows(request).await }).await
     }
 
+}
+
+#[async_trait]
+impl Lifecycle for MultiServing {
     async fn orders_writes(&self) -> bool {
         self.serve(async { Ok(self.is_writer().await) }).await.unwrap_or(false)
     }

@@ -17,7 +17,8 @@ use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
 use rtdb_session::auth::Principal;
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::{Database, serving::{Adapter, Lifecycle}};
+use rtdb_node::Database;
+use rtdb_session::{Adapter, AdapterLifecycle};
 use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdentity}};
 use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
@@ -787,8 +788,9 @@ impl AdapterCall {
             .adapter_scope(epoch).await.map_err(|error| refusal_of(&error))
     }
 
-    fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Lifecycle> {
+    fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn AdapterLifecycle> {
         self.database.serving_driver().lifecycle()
+            .map(|life| life as &dyn AdapterLifecycle)
             .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
     }
 

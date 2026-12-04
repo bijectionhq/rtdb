@@ -6,9 +6,8 @@ use async_trait::async_trait;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_index::head::HeadState;
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
-use rtdb_index::meta::Cut;
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_session::{AdapterReader, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
+use rtdb_session::{Adapter, AdapterLifecycle, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
 use rtdb_index::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
@@ -39,34 +38,6 @@ pub fn claim_scope(basis: Basis) -> ClaimScope {
 pub use rtdb_writer::{StoreReadTurn};
 
 
-/// The byte-table adapter's exchange with a database: ranged reads, the feed of touches after a cursor, and submits and
-/// handoffs under the writer epoch an exchange binds.
-#[async_trait]
-pub trait Adapter: AdapterReader {
-    /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterWriter>;
-
-    /// The adapter's submit, under the writer epoch its exchange bound.
-    /// With `exact`, an applied submission's seal of the batch it ends, signed before any later write.
-    async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_log::WriterSeal>)>;
-
-    /// The adapter's handoff of the writer epoch from `from_epoch`.
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterHandoff>;
-
-    /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
-    /// database.
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
-
-    /// The writer's seal of the batch that ends at `position`; `None` where this node cannot sign it.
-    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
-
-    /// Admits a call bound to `writer_epoch`: refuses `Gone` for an epoch a resume retired, and `rtdb/suspended` for any
-    /// while the database is suspended.
-    async fn adapter_scope(&self, writer_epoch: u64) -> Result<()>;
-}
-
 /// Store appends decided before a deadline that the log's cell limits let a witness bound.
 #[async_trait]
 pub trait TimedStore: Send + Sync {
@@ -78,16 +49,10 @@ pub trait TimedStore: Send + Sync {
 
 /// What a database's writer orders over its history: erasure, feed and Version holds, the purge floor and key reclamation.
 #[async_trait]
-pub trait Lifecycle: Send + Sync {
+pub trait Lifecycle: AdapterLifecycle {
     /// Whether this attachment holds its database's writer seat now, which is where the purge floor and Version holds
     /// are ordered.
     async fn orders_writes(&self) -> bool;
-
-    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
-        async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
-
-    /// The adapter's erase, through the database's one erase entry point.
-        async fn erase_rows(&self, request: rtdb_tx::adapter::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::ErasedRows>;
 
         async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,

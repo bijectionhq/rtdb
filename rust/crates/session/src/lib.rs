@@ -32,6 +32,9 @@ mod sql_snapshots;
 mod scan_dispatch;
 pub use scan_dispatch::ScanDispatch;
 
+mod adapter;
+pub use adapter::{Adapter, AdapterLifecycle};
+
 mod adapter_read;
 pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterRow, AdapterReader, AdapterRows, AdapterWork, read_adapter_ranges};
 mod adapter_changes;
