@@ -877,7 +877,7 @@ impl LifecycleApi {
 
     /// `rtdb.adapter.v1.seal_terminal` (TERM-v1): the database's node decides on the terminal register
     /// `terminal/<cell>/<db>` and carries the decision out as Logkeeper's `Ending::Terminal` with the decision's memo
-    /// (`rtdb_writer::seal_terminal`), after checking what only it knows: the expected cut's recorded time and that the
+    /// (`rtdb_cell::lifecycle::CellLifecycle::seal_terminal`), after checking what only it knows: the expected cut's recorded time and that the
     /// successor is a direct fork of the database there. The decision is its own key: an identical request answers it
     /// again, `REPLAY_ONLY` changes nothing and answers `NoDecision` unless a decision is sealed, and no retry record is
     /// kept. A seal whose outcome Logkeeper could not settle is re-read before it answers, never reported refused.

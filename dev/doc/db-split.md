@@ -104,7 +104,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `multi/tests/suspension.rs` | `rtdb-writer` tests | Suspension fence, segment read and resume scenarios. |
 | `multi/timed_store.rs` | `rtdb-writer` | Passive timed Store append, authorization, commitment and receipt. |
 | `replay.rs` | `rtdb-writer` | Passive replay, committed generation, pending cut and root coverage. |
-| `terminal.rs` | `rtdb-writer` | Passive terminal order, decision, reply and kept seal. |
+| `terminal.rs` | `rtdb-cell::lifecycle` | Passive terminal order, decision, reply and kept seal. |
 
 `rust/crates/erasure/tests/differential.rs` exercises both writer cuts before and after reopening through the placed route.
 The writer’s Multi white-box tests mount the erasure pass sources under `cfg(test)`, so the tests and the passes use the same writer types.

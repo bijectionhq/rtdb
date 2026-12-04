@@ -1,4 +1,6 @@
-use rtdb_writer::{TerminalMode, TerminalReply};
+mod order;
+
+use order::{TerminalMode, TerminalReply};
 use rtdb_log::WriterSeal;
 use rtdb_directory::Db;
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRefusal};
@@ -12,7 +14,7 @@ use super::CellLifecycle;
 impl CellLifecycle {
     /// `rtdb.adapter.v1.seal_terminal` (TERM-v1) on this node: the decision `decision` for the database `name` binds,
     /// kept on its terminal register and carried out on its head as `Ending::Terminal` with the decision's memo
-    /// (`rtdb_writer::seal_terminal`). With `replay`, nothing changes: the decision that stands, or none.
+    /// (`order::seal_terminal`). With `replay`, nothing changes: the decision that stands, or none.
     ///
     /// Before it asks, the node parks the database if it writes it, as a pool move does, so the head it checks is exact,
     /// and checks what only RTDB knows, deciding nothing on a refusal:
@@ -30,7 +32,7 @@ impl CellLifecycle {
             Err(outcome) => return Ok((outcome, None)),
         };
         if replay {
-            let reply = rtdb_writer::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::ReplayOnly, None)
+            let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::ReplayOnly, None)
                 .await?;
             return Ok((Outcome::Done, Some(self.answer(name, reply).await)));
         }
@@ -61,16 +63,16 @@ impl CellLifecycle {
             }
         }
         let parked_seal = self.parked_seal_at(db, &current.value, current.value.recorded()).await?;
-        let reply = rtdb_writer::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order,
+        let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order,
             parked_seal.as_ref()).await?;
         Ok((Outcome::Done, Some(self.answer(name, reply).await)))
     }
 
-    /// The exact seal kept for the sealed decision of the database `name` binds ([`rtdb_writer::terminal_seal`]); `None` where
+    /// The exact seal kept for the sealed decision of the database `name` binds ([`order::terminal_seal`]); `None` where
     /// none was kept, or the name binds no database here.
     pub async fn terminal_seal(&self, name: &str) -> Result<Option<WriterSeal>> {
         let Ok((db, _)) = self.bound(name).await? else { return Ok(None) };
-        rtdb_writer::terminal_seal(&self.registers, &self.options.cell, db).await
+        order::terminal_seal(&self.registers, &self.options.cell, db).await
     }
 
     /// The successor check of [`Self::seal_terminal`]: `NotForkedAt` unless the lineage manifests record the decision's

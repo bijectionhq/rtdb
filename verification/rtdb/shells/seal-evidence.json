@@ -106,12 +106,12 @@
         "rust/crates/cell/src/lifecycle/terminal.rs"
       ],
       "require": {
-        "the terminal lifecycle looks up evidence at the observed head's cut": "let\\s+parked_seal\\s*=\\s*self\\.parked_seal_at\\(db,\\s*&current\\.value,\\s*current\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let\\s+reply\\s*=\\s*rtdb_writer::seal_terminal\\(&self\\.registers,\\s*&self\\.options\\.cell,\\s*&self\\.db_log\\(db\\),\\s*decision,\\s*TerminalMode::Order,\\s*parked_seal\\.as_ref\\(\\)\\)\\.await\\?;"
+        "the terminal lifecycle looks up evidence at the observed head's cut": "let\\s+parked_seal\\s*=\\s*self\\.parked_seal_at\\(db,\\s*&current\\.value,\\s*current\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*let\\s+reply\\s*=\\s*order::seal_terminal\\(&self\\.registers,\\s*&self\\.options\\.cell,\\s*&self\\.db_log\\(db\\),\\s*decision,\\s*TerminalMode::Order,\\s*parked_seal\\.as_ref\\(\\)\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/terminal.rs"
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
         "the terminal decider keeps the seal before settling the decision": "keep_seal\\(registers,\\s+cell,\\s+log,\\s+\\&decision,\\s+parked\\)\\.await\\?;\\s+settle\\(registers,\\s+cell,\\s+db,\\s+\\&deciding,\\s+deciding\\.value\\.sealed\\(\\)\\)\\.await\\?;",

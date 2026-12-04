@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): own terminal seal ordering` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-cell --lib terminal::order::tests` and `cargo check --locked -p rtdb-multi --tests`.
+
 - `dev(lint): resolve ordered-effect source paths at their pinned revisions` (codex-testkit-db): built: no. dev/lint-vocabulary.sh
 
 - `test(identity): move the fake CA to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-identity -p rtdb-testkit -p rtdb-writer -p rtdb-cell -p rtdb-multi -p rtdb-e2e --tests

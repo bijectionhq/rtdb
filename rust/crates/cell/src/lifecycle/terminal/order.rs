@@ -21,13 +21,13 @@ use rtdb_log::WriterSeal;
 const SEAL_ATTEMPTS: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TerminalMode {
+pub(super) enum TerminalMode {
     Order,
     ReplayOnly,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TerminalReply {
+pub(super) enum TerminalReply {
     /// This decision stands.
     Sealed(TerminalDecision),
     /// Another decision stands.
@@ -52,7 +52,7 @@ fn undecided() -> Anomaly {
 
 /// Decides `decision` for `log`'s database, or answers the decision that stands. A replay changes nothing. `parked` is
 /// the writer's seal of the batch holding the cut of the parked or ended head the caller observed.
-pub async fn seal_terminal(
+pub(super) async fn seal_terminal(
     registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: TerminalDecision, mode: TerminalMode, parked: Option<&WriterSeal>,
 ) -> Result<TerminalReply> {
     let db = Db(log.database());
@@ -111,7 +111,7 @@ async fn settle_other(
 
 /// The exact seal kept for `db`'s sealed decision: the writer's seal of the batch ending at its cut, with its segment
 /// genesis. `None` where none could be had when the decision was made.
-pub async fn terminal_seal(registers: &Registers, cell: &Cell, db: Db) -> Result<Option<WriterSeal>> {
+pub(super) async fn terminal_seal(registers: &Registers, cell: &Cell, db: Db) -> Result<Option<WriterSeal>> {
     let Some(kept) = registers.terminals().terminal_seal(cell, db).await? else { return Ok(None) };
     WriterSeal::decode(&kept.sealed).map(Some)
         .ok_or_else(|| Anomaly::fault("rtdb/terminal-seal", "A terminal decision's kept seal does not decode"))
@@ -315,7 +315,7 @@ mod tests {
         x.registers.terminals().drop_terminal(&x.cell, Db(x.log.database())).await.unwrap().expect("a sealed decision drops");
         assert_eq!(x.ask(sealed, TerminalMode::ReplayOnly).await, TerminalReply::Sealed(sealed));
         let head = x.log.head().await.unwrap();
-        assert!(crate::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.is_ok(),
+        assert!(rtdb_writer::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.is_ok(),
             "a sealed database is disposed after its drop");
     }
 
@@ -325,7 +325,7 @@ mod tests {
         let sealed = decision(2, 0);
         assert_eq!(x.ask(sealed, TerminalMode::Order).await, TerminalReply::Sealed(sealed));
         let head = x.log.head().await.unwrap();
-        assert_eq!(crate::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.unwrap_err().code,
-            crate::NOT_ENDED);
+        assert_eq!(rtdb_writer::LogEnded::read(&x.registers, &x.cell, x.log.database(), &head.value).await.unwrap_err().code,
+            rtdb_writer::NOT_ENDED);
     }
 }
