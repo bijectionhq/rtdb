@@ -392,6 +392,12 @@ impl LedgerReads {
         self.current.as_ref().map(|_| self.mark())
     }
 
+    /// The newest revocation record of each ancestor of the chain as of the last refresh, once the ledgers have been
+    /// read at all: a head masked under it has every ancestor revocation up to there.
+    pub(crate) fn revocation_mark(&self) -> Option<RevocationMark> {
+        self.current.as_ref().map(|_| RevocationMark(self.revocations.iter().map(|(db, (newest, _))| (*db, *newest)).collect()))
+    }
+
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
     /// whether it was issued before or after the fork, and the custody revocations of every database of `chain` but
     /// `own`, whose own revocations its fold holds.
@@ -444,6 +450,21 @@ impl LedgerReads {
         }
         self.current = Some(Arc::new(merged));
         Ok(self.current())
+    }
+}
+
+/// The newest custody revocation record of each ancestor of a chain, apart from [`LedgerMark`], which marks erase
+/// entries for the jobs planned against them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RevocationMark(Vec<(Uuid, Option<u64>)>);
+
+impl RevocationMark {
+    /// Whether some ancestor this mark names holds a revocation record newer than the mark records.
+    pub(crate) async fn overtaken(&self, store: &dyn ObjectStore, domain: &str) -> Result<bool> {
+        for (db, newest) in &self.0 {
+            if revocations_listed(store, domain, *db).await?.last().copied() > *newest { return Ok(true); }
+        }
+        Ok(false)
     }
 }
 

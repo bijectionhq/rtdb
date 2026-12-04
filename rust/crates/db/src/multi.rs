@@ -151,6 +151,8 @@ struct VerifiedExactState {
     committed_head: u64,
     /// The newest entry of each erase ledger of the lineage chain `head` masks; `None` before the first read of them.
     ledgers: Option<rtdb_maintenance::jobs::LedgerMark>,
+    /// The newest revocation record of each ancestor `head` masks; `None` before the first read of them.
+    revocations: Option<crate::domain::erase_ledger::RevocationMark>,
 }
 
 /// Passive snapshot returned by `ExactQuorumMirror::probe`.
@@ -160,6 +162,7 @@ pub struct ExactMirrorView {
     pub committed_head: u64,
     pub probe: ExactQuorumHeadProbe,
     ledgers: Option<rtdb_maintenance::jobs::LedgerMark>,
+    revocations: Option<crate::domain::erase_ledger::RevocationMark>,
     listing: LedgerListing,
 }
 
@@ -171,13 +174,15 @@ struct LedgerListing {
 }
 
 impl ExactMirrorView {
-    /// Whether every erase ledger of the lineage chain still ends at the entry the mirrored head masks under, so that
-    /// an ancestor's erase since then counts as masking past the head; a head that never read its ledgers does not.
+    /// Whether every erase ledger of the lineage chain still ends at the entry the mirrored head masks under, and every
+    /// ancestor's revocation records at the record, so that an ancestor's erase or custody revocation since then counts
+    /// as masking past the head; a head that never read its ledgers does not.
     pub async fn ledgers_unchanged(&self) -> Result<bool> {
-        let Some(mark) = &self.ledgers else { return Ok(false) };
+        let (Some(mark), Some(revocations)) = (&self.ledgers, &self.revocations) else { return Ok(false) };
         let chain = mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
         let LedgerListing { store, domain } = &self.listing;
-        Ok(!crate::domain::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?)
+        Ok(!crate::domain::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?
+            && !revocations.overtaken(store.as_ref(), domain).await?)
     }
 }
 
@@ -206,6 +211,7 @@ impl ExactQuorumMirror {
             committed_head: state.committed_head,
             probe: ExactQuorumHeadProbe { fresh },
             ledgers: state.ledgers.clone(),
+            revocations: state.revocations.clone(),
             listing: self.listing.clone(),
         })
     }
@@ -872,6 +878,7 @@ impl MultiDatabase {
             root: self.job_root(),
             committed_head: state.head.0,
             ledgers: self.ledger_reads.read_mark(),
+            revocations: self.ledger_reads.revocation_mark(),
         });
         *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
     }

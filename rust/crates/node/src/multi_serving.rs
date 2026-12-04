@@ -2386,6 +2386,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_fork_childs_mirror_reads_its_row_of_a_group_its_parent_revoked_after_the_mirror_as_absent() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        cell.create(parent_id).await;
+        let parent = MultiServing::new(cell.writer(parent_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let cancellation = CancellationToken::new();
+        let group = [5; 16];
+        parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+        parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
+        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        let mut parent = parent.database().lock().await;
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let mut protected = note(3, 1, "revoked");
+        let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+        rows[0].custody_group = Some(group);
+        rows[0].protected_columns = vec!["secret".into()];
+        rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
+        let written = child.transact(protected, &cancellation).await.unwrap().basis;
+        let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
+        let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        assert!(titles(view, &cell).await.contains(&Value::Utf8("revoked".into())));
+
+        let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+        parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's revocation counts as masking past the mirror");
+        let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("kept".into())]);
+    }
+
+    #[tokio::test]
     async fn a_fork_child_reads_a_row_of_a_group_its_parent_revoked_before_the_fork_as_absent_without_opening_it() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
