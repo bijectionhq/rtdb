@@ -2761,7 +2761,6 @@ async fn a_derived_job_reads_its_roots_definitions_through_the_read_law() {
 }
 
 #[tokio::test]
-#[ignore = "erasure lane: an Op::Erase transact answers rtdb/erasure-pending, so no erase-ledger entry exists to read under"]
 async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

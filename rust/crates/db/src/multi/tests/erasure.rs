@@ -927,3 +927,35 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let opens = opening_pages(&cell, &data).await;
     assert!(holding.iter().all(|page| !opens[*page as usize]), "the job punctured the leftover page: {opens:?}");
 }
+
+/// A writer with an armed erase at the deadline it records; returns the writer and the erase's receipt.
+async fn armed_erase(cell: &Cell) -> (MultiDatabase, Receipt) {
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    let receipt = writer.transact(&erase(2, 1)).await.unwrap();
+    let rtdb_index::fold_meta::EraseBy::Due(deadline) = writer.head().meta.erase_by(receipt.basis.position()) else {
+        panic!("the erase records its deadline")
+    };
+    assert_eq!(receipt.erasure, Some(Erasure::Armed { unreadable_by: deadline }));
+    (writer, receipt)
+}
+
+#[tokio::test]
+async fn an_erase_receipt_its_retry_and_its_status_are_armed_under_the_erases_deadline() {
+    let cell = Cell::new();
+    let (mut writer, receipt) = armed_erase(&cell).await;
+    assert_eq!(writer.transact(&erase(2, 1)).await.unwrap().erasure, receipt.erasure, "a retry answers the armed receipt");
+    assert_eq!(writer.tx_status(&[2; 16]).await.unwrap().erasure, receipt.erasure);
+    writer.transact(&put(3, 2, "after")).await.expect("an armed erase fences no later write");
+}
+
+#[tokio::test]
+#[ignore = "regression lane: the log envelope's Kind oneof lists no tag above 29, so a follower decodes no EraseRecorded"]
+async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
+    let cell = Cell::new();
+    let (_writer, receipt) = armed_erase(&cell).await;
+    let mut follower = cell.reader(DATABASE).await;
+    assert_eq!(follower.tx_status(&[2; 16]).await.unwrap().erasure, receipt.erasure);
+}

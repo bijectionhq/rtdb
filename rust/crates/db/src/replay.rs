@@ -971,15 +971,7 @@ impl Committed {
                 let pending = self.transactions.pending_erasure()
                     .filter(|basis| basis.position() == *at)
                     .ok_or_else(|| invalid("An erase is recorded where no erase receipt is pending"))?;
-                let meta = &self.transactions.head().meta;
-                // A timed erase's receipt follows its record by one position.
-                let deadline = [*at, at.saturating_sub(1)].into_iter()
-                    .find_map(|position| match meta.erase_by(position) {
-                        rtdb_index::fold_meta::EraseBy::Due(deadline) => Some(deadline),
-                        _ => None,
-                    })
-                    .unwrap_or(Timestamp::MIN);
-                self.transactions.arm_erasure(pending, deadline)?;
+                self.transactions.arm_erasure(pending)?;
             }
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}

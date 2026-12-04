@@ -1,11 +1,6 @@
 use super::*;
 
-/// The `rtdb$receipts` row an armed erase receipt replaces its pending one with. The writer
-/// writes it as an ordinary update in its next batch; nothing else reads the pending row.
-pub struct ReceiptUpdate {
-    pub table: TableRef,
-    pub cells: StructFields<Value>,
-}
+use rtdb_index::fold_meta::EraseBy;
 
 impl TransactState {
     pub fn pending_erasure(&self) -> Option<Basis> {
@@ -17,22 +12,35 @@ impl TransactState {
         Some((pending.receipt.receipt.basis, pending.receipt.installed?))
     }
 
-    pub fn arm_erasure(&mut self, basis: Basis, unreadable_by: Timestamp) -> Result<ReceiptUpdate> {
+    /// Folds the `EraseRecorded` that arms the pending erase's receipt. Its `rtdb$receipts` row keeps the `Pending` it
+    /// committed with: [`Self::settle_erasure`] reads it as armed from here on.
+    pub fn arm_erasure(&mut self, basis: Basis) -> Result<()> {
         let pending = self.pending_erasure.as_ref().ok_or_else(invalid_record)?;
         if pending.receipt.receipt.basis != basis || pending.receipt.receipt.erasure != Some(Erasure::Pending) {
             return Err(invalid_record());
         }
-        let mut armed = pending.receipt.clone();
-        armed.receipt.erasure = Some(Erasure::Armed { unreadable_by });
-        let row = db_writer::ReceiptRow {
-            namespace: pending.key.namespace,
-            key: armed.receipt.key.clone(),
-            encoded: armed.encode()?,
-        };
-        let cells = row.cells();
         self.pending_erasure = None;
-        Ok(ReceiptUpdate { table: receipts_table(), cells })
+        Ok(())
     }
+
+    /// A stored erase receipt as of this fold: armed once its erase is no longer pending, under its legal deadline.
+    pub(super) fn settle_erasure(&self, mut receipt: Receipt) -> Receipt {
+        if receipt.erasure == Some(Erasure::Pending) && self.pending_erasure() != Some(receipt.basis) {
+            receipt.erasure = Some(Erasure::Armed { unreadable_by: erasure_deadline(&self.head().meta, receipt.basis.position()) });
+        }
+        receipt
+    }
+}
+
+/// The δ_e an erase receipt at `position` is armed under; one whose deadline has passed is unreadable already.
+fn erasure_deadline(meta: &FoldMeta, position: u64) -> Timestamp {
+    // A timed erase's receipt follows its record by one position.
+    [position, position.saturating_sub(1)].into_iter()
+        .find_map(|at| match meta.erase_by(at) {
+            EraseBy::Due(deadline) => Some(deadline),
+            EraseBy::Passed | EraseBy::Unknown => None,
+        })
+        .unwrap_or(Timestamp::MIN)
 }
 
 pub(super) fn erasure_pending() -> Anomaly {

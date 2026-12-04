@@ -156,7 +156,10 @@ impl TransactState {
         }) {
             return Err(pending_error());
         }
-        lookup(set, self.head(), |reads| Ok(replay(&find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?.receipt)))
+        lookup(set, self.head(), |reads| {
+            let stored = find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?;
+            Ok(replay(&self.settle_erasure(stored.receipt)))
+        })
     }
 
     /// Compare a retry to an already applied admission without resolving it or recording a new write.
@@ -169,7 +172,7 @@ impl TransactState {
             if stored.fingerprint != fingerprint {
                 return Err(conflicting_key());
             }
-            Ok(replay(&stored.receipt))
+            Ok(replay(&self.settle_erasure(stored.receipt)))
         })
     }
 

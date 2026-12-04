@@ -592,7 +592,7 @@ impl MultiDatabase {
             .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
             .await;
         let write = match self.decide_one(request, scope, &claims).await? {
-            Planned::Answer(receipt) => return Ok(receipt),
+            Planned::Answer(receipt) => return self.complete_erase_receipt(receipt, scope).await,
             Planned::Append(write) => write,
         };
         let tenure = self.authority()?;
