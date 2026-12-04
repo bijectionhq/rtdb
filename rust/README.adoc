@@ -48,7 +48,7 @@ link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed vector e
 
 link:crates/query-cursor/README.adoc[rtdb-query-cursor] — Funded rows and pages with passive cursor contracts and scan counters.
 
-link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational decorrelation, child rewrites and optimizer column identifiers.
+link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
 
 link:crates/query-set-keys/README.adoc[rtdb-query-set-keys] — Scalar and batch keys, equality hashes and funded hash indexes.
 

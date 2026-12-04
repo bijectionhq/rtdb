@@ -163,7 +163,8 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
   Evaluation receives a session timezone and clock reading with its input.
 - `rtdb-query-cursor` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.
-- `rtdb-query-operators` owns relational decorrelation, child rewrites, optimizer column identifiers and stable ordering kernels.
+- `rtdb-query-operators` owns relational rewrites, cardinality estimates, join ordering, optimizer column identifiers and stable ordering kernels.
+  The planner calls passive ports for statistics and the set of tables whose scans evaluate MATCH.
   Identifier allocation is a passive transient scoped to preparation.
   Sorting and prefix selection operate on caller-funded index buffers.
 - `rtdb-query-set-keys` owns scalar, batch and ordered keys, equality hashes and funded hash indexes.

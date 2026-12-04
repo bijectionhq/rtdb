@@ -6507,7 +6507,9 @@ dependencies = [
 name = "rtdb-query-operators"
 version = "0.1.0"
 dependencies = [
+ "rtdb-expr",
  "rtdb-plan",
+ "rtdb-text",
  "rtdb-types",
  "stacker",
 ]

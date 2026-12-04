@@ -1,4 +1,7 @@
 use super::*;
+use std::collections::BTreeMap;
+use rtdb_plan::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, RelationNode, Schema};
+use rtdb_query_operators::{Ids, decorrelate};
 use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, Field, UnaryOp};
 use rtdb_testkit::memory_store::MemoryStore;
@@ -1465,4 +1468,24 @@ async fn left_unnest_zero_width_fixed_size_lists_extend_each_parent_and_validate
     let (correlated, rewritten) = both_ways(&relation);
     assert_eq!(run_in_order(&correlated).await, Err(error.clone()));
     assert_eq!(run_in_order(&rewritten).await, Err(error));
+}
+
+#[test]
+fn a_query_prepared_from_a_relation_is_optimised_as_a_prepared_statement_is() {
+    let field = integer(0, "id");
+    let table = rtdb_plan::TableBinding {
+        name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") },
+        oid: None,
+        columns: [(field.name.clone(), field.data_type.clone())].into_iter().collect(),
+    };
+    let relation = Relation::scan(rtdb_plan::Scan {
+        table, columns: vec![field.clone()], valid_time: rtdb_plan::TemporalFilter::Default,
+        system_time: rtdb_plan::TemporalFilter::Default, clamp_valid_time: false,
+        iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None,
+        nullness: Default::default(), matches: Vec::new(),
+    }).unwrap();
+    let predicate = equals(field.expression(), literal(1));
+    let query = PreparedQuery::new(select(Arc::new(relation), predicate.clone())).unwrap();
+    let RelationNode::Scan(scan) = query.relation().node() else { panic!("Expected a scan") };
+    assert_eq!(scan.predicates, [predicate]);
 }

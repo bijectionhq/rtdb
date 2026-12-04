@@ -16,7 +16,7 @@ use rtdb_types::rtdb_v1::ClaimFootprint;
 use crate::{QueryContext, context::{Execution, cancelled}, invalid};
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::compiled::{CompiledQuery, Fact};
-use crate::optimize::{JoinStatistics, RecordStatistics};
+use crate::join_statistics::{JoinStatistics, RecordStatistics};
 use crate::runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
 #[derive(Clone)]

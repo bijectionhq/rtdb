@@ -1,4 +1,5 @@
 = rtdb-query-operators
 
-Relational decorrelation, child rewrites and optimizer column identifiers.
+Relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
+The caller supplies table statistics and identifies which tables support MATCH evaluation in their scans.
 Stable sorting and prefix selection order batch positions without moving their payloads.

@@ -485,7 +485,7 @@ fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rt
 }
 
 fn probe_rows(relation: &Relation, catalog: &crate::CatalogSnapshot) -> Option<u64> {
-    crate::optimize::table_rows(catalog, &probe_scan(relation)?.table.name)
+    crate::join_statistics::table_rows(catalog, &probe_scan(relation)?.table.name)
 }
 
 /// The one scan whose rows the probe side passes on unmerged, if it is one.
