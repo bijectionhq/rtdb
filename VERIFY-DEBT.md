@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(session): own mounted custody responses` (codex-nodeslim): Run `cargo test --locked -p rtdb-session --lib custody_release`, `cargo test --locked -p rtdb-flight-sql --test flight configured_custody_query_mounts_only_for_the_credentialed_owner`, and `cargo check --locked -p rtdb-node -p rtdb-host --all-features --tests`.
+- `refactor(query-operators): own basic batch cursors` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query --test operators` and `cargo test --locked -p rtdb-query --lib list_tests`.
 
 - `refactor(cell): use the cell attachment catalog directly` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native reopen`, `cargo test --locked -p rtdb-flight-sql --test flight configured_custody_query_mounts_only_for_the_credentialed_owner`, and `cargo check --locked -p rtdb-node -p rtdb-host --all-features --tests`.
 - `refactor(query-scan): own partition and fragment delivery` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query --lib scan::tests`, `cargo test --locked -p rtdb-query --test scan delegated_scan` and `cargo test --locked -p rtdb-node --test fragments`.

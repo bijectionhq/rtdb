@@ -19,6 +19,7 @@ pub mod trace;
 pub mod pushdown;
 
 pub mod batch_join;
+pub mod batches;
 pub mod join_key;
 pub mod join_spill;
 

@@ -7,11 +7,11 @@ use rtdb_plan::{ApplyKind, Expr, NamedExpr, Relation, RelationNode, Schema, SetO
 use rtdb_types::{LogicalType, Result, Value};
 
 use rtdb_query_columnar::FilteredUnnestCounts;
-use rtdb_query_columnar::PredicateSelection;
 use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
-use rtdb_query_operators::{EmittedRelation, RuntimeSchema};
+use rtdb_query_operators::EmittedRelation;
+use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
 use rtdb_query_aggregate::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
 use crate::invalid;
 
@@ -207,30 +207,28 @@ async fn build_batches_at(
             let Some((right, right_projected)) = build_batch_input(right, execution.child(1), pushdowns, output).await? else { return Ok(None); };
             if *operator == SetOperator::Union {
                 let projected = left_projected || right_projected;
-                let input: BoxBatchCursor = Box::new(BatchUnion { left: Some(left), right });
+                let input: BoxBatchCursor = Box::new(BatchUnion::new(left, right));
                 if *all { return Ok(Some((input, projected))); }
-                let input = BatchDistinct::new(input, runtime.output(), execution, projected)?;
+                let input = BatchDistinct::new(input, runtime.output(), execution.context, projected)?;
                 return Ok(Some((Box::new(input), projected)));
             }
-            let seen = rtdb_query_aggregate::keys::BatchKeyIndex::new(&execution.context)?;
-            let input = BatchSet { left, right: Some((right, right_projected)), left_projected, operator: *operator,
-                all: *all, seen, built: None, runtime, execution };
+            let input = BatchSet::new((left, left_projected), (right, right_projected), *operator,
+                *all, runtime, execution.context)?;
             Ok(Some((Box::new(input), left_projected)))
         }
         RelationNode::Limit { offset, fetch, .. } => {
             let Some((input, projected)) = build_batch_input(runtime.child(0)?, execution.child(0), None, output).await? else { return Ok(None); };
             let offset = row_limit(offset.as_ref(), &execution).await?.unwrap_or(0);
             let remaining = row_limit(fetch.as_ref(), &execution).await?;
-            let limit = BatchLimit { input: Some(input), offset, remaining, context: execution.context };
+            let limit = BatchLimit::new(input, offset, remaining, execution.context);
             Ok(Some((Box::new(limit), projected)))
         }
         RelationNode::Unnest { expr, ordinality, outer, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
-            let position = match expr { Expr::Column { id, .. } => schema.position(*id), _ => None };
             let Some((input, projected)) = build_batch_input(child, execution.child(0), pushdowns, output).await? else { return Ok(None); };
-            let unnest = BatchUnnest { input, position, expr: expr.clone(), schema, projected,
-                ordinality: ordinality.as_ref().map(|field| field.name.clone()), outer: *outer, execution };
+            let unnest = BatchUnnest::new(input, expr.clone(), schema, projected,
+                ordinality.as_ref().map(|field| field.name.clone()), *outer, execution.expressions());
             Ok(Some((Box::new(unnest), projected)))
         }
         RelationNode::Ordinality { scope, field, .. } => {
@@ -279,7 +277,7 @@ async fn build_batches_at(
         }
         RelationNode::Distinct { .. } => {
             let Some((input, projected)) = build_batch_input(runtime.child(0)?, execution.child(0), pushdowns, output).await? else { return Ok(None); };
-            let input = BatchDistinct::new(input, runtime.output(), execution, projected)?;
+            let input = BatchDistinct::new(input, runtime.output(), execution.context, projected)?;
             Ok(Some((Box::new(input), projected)))
         }
         RelationNode::Aggregate { groups, aggregates, .. } => {
@@ -318,7 +316,7 @@ async fn build_batches_at(
                     let offset = row_limit(offset.as_ref(), &execution).await?.unwrap_or(0);
                     let count = row_limit(fetch.as_ref(), &execution).await?.unwrap_or(i64::MAX as u64);
                     if count == 0 && offset == 0 {
-                        let empty = BatchLimit { input: Some(batches), offset, remaining: Some(0), context: execution.context };
+                        let empty = BatchLimit::new(batches, offset, Some(0), execution.context);
                         return Ok(Some((Box::new(empty), projected || computed)));
                     }
                     (offset, offset.saturating_add(count).min(i64::MAX as u64))
@@ -326,7 +324,7 @@ async fn build_batches_at(
                 _ => (0, i64::MAX as u64),
             };
             if order_by.is_empty() {
-                let limit = BatchLimit { input: Some(batches), offset, remaining: Some(limit - offset), context: execution.context };
+                let limit = BatchLimit::new(batches, offset, Some(limit - offset), execution.context);
                 return Ok(Some((Box::new(limit), projected)));
             }
             if computed {
@@ -1089,258 +1087,6 @@ fn ordered_input(
     Box::pin(std::future::poll_fn(move |context| {
         stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || build.as_mut().poll(context))
     }))
-}
-
-struct BatchUnion { left: Option<rtdb_query_columnar::BoxBatchCursor>, right: rtdb_query_columnar::BoxBatchCursor }
-
-struct BatchLimit {
-    input: Option<rtdb_query_columnar::BoxBatchCursor>,
-    offset: u64,
-    remaining: Option<u64>,
-    context: Arc<crate::QueryContext>,
-}
-
-#[async_trait]
-impl rtdb_query_columnar::BatchCursor for BatchLimit {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        loop {
-            self.context.check_cancelled()?;
-            if self.remaining == Some(0) && self.offset == 0 { self.input = None; }
-            let Some(input) = &mut self.input else { return Ok(None); };
-            if self.offset > 0 {
-                self.offset -= input.skip_complete_pages(self.offset)?;
-                if self.offset == 0 && self.remaining == Some(0) { self.input = None; return Ok(None); }
-            }
-            let Some(batch) = rtdb_query_columnar::poll_nested_batch(input.as_mut()).await? else { self.input = None; return Ok(None); };
-            let skipped = self.offset.min(batch.len as u64) as usize;
-            self.offset -= skipped as u64;
-            let count = self.remaining.unwrap_or(u64::MAX).min((batch.len - skipped) as u64) as usize;
-            if count == 0 { continue; }
-            if let Some(remaining) = &mut self.remaining {
-                *remaining -= count as u64;
-                if *remaining == 0 { self.input = None; }
-            }
-            return batch.slice(skipped, count, &self.context.memory).map(Some);
-        }
-    }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        if let Some(input) = &self.input { input.trace_attributes(span); }
-    }
-    fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> {
-        self.input.as_ref().and_then(|input| input.scan_counts())
-    }
-}
-
-#[async_trait]
-impl rtdb_query_columnar::BatchCursor for BatchUnion {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        if let Some(left) = &mut self.left {
-            while let Some(batch) = left.next_batch().await? {
-                if batch.len != 0 { return Ok(Some(batch)); }
-            }
-        }
-        self.left = None;
-        while let Some(batch) = self.right.next_batch().await? {
-            if batch.len != 0 { return Ok(Some(batch)); }
-        }
-        Ok(None)
-    }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
-        span.attribute("union_all_columnar", rtdb_observe::TraceValue::Boolean(true));
-    }
-}
-
-/// DISTINCT over its input, holding every key it has seen in memory, as XTDB's `DistinctRelationMap` does; it fails
-/// when the query budget cannot hold them rather than spilling.
-struct BatchDistinct {
-    input: Option<rtdb_query_columnar::BoxBatchCursor>,
-    seen: rtdb_query_aggregate::keys::BatchKeyIndex,
-    schema: Arc<RuntimeSchema>,
-    execution: Execution,
-    projected: bool,
-}
-
-impl BatchDistinct {
-    fn new(input: rtdb_query_columnar::BoxBatchCursor, schema: Arc<RuntimeSchema>, execution: Execution, projected: bool) -> Result<Self> {
-        let seen = rtdb_query_aggregate::keys::BatchKeyIndex::new(&execution.context)?;
-        Ok(Self { input: Some(input), seen, schema, execution, projected })
-    }
-}
-
-#[async_trait]
-impl rtdb_query_columnar::BatchCursor for BatchDistinct {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        while let Some(input) = self.input.as_mut() {
-            let Some(batch) = rtdb_query_columnar::poll_nested_batch(input.as_mut()).await? else {
-                self.input = None;
-                break;
-            };
-            if batch.len == 0 { continue; }
-            let context = &self.execution.context;
-            let memory = &context.memory;
-            let selection = PredicateSelection::build(batch.len, memory, |bits| {
-                self.seen.distinct(&batch, self.projected, bits, context, self.schema.schema(), |_, _| Ok(true))
-            })?;
-            if !selection.is_empty() { return batch.select_predicate(&selection, memory).map(Some); }
-        }
-        Ok(None)
-    }
-}
-
-fn validate_set_types(runtime: &EmittedRelation) -> Result<()> {
-    let left = runtime.child(0)?;
-    let right = runtime.child(1)?;
-    for (left, right) in left.schema().fields().iter().zip(right.schema().fields()) {
-        rtdb_plan::validate_equality_types(&left.data_type, &right.data_type)?;
-    }
-    Ok(())
-}
-
-struct BatchSet {
-    left: rtdb_query_columnar::BoxBatchCursor,
-    right: Option<(rtdb_query_columnar::BoxBatchCursor, bool)>,
-    left_projected: bool,
-    operator: SetOperator,
-    all: bool,
-    seen: rtdb_query_aggregate::keys::BatchKeyIndex,
-    built: Option<rtdb_query_aggregate::keys::BatchKeyIndex>,
-    runtime: Arc<EmittedRelation>,
-    execution: Execution,
-}
-
-#[async_trait]
-impl rtdb_query_columnar::BatchCursor for BatchSet {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        let context = &self.execution.context;
-        let memory = &context.memory;
-        if let Some((mut right, projected)) = self.right.take() {
-            let mut built = rtdb_query_aggregate::keys::BatchKeyIndex::new(context)?;
-            while let Some(batch) = rtdb_query_columnar::poll_nested_batch(right.as_mut()).await? {
-                built.build(batch, projected, context)?;
-            }
-            self.built = Some(built);
-        }
-        while let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.left.as_mut()).await? {
-            if batch.len == 0 { continue; }
-            validate_set_types(&self.runtime)?;
-            let selection = PredicateSelection::build(batch.len, memory, |bits| {
-                let built = self.built.as_mut().ok_or_else(|| invalid("set-state", "Set input was not built"))?;
-                let left_projected = self.left_projected;
-                let all = self.all;
-                let intersect = self.operator == SetOperator::Intersect;
-                if all {
-                    for row in 0..batch.len {
-                        context.check_cancelled_at(row)?;
-                        bits.append(built.matches(&batch, row, left_projected, true, context)? == intersect);
-                    }
-                    Ok(())
-                } else {
-                    self.seen.distinct(&batch, left_projected, bits, context, self.runtime.child(0)?.schema(), |hash, key| {
-                        Ok(built.matches_key(hash, key, false, context)? == intersect)
-                    })
-                }
-            })?;
-            if !selection.is_empty() { return batch.select_predicate(&selection, memory).map(Some); }
-        }
-        Ok(None)
-    }
-}
-
-struct BatchUnnest {
-    input: rtdb_query_columnar::BoxBatchCursor,
-    position: Option<usize>,
-    expr: Expr,
-    schema: Schema,
-    projected: bool,
-    ordinality: Option<String>,
-    outer: bool,
-    execution: Execution,
-}
-
-#[async_trait]
-impl rtdb_query_columnar::BatchCursor for BatchUnnest {
-    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        let context = Arc::clone(&self.execution.context);
-        while let Some(batch) = rtdb_query_columnar::poll_nested_batch(self.input.as_mut()).await? {
-            let ordinality = self.ordinality.as_deref();
-            let output = if let Some(position) = self.position {
-                batch.expand_list(position, ordinality, self.outer, &context)?
-            } else {
-                let constructed = match rtdb_query_operators::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution.expressions()).await? {
-                    Some(column) => Some(column),
-                    None => rtdb_query_functions::list_column(&self.expr, &self.schema, &batch, &self.execution.projection_inputs())?,
-                };
-                if let Some((column, owner)) = constructed {
-                    let expanded = batch.expand_list_column((&column, &owner), ordinality, self.outer, &context)?;
-                    Some(expanded.ok_or_else(|| rtdb_types::Anomaly::fault("rtdb.query/list-result", "An Arrow list constructor produced an unreadable list"))?)
-                } else {
-                    None
-                }
-            };
-            if let Some(output) = output {
-                if output.len != 0 { return Ok(Some(output)); }
-                continue;
-            }
-            if let Some(output) = self.expand_expression(&batch).await? {
-                return Ok(Some(output));
-            }
-        }
-        Ok(None)
-    }
-}
-
-
-impl BatchUnnest {
-    async fn expand_expression(&mut self, batch: &rtdb_query_columnar::ColumnBatch) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        use {rtdb_query_operators::expressions::BatchRow, rtdb_query_columnar::{ColumnBatch, UnnestRows, pack_evaluated_column}};
-
-        let context = &self.execution.context;
-        let memory = &context.memory;
-        let too_large = || invalid("unnest-size", "Unnest output exceeds addressable memory");
-        let scope = self.execution.scope()?;
-        let invocation = self.execution.prepare_expression(&self.expr, &self.schema, &scope)?;
-        let mut runs = UnnestRows::new(memory)?;
-        let mut inventory = memory.reserve(256)?;
-        let mut children = Vec::new();
-        for row in 0..batch.len {
-            context.check_cancelled_at(row)?;
-            let evaluation = self.execution.scope()?;
-            let input = BatchRow { batch, row, admit_dates: self.projected };
-            let elements = self.execution.evaluate_list_invocation(
-                &evaluation, &invocation, rtdb_expr::ExpressionRow::Borrowed(&input),
-            ).await?;
-            let count = elements.len();
-            if count == 0 {
-                if self.outer { runs.push(row, None, self.ordinality.is_some(), memory)?; }
-                continue;
-            }
-            runs.push(row, Some((children.len() + 1, 0..count)), self.ordinality.is_some(), memory)?;
-            if children.len() == children.capacity() {
-                let capacity = children.capacity().checked_mul(2).ok_or_else(too_large)?.max(1);
-                let bytes = capacity.checked_mul(std::mem::size_of::<ColumnBatch>())
-                    .and_then(|bytes| bytes.checked_add(256)).ok_or_else(too_large)?;
-                let charge = memory.reserve(bytes)?;
-                children.reserve_exact(capacity - children.len());
-                inventory = charge;
-            }
-            let child = if let Some((field, array)) = elements.arrow_column(&evaluation)? {
-                let backing = elements.backing().cloned();
-                drop(elements);
-                let reservation = evaluation.into_reservation()?.expect("An evaluated list owns its allocation scope");
-                ColumnBatch::from_packed_list(array, field, reservation, backing)?
-            } else {
-                let values = elements.scalar_values().expect("non-Arrow list has evaluated cells");
-                let (column, custody) = pack_evaluated_column(values, memory)?;
-                let mut child = ColumnBatch::settled(Vec::new(), count, memory.reserve(256)?)?;
-                child.append_column(column, custody, memory)?;
-                child
-            };
-            children.push(child);
-        }
-        let output = batch.expand_evaluated_lists(runs, &children, self.ordinality.as_deref(), self.outer, context);
-        drop((children, inventory));
-        output
-    }
 }
 
 struct BatchFilteredUnnestPlan {
