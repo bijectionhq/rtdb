@@ -1,8 +1,6 @@
 //! The writer's port to resolution: the one boundary at which a logged input and a snapshot become a decision.
-use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_columnar::MemoryBudget;
 use rtdb_format::generated::xtdb::log::proto::resolved_tx::DbOp;
 use rtdb_index::Snapshot;
 use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
@@ -88,14 +86,6 @@ pub enum ResolveInput<'a> {
         system_time: Option<Timestamp>,
         token: Option<Vec<u8>>,
         writer: &'a mut dyn TransactionWriter,
-    },
-    /// The funded refusal of an interactive commit whose resolution was skipped or ran out of its budget.
-    InteractiveRefusal {
-        position: SourcePosition,
-        log_time: Timestamp,
-        previous_receipt: Option<Timestamp>,
-        error: Anomaly,
-        funding: Arc<MemoryBudget>,
     },
 }
 

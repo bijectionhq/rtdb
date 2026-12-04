@@ -55,10 +55,8 @@ mod retention;
 mod sql_argument_table;
 
 mod interactive;
-pub use interactive::InteractiveTransaction;
 mod writer_batch;
 pub use writer_batch::WriterBatch;
-pub(crate) use interactive::PreparedInteractive;
 pub use retention::installed_receipt_time;
 mod fixed_range;
 pub(crate) mod ordered_micros;
@@ -436,46 +434,6 @@ impl TxResolver {
         self.stage_resolved(outcome.resolved, outcome.receipt_time).map_err(SourceFailure::from)
     }
 
-    pub async fn resolve_local_interactive<T>(
-        &mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
-        context: &ResolveContext, authority: Option<&rtdb_index::fold_meta::FoldMeta>, skipped: bool,
-        preflight: impl Fn(&ResolvedTx, &Arc<MemoryBudget>) -> Result<T>,
-    ) -> Result<(Arc<ResolvedTx>, T, Option<Arc<MemoryBudget>>)> {
-        let funding = request.local_interactive_rejection_budget()
-            .ok_or_else(|| Anomaly::fault("rtdb.tx/interactive-funding", "Interactive commit has no funded rejection"))?;
-        let previous_receipt = self.observed_receipt_time()
-            .ok_or_else(|| Anomaly::fault("rtdb.tx/interactive-receipt", "Interactive commit has no established receipt clock"))?;
-        if !self.queue.is_empty() {
-            return Err(Anomaly::fault("rtdb.tx/interactive-order", "Interactive preflight needs the applied predecessor"));
-        }
-        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
-        let candidate = if skipped {
-            Err(Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped"))
-        } else {
-            let resolved = match self.resolving_snapshot(durable.clone()) {
-                Ok(snapshot) => {
-                    let input = ResolveInput::Source { position, log_time, request, writer: None, classic_authority: authority };
-                    port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await.map_err(Anomaly::from)
-                }
-                Err(error) => Err(error),
-            };
-            resolved.and_then(|outcome| {
-                let dispatch = preflight(&outcome.resolved, &context.memory)?;
-                Ok((outcome, dispatch))
-            })
-        };
-        match candidate {
-            Ok((outcome, dispatch)) => Ok((self.stage_resolved(outcome.resolved, outcome.receipt_time)?, dispatch, None)),
-            Err(error) if skipped || error.is(rtdb_types::AnomalyKind::ResourceExhausted) || error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded) => {
-                let input = ResolveInput::InteractiveRefusal { position, log_time, previous_receipt, error, funding: Arc::clone(&funding) };
-                let outcome = port.resolve(ResolveRequest { snapshot: durable, at, predecessor: self.predecessor(), input }).await?;
-                let dispatch = preflight(&outcome.resolved, &funding)?;
-                Ok((self.stage_resolved(outcome.resolved, outcome.receipt_time)?, dispatch, Some(funding)))
-            }
-            Err(error) => Err(error),
-        }
-    }
-
     pub async fn resolve_external(
         &mut self,
         durable: Snapshot,
@@ -573,8 +531,6 @@ impl Resolve for SqlResolve<'_> {
                 resolving.db_op(snapshot, at, position, log_time, operation, verdict).await?,
             ResolveInput::External { position, now, system_time, token, writer } =>
                 resolving.external(snapshot, at, position, now, system_time, token, writer).await?,
-            ResolveInput::InteractiveRefusal { position, log_time, previous_receipt, error, funding } =>
-                resolving.interactive_refusal(snapshot, at, position, log_time, previous_receipt, error, funding).await?,
         };
         Ok(ResolveOutcome { resolved, receipt_time })
     }
@@ -662,13 +618,7 @@ impl Resolving<'_> {
         };
         let refused_retry = probe.as_ref().is_some_and(|(_, _, receipt)| receipt.is_err());
         let has_owned_operations = request.operations.iter().any(Operation::is_owned);
-        let interactive_basis = request.interactive.as_ref().map_or(Ok(()), |prepared| prepared.validate_basis(&base));
-        let supplied_time = match request.interactive.as_ref() {
-            Some(prepared) if interactive_basis.is_ok() => Ok(Some(prepared.system_time())),
-            Some(_) => Ok(None),
-            None if refused_retry => Ok(None),
-            None => self.supplied_time(request.options.system_time, log_time, tx_id(at)?)?,
-        };
+        let supplied_time = if refused_retry { Ok(None) } else { self.supplied_time(request.options.system_time, log_time, tx_id(at)?)? };
         let system_time = match supplied_time.as_ref().ok().copied().flatten() {
             Some(assigned) => assigned,
             None => self.smooth(log_time)?,
@@ -768,7 +718,7 @@ impl Resolving<'_> {
         let mut prepared_writes = None;
         let mut settled = false;
         let mut failed_op = None;
-        let outcome = if let Some(error) = retry_error.or(interactive_basis.err()).or(supplied_time.err()).or(slot_time.err()).or(placement.err()).or(plan_error) {
+        let outcome = if let Some(error) = retry_error.or(supplied_time.err()).or(slot_time.err()).or(placement.err()).or(plan_error) {
             Err(error)
         } else if has_owned_operations && matches!(request.guard, Some(SourceGuard::Bounded(_))) {
             Err(Anomaly::incorrect("rtdb/idempotency-owned-scope", "Bounded application retry metadata is supported on ordinary transactions"))
@@ -779,12 +729,6 @@ impl Resolving<'_> {
         } else if staging_deadline.is_some() && (attempt.is_none() || attempt.map(PlacedAttempt::scope) != context.owned_witness_scope
             || request.guard.is_some() || request.idempotency_key().is_some()) {
             Err(Anomaly::incorrect("rtdb.owned/staging-deadline", "A staging deadline requires a fresh placed source attempt"))
-        } else if let Some(prepared) = request.interactive.take() {
-            match prepared.resolve(key, &context.memory) {
-                Ok(writes) => { prepared_writes = Some(writes); Ok(()) }
-                Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Err(error),
-                Err(error) => return Err(error.into()),
-            }
         } else if let Some(generation) = request.prepared_landing.take() {
             if request.guard.is_some() || request.options.user_metadata.is_some() || request.options.system_time.is_some() {
                 return Err(Anomaly::fault("rtdb.owned/prepared-generation", "A prepared generation carried unsupported transaction options").into());
@@ -976,25 +920,6 @@ impl Resolving<'_> {
         Ok((resolved, receipt_time))
     }
 
-    async fn interactive_refusal(
-        &self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, previous_receipt: Option<Timestamp>,
-        error: Anomaly, funding: Arc<MemoryBudget>,
-    ) -> Result<(ResolvedTx, Timestamp)> {
-        let mut context = self.context.clone();
-        context.memory = funding;
-        let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
-        let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
-        let mut tx = OpenTransaction::new(durable, key, &options, &context)?;
-        let clock = retention::RetentionClock::observe(previous_receipt, log_time);
-        let result = TransactionResult::Aborted {
-            tx_key: key,
-            error: Some(crate::RetainedAnomaly::new(error, &context.memory)?),
-        };
-        let resolved = tx.finish_source(result, ResolvedInput::Position(position), log_time, clock, &[], None).await?;
-        context.check_cancelled()?;
-        Ok((resolved, clock.time))
-    }
-
     async fn external(
         &self,
         base: Snapshot,
@@ -1150,7 +1075,6 @@ pub struct OpenTransaction<'a> {
     attempt: footprint::Attempt,
     decision: Option<crate::DecisionObservation>,
     terms_time: Timestamp,
-    interactive: bool,
     /// The resolver's kept plans, where this transaction may reuse and keep them.
     plans: Option<Arc<mutation_plans::MutationPlans>>,
 }
@@ -1195,7 +1119,7 @@ impl<'a> OpenTransaction<'a> {
 
     fn with_buffer(buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
-        Self { buffer, options, context, trace_parent: None, unique_changes: OwnedUniqueChanges::default(), capacity_changes: OwnedCapacityChanges::default(), footprint: Default::default(), owned_changes: BTreeMap::new(), hosted_replay: None, erasures: Default::default(), attempt: Default::default(), decision: None, terms_time, interactive: false, plans: None }
+        Self { buffer, options, context, trace_parent: None, unique_changes: OwnedUniqueChanges::default(), capacity_changes: OwnedCapacityChanges::default(), footprint: Default::default(), owned_changes: BTreeMap::new(), hosted_replay: None, erasures: Default::default(), attempt: Default::default(), decision: None, terms_time, plans: None }
     }
     pub fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
@@ -1325,11 +1249,6 @@ impl<'a> OpenTransaction<'a> {
     /// transaction's catalog answers the planning's lookups the same.
     async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>) -> Result<()> {
         let (mutation, query, context, syntax) = self.plan_sql_mutation(sql, arguments, planned)?;
-        if self.interactive && !matches!(mutation, rtdb_sql::Mutation::Put { .. } | rtdb_sql::Mutation::Patch { .. } | rtdb_sql::Mutation::Delete { .. }
-            | rtdb_sql::Mutation::Assert { .. } | rtdb_sql::Mutation::CreateTable { .. })
-        {
-            return Err(interactive::unsupported());
-        }
         self.execute_mutation(mutation, query, context, arguments, Some(syntax)).await.map_err(|error| error.with_context("sql", sql.into()))
     }
 
