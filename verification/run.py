@@ -999,28 +999,28 @@ def verify_system_time_replay(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
         "CARGO_INCREMENTAL": "0",
     }
-    test = "catalog_transactions_advance_system_time_and_replay_in_order"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--test", "native", test, "--", "--exact"]
+    test = "source_abort_stages_only_its_aborted_row_and_smooths_time"
+    command = ["cargo", "test", "--locked", "-p", "rtdb-resolve", "--test", "resolution", test, "--", "--exact"]
     baseline = run_case(command, source / "rust", args.evidence, "rust-system-time-baseline", env)
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("native catalog clock and replay baseline failed")
+        raise ValueError("the source-abort clock baseline failed")
 
     resolver = source / "rust/crates/resolve/src/resolver.rs"
     original = resolver.read_bytes()
-    decision = "system_time: self.smooth(log_time)? };\n        let (result, operation) = match verdict {"
+    decision = ("let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };\n"
+                "        let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };")
     try:
         replace_once(resolver, decision, decision.replace("self.smooth(log_time)?", "log_time"))
-        checked = run_case(command, source / "rust", args.evidence, "rust-system-time-raw-catalog-clock", env)
+        checked = run_case(command, source / "rust", args.evidence, "rust-system-time-raw-source-clock", env)
         if (
             checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or "catalog attach must advance past the previous transaction's time" not in checked.stdout
             or "Transaction key does not advance its predecessor" not in checked.stdout
             or "0 passed; 1 failed" not in checked.stdout
         ):
-            raise ValueError("raw catalog clock mutation did not fail at the native attach")
+            raise ValueError("using the raw source clock did not reach the predecessor-order refusal")
     finally:
         resolver.write_bytes(original)
-    print("rust-system-time-replay: catalog outcomes survive restart and the raw clock mutation is rejected")
+    print("rust-system-time-replay: the source abort advances its predecessor and the raw clock mutation is rejected")
 
 
 def verify_merge_replay(args, source):
