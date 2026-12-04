@@ -52,7 +52,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/jobs.rs` | `rtdb-writer` | Passive job roots, compact and rewrite planning, and worker calls. |
 | `domain/lineage.rs` | `rtdb-crypt::lineage` | Passive birth, fork edge, lineage manifest, fan-out and declared loss chain. |
 | `domain/lineage_secrets.rs` | `rtdb-crypt::lineage_secrets`, `rtdb-writer` | Passive birth-record lookup and key-home access move into keys. The destruction guard checks the writer ledger evidence before asking the key home to revoke. |
-| `domain/receipt_seals.rs` | `rtdb-writer` | Passive kept receipt seals and expiry. |
+| `domain/receipt_seals.rs` | `rtdb-storage::receipt_seals` | Passive kept seal objects and full-hour expiry. |
 | `domain/retirements.rs` | `rtdb-storage::retirements` | Passive retirement records written by the writer and read by collection. |
 | `domain/root_registry.rs` | `rtdb-index::root_registry` | Passive registered roots and pins. |
 | `domain/source_credentials.rs` | `rtdb-crypt::source_credentials` | Passive source credential lookup and secret storage. |

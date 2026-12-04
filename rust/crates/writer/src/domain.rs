@@ -32,7 +32,6 @@ use rtdb_storage::custody_due;
 mod dispatch;
 use rtdb_index::erase_ledger;
 mod jobs;
-pub mod receipt_seals;
 use rtdb_storage::versioned;
 
 pub(crate) use jobs::DomainJobs;

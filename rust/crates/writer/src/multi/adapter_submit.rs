@@ -98,7 +98,7 @@ impl Writes<'_> {
     /// and the receipts' retention, as a retry of them would be refused `KeyExpired`. Lists only the hours that expired
     /// since this writer's last sweep, and every hour once, at its first. Returns how many it deleted.
     pub async fn sweep_kept_seals(&mut self) -> Result<usize> {
-        use crate::domain::receipt_seals;
+        use rtdb_storage::receipt_seals;
 
         let head = self.database.head();
         let Some(lo) = head.meta.witnessed_lo() else { return Ok(0) };
@@ -204,7 +204,7 @@ impl WriteView<'_> {
     /// stopped before keeping one takes the batch's seal from the writer or the keepers and keeps it then; `None` only
     /// once its segment was dropped as well.
     pub async fn adapter_seal(&self, receipt: &Receipt, key: &[u8], exact: bool) -> Result<Option<WriterSeal>> {
-        use crate::domain::receipt_seals;
+        use rtdb_storage::receipt_seals;
 
         if !exact || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);

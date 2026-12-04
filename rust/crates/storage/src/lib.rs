@@ -19,6 +19,7 @@ pub mod unrooted;
 pub mod retirements;
 pub mod upload_tags;
 pub mod custody_due;
+pub mod receipt_seals;
 pub mod search_staging;
 mod local_catalog;
 mod remote_version_step;

@@ -960,7 +960,7 @@ impl Reclamation<'_> {
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             rtdb_storage::unrooted::manifest_prefix(db_id),
             rtdb_storage::upload_tags::prefix(db_id), retirements::records_prefix(db_id), retirement_seals::seals_prefix(db_id),
-            crate::erasure_writer::domain::receipt_seals::prefix(self.storage.domain_name(), db_id),
+            rtdb_storage::receipt_seals::prefix(self.storage.domain_name(), db_id),
         ];
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.

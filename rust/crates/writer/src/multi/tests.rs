@@ -2381,12 +2381,12 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
     cell.create(DATABASE).await;
     let (_writer, _, _) = flushed(&cell).await;
     let time = rtdb_types::Timestamp(1_000);
-    crate::domain::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, time, b"key", bytes::Bytes::from_static(b"seal"))
+    rtdb_storage::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, time, b"key", bytes::Bytes::from_static(b"seal"))
         .await.unwrap();
     collect_all(&cell).await;
     Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
-    assert!(crate::domain::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, time, b"key").await.unwrap().is_none(),
+    assert!(rtdb_storage::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, time, b"key").await.unwrap().is_none(),
         "disposal sweeps the kept seals with the database's other prefixes");
 }
 
@@ -3217,7 +3217,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     let reclamation = Reclamation::over(&cell.storage);
     let witness = lost_to(DATABASE, CHILD);
     let at = Timestamp(1_000);
-    crate::domain::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, at, b"key", bytes::Bytes::from_static(b"seal"))
+    rtdb_storage::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, at, b"key", bytes::Bytes::from_static(b"seal"))
         .await.unwrap();
 
     reclamation.release_lost(witness).await.unwrap();
@@ -3225,13 +3225,13 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(store, CHILD).await.unwrap(), DATABASE);
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
-    assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_some());
+    assert!(rtdb_storage::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_some());
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
-    assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_none());
+    assert!(rtdb_storage::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_none());
     assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
     assert!(!crate::domain::released(store, DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
