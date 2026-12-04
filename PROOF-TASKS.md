@@ -105,6 +105,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P13 A seal re-checks its keyring per object
 - status: todo
+- question: `storage/src/sealing/keyrings.rs:372` checks the lease at assignment and discards its expiry.
+  `storage/src/sealing/unit_store.rs:150-160` then queues a blocking job, opens the file and parses its layout before encryption.
+  A job delayed past the lease can therefore start sealing with the expired keyring.
+  What enforces the lease at encryption time for that path?
 - files: `rust/crates/storage/src/sealing/keyrings.rs` (`PublicationKeys::assign`, `UnitKeyrings::lease`) (w5-custody S3)
 - obligation: every object a publication seals after its first is sealed only under a keyring leased within `L_KEY`, so no object is sealed under a keyring retired, or a lineage destroyed, more than `L_KEY` before the seal.
 - maps-to: `allium/rtdb-multi.allium` the publication keyring lease sentence; `verification/kernel/6-erasure.md` keyring row
