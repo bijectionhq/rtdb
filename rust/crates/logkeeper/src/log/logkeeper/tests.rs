@@ -6,7 +6,9 @@ use logkeeper_contract::next::log as contract;
 use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegisters};
 
 use super::{LogConfig, LogTier};
-use crate::log::{CellId, Log, LogError, LogLimits, Lsn, NodeId, PoolId};
+use bytes::Bytes;
+
+use crate::log::{CellId, DbId, HeadVersion, Log, LogError, LogLimits, Lsn, Next, NodeId, PoolId, WriterKey};
 
 const Q: Duration = Duration::from_millis(1000);
 
@@ -77,4 +79,20 @@ async fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
         keepers.stop(member.keeper);
     }
     assert_eq!(log.witness([13; 32]).await, Err(LogError::Unavailable));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_cas_is_moved_with_the_head_it_lost_to() {
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let log = tier(&keepers, &cell, &pool, &cell).log(&pool).unwrap();
+    let db = DbId(uuid::Uuid::from_u128(7));
+    let created = log.create(db, Bytes::from_static(b"root")).await.unwrap();
+    let stale = HeadVersion(created.version.0 + 1);
+    let next = Next::Hot { writer: WriterKey([1; 32]), checkpoint: None };
+    match log.seal(db, stale, next).await {
+        Err(LogError::Moved { current }) => assert_eq!(*current, created),
+        other => panic!("a CAS over a stale version is Moved with the current head, not {other:?}"),
+    }
 }

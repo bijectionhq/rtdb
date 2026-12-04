@@ -61,14 +61,14 @@ impl transport::Discovery for HintDiscovery {
 }
 
 /// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
-/// and its peer TLS chain to. A reply verifies only under a certificate those anchors issued with the keeper role,
+/// and its peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool,
 /// naming the replying keeper, valid when the keeper signed it.
 pub fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
     Arc::new(transport::CaIdentityVerifier::new(trust.root_store()))
 }
 
 /// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
-/// the caller's key, `{cell, pool}` and role from it; [`renew`] swaps the chain in place.
+/// the caller's key and `{cell, pool}` from it; [`renew`] swaps the chain in place.
 pub fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<HintDiscovery>) -> io::Result<Arc<dyn Transport>> {
     Ok(transport::connect(crate::transport_identity(identity)?, discovery))
 }
@@ -164,19 +164,6 @@ impl LogkeeperLog {
     fn db(&self, db: DbId) -> contract::DbRef {
         contract::DbRef { cell: self.cell.clone(), pool: self.pool.clone(), db: contract::DbId(db.0.as_u128()) }
     }
-
-    /// Logkeeper's refusal as RTDB's. `Moved` carries the head as it stands, which Logkeeper's r4 error names in its
-    /// pre-§0 types, so it is read again here.
-    async fn refused(&self, db: DbId, refusal: contract::LogError) -> LogError {
-        match refusal {
-            contract::LogError::Moved { .. } => match self.log.head(&self.db(db)).await {
-                Ok(Some(current)) => LogError::Moved { current: Box::new(versioned(current)) },
-                Ok(None) => LogError::NotFound,
-                Err(refusal) => error(refusal),
-            },
-            refusal => error(refusal),
-        }
-    }
 }
 
 fn db_id(db: contract::DbId) -> DbId {
@@ -228,9 +215,7 @@ fn fresh(fresh: contract::Fresh) -> Fresh {
     }
 }
 
-/// Logkeeper's refusal as RTDB's. A `Moved` names a head in Logkeeper's pre-§0 types, which RTDB does not read: the
-/// adapter reads the head again instead ([`LogkeeperLog::refused`]), and here it is `Unavailable`. A trimmed read is a
-/// dropped segment's under §0: `Punctured`.
+/// Logkeeper's refusal as RTDB's. A `Moved` carries the head the CAS lost to, as it stands.
 pub(crate) fn error(error: contract::LogError) -> LogError {
     use contract::LogError as E;
     match error {
@@ -243,7 +228,7 @@ pub(crate) fn error(error: contract::LogError) -> LogError {
         E::NotFound => LogError::NotFound,
         E::Exists => LogError::Exists,
         E::FormatUnsupported => LogError::FormatUnsupported,
-        E::Moved { .. } => LogError::Unavailable,
+        E::Moved { current } => LogError::Moved { current: Box::new(versioned(*current)) },
         E::Ended => LogError::Ended,
         E::TailBeyondRoot { end } => LogError::TailBeyondRoot { end },
         E::RootBeyondTail { end } => LogError::RootBeyondTail { end },
@@ -313,7 +298,7 @@ impl Log for LogkeeperLog {
         Box::pin(async move {
             match self.log.seal(&self.db(db), contract::HeadVersion(expected.0), next(sealed)).await {
                 Ok(value) => Ok(versioned(value)),
-                Err(refusal) => Err(self.refused(db, refusal).await),
+                Err(refusal) => Err(error(refusal)),
             }
         })
     }
@@ -322,7 +307,7 @@ impl Log for LogkeeperLog {
         Box::pin(async move {
             match self.log.reseal(&self.db(db), checkpoint).await {
                 Ok(value) => Ok(versioned(value)),
-                Err(refusal) => Err(self.refused(db, refusal).await),
+                Err(refusal) => Err(error(refusal)),
             }
         })
     }
