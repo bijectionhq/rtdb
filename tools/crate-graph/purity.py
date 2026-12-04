@@ -1,6 +1,6 @@
 """purity.py: effects in the crates IDEAL §13 wants pure, and the node's clock in the kernel crates.
 
-usage: purity.py [--meta META] [--allow PATH] (--print | --write | --check)
+usage: purity.py [--meta META] [--allow PATH] (--print | --write | --write-moves | --check)
 
 purity  In the PURE crates (the base, value and compatibility primitives, columnar, format and trie, the fold, plan,
         expr, sql, xtql, query and the side indexes), production code may not reach the runtime, the file system,
@@ -9,7 +9,8 @@ clock   In every kernel crate (log, store, keys, fold, writer, erasure, cell), p
         clock: deadlines and holds take witnessed time, and drift_micros is an ordering hint only.
 Test code and the test-only features are skipped. `purity.allow` holds today's counts, one `check<TAB>file<TAB>kind<TAB>
 count` per line; `--check` fails when a file has more of a kind than it lists, and reports the counts that fell, which
-`--write` records. A moved file is re-recorded with `--write`.
+`--write` records. After moving files, `--write-moves` re-records the allowlist only if no crate's total of any kind
+rose, so a move cannot launder a new effect.
 """
 import argparse, collections, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,10 +22,11 @@ TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
 PURE = ['rtdb-types', 'rtdb-text', 'rtdb-affinity', 'rtdb-temporal', 'rtdb-lineage', 'rtdb-java-date', 'rtdb-columnar',
         'rtdb-format', 'rtdb-trie', 'rtdb-fold', 'rtdb-plan', 'rtdb-expr', 'rtdb-sql', 'rtdb-xtql', 'rtdb-query',
         'rtdb-search', 'rtdb-vector', 'rtdb-spatial']
-KERNEL = ['rtdb-logkeeper', 'rtdb-kafka', 'rtdb-directory', 'rtdb-storage', 'rtdb-store', 'rtdb-s3', 'rtdb-gcs',
-          'rtdb-azure', 'rtdb-crypt', 'rtdb-fold', 'rtdb-trie', 'rtdb-format', 'rtdb-index', 'rtdb-plan', 'rtdb-xtql',
-          'rtdb-expr', 'rtdb-sql', 'rtdb-query', 'rtdb-search', 'rtdb-vector', 'rtdb-spatial', 'rtdb-maintenance',
-          'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-reclaim', 'rtdb-multi']
+# The kernel crates of the log, store, keys, fold, writer, erasure and cell bands that are not in PURE (whose clock
+# reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
+# clock for retries and backoff, and are not here.
+KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-store', 'rtdb-crypt', 'rtdb-index',
+          'rtdb-maintenance', 'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-reclaim', 'rtdb-multi']
 CLOCK = re.compile(r'\b(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
 EFFECTS = {
     'runtime': re.compile(r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'),
@@ -98,7 +100,7 @@ def main(argv=None, loaded=None):
     ap.add_argument('--meta'); ap.add_argument('--repo', default=REPO)
     ap.add_argument('--allow', default=os.path.join(HERE, 'purity.allow'))
     mode = ap.add_mutually_exclusive_group(required=True)
-    for x in ('--print', '--write', '--check'): mode.add_argument(x, action='store_true')
+    for x in ('--print', '--write', '--write-moves', '--check'): mode.add_argument(x, action='store_true')
     a = ap.parse_args(argv)
     if loaded is None: loaded = cg.load(a.meta or cg.workspace_meta(a.repo))[1:]
     found = counts(loaded[1], a.repo)
@@ -120,7 +122,18 @@ def main(argv=None, loaded=None):
             for (c, f, kind), (k, lines) in sorted(found.items()):
                 if c == check: print(f'  {f} {kind} {k}: lines {", ".join(map(str, lines[:12]))}')
         return 0
-    if a.write:
+    if a.write_moves:
+        def per_crate(entries):
+            t = collections.Counter()
+            for (check, f, kind), k in entries: t[(check, f.split('/')[2], kind)] += k
+            return t
+        before = per_crate(read_allow(a.allow).items())
+        after = per_crate((key, k) for key, (k, _) in found.items())
+        rose = sorted((key, before[key], k) for key, k in after.items() if k > before[key])
+        if rose:
+            for (check, crate, kind), b, k in rose: print(f'purity: {check} {kind} in {crate} rose from {b} to {k}; a move may not add one')
+            return 1
+    if a.write or a.write_moves:
         with open(a.allow, 'w') as out:
             out.write('# Effects in pure crates and node-clock reads in kernel crates that predate purity.py --check.\n'
                       '# check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.\n')

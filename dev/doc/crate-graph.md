@@ -527,13 +527,15 @@ A path counts when its first segment is a top-level entry of the repository, whe
 A `rtdb_<crate>::a::b` reference must name a workspace crate, its modules, and then an item that crate declares or re-exports.
 At this commit 771 references in 206 files do not resolve; 71 of them name one of ten crate directories that no longer exist (the Logkeeper adapter's old directory 22, the authority-record crate's 20, `keystore-file` 13), and 23 name a crate item or module that is gone.
 `stale-refs.allow` lists them by file; `stalerefs.py --check` fails on any stale reference it does not list, and reports how many listed ones now resolve, so the list only shrinks.
+After a move, `stalerefs.py --write-moves` re-records the list only if no reference is cited more often than before, whichever file cites it.
 
 ### 9.4 Purity and the node's clock
 
 `purity.py` flags effects in the crates §13 wants pure: `types`, `text`, `affinity`, `temporal`, `lineage`, `java-date`, `columnar`, `format`, `trie`, `fold`, `plan`, `expr`, `sql`, `xtql`, `query`, `search`, `vector` and `spatial`.
 An effect is the async runtime, the file system, the network, a clock, a sleep, a spawned thread, the environment, a subprocess or ambient randomness.
-Separately, across every kernel crate (log, store, keys, fold, writer, erasure and cell), it flags each read of the node's clock (`SystemTime::now`, `Instant::now`, `Utc::now`), because deadlines and holds take witnessed time and `drift_micros` is an ordering hint only.
+Separately, across the kernel crates the pure list does not already cover (`logkeeper`, `directory`, `storage`, `store`, `crypt`, `index`, `maintenance`, `tx`, `replication`, `db`, `reclaim` and `multi`), it flags each read of the node's clock (`SystemTime::now`, `Instant::now`, `Utc::now`), because deadlines and holds take witnessed time and `drift_micros` is an ordering hint only.
 Test code and the `dst` and `testing` features are skipped.
-At this commit the pure crates hold 122 effects (53 runtime, 40 file system, 23 clock, 5 environment, 1 randomness), most in `query` (47) and `search` (33), and the kernel crates read the node's clock 104 times, most in `storage` (28), `multi` (19), `query` (18) and `kafka` (14).
+At this commit the pure crates hold 122 effects (53 runtime, 40 file system, 23 clock, 5 environment, 1 randomness), most in `query` (47) and `search` (33), and those kernel crates read the node's clock 56 times: `storage` 28, `multi` 19, `db` 4, `replication` 2, and one each in `directory`, `logkeeper` and `tx`.
+The backend leaves (`s3`, `gcs`, `azure`, `kafka`, `pg-source`) are not checked, because they may read the node's clock for retries and backoff.
 `purity.allow` holds those counts per file and kind; `purity.py --check` fails when a file gains one, and reports the counts that fell.
-A moved file is re-recorded with `purity.py --write`.
+After a move, `purity.py --write-moves` re-records the counts only if no crate's total of any kind rose, so a move cannot launder a new effect.

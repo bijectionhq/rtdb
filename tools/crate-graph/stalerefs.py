@@ -1,6 +1,6 @@
 """stalerefs.py: references from the prose and proof trees to paths, crates and modules that no longer exist.
 
-usage: stalerefs.py [--meta META] [--allow PATH] (--print | --write | --check)
+usage: stalerefs.py [--meta META] [--allow PATH] (--print | --write | --write-moves | --check)
 
 Scans the tracked files under SCOPES. A reference is stale when it does not resolve:
   path     a token whose first segment is a top-level entry of the repository (`rust/crates/db/src/head.rs`,
@@ -11,6 +11,8 @@ Scans the tracked files under SCOPES. A reference is stale when it does not reso
            must be an item some file of that crate declares or re-exports, and resolution stops at the first item
 `--check` fails on a stale reference the allowlist (`stale-refs.allow`, one `file<TAB>reference` per line) does not
 name, and prints how many allowlisted ones now resolve; `--write` rewrites the allowlist to today's stale references.
+`--write-moves` rewrites it only if no reference is cited more often than before, whichever file cites it, so a moved
+file is re-recorded without admitting a new stale reference.
 """
 import argparse, collections, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -113,7 +115,7 @@ def main(argv=None, loaded=None):
     ap.add_argument('--meta'); ap.add_argument('--repo', default=REPO)
     ap.add_argument('--allow', default=os.path.join(HERE, 'stale-refs.allow'))
     mode = ap.add_mutually_exclusive_group(required=True)
-    for x in ('--print', '--write', '--check', '--count'): mode.add_argument(x, action='store_true')
+    for x in ('--print', '--write', '--write-moves', '--check', '--count'): mode.add_argument(x, action='store_true')
     a = ap.parse_args(argv)
     if loaded is None: loaded = cg.load(a.meta or cg.workspace_meta(a.repo))[1:]
     stale = scan(a.repo, loaded[1])
@@ -128,7 +130,15 @@ def main(argv=None, loaded=None):
             print(f'\n{f} ({len(rs)})')
             for r in rs: print(f'  {r}')
         return 0
-    if a.write:
+    if a.write_moves:
+        before = collections.Counter(r for _, r in read_allow(a.allow))
+        after = collections.Counter(r for _, r in pairs)
+        rose = sorted(r for r, k in after.items() if k > before[r])
+        if rose:
+            print(f'stalerefs: {len(rose)} stale references are cited more often than before; a move may not add one:')
+            for r in rose: print(f'  {r}')
+            return 1
+    if a.write or a.write_moves:
         with open(a.allow, 'w') as out:
             out.write('# Stale references that predate tools/crate-graph/stalerefs.py --check: file<TAB>reference.\n'
                       '# Fix them down; regenerate with stalerefs.py --write once some resolve.\n')

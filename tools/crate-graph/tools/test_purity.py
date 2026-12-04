@@ -47,6 +47,15 @@ with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
     p.write_text('\n')
     rc, out = run('--check')
     checks.append(('a removed read is reported, not failed', rc == 0 and '1 allowlisted' in out, out))
+    p.write_text('mod moved;\n'); (p.parent / 'moved.rs').write_text(KERNEL)
+    run('--write')
+    p.write_text('mod moved;\n' + KERNEL); (p.parent / 'moved.rs').write_text('\n')
+    checks.append(('a read moved between files fails the check', run('--check')[0] == 1, None))
+    rc, out = run('--write-moves')
+    checks.append(('--write-moves records a move', rc == 0 and run('--check')[0] == 0, out))
+    (p.parent / 'moved.rs').write_text(KERNEL)
+    rc, out = run('--write-moves')
+    checks.append(('--write-moves refuses a rise', rc == 1 and 'rose from 1 to 2' in out and run('--check')[0] == 1, out))
 
 failed = [(n, x) for n, ok, x in checks if not ok]
 for n, x in failed: print('FAIL:', n, x if x is not None else '')
