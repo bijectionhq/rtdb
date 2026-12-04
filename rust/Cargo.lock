@@ -5063,6 +5063,11 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "logkeeper",
+ "logkeeper-contract",
+ "logkeeper-net",
+ "logkeeper-proto",
+ "logkeeper-testkit",
  "parking_lot",
  "rtdb-affinity",
  "rtdb-db",

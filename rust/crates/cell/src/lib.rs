@@ -2,22 +2,22 @@
 //! (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §3.3 and §5 write them.
 //!
 //! Who writes a database is decided only by its head register, `head/<pool>/<hh>/<db>`, through Logkeeper's seal
-//! (`rtdb_logkeeper::log::Log`). Every lifecycle event here is one seal with a different `next`, plus the
+//! (`logkeeper_contract::Heads::seal`). Every lifecycle event here is one seal with a different `next`, plus the
 //! create-only and CAS writes on the registers of `rtdb_directory::registers` around it:
 //!
 //! | Event | Head | Around it |
 //! | --- | --- | --- |
-//! | create | `Log::create` → `Cold{empty}` | `unbound` timer before; bind the name after; re-check the head |
+//! | create | `Heads::create` → `Cold{empty}` | `unbound` timer before; bind the name after; re-check the head |
 //! | wake | `Cold → Hot{me}` | `awake` timer before the CAS; install and append only after it |
 //! | park | `Hot → Cold{root, through = E}` | folded obligations armed before the CAS |
 //! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `orphan` timer with the fenced segment's members and `awake` timer before the CAS |
 //! | adapter handoff | `Hot{old}@v → Hot{successor}@v+1` | the old writer withdraws (storage); the successor's seal expects `v` and covers itself as a takeover does |
-//! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw, `Won::reseal`, fresh writer |
-//! | drop | `→ End{}` | `dispose` timer before; name `Dropped` after |
-//! | pool move | `→ End{root, successor: B}` | B adopts the head from the `End`, binds the name; control updates the route |
+//! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw its capability, `Withdrawn::reseal`, fresh writer |
+//! | drop | `→ End{Terminal, memo: empty}` | `dispose` timer before; name `Dropped` after |
+//! | pool move | `→ End{root, Moved{to: B}}` | B adopts the head from the `End`, binds the name; control updates the route |
 //! | fork | (parent's edge and root by storage) | `fork` timer before; child `Cold{ForkRoot}`; name; close the edge |
 //! | restore | hot: an append under the writer; cold: `Cold{R} → Cold{R′}` | `keep_as` forks first |
-//! | declared loss | `Hot → End{successor: D′, lost}` | operator evidence, `D′` as a `DeclaredLoss` fork before the CAS |
+//! | declared loss | `Hot → End{Lost{successor: D′}}` | operator evidence, `D′` as a `DeclaredLoss` fork before the CAS |
 //!
 //! Each event's decision is a pure function of the head and evidence it read ([`decide`]); [`lifecycle`] executes it.
 //!
@@ -48,34 +48,33 @@ pub mod timers;
 pub mod wire;
 pub mod zone_peers;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, OnceLock, Weak},
+    time::Duration,
+};
 
 use bytes::Bytes;
 use rtdb_db::ParentRoots;
-use rtdb_directory::{ConditionalStore, Db, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
+use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort, keeper_set};
+use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
+use logkeeper_net::Transport;
+use logkeeper_proto::{KeeperHint, hint_prefix};
+use rtdb_directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
 use rtdb_identity::NodeIdentity;
-use rtdb_logkeeper::log::{
-    SegmentKeys,
-    BoxFuture, CellId, DbId, IdentityVerifier, Log, LogLimits, Member, PoolId,
-    logkeeper::{
-        self, Condition, HintDiscovery, KeeperHint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore,
-        Tag, Transport, TransportPort, hint_prefix, keeper_set,
-    },
-};
+use rtdb_log::{LogLimits, PoolLog};
+use rtdb_logkeeper::{HintDiscovery, LogTier};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
 pub trait Logs: Send + Sync {
-    fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>>;
+    fn of(&self, pool: &Pool) -> Result<PoolLog>;
 
     /// The root cache shared with the opened databases that read this log's forks.
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
         None
     }
 }
-
-pub(crate) fn db_id(db: Db) -> DbId { DbId(db.0) }
 
 pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
     PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))
@@ -95,6 +94,9 @@ pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 /// safety.
 pub struct LogkeeperLogs {
     tier: Arc<LogTier>,
+    cell_id: CellId,
+    limits: LogLimits,
+    verifier: Arc<dyn IdentityVerifier>,
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
@@ -121,11 +123,11 @@ impl LogkeeperLogs {
         identity: &NodeIdentity, registers: &Registers, limits: LogLimits, segment_keys: Arc<dyn SegmentKeys>,
     ) -> Result<Arc<Self>> {
         let discovery = Arc::new(HintDiscovery::default());
-        let transport = logkeeper::connect(identity, Arc::clone(&discovery)).map_err(tier_error)?;
+        let transport = rtdb_logkeeper::connect(identity, Arc::clone(&discovery)).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, discovery, port, registers, Vec::new(), limits, logkeeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, discovery, port, registers, Vec::new(), limits, rtdb_logkeeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -180,32 +182,40 @@ impl LogkeeperLogs {
         let cell_name = identity.scope().cell.to_string();
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
+        // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
+        // tier: it reaches the tier through a cell set once the tier is built.
+        let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
+        let parent_roots = Arc::new(match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                let heads = Arc::clone(&built);
+                let logs: rtdb_db::ParentLogs = Arc::new(move |db| {
+                    let log = heads.get()?.upgrade()?.log(&db.pool).ok()?;
+                    Some(log as Arc<dyn Reads>)
+                });
+                ParentRoots::reading(runtime, logs, Arc::clone(&verifier), ROOT_HEAD_BOUND)
+            }
+            Err(_) => ParentRoots::cached(),
+        });
         let tier = LogTier::new(
             port,
             Arc::new(HeadRegisters(Arc::clone(registers.store()))),
             members,
-            cell,
-            limits,
+            cell.clone(),
+            limits.quiet_ms,
             LogConfig::new(Duration::from_millis(limits.quiet_ms)),
-            verifier,
+            Arc::clone(&verifier),
             segment_keys,
+            Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(tier_error)?;
         let tier = Arc::new(tier);
-        let parent_roots = match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => {
-                let heads = Arc::downgrade(&tier);
-                let logs: rtdb_db::ParentLogs = Arc::new(move |db| {
-                    let log = heads.upgrade()?.log(&db.pool).ok()?;
-                    Some(log as Arc<dyn Log>)
-                });
-                ParentRoots::reading(runtime, logs, ROOT_HEAD_BOUND)
-            }
-            Err(_) => ParentRoots::cached(),
-        };
+        let _ = built.set(Arc::downgrade(&tier));
         Ok(Arc::new(Self {
             tier,
-            parent_roots: Arc::new(parent_roots),
+            cell_id: cell,
+            limits,
+            verifier,
+            parent_roots,
             transport,
             discovery,
             hints: Arc::clone(registers.store()),
@@ -215,7 +225,7 @@ impl LogkeeperLogs {
 
     /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
     pub fn renew(&self, identity: &NodeIdentity) -> Result<()> {
-        logkeeper::renew(self.transport.as_ref(), identity).map_err(tier_error)?;
+        rtdb_logkeeper::renew(self.transport.as_ref(), identity).map_err(tier_error)?;
         Ok(())
     }
 }
@@ -225,10 +235,10 @@ impl Logs for LogkeeperLogs {
     /// pool is written through it (`CellLifecycle`'s `own`); another pool's handle is for reading its heads, as a pool
     /// move's successor reads the old pool's `End`: the keepers refuse its segment calls (`NotInScope`) and IAM its head
     /// writes.
-    fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
-        let log = self.tier.log(&pool_id(pool)?).map_err(tier_error)?;
-        log.set_root_fetch(self.parent_roots.clone());
-        Ok(log)
+    fn of(&self, pool: &Pool) -> Result<PoolLog> {
+        let pool = pool_id(pool)?;
+        let log = self.tier.log(&pool).map_err(tier_error)?;
+        Ok(PoolLog::new(log, Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool }))
     }
 
     fn parent_roots(&self) -> Option<Arc<ParentRoots>> {

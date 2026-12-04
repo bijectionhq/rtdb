@@ -2,17 +2,18 @@
 //!
 //! The storage lane implements it over `rtdb_db::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
 //! `restore_to`, `fork_root`/`cold_fork_point`/`close_fork_edge`, `fork_lost`); the lifecycle never touches storage otherwise. Every
-//! method that writes through the log does so only through the `Log` it is handed, so a writer appends only to the
-//! segment of the `Hot` head this node's CAS installed.
+//! method that writes through the log does so only through the `DatabaseLog` it is handed, and a writer appends only
+//! through the `Writer` capability the seal of the `Hot` head this node's CAS installed returned.
 
 use std::sync::Arc;
 
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_db::{CredentialRef, SourceCursor};
+use rtdb_db::{CredentialRef, SourceCursor, Withdrawn};
 use rtdb_directory::{Db, DueKind, Millis, SurvivingCut};
-use rtdb_logkeeper::log::{DurablePoint, Head, HeadVersion, Log, Lsn, RootBasis, Versioned};
+use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};
+use rtdb_log::DatabaseLog;
 use serde::{Deserialize, Serialize};
 
 /// Where a parked database's external source stands, as its `source` timer polls it.
@@ -153,12 +154,16 @@ pub trait Writer: Send + Sync {
     /// over it ([`CellLifecycle::seal_handoff`](super::lifecycle::CellLifecycle::seal_handoff)). It appends nothing
     /// more, so the lifecycle must not keep answering for it. A writer busy under its lock reads as not withdrawn.
     fn withdrawn(&self) -> bool { false }
+    /// The self-seal's first step (storage's `MultiDatabase::withdraw`): withdraw this writer and take its capability to
+    /// write the segment out of its database, once every append and checkpoint in flight returned. The database writes
+    /// nothing more. `None` when it holds none: an adapter handoff or an earlier withdrawal took it.
+    fn withdraw(&self) -> Fut<'_, Option<Withdrawn>>;
     /// Park steps 1 to 4 (storage's `park_cold`): stop, flush, fence this writer's own segment, and cut a root exact at
     /// the recovered end. Returns the timers the parked database owes, which the lifecycle arms before the CAS.
     fn park_cold(&self) -> Fut<'_, Vec<Owed>>;
     /// Park step 5 (storage's `seal_parked`): `seal(Cold{root, through: E})`, folding a tail a second fencer recovered
     /// (`TailBeyondRoot`) and sealing again. The seal is Logkeeper's, called through the writer's `Log`.
-    fn seal_parked(&self) -> Fut<'_, Versioned>;
+    fn seal_parked(&self) -> Fut<'_, Versioned<Head>>;
     /// Hot restore (SPEC r4 §3.3 step 1h): under the writer's turn, stop admitting, drain, and append `Restored{cap:
     /// as_of}` with the masking bit. No seal. Idempotent: a repeat at the same `as_of` changes nothing. Answers the
     /// restore's marker, from the fold's newest restore; `None` when the restore changed nothing.
@@ -218,15 +223,17 @@ pub trait Storage: Send + Sync {
     fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes>;
     /// Installs a writer on `won`, the `Hot` head this node's CAS just installed, from `previous`, the head it sealed:
     /// a `Cold` root, or the predecessor segment (whose newest root storage finds by listing, §9 Q16) and its tail.
-    /// The writer appends only to `segment`, only through `log`.
-    /// Storage builds `Won{log, db, version, segment, root, tail}` from these: on a wake `root` is `previous`'s, on a
+    /// The writer appends only through `writer`, the capability the seal returned (`Sealed::Hot`), which writes only the
+    /// segment `won` names; storage refuses one that does not, dropping it.
+    /// Storage builds `Won{log, writer, version, root, tail}` from these: on a wake `root` is `previous`'s, on a
     /// failover or move the newest root object and the fenced segments above it.
-    fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Fut<'_, Arc<dyn Writer>>;
-    /// The self-seal's storage half, after the lifecycle withdrew the writer of the old segment: storage's
-    /// `Won::reseal(log, store, db)` seals the head, which names this node's segment, onto fresh members with this node
-    /// as writer, and a fresh writer opens on the returned `Won` (`open_writer`). Returns the head version the
-    /// reseal installed and the new writer.
-    fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
+    fn open_writer(&self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head)
+        -> Fut<'_, Arc<dyn Writer>>;
+    /// The self-seal's storage half, over the capability the lifecycle withdrew from the old writer
+    /// ([`Writer::withdraw`]): storage's `Withdrawn::reseal(store)` seals the head, which names this node's segment,
+    /// onto fresh members with this node as writer, consuming the capability, and a fresh writer opens on the returned
+    /// `Won` (`open_writer`). Returns the head version the reseal installed and the new writer.
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
     /// Whether `db`, whose `Cold` head root is `root`, may serve: a declared-loss successor (the parent its fold
     /// names, storage's `MultiDatabase::lost_parent`, here read from its `ForkRoot`) serves only once the parent's
     /// checked `End` names it as its lost successor (`DomainStorage::admits_cold_root`). A wake refuses
@@ -235,7 +242,7 @@ pub trait Storage: Send + Sync {
     /// Cold restore (step 1c, storage's `restore_cold`): on an opened database with no writer, fold
     /// `Restored{cap: as_of}` after the `Cold` head's root into a catalog-only root and seal the head to it through
     /// `log`, one CAS. Answers the restore's marker, as [`Writer::restore_to`] does.
-    fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
+    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root is a cold re-root's. The child is

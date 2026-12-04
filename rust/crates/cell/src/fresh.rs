@@ -13,10 +13,10 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_db::{FreshProbe, WeakFreshProbe};
 use rtdb_directory::Db;
-use rtdb_logkeeper::log::{Log, Lsn};
+use logkeeper_contract::Lsn;
+use rtdb_log::PoolLog;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::db_id;
 use super::seam::Fut;
 
 /// A node's local state of one database: how far it has applied, and a wait for more.
@@ -48,12 +48,12 @@ pub enum Freshness {
 /// Passive: the node's one probe per database, so that every fresh read of it on this node shares rounds. An entry
 /// lives as long as a reader or writer holds its probe.
 pub struct FreshProbes {
-    log: Arc<dyn Log>,
+    log: PoolLog,
     probes: Mutex<HashMap<Db, WeakFreshProbe>>,
 }
 
 impl FreshProbes {
-    pub fn new(log: Arc<dyn Log>) -> Self { Self { log, probes: Mutex::default() } }
+    pub fn new(log: PoolLog) -> Self { Self { log, probes: Mutex::default() } }
 
     /// `db`'s probe on this node.
     pub fn of(&self, db: Db) -> FreshProbe {
@@ -62,7 +62,7 @@ impl FreshProbes {
             return probe;
         }
         probes.retain(|_, weak| weak.upgrade().is_some());
-        let probe = FreshProbe::new(Arc::clone(&self.log), db_id(db));
+        let probe = FreshProbe::new(self.log.database(db.0));
         probes.insert(db, probe.downgrade());
         probe
     }
@@ -89,5 +89,5 @@ pub async fn fresh(probe: &FreshProbe, local: &dyn Local, within: Duration) -> R
         return Ok(Answered { at, fresh: true });
     }
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/read-behind",
-        format!("{}: this node is behind the committed log; retry at the writer", Db(probe.db().0))))
+        format!("{}: this node is behind the committed log; retry at the writer", Db(probe.db()))))
 }

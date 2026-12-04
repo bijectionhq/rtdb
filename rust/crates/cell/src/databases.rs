@@ -57,9 +57,10 @@ pub fn writer_databases(
     storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
-    own_log: Arc<dyn rtdb_logkeeper::log::Log>,
+    own_log: rtdb_log::PoolLog,
 ) -> Arc<dyn WriterDatabases> {
-    let witnesses = Arc::new(rtdb_log::KeeperWitness::new(own_log, rtdb_logkeeper::log::DbId(uuid::Uuid::nil())));
+    // A witness round names no database: the pool's clock, scope and verifier are all it reads.
+    let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
     let node = rtdb_directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(registers.clone(), pool.clone());
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node, Arc::clone(&workers));
