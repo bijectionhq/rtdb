@@ -24,8 +24,8 @@ use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, RootBasi
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
-    self, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, Reseal, Wake, WakeRefused, check_loss_evidence,
-    check_window, loss_undeclared, not_lost, successor_ended,
+    self, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, check_loss_evidence, check_window,
+    not_lost, successor_ended,
 };
 use super::seam::{RestorePoints, SourceDeclaration, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
@@ -34,7 +34,9 @@ use rtdb_directory::now_ms;
 
 mod create;
 mod fork;
+mod handoff;
 mod restore;
+mod wake;
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
 #[derive(Clone, Copy, Debug)]
@@ -187,50 +189,6 @@ impl CellLifecycle {
         })
     }
 
-    // ---------------------------------------------------------------------------------------------
-    // Wake, failover
-
-    /// Wake (`Cold → Hot{me}`), or, with `failover`, take over from a writer silent for `q` (`Hot → Hot{me}`).
-    ///
-    /// The `awake` timer is created before the CAS (timer before decision): if this node dies after winning, the timer
-    /// finds the database `Hot` with a silent writer and fails it over. A losing CAS leaves only that timer, which
-    /// finds another writer or a parked head and settles.
-    pub async fn wake(&self, db: Db, failover: bool) -> Result<Outcome> {
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        self.wake_locked(db, failover).await
-    }
-
-    async fn wake_locked(&self, db: Db, failover: bool) -> Result<Outcome> {
-        if let Some(writer) = self.writer(db) {
-            if decide::keeps_writer(failover, writer.withdrawn()) {
-                return Ok(Outcome::Writing { db });
-            }
-            self.drop_writer(db).await;
-        }
-        for _ in 0..4 {
-            let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
-            let place = decide::place(&current, self.options.me);
-            if let Wake::Answer(outcome) = decide::wake(&place, failover) {
-                return Ok(outcome);
-            }
-            if let Place::Parked { root, .. } = &place
-                && !self.storage.may_serve(db, root).await?
-            {
-                return Err(loss_undeclared(db));
-            }
-            match self.seal_me(db, &current).await? {
-                Ok(won) => return self.install(db, won, current.head).await,
-                Err(error) => match decide::wake_refused(&error, &place, self.options.me) {
-                    WakeRefused::Again => continue,
-                    WakeRefused::Answer(outcome) => return Ok(outcome),
-                    WakeRefused::Fail => return Err(log_error(error)),
-                },
-            }
-        }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/wake-contended", format!("{db}'s head kept moving; retry")))
-    }
-
     /// The timers that cover a seal of `current` to `Hot{me}`, then that seal: the CAS on `current.version`.
     ///
     /// Timers before decision. A seal over a `Hot` head (a failover, a takeover, a handoff seal, a self-seal) fences
@@ -281,55 +239,6 @@ impl CellLifecycle {
         }
         self.held.lock().insert(db, Held { version, writer });
         Ok(Outcome::Writing { db })
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // Self-seal (keeper loss)
-
-    /// Self-seal (SPEC r4 §3.3, keeper loss; storage's `MultiDatabase::needs_reseal`): when a member fenced this node's
-    /// segment of `db` (a failed fencer's partial fence, an append refused `Fenced`) or was lost, the writer seals onto
-    /// fresh members with itself as writer and keeps serving:
-    /// 1. withdraw the writer of the old segment;
-    /// 2. `Won::reseal(log, store, db)`: fence the segment as its writer, recover, and CAS `Hot{S, me} → Hot{S′, me}`;
-    /// 3. open a fresh writer on the returned `Won` (`open_writer`), and re-arm what its fold owes.
-    ///
-    /// Checked on every writer tick and after an append error. Returns whether it resealed. A failure after step 1
-    /// leaves the head `Hot{me}` with no writer here, which the next request self-seals through a wake, or the `awake`
-    /// timer fails over.
-    pub async fn reseal(&self, db: Db) -> Result<bool> {
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        self.reseal_locked(db).await
-    }
-
-    /// [`Self::reseal`], calling `reopening` under the turn once it will reseal a writer it keeps here, and holding what
-    /// that returns until the reseal ends: the agent's reopen of the database's serving attachment.
-    pub async fn reseal_reopening<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        let _reopen = self.writer(db)
-            .is_some_and(|writer| decide::reseal(writer.needs_reseal(), writer.withdrawn()) == Reseal::Reseal)
-            .then(reopening);
-        self.reseal_locked(db).await
-    }
-
-    async fn reseal_locked(&self, db: Db) -> Result<bool> {
-        let Some(writer) = self.writer(db) else { return Ok(false) };
-        match decide::reseal(writer.needs_reseal(), writer.withdrawn()) {
-            Reseal::Keep => return Ok(false),
-            Reseal::Drop => {
-                self.drop_writer(db).await;
-                return Ok(false);
-            }
-            Reseal::Reseal => {}
-        }
-        // Timer before decision: the reseal's CAS installs a segment of this node.
-        let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
-        self.arm(&awake, None).await?;
-        self.drop_writer(db).await;
-        let (version, writer) = self.storage.reseal_writer(db, Arc::clone(&self.own)).await?;
-        self.adopt_writer(db, version, writer).await?;
-        Ok(true)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -407,67 +316,6 @@ impl CellLifecycle {
             && let Err(error) = held.writer.close().await
         {
             tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "The writer did not close cleanly");
-        }
-    }
-
-    /// Planned move, the old writer's half: storage's `MultiDatabase::fence_for_move` stops and drains, fences this
-    /// writer's own segment (the writer may fence it at any time, S1) and withdraws; then the writer closes. The head
-    /// stays `Hot{me}` over a fenced segment. A seal installs only the sealer's own key (`Next::Hot{writer}` must be
-    /// the caller's), so `to` performs the CAS itself: the caller sends it the `Takeover` peer request, and `to` seals
-    /// `Hot{itself}` ([`CellLifecycle::wake`] with `failover`; keepers let anyone fence a fenced segment, so it need
-    /// not wait out `q`). If that never comes, the `awake` timer fails the database over to a ranked node.
-    pub async fn move_writer(&self, db: Db, to: WriterKey) -> Result<Outcome> {
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        let Some(writer) = self.writer(db) else { return Ok(Outcome::Done) };
-        let fenced = match writer.fence_for_move().await {
-            Ok(_) => Ok(()),
-            // Storage withdrew already (an append failed): fence through the head, if it still names this node.
-            Err(error) => match self.head(db).await? {
-                Some(Versioned { head, .. }) if matches!(head, Head::Hot { writer, .. } if writer == self.options.me) => {
-                    let segment = head.segment().expect("a Hot head names a segment");
-                    self.own.fence(&segment).await.map(drop).map_err(|fenced| {
-                        tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "fence_for_move failed; fenced through the head");
-                        log_error(fenced)
-                    })
-                }
-                // The head moved away already: nothing of this node's is left to fence.
-                _ => Ok(()),
-            },
-        };
-        self.drop_writer(db).await;
-        fenced?;
-        Ok(Outcome::Redirect { writer: to })
-    }
-
-    /// An adapter handoff, the successor's half (storage's `MultiDatabase::adapter_handoff` is the old writer's): the
-    /// old writer replied `last_writer` and epoch `handed + 1`, then withdrew; this node takes that epoch by sealing
-    /// `Hot{me}` with `handed` as the expected version, so no other seal lands between the handoff and this one.
-    ///
-    /// The planned move's takeover, with the version pinned: the head is read and checked ([`checked`],
-    /// `rtdb_db::checked_head`) first, and the seal goes ahead only if it is still the handed-off `Hot{last_writer}` at
-    /// `handed`. The same timers as a takeover cover it (`CellLifecycle::seal_me`). On winning, the writer opens on
-    /// the `Won` this CAS returned (`CellLifecycle::install`, storage's `Won::failover` and `open_writer`, which reads
-    /// the head again and appends nothing unless it names that segment at that version).
-    ///
-    /// A head that moved (another handoff seal, a failover, a park), and a seal that lost its CAS or that the keepers refused,
-    /// are not retried as a handoff seal: the head is read again and the request follows it as an ordinary wake does
-    /// (`Redirect` to its writer, a wake of a parked head, `Gone`, `Elsewhere`). If this node dies before its seal, the
-    /// head still names the old writer, and the old writer's `awake` timer seals it onward.
-    pub async fn seal_handoff(&self, db: Db, handed: HeadVersion, last_writer: WriterKey) -> Result<Outcome> {
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        if self.held.lock().contains_key(&db) {
-            return Ok(Outcome::Writing { db });
-        }
-        let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
-        if !decide::handed_off(&current, handed, last_writer) {
-            return self.wake_locked(db, false).await;
-        }
-        match self.seal_me(db, &current).await? {
-            Ok(won) => self.install(db, won, current.head).await,
-            Err(error) if decide::handoff_follows(&error) => self.wake_locked(db, false).await,
-            Err(error) => Err(log_error(error)),
         }
     }
 
