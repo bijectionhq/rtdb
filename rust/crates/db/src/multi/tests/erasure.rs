@@ -2472,6 +2472,35 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
     assert!(erasure_incidents::pass_failed_near_deadline() > before, "and counts it");
 }
 
+#[tokio::test]
+async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_before_it_and_the_one_it_could_not_load() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    use rtdb_storage::ObjectStore as _;
+    let cell = Cell::new();
+    let (mut writer, _) = erased_from_a_small_file(&cell).await;
+    cell.at(3_000);
+    writer.writes().transact(&erase(3, 2)).await.unwrap();
+    writer.forks().retained_root(None).await.unwrap();
+    let positions = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    let [first, second] = positions.as_slice() else { panic!("two erases in the ledger: {positions:?}") };
+    let rtdb_index::fold_meta::EraseBy::Due(deadline) = writer.head().meta.erasure().erase_by(*second) else {
+        panic!("the issuer records its erase's deadline")
+    };
+    assert!(matches!(writer.head().meta.erasure().erase_by(*first), rtdb_index::fold_meta::EraseBy::Due(earlier) if earlier <= deadline));
+    let page = crate::domain::erase_ledger::page_key("test", DATABASE, *second, 0, 0).unwrap();
+    cell.store.delete(&page).await.unwrap();
+    let paging_from = deadline.0 - i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
+    let spent = cell.storage.clone().with_erase_audit_pages(0);
+    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _logged = tracing::subscriber::set_default(MetricEvents { metric: erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, seen: Arc::clone(&seen) });
+
+    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    let failed = Collector::over(&spent).run_erasures(DATABASE).await.unwrap_err();
+    assert_ne!(failed.code, "rtdb.multi/erase-audit-unfinished", "the pass stops at the erase it cannot load: {failed:?}");
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2,
+        "the pass pages for the earlier erase whose audit did not finish and for the one whose subjects it could not read");
+}
+
 /// The pass the pool's `Erasure` timer runs for an awake, idle issuer (`NodeStorage::erase`, which drops the outcome)
 /// raises its margin incident and fails, so the timer keeps its marker armed, and the writer appends nothing for it.
 #[tokio::test]

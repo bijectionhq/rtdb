@@ -353,11 +353,13 @@ pub enum ErasureIncident {
     /// `issuer`'s predicate erase at `position`, which it has not resolved.
     DisposalUnresolved { database: Uuid, issuer: Uuid, position: u64, erase_by: Timestamp },
     /// A pass of the erase at `position` of `issuer`, within [`DEADLINE_MARGIN`] of `erase_by`, lost its swap to another
-    /// pass's successor ([`SUCCESSOR_MOVED`]) after `rebuilds` rebuilds, and failed without landing.
-    PassContended { issuer: Uuid, position: u64, erase_by: Timestamp, rebuilds: usize },
+    /// pass's successor ([`SUCCESSOR_MOVED`]) after `rebuilds` rebuilds, and failed without landing. `erase_by` is
+    /// `None` where the erase's ledger entry could not be read, which pages as if it were within the margin.
+    PassContended { issuer: Uuid, position: u64, erase_by: Option<Timestamp>, rebuilds: usize },
     /// A pass that still owed the erase at `position` of `issuer` failed with `code` within [`DEADLINE_MARGIN`] of
-    /// `erase_by`, for any reason but a lost swap or another incident.
-    PassFailedNearDeadline { issuer: Uuid, position: u64, erase_by: Timestamp, code: String },
+    /// `erase_by`, for any reason but a lost swap or another incident; `erase_by` is `None` as for
+    /// [`Self::PassContended`].
+    PassFailedNearDeadline { issuer: Uuid, position: u64, erase_by: Option<Timestamp>, code: String },
     /// The disposal of `database` is still deferred within [`DEADLINE_MARGIN`] of `deadline`, by which its fork family
     /// owes the destroy of `origin`'s custody key for `group`, which no pass has executed yet.
     DisposalAwaitsDestroy { database: Uuid, origin: Uuid, group: [u8; 16], deadline: Timestamp },
@@ -418,12 +420,12 @@ impl ErasureIncident {
             }
             Self::PassContended { issuer, position, erase_by, rebuilds } => {
                 erasure_incidents::record_pass_contended();
-                tracing::error!(metric = erasure_incidents::PASS_CONTENDED_TOTAL, %issuer, position, erase_by = erase_by.0, rebuilds,
+                tracing::error!(metric = erasure_incidents::PASS_CONTENDED_TOTAL, %issuer, position, erase_by = ?erase_by.map(|at| at.0), rebuilds,
                     "An erase pass within the margin of its deadline lost every swap to another pass and landed nothing");
             }
             Self::PassFailedNearDeadline { issuer, position, erase_by, code } => {
                 erasure_incidents::record_pass_failed_near_deadline();
-                tracing::error!(metric = erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, %issuer, position, erase_by = erase_by.0, %code,
+                tracing::error!(metric = erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, %issuer, position, erase_by = ?erase_by.map(|at| at.0), %code,
                     "An erase pass within the margin of its deadline failed before completing the erase");
             }
             Self::DisposalAwaitsDestroy { database, origin, group, deadline } => {
@@ -449,6 +451,12 @@ impl ErasureIncident {
 fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectKey>> {
     if file.data.is_none() { return Ok(None) }
     Ok(Some(CatalogTrie::published(file)?.data_key(slug)?))
+}
+
+/// The erases a pass that stops now still owes: those it finished without a passing audit, each with its deadline, and
+/// those it has not finished, `rest`, whose deadlines it has not read.
+fn still_owed(settled: &[(u64, Timestamp)], rest: &[u64]) -> Vec<(u64, Option<Timestamp>)> {
+    settled.iter().map(|(position, erase_by)| (*position, Some(*erase_by))).chain(rest.iter().map(|position| (*position, None))).collect()
 }
 
 /// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a keeper-witnessed bound on now, reused
@@ -477,7 +485,9 @@ impl Collector {
     ///
     /// A pass that fails within [`DEADLINE_MARGIN`] of the deadline of an erase it still owes raises, for that erase,
     /// [`ErasureIncident::PassContended`] where it lost its swaps and [`ErasureIncident::PassFailedNearDeadline`]
-    /// otherwise, and fails with the same error. A failure that already carries an incident raises nothing more.
+    /// otherwise, and fails with the same error. It still owes every erase whose audit failed or did not finish, the
+    /// one it was on and every later one; an erase whose ledger entry it cannot read pages whatever its deadline. A
+    /// failure that already carries an incident raises nothing more.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
         let domain = self.storage.domain.as_str();
         let positions = erase_ledger::listed(self.storage.store.as_ref(), domain, issuer).await?;
@@ -489,20 +499,17 @@ impl Collector {
             Err(error) if error.code != ERASURE_INCIDENT => error,
             done => return done,
         };
-        let owed = match owed {
-            Some(owed) => owed,
-            None => {
-                let mut owed = Vec::new();
-                for position in positions {
-                    if let Ok(entry) = erase_ledger::entry(self.storage.store.as_ref(), domain, issuer, position).await {
-                        owed.push((position, entry.erase_by));
-                    }
-                }
-                owed
-            }
-        };
+        let owed = owed.unwrap_or_else(|| still_owed(&[], &positions));
         for (position, erase_by) in owed {
-            if within_margin(&self.storage, erase_by).await {
+            let erase_by = match erase_by {
+                Some(erase_by) => Some(erase_by),
+                None => erase_ledger::entry(self.storage.store.as_ref(), domain, issuer, position).await.ok().map(|entry| entry.erase_by),
+            };
+            let paged = match erase_by {
+                Some(erase_by) => within_margin(&self.storage, erase_by).await,
+                None => true,
+            };
+            if paged {
                 let incident = if error.code == SUCCESSOR_MOVED {
                     ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
                 } else {
@@ -514,10 +521,11 @@ impl Collector {
         Err(error)
     }
 
-    /// The erase job of `issuer` over its ledger's `positions`. Keeps in `owed` the erases, by position and deadline,
-    /// that a failure leaves undone: `None` until the pass reaches its first erase, every erase then being owed.
+    /// The erase job of `issuer` over its ledger's `positions`. Keeps in `owed` the erases, by position and deadline
+    /// where the pass read it, that a failure leaves undone: `None` until the pass reaches its first erase, every erase
+    /// then being owed.
     async fn erase_positions(
-        &self, issuer: Uuid, positions: Vec<u64>, owed: &mut Option<Vec<(u64, Timestamp)>>,
+        &self, issuer: Uuid, positions: Vec<u64>, owed: &mut Option<Vec<(u64, Option<Timestamp>)>>,
     ) -> Result<BTreeMap<u64, EraseOutcome>> {
         let plan = ErasePlan::over(&self.storage);
         let auditor = ErasureAudit::over(&self.storage);
@@ -541,11 +549,13 @@ impl Collector {
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = super::loss_links(self.storage.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
-        let (mut failed, mut unfinished, mut incidents) = (Vec::new(), Vec::new(), Vec::new());
-        for position in positions {
-            *owed = Some(Vec::new());
+        let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
+        let mut incidents = Vec::new();
+        for (index, &position) in positions.iter().enumerate() {
+            let settled = [failed.as_slice(), unfinished.as_slice()].concat();
+            *owed = Some(still_owed(&settled, &positions[index..]));
             let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
-            *owed = Some(vec![(position, entry.erase_by)]);
+            *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
             let covered = erase_progress::covered(self.storage.store.as_ref(), &domain, issuer, position).await?;
             if let Some(request) = entry.predicate
                 && plan.resolve_predicate_roots(issuer, position, &entry, request, &members, marking.as_ref()).await?
@@ -591,21 +601,19 @@ impl Collector {
             }
             marks.publish().await?;
             outcomes.insert(position, outcome);
-            *owed = Some(Vec::new());
         }
+        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice()].concat(), &[]));
         if !incidents.is_empty() {
             return Err(ErasureIncident::failure(&incidents));
         }
         // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
         if !failed.is_empty() {
             let positions: Vec<u64> = failed.iter().map(|(position, _)| *position).collect();
-            *owed = Some(failed);
             return Err(Anomaly::fault("rtdb.multi/erase-audit-failed",
                 format!("The audit after {issuer}'s erase job found erased iids still reachable for the erases at {positions:?}")));
         }
         if !unfinished.is_empty() {
             let positions: Vec<u64> = unfinished.iter().map(|(position, _)| *position).collect();
-            *owed = Some(unfinished);
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-audit-unfinished",
                 format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {positions:?}")));
         }

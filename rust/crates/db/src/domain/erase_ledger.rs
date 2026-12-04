@@ -436,7 +436,7 @@ fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
 }
 
 /// Pages live outside the entry directory, so that a listing of it names only entries.
-fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<ObjectKey> {
+pub(crate) fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("data/{domain}/erase-ledger/pages/{}/{position:016x}/{table:08x}.{page:08x}", issuer.simple()))?)
 }
 
