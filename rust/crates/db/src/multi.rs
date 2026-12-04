@@ -53,9 +53,7 @@ pub use park::ColdParked;
 mod fresh;
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 #[cfg(any(test, feature = "test-util"))]
-mod log_cell;
-#[cfg(any(test, feature = "test-util"))]
-pub use log_cell::LogCell;
+pub(crate) mod log_cell;
 mod pipeline;
 mod store_floor;
 pub(crate) mod store_hold;
@@ -447,7 +445,7 @@ impl MultiDatabase {
         let catalogs = Catalogs {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
-            successors: Arc::new(crate::domain::LineageScope::new(Arc::clone(&store), Arc::clone(options.units.keys()), options.database)),
+            successors: options.domain_storage.followed_successors(Arc::clone(&store), Arc::clone(options.units.keys()), options.database),
             adapter_receipt_retention: options.adapter_receipt_retention,
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));

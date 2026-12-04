@@ -84,10 +84,10 @@ impl DomainStorage {
             Ok(catalog) => {
                 let (store, keys) = (Arc::clone(&self.store), Arc::clone(self.units.keys()));
                 let successors = match catalog.fold_meta()? {
-                    Some(meta) => super::LineageSuccessors::of(store, keys, db_id, &meta),
-                    None => super::LineageSuccessors::resolved(store, keys, db_id, &[]),
+                    Some(meta) => self.collection.followed_successors(store, keys, db_id).of(&meta),
+                    None => self.collection.successors_through(store, keys, db_id, &[]),
                 };
-                Ok(Some(Arc::new(catalog.with_successors(Arc::new(successors)))))
+                Ok(Some(Arc::new(catalog.with_successors(successors))))
             }
             Err(error) if error.category == AnomalyCategory::NotFound => Ok(None),
             Err(error) => Err(error),

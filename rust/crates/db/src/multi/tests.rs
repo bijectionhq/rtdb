@@ -8,7 +8,7 @@ use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::{Collector, DomainOptions, DomainStorage, ForkCut};
+use crate::{Collector, DomainOptions, DomainStorage, ForkCut, LogCell};
 
 /// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
 #[derive(Default)]

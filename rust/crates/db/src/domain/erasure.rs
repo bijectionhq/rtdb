@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Collector, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}, erase_progress};
+use super::{collection::Collector, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}, erase_progress};
 use crate::multi::roots::{ColdRoot, newest_cold};
 
 /// The most successors a read follows from one file: each erase of a lineage adds at most one link per database.

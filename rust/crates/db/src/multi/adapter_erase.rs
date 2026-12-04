@@ -40,7 +40,7 @@ use rtdb_types::{
     UNKNOWN_TABLE, rtdb_v1::Basis,
 };
 
-use super::MultiDatabase;
+use super::{MultiDatabase, erase_predicate::PREDICATE_READ_BYTES};
 
 /// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -340,10 +340,6 @@ impl MultiDatabase {
 /// The most log records a retry reads to learn whether an earlier attempt under its key committed; past it, the retry
 /// cannot tell and is refused [`KEY_EXPIRED`].
 const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;
-
-/// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
-/// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.
-pub const PREDICATE_READ_BYTES: u64 = 64 << 20;
 
 impl MultiDatabase {
     /// Whether this database holds its lineage family's root authority: it has no ancestor, or every ancestor it has

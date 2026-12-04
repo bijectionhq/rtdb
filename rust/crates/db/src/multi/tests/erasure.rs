@@ -68,7 +68,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     let outcomes = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap();
     let outcome = outcomes.values().next().expect("the child's erase has a ledger entry");
     assert_eq!(outcome.reached, BTreeSet::from([CHILD]), "the child's erase is scoped to the child: {outcome:?}");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the parent's copy is untouched");
 }
@@ -116,7 +116,7 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
     assert!(cell.time.load(Ordering::SeqCst) < deadline, "the node's clock stands before the deadline");
     cell.time_witnesses.sign(&[(deadline + 5, deadline + 10)]);
     let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect_err("the keepers' time past the deadline raises it");
-    assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT);
+    assert_eq!(refused.code, crate::domain::erasure::ERASURE_INCIDENT);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
 }
 
@@ -133,7 +133,7 @@ async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_
 
     cell.time_witnesses.sign(&[(deadline + 5, deadline + 10)]);
     let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect_err("the next witnessed pass judges the earlier landing");
-    assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT);
+    assert_eq!(refused.code, crate::domain::erasure::ERASURE_INCIDENT);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
     let judged = Collector::over(&cell.storage).run_erasures(DATABASE).await.expect("a landing is judged once");
     assert!(judged.values().all(|outcome| outcome.late.is_none()), "{judged:?}");
@@ -230,7 +230,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "the pass still reaches the issuer's descendants");
-    assert!(Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().values().all(crate::domain::EraseAudit::passed));
+    assert!(Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().values().all(crate::domain::erasure::EraseAudit::passed));
 }
 
 async fn patches(cell: &Cell, issuer: Uuid) -> usize {
@@ -520,7 +520,7 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs_at(&cell.reader(CHILD).await, before_the_drop).await, held - 1, "nor after the job rewrote its file");
 }
 
@@ -589,8 +589,8 @@ async fn the_audit_finds_what_an_erase_left_reachable_before_its_job_and_nothing
     assert!(before.sketch_pages > 0, "the child's own sketch page still holds the erased table's sketches: {before:?}");
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
-    assert_eq!(audit().await, crate::domain::EraseAudit::default());
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(audit().await, crate::domain::erasure::EraseAudit::default());
 }
 
 #[tokio::test]
@@ -679,7 +679,7 @@ async fn a_later_pass_reads_the_replacements_an_earlier_one_wrote_and_rewrites_n
     assert_eq!(again.reached, [CHILD].into(), "the child's later root is walked");
     assert_eq!(again.replaced, 0, "the child reads its erased files through replacements that hold no erased version");
     assert_eq!(patches(&cell, DATABASE).await, written);
-    assert_eq!(again.audit, Some(crate::domain::EraseAudit::default()));
+    assert_eq!(again.audit, Some(crate::domain::erasure::EraseAudit::default()));
 }
 
 fn sketched(db: &MultiDatabase) -> bool {
@@ -765,7 +765,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     assert!(meta.sketches_dropped.is_some(), "the first root after waking follows the drop");
     assert!(meta.hlls.is_empty(), "a tail that began before the drop adds no sketch");
     assert_eq!(image_digest(&cell.reader(CHILD).await), image_digest(&woken));
-    assert_eq!(Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next(), Some(crate::domain::EraseAudit::default()));
+    assert_eq!(Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next(), Some(crate::domain::erasure::EraseAudit::default()));
 }
 
 #[tokio::test]
@@ -842,7 +842,7 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     cell.time_witnesses.sign(&[(3_000 + bound, 3_000 + bound + 5)]);
     let raised = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT, "the pass that found it fails with it");
+    assert_eq!(raised.code, crate::domain::erasure::ERASURE_INCIDENT, "the pass that found it fails with it");
     assert!(erasure_incidents::puncture_late() > before, "the incident is counted for rtdb-metrics");
     let again = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty() && again.late.is_none(), "the work was done, so the timer's next fire clears it");
@@ -860,8 +860,8 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     Collector::over(&cell.storage).dispose(DATABASE).await.unwrap();
 
     match Collector::over(&cell.storage).collect_disposed(DATABASE).await.unwrap() {
-        crate::domain::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
-        crate::domain::DisposalProgress::Gone => panic!("the live child still reaches the inherited files"),
+        crate::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
+        crate::DisposalProgress::Gone => panic!("the live child still reaches the inherited files"),
     }
 
     let before = erasure_incidents::reached_past_deadline();
@@ -871,7 +871,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     cell.at(erase_by.0 - 1_000);
     cell.time_witnesses.sign(&[(erase_by.0 + 1, erase_by.0 + 5)]);
     let raised = Collector::over(&cell.storage).collect_disposed(DATABASE).await.unwrap_err();
-    assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT);
+    assert_eq!(raised.code, crate::domain::erasure::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(erasure_incidents::reached_past_deadline() > before, "and is counted");
 }
@@ -957,7 +957,7 @@ async fn erasing_one_entity_punctures_its_whole_file_and_the_rows_past_its_first
 
     let reader = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&reader).await, 4095, "the untouched rows, on every page, are read through the successor");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
 }
 
 #[tokio::test]
@@ -1038,7 +1038,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
 
     let before = rtdb_maintenance::gc::erasure_incidents::lost_page();
     let raised = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT, "{raised:?}");
+    assert_eq!(raised.code, crate::domain::erasure::ERASURE_INCIDENT, "{raised:?}");
     let message = raised.message.as_deref().unwrap_or_default();
     assert!(message.contains("LostPage") && message.contains(data.key.as_str()) && message.contains(&format!("{:?}", wrong)),
         "the incident names the object and its lost pages: {message}");
@@ -1193,7 +1193,7 @@ async fn a_pass_that_crashes_after_publishing_its_patch_and_before_its_swap_leav
 
     *crash.lock().unwrap() = Crash::Never;
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert!(opening_pages(&cell, &data).await.iter().all(|opens| !*opens), "the rerun punctured the original");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read through the successor");
 }
@@ -1215,7 +1215,7 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     crashed.store(false, Ordering::SeqCst);
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let audit = Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(audit, crate::domain::EraseAudit::default(), "nothing erased reads after the rerun");
+    assert_eq!(audit, crate::domain::erasure::EraseAudit::default(), "nothing erased reads after the rerun");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
 }
 
@@ -1255,7 +1255,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: only the row the erase left reads");
 
         let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-        assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{kind}: {outcome:?}");
+        assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{kind}: {outcome:?}");
         assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "{kind}: the kept row reads through the successor");
     }
 }
@@ -1279,7 +1279,7 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
     writer.retained_root(None).await.unwrap();
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
 }
 
 #[tokio::test]
@@ -1335,7 +1335,7 @@ async fn an_adapter_erase_by_typed_id_erases_every_id_type_reports_what_it_resol
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: every resolved row reads absent");
         writer.retained_root(None).await.unwrap();
         let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-        assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{kind}: {outcome:?}");
+        assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{kind}: {outcome:?}");
     }
 }
 
@@ -1407,7 +1407,7 @@ async fn an_adapter_erase_by_key_erases_an_entity_deleted_and_compacted_into_his
     writer.retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the erased entity reads");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
 }
 
 #[tokio::test]
@@ -1435,7 +1435,7 @@ async fn an_adapter_erase_by_a_key_its_issuer_never_held_erases_a_childs_row_und
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child's row reads absent");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
 }
 
 #[tokio::test]
@@ -1533,7 +1533,7 @@ async fn a_predicate_erase_erases_a_row_deleted_and_compacted_into_history() {
     writer.retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the deleted row reads");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
 }
 
 #[tokio::test]
@@ -1604,7 +1604,7 @@ async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
     let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "the child reads through the successors with the key gone");
@@ -1619,7 +1619,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     let position = erased.basis.position();
 
     let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     let resolutions = crate::domain::erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     assert!(resolutions.all().len() == 1 && !resolutions.has_writer(CHILD), "the job resolved sb from the child's root");
     assert!(!predicate_key_destroyed(&cell, 9).await, "a root cut before the erase may miss what the child held live");
@@ -1668,7 +1668,7 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
     let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "the job rewrote the child's files: {outcome:?}");
     assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
@@ -1715,7 +1715,7 @@ async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_it
     let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     assert!(subjects.tables.contains_key(&store_keys_table()), "the erase names the key's nomination: {subjects:?}");
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     for object in &nominations {
         assert!(opening_pages(&cell, object).await.iter().all(|opens| !opens), "{} is punctured", object.key);
     }
@@ -1741,7 +1741,7 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
     for (what, file) in [("its data object", unsealed_data), ("its metadata object", unsealed_metadata)] {
         let before = rtdb_maintenance::gc::erasure_incidents::unsealed();
         let refused = crate::domain::erasure::replaced_erasures(&file, &patch, 0, &BTreeSet::new()).unwrap_err();
-        assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT, "{what}: {refused:?}");
+        assert_eq!(refused.code, crate::domain::erasure::ERASURE_INCIDENT, "{what}: {refused:?}");
         assert!(rtdb_maintenance::gc::erasure_incidents::unsealed() > before, "{what}: the incident is counted");
     }
 }
@@ -1788,7 +1788,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the parent keeps its version above the child's cap");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child reads only its row below the cap");
 }
@@ -1932,7 +1932,7 @@ async fn a_second_erase_reaching_a_file_an_earlier_erase_replaced_rewrites_the_r
     let outcomes = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().last().unwrap();
     assert!(outcome.replaced > 0, "{outcome:?}");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 0);
 }
 
@@ -2001,7 +2001,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     parent.retained_root(None).await.unwrap();
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &pinned).await;
     assert!(opens.iter().all(|opens| !*opens), "the child the edge is opened for would be born on the erased row: {opens:?}");
 }
@@ -2029,7 +2029,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
     let cell = a_disposed_issuer_with_a_fork_child().await;
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::erasure::EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0);
 }
 
@@ -2044,7 +2044,7 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
 
     let before = erasure_incidents::issuer_unresolved();
     let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT, "{refused:?}");
+    assert_eq!(refused.code, crate::domain::erasure::ERASURE_INCIDENT, "{refused:?}");
     assert!(erasure_incidents::issuer_unresolved() > before, "the incident is counted");
 }
 

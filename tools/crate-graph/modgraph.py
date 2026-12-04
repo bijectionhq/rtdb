@@ -28,19 +28,11 @@ DEPTH2 = {'rtdb-db': ('multi', 'domain')}
 # Each scenario: {target crate: [module prefixes 'crate::a::b' or 'crate::<bin:name>']}, plus crate edges assumed cut.
 SCENARIOS = {
     'dissolve rtdb-db into new band crates (crate-graph.md §7)': dict(moves={
-        'w-writer': ['rtdb-db::replay', 'rtdb-db::acknowledged', 'rtdb-db::domain::jobs',
-                     'rtdb-db::domain::dispatch', 'rtdb-db::domain::lineage', 'rtdb-db::domain::lineage_secrets',
-                     'rtdb-db::domain::tags', 'rtdb-db::domain::versioned', 'rtdb-db::domain::unrooted',
-                     'rtdb-db::multi::pipeline', 'rtdb-db::multi::flush', 'rtdb-db::multi::fresh', 'rtdb-db::multi::seat',
-                     'rtdb-db::multi::timed_store', 'rtdb-db::multi::park', 'rtdb-db::multi::roots',
-                     'rtdb-db::multi::parent_roots', 'rtdb-db::multi::fork', 'rtdb-db::multi::restore',
-                     'rtdb-db::multi::backup', 'rtdb-db::multi::store_floor', 'rtdb-db::multi::store_hold',
-                     'rtdb-db::multi::format_gate', 'rtdb-db::multi::funded', 'rtdb-db::multi::obligations',
-                     'rtdb-db::multi::obligation_sink', 'rtdb-db::multi::adapter_submit', 'rtdb-db::head',
-                     'rtdb-db::log_entry', 'rtdb-db::domain::erase_ledger', 'rtdb-db::multi::erase_ledger',
-                     'rtdb-db::domain::root_registry', 'rtdb-db::domain::retirements'],
+        # The writer takes the `multi` and `domain` parents and every module not named below.
+        'w-writer': ['rtdb-db::multi', 'rtdb-db::domain', 'rtdb-db::replay', 'rtdb-db::acknowledged', 'rtdb-db::head',
+                     'rtdb-db::log_entry'],
         'w-erasure': ['rtdb-db::domain::erasure', 'rtdb-db::domain::erase_progress', 'rtdb-db::domain::collection',
-                      'rtdb-db::multi::adapter_erase', 'rtdb-db::multi::reclaim'],
+                      'rtdb-db::multi::adapter_erase'],
         'w-test': ['rtdb-db::multi::log_cell'],
     }, cut=[]),
 }

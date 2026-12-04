@@ -16,9 +16,10 @@ use uuid::Uuid;
 
 use rtdb_log::db_log::DbLog;
 
-use crate::{MultiDatabase, MultiOptions};
+use crate::{MultiDatabase, MultiOptions, head::FollowedSuccessors};
+use rtdb_index::catalog::Successors;
 
-mod collection;
+pub(crate) mod collection;
 pub(crate) mod custody_due;
 mod dispatch;
 pub(crate) mod erase_ledger;
@@ -35,12 +36,7 @@ pub(crate) mod tags;
 pub(crate) use tags::WriterUploadTag;
 mod versioned;
 
-pub use collection::{Audit, Collected, DisposalProgress};
 pub use lineage::MAX_FORK_FANOUT;
-pub use erasure::ErasureIncident;
-#[cfg(test)]
-pub(crate) use erasure::{ERASURE_INCIDENT, EraseAudit};
-pub(crate) use erasure::{LineageScope, LineageSuccessors};
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
 pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
@@ -126,7 +122,7 @@ pub struct DomainStorage {
     collection: Arc<dyn Collection>,
 }
 
-/// The domain's collection and erase passes, as its writers ask for them; the erasure band answers ([`ByReachability`]).
+/// The domain's collection and erase passes, as its writers ask for them; the erasure band answers ([`collection::ByReachability`]).
 /// A writer reaches the passes only through this, so the writer band never depends on the erasure band.
 #[async_trait::async_trait]
 pub trait Collection: Send + Sync {
@@ -138,6 +134,13 @@ pub trait Collection: Send + Sync {
 
     /// Executes every custody key destroy `db`'s fork family owes, and returns the groups of those whose key `db` created.
     async fn discharge_custody_destroys(&self, storage: &DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>>;
+
+    /// The successors the erase jobs recorded that `database`'s heads read its files through, whichever fold metadata
+    /// they are at.
+    fn followed_successors(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Arc<dyn FollowedSuccessors>;
+
+    /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
+    fn successors_through(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
 }
 
 impl DomainStorage {
@@ -260,7 +263,7 @@ impl DomainStorage {
 
     /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
     pub(crate) async fn object_names(&self, db_id: Uuid) -> Result<rtdb_types::ObjectNameKey> {
-        collection::object_names(&*self.options.lineage_secrets, db_id).await
+        Ok(rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await?.object_names().clone())
     }
 
     #[cfg(test)]
@@ -374,13 +377,6 @@ impl DomainStorage {
     }
 }
 
-/// Passive: the domain's collection, disposal and erase passes (the erasure band), over its storage.
-/// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
-#[derive(Clone)]
-pub struct Collector {
-    storage: DomainStorage,
-}
-
 impl DomainStorage {
     /// Asks the domain's [`Collection`] to collect `db`.
     pub(crate) async fn collect(&self, db: Uuid) -> Result<()> {
@@ -397,77 +393,10 @@ impl DomainStorage {
     pub(crate) async fn discharge_custody_destroys(&self, db: Uuid) -> Result<Vec<[u8; 16]>> {
         self.collection.discharge_custody_destroys(self, db).await
     }
-}
 
-/// The erasure band's [`Collection`]: each ask runs its pass on a [`Collector`] over the asking domain.
-pub struct ByReachability;
-
-#[async_trait::async_trait]
-impl Collection for ByReachability {
-    async fn collect(&self, storage: &DomainStorage, db: Uuid) -> Result<()> {
-        Collector::over(storage).collect_db(db).await.map(drop)
-    }
-
-    async fn run_erasures(&self, storage: &DomainStorage, issuer: Uuid) -> Result<()> {
-        Collector::over(storage).run_erasures(issuer).await.map(drop)
-    }
-
-    async fn discharge_custody_destroys(&self, storage: &DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>> {
-        let discharged = Collector::over(storage).discharge_custody_destroys(db).await?;
-        Ok(discharged.into_iter().filter(|owed| owed.origin == db).map(|owed| owed.group).collect())
-    }
-}
-
-impl Collector {
-    /// The collection, disposal and erase passes over `storage`'s domain.
-    pub fn over(storage: &DomainStorage) -> Self {
-        Self { storage: storage.clone() }
-    }
-
-    /// Marks `db_id` disposed, records everything its roots reached as retired, and runs its first disposal pass;
-    /// repeatable. The caller ends the log.
-    /// `db_id`'s own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
-    /// roots, keeps every page of `db_id` the child can name: a pin whose child is neither disposed nor registered stays
-    /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
-    /// `dispose` item's later passes do (`collect_disposed`).
-    pub async fn dispose(&self, db_id: Uuid) -> Result<()> {
-        let store = self.storage.store.as_ref();
-        tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
-        self.seal_disposal(db_id).await?;
-        self.collect_disposed(db_id).await?;
-        Ok(())
-    }
-
-    /// Executes every custody key destroy `db_id`'s fork family owes whose revocation its origin's masking mark names:
-    /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
-    /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
-    /// A database with no birth record left, or never one, belongs to no family that could owe one.
-    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
-        match lineage_secrets::lineage_of(self.storage.store.as_ref(), db_id).await {
-            Ok(lineage) => self.discharge_family_destroys(lineage).await,
-            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
-            Err(error) => Err(error),
-        }
-    }
-
-    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
-        let store = self.storage.store.as_ref();
-        let mut masked = std::collections::BTreeMap::<Uuid, erase_ledger::MaskedThrough>::new();
-        let mut discharged = Vec::new();
-        for owed in custody_due::owed(store, lineage).await? {
-            let origin = owed.destroy.origin;
-            let through = match masked.get(&origin) {
-                Some(through) => *through,
-                None => *masked.entry(origin).or_insert(
-                    erase_ledger::MaskedThrough::of(self.storage.masking_marks.as_ref(), store, self.storage.domain.as_str(), origin).await?),
-            };
-            if !through.covers(origin, owed.revocation) { continue; }
-            self.storage.families.destroy_custody(&owed, &through).await?;
-            self.storage.units.forget_custody(origin.into_bytes(), owed.destroy.group);
-            custody_due::discharged(store, owed.destroy).await?;
-            discharged.push(owed.destroy);
-        }
-        Ok(discharged)
+    /// Asks the domain's [`Collection`] for the successors `database`'s heads read its files through.
+    pub(crate) fn followed_successors(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+        self.collection.followed_successors(store, keys, database)
     }
 }
 

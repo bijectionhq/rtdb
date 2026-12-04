@@ -9,8 +9,12 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
 use uuid::Uuid;
 
-use super::{MultiDatabase, adapter_erase::PREDICATE_READ_BYTES, flush::Publications};
+use super::{MultiDatabase, flush::Publications};
 use crate::domain::{erase_ledger, erase_predicate::{Resolver, key_id, request_digest}};
+
+/// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
+/// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.
+pub const PREDICATE_READ_BYTES: u64 = 64 << 20;
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.multi/erase-predicate", error.to_string())

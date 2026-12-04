@@ -24,13 +24,14 @@ use std::{
 
 use bytes::Bytes;
 use futures::StreamExt;
-use rtdb_index::catalog::BoundedCatalog;
+use rtdb_index::catalog::{BoundedCatalog, Successors};
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_storage::{Error as StorageError, sealing::Passthrough};
-use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
+use rtdb_storage::{Error as StorageError, sealing::{Passthrough, keyrings::UnitKeyrings}};
+use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use uuid::Uuid;
 
-use super::{Collector, versioned::delete_missing_ok};
+use super::{erasure::{LineageScope, LineageSuccessors}, versioned::delete_missing_ok};
+use crate::head::FollowedSuccessors;
 
 mod retirement_seals;
 mod root_objects;
@@ -88,7 +89,7 @@ struct Swept {
     /// The earliest `erase_by` of an erase that condemned a file the sweep kept.
     condemned: Option<Timestamp>,
     /// The condemned files a live database still reaches past that deadline.
-    incidents: Vec<super::ErasureIncident>,
+    incidents: Vec<super::erasure::ErasureIncident>,
 }
 
 pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
@@ -97,9 +98,91 @@ fn disposal_sealed(db_id: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::collection(&format!("disposal-sealed/{}", db_id.simple()))?)
 }
 
-/// The key `db_id`'s catalog top pages are named under, from its lineage secret.
-pub(crate) async fn object_names(secrets: &dyn LineageSecrets, db_id: Uuid) -> Result<ObjectNameKey> {
-    Ok(LineageKeys::of(&*secrets.of(*db_id.as_bytes())).await?.object_names().clone())
+/// Passive: the domain's collection, disposal and erase passes (the erasure band), over its storage.
+/// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
+#[derive(Clone)]
+pub struct Collector {
+    pub(super) storage: super::DomainStorage,
+}
+
+/// The erasure band's [`Collection`]: each ask runs its pass on a [`Collector`] over the asking domain.
+pub struct ByReachability;
+
+#[async_trait::async_trait]
+impl super::Collection for ByReachability {
+    async fn collect(&self, storage: &super::DomainStorage, db: Uuid) -> Result<()> {
+        Collector::over(storage).collect_db(db).await.map(drop)
+    }
+
+    async fn run_erasures(&self, storage: &super::DomainStorage, issuer: Uuid) -> Result<()> {
+        Collector::over(storage).run_erasures(issuer).await.map(drop)
+    }
+
+    async fn discharge_custody_destroys(&self, storage: &super::DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>> {
+        let discharged = Collector::over(storage).discharge_custody_destroys(db).await?;
+        Ok(discharged.into_iter().filter(|owed| owed.origin == db).map(|owed| owed.group).collect())
+    }
+
+    fn followed_successors(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+        Arc::new(LineageScope::new(store, keys, database))
+    }
+
+    fn successors_through(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+        Arc::new(LineageSuccessors::resolved(store, keys, database, chain))
+    }
+}
+
+impl Collector {
+    /// The collection, disposal and erase passes over `storage`'s domain.
+    pub fn over(storage: &super::DomainStorage) -> Self {
+        Self { storage: storage.clone() }
+    }
+
+    /// Marks `db_id` disposed, records everything its roots reached as retired, and runs its first disposal pass;
+    /// repeatable. The caller ends the log.
+    /// `db_id`'s own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
+    /// roots, keeps every page of `db_id` the child can name: a pin whose child is neither disposed nor registered stays
+    /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
+    /// `dispose` item's later passes do (`collect_disposed`).
+    pub async fn dispose(&self, db_id: Uuid) -> Result<()> {
+        let store = self.storage.store.as_ref();
+        super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
+        self.seal_disposal(db_id).await?;
+        self.collect_disposed(db_id).await?;
+        Ok(())
+    }
+
+    /// Executes every custody key destroy `db_id`'s fork family owes whose revocation its origin's masking mark names:
+    /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
+    /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
+    /// A database with no birth record left, or never one, belongs to no family that could owe one.
+    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<super::custody_due::OwedDestroy>> {
+        match super::lineage_secrets::lineage_of(self.storage.store.as_ref(), db_id).await {
+            Ok(lineage) => self.discharge_family_destroys(lineage).await,
+            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<super::custody_due::OwedDestroy>> {
+        let store = self.storage.store.as_ref();
+        let mut masked = std::collections::BTreeMap::<Uuid, super::erase_ledger::MaskedThrough>::new();
+        let mut discharged = Vec::new();
+        for owed in super::custody_due::owed(store, lineage).await? {
+            let origin = owed.destroy.origin;
+            let through = match masked.get(&origin) {
+                Some(through) => *through,
+                None => *masked.entry(origin).or_insert(
+                    super::erase_ledger::MaskedThrough::of(self.storage.masking_marks.as_ref(), store, self.storage.domain.as_str(), origin).await?),
+            };
+            if !through.covers(origin, owed.revocation) { continue; }
+            self.storage.families.destroy_custody(&owed, &through).await?;
+            self.storage.units.forget_custody(origin.into_bytes(), owed.destroy.group);
+            super::custody_due::discharged(store, owed.destroy).await?;
+            discharged.push(owed.destroy);
+        }
+        Ok(discharged)
+    }
 }
 
 /// A root with the database whose lineage names its top page, which a walk of it has to know.
@@ -570,7 +653,7 @@ impl Collector {
                 .map(|(_, record)| record.retired()).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect();
             let (condemned, incidents) = self.condemned_kept(&mut family, db_id, kept).await?;
             if !incidents.is_empty() {
-                return Err(super::ErasureIncident::failure(&incidents));
+                return Err(super::erasure::ErasureIncident::failure(&incidents));
             }
             let until = condemned.map_or_else(|| self.next_disposal_pass(), |condemned| condemned.min(self.next_disposal_pass()));
             return Ok((collected, DisposalProgress::Remaining { until }));
@@ -581,7 +664,7 @@ impl Collector {
         let swept = self.sweep_disposed(&mut family, db_id).await?;
         collected.deleted += swept.deleted;
         if !swept.incidents.is_empty() {
-            return Err(super::ErasureIncident::failure(&swept.incidents));
+            return Err(super::erasure::ErasureIncident::failure(&swept.incidents));
         }
         if !swept.gone {
             let until = swept.condemned.map_or_else(|| self.next_disposal_pass(), |condemned| condemned.min(self.next_disposal_pass()));
@@ -663,7 +746,7 @@ impl Collector {
     ///
     /// A file an erase condemned that a live database still reaches is kept, and the sweep reports the earliest such
     /// erase's `erase_by` so that the next pass runs by then (IDEAL §7 Disposal). Past it, each such file raises an
-    /// [`super::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
+    /// [`super::erasure::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
     async fn sweep_disposed(&self, family: &mut Family<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store.as_ref();
         let database_id: String = crate::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -707,10 +790,10 @@ impl Collector {
     }
 
     /// Of `keys`, which the disposed `db_id` keeps for the live databases that reach them, the earliest `erase_by` of an
-    /// erase that condemned one, and a raised [`super::ErasureIncident::ReachedPastDeadline`] for each a live database
+    /// erase that condemned one, and a raised [`super::erasure::ErasureIncident::ReachedPastDeadline`] for each a live database
     /// still reaches past it.
     async fn condemned_kept(&self, family: &mut Family<'_>, db_id: Uuid, keys: Vec<ObjectKey>)
-        -> Result<(Option<Timestamp>, Vec<super::ErasureIncident>)>
+        -> Result<(Option<Timestamp>, Vec<super::erasure::ErasureIncident>)>
     {
         let store = self.storage.store.as_ref();
         let (mut condemned, mut incidents) = (None::<Timestamp>, Vec::new());
@@ -733,7 +816,7 @@ impl Collector {
             if lower.is_some_and(|lower| lower > erase_by)
                 && let Some(reader) = family.live_reader(&key).await?
             {
-                let incident = super::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
+                let incident = super::erasure::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
                 incident.raise();
                 incidents.push(incident);
             }
