@@ -80,7 +80,7 @@ No prover runs until the final pass: a written task names its checker command in
   The funded-clock shell still binds both live exact range validators and their shared refusal check.
 - proof: The seat-roll shell binds definite equivocation to the fence mark, checks the suspension release cap on covered drops and passes the sampled admission through a teardown reseal.
 
-- Testkit cutover (codex-testkit): update the readiness evidence matcher in `verification/rtdb/gate.py` for the Flight unit test target and the scheduler in `rtdb-simulation`. Preserve the historical feature names when interpreting prior evidence.
+- Testkit cutover (partly addressed by `c25c57306d`): the readiness matcher recognizes Flight unit tests and the scheduler. Update its live simulation evidence for the feature-free `rtdb-simulation` target from `d930042725`. Keep recognition of archived `dst` evidence.
 - proof: Current readiness evidence covers the Flight library tests with Multi and the simulation crate with its cell fixtures.
   The earlier Flight and Logkeeper `dst` evidence remains valid for the historical wave.
 
