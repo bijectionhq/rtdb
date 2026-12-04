@@ -1175,3 +1175,27 @@ async fn a_read_within_one_extent_keeps_that_extent_or_its_covering_blocks_and_a
     assert_eq!(remote.requested(), [0..1024, 1024..2048]);
     cache.close_and_wait().await;
 }
+
+#[tokio::test]
+async fn two_claims_on_one_key_through_the_cache_reach_the_provider_and_exactly_one_wins() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let remote = observed(&[]).await;
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let key = ObjectKey::new("ledger/0000000000000001").unwrap();
+    let (first, second) = tokio::join!(
+        store.write(&key, Bytes::from_static(b"first"), rtdb_storage::Precondition::Absent),
+        store.write(&key, Bytes::from_static(b"second"), rtdb_storage::Precondition::Absent),
+    );
+    let winner: &[u8] = match (first, second) {
+        (Ok(_), Err(Error::ConflictingObject(_))) => b"first",
+        (Err(Error::ConflictingObject(_)), Ok(_)) => b"second",
+        outcome => panic!("exactly one claim must win: {outcome:?}"),
+    };
+    assert_eq!(remote.inner.get(&key).await.unwrap().as_ref(), winner, "the provider holds the winner's bytes");
+    assert_eq!(store.get(&key).await.unwrap().as_ref(), winner, "the cache serves the provider's bytes, not the loser's");
+    assert!(matches!(store.write(&key, Bytes::copy_from_slice(winner), rtdb_storage::Precondition::Absent).await,
+        Err(Error::ConflictingObject(_))), "a won claim does not let a later claim of the same bytes win");
+    cache.close_and_wait().await;
+}
