@@ -203,8 +203,8 @@ pub trait Storage: Send + Sync {
     /// `rtdb.multi/loss-undeclared` otherwise.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
     /// Cold restore (step 1c, storage's `restore_cold`): on an opened database with no writer, fold
-    /// `Restored{cap: as_of}` after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
-    /// Answers the restore's marker, as [`Writer::restore_to`] does.
+    /// `Restored{cap: as_of}` after the `Cold` head's root into a catalog-only root and seal the head to it through
+    /// `log`, one CAS. Answers the restore's marker, as [`Writer::restore_to`] does.
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
