@@ -170,6 +170,22 @@ impl Drop for Staged {
 
 /// The extents a read claimed, released if it stops before completing them so that the reads waiting on it fetch them instead.
 /// Readers wait on `signal` for the claims; each claim carries a receiver that has seen every signal before it was made.
+/// One read of `range` of the provider's object `remote_key`, kept under `key`, through the cache.
+struct CacheRead<'a> {
+    remote: &'a Arc<dyn ObjectStore>,
+    remote_key: &'a ObjectKey,
+    key: &'a ObjectKey,
+    size: u64,
+    range: Range<u64>,
+    reservation: ReadReservation,
+    admission: crate::io_region::IoAdmission,
+    /// Whether `size` is the published length rather than one the cache probed.
+    known_length: bool,
+    version: Option<&'a rtdb_types::PhysicalObjectVersion>,
+    /// The priority of a read that must return exactly the bytes asked for; `None` for an interactive read.
+    exact: Option<ReadPriority>,
+}
+
 struct Claims { shared: Arc<Shared>, key: ObjectKey, signal: watch::Sender<()>, mine: watch::Receiver<()>, claimed: Vec<u64> }
 impl Claims {
     fn new(shared: &Arc<Shared>, key: &ObjectKey) -> Self {
@@ -465,9 +481,10 @@ impl DiskCache {
     /// Reads `range` of an object of `size` bytes through the blocks that hold it.
     /// A fetch can supply several missing runs or read a whole object from a provider without ranged reads.
     /// An extent another read is fetching is waited for; where blocks cannot be funded, read or reached, the range is read from the provider without the cache.
-    async fn read(self: &Arc<Self>, remote: &Arc<dyn ObjectStore>, remote_key: &ObjectKey, key: &ObjectKey, size: u64, range: Range<u64>,
-        reservation: ReadReservation, admission: crate::io_region::IoAdmission, known_length: bool,
-        version: Option<&rtdb_types::PhysicalObjectVersion>, exact: bool, priority: ReadPriority) -> Result<RetainedBytes> {
+    async fn read(self: &Arc<Self>, read: CacheRead<'_>) -> Result<RetainedBytes> {
+        let CacheRead { remote, remote_key, key, size, range, reservation, admission, known_length, version, exact } = read;
+        let priority = exact.unwrap_or(ReadPriority::Interactive);
+        let exact = exact.is_some();
         reservation.check_range(&range)?;
         if range.end > size { return Err(Error::InvalidRange { key: remote_key.to_string(), start: range.start, end: range.end, length: size }); }
         if range.is_empty() { return reservation.finish(Bytes::new()); }

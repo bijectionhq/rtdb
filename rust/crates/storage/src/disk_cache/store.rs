@@ -36,8 +36,10 @@ impl CachedStore {
             Some(length) => length,
             None => self.cache.size(self.remote.as_ref(), key, &cache_key).await?,
         };
-        self.cache.read(&self.remote, key, &cache_key, size, range, reservation, admission, length.is_some(), version,
-            exact.is_some(), exact.unwrap_or(crate::ReadPriority::Interactive)).await
+        self.cache.read(super::CacheRead {
+            remote: &self.remote, remote_key: key, key: &cache_key, size, range, reservation, admission, known_length: length.is_some(),
+            version, exact,
+        }).await
     }
 
     fn scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
