@@ -1048,6 +1048,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use std::ops::RangeInclusive;
 

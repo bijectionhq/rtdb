@@ -1,5 +1,6 @@
 #![cfg(feature = "remote")]
 
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_store::{Error, ObjectKey};

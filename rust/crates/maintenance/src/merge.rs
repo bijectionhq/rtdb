@@ -907,6 +907,7 @@ impl MergeOutput {
 /// The catalog records a file's data object and digest but not its metadata object, so an input cannot be opened.
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
     use rtdb_storage::ReservedReads;
@@ -1207,9 +1208,7 @@ mod tests {
     struct WholeInput(bytes::Bytes);
 
     #[async_trait]
-    impl ObjectStore for WholeInput {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    impl rtdb_store::ObjectStore for WholeInput {
 
         async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<rtdb_store::StoredObject> {
             Ok(rtdb_store::StoredObject { key: key.clone(), size: self.0.len() as u64 })
@@ -1217,14 +1216,20 @@ mod tests {
 
         async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<bytes::Bytes> {
             let ObjectRead::FreshExact(length) = read else { unreachable!() };
-            rtdb_storage::object_store::read_fresh_exact(self, key, length).await
+            rtdb_store::read_fresh_exact(self, key, length).await
         }
         async fn write(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Precondition) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> { unreachable!() }
         async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_store::Result<()> { unreachable!() }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, _: Option<&ObjectKey>) -> rtdb_store::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
         async fn delete(&self, _: &ObjectKey) -> rtdb_store::Result<()> { unreachable!() }
+    }
+
+    #[async_trait]
+    impl ObjectStore for WholeInput {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]

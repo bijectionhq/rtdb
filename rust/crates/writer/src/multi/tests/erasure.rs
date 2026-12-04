@@ -1,5 +1,6 @@
 //! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
 
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 
@@ -495,7 +496,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.writes().transact(&put(1, 1, "erased")).await.unwrap();
     let marker = rtdb_store::ObjectKey::new(format!("lost/{}", DATABASE.simple())).unwrap();
-    rtdb_storage::ObjectStore::put(cell.store.as_ref(), &marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
+    rtdb_store::ObjectStore::put(cell.store.as_ref(), &marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
     cell.at(2_000);
     writer.writes().transact(&erase(2, 1)).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();

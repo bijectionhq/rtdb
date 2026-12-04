@@ -1,4 +1,5 @@
 use rtdb_index::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
@@ -3064,7 +3065,7 @@ async fn a_childs_disposal_does_not_wait_on_its_parents_owed_destroy_and_the_fou
 }
 
 async fn stored_keys(cell: &Cell) -> std::collections::BTreeSet<rtdb_store::ObjectKey> {
-    rtdb_storage::ObjectStore::list(cell.store.as_ref(), None).await.unwrap().into_iter().map(|object| object.key).collect()
+    rtdb_store::ObjectStore::list(cell.store.as_ref(), None).await.unwrap().into_iter().map(|object| object.key).collect()
 }
 
 #[tokio::test]
@@ -3306,7 +3307,7 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
 }
 
 async fn owed_destroys(cell: &Cell) -> Vec<rtdb_store::StoredObject> {
-    rtdb_storage::ObjectStore::list(cell.store.as_ref(), Some(&rtdb_store::ObjectKey::new("collection/custody-due").unwrap())).await.unwrap()
+    rtdb_store::ObjectStore::list(cell.store.as_ref(), Some(&rtdb_store::ObjectKey::new("collection/custody-due").unwrap())).await.unwrap()
 }
 
 /// A parent with custody group `[5; 16]` and rows, and the fork child of its retained root.

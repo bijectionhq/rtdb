@@ -723,6 +723,7 @@ impl<'t, 'a> TransactionGrants<'t, 'a> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use super::super::OpenTransaction;
     use super::*;

@@ -539,6 +539,7 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for DeliveryIo<W> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use std::sync::atomic::{AtomicI64, Ordering};
 

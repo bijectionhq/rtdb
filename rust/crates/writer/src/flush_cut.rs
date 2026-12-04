@@ -415,6 +415,7 @@ fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
 

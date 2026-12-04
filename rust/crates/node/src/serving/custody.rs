@@ -367,6 +367,7 @@ mod tests {
     }
 
     mod scan {
+        use rtdb_store::ObjectStore as _;
         use std::collections::{BTreeMap, BTreeSet};
 
         use rtdb_index::head::HeadState;

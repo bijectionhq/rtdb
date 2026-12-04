@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_query_functions::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};

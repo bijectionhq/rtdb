@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{
     fs::{self, File, OpenOptions},
@@ -409,6 +410,7 @@ impl Backend for StoreLedger {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
 
     pub(super) async fn competing_ledger_snapshots(first: &Ledger, other: &Ledger) {

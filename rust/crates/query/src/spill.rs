@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 

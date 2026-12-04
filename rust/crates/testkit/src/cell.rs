@@ -1,6 +1,7 @@
 //! The cell's test fixture: storage and writer doubles, and a cell of nodes over memory logs, for the cell's gate
 //! tests and for the control process's tests of the acts it sends.
 
+use rtdb_store::ObjectStore as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

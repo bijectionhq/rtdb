@@ -20,6 +20,7 @@
 //! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
 //!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
 
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{
     collections::{BTreeMap, BTreeSet},

@@ -1,4 +1,5 @@
 use rtdb_index::erase_ledger;
+use rtdb_store::ObjectStore as _;
 use rtdb_index::placed_roots::{ColdRoot, newest_cold};
 use std::{collections::BTreeSet, sync::Arc};
 

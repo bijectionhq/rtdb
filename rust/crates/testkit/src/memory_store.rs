@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use std::{collections::BTreeMap, path::Path, sync::{Arc, OnceLock}};
 
 use async_trait::async_trait;
@@ -23,11 +24,7 @@ impl MemoryStore {
 }
 
 #[async_trait]
-impl ObjectStore for MemoryStore {
-    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
+impl rtdb_store::ObjectStore for MemoryStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let objects = self.objects.read();
         let bytes = objects.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))?;
@@ -62,23 +59,10 @@ impl ObjectStore for MemoryStore {
         }
     }
 
-    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
-        let first = ObjectKey::new(format!("{base}/0000000000000000"))?;
-        let last = ObjectKey::new(format!("{base}/ffffffffffffffff"))?;
-        Ok(self
-            .objects
-            .read()
-            .range(first..=last)
-            .rev()
-            .find_map(|(key, _)| StoreLedgerRevision::parse(base.as_str(), key.as_str())))
-    }
-
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         let bytes = tokio::fs::read(source).await.map_err(|error| Error::Io { path: source.to_owned(), source: Arc::new(error) })?;
         self.put(key, Bytes::from(bytes)).await
     }
-    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
         if let Some(directory) = directory {
@@ -93,6 +77,27 @@ impl ObjectStore for MemoryStore {
         self.objects.write().remove(key);
         Ok(())
     }
+}
+
+#[async_trait]
+impl ObjectStore for MemoryStore {
+    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
+
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        let first = ObjectKey::new(format!("{base}/0000000000000000"))?;
+        let last = ObjectKey::new(format!("{base}/ffffffffffffffff"))?;
+        Ok(self
+            .objects
+            .read()
+            .range(first..=last)
+            .rev()
+            .find_map(|(key, _)| StoreLedgerRevision::parse(base.as_str(), key.as_str())))
+    }
+    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]

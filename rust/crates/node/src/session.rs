@@ -94,6 +94,7 @@ impl rtdb_session::SessionCapture for QueryCapture {
 
 #[cfg(test)]
 mod capture_tests {
+    use rtdb_store::ObjectStore as _;
     use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
     use rtdb_columnar::MemoryBudget;

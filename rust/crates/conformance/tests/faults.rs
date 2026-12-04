@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
@@ -61,13 +62,11 @@ struct PendingRead { inner: MemoryStore, started: AtomicBool, dropped: AtomicBoo
 struct ReadGuard<'a>(&'a AtomicBool);
 impl Drop for ReadGuard<'_> { fn drop(&mut self) { self.0.store(true, Ordering::SeqCst); } }
 #[async_trait]
-impl ObjectStore for PendingRead {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+impl rtdb_store::ObjectStore for PendingRead {
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
         match read {
             ObjectRead::Range(range) => self.inner.read_object(key, ObjectRead::Range(range)).await,
-            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
             ObjectRead::Whole | ObjectRead::Expecting(_) | ObjectRead::Sealed(_) | ObjectRead::Fresh => {
                 let _guard = ReadGuard(&self.dropped);
                 self.started.store(true, Ordering::SeqCst);
@@ -79,10 +78,16 @@ impl ObjectStore for PendingRead {
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn list(&self, key: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(key).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
+}
+
+#[async_trait]
+impl ObjectStore for PendingRead {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
 impl ReservedReads for PendingRead {}

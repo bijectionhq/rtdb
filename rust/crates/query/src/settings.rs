@@ -423,6 +423,7 @@ pub fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anoma
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_index::{PartitionState, TransactionBuffer};
     use rtdb_testkit::snapshot::over_bare_snapshot;

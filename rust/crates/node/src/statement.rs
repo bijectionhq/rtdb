@@ -894,6 +894,7 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
 
 #[cfg(test)]
 mod shared_plan_tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_columnar::read_value;
     use rtdb_index::{PartitionState, TransactionBuffer};

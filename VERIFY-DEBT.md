@@ -57,6 +57,9 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(tx): scope base to calendar admission tests` (codex-edges-last): built: no. Run cargo test --locked -p rtdb-tx --test calendar_admission.
 
 - `tidy(query-functions): scope java-date to evaluator tests` (codex-edges-last): built: no. Run cargo test --locked -p rtdb-query-functions --lib shifts_.
+- `refactor(store): extract the byte I/O trait` (codex-split-storage): built: no. Run `cargo check --locked --workspace --all-targets` and `cargo test --locked -p rtdb-storage --test storage`.
+
+- `refactor(cache): extract buffer pools and ciphertext read tiers` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-cache --test disk_cache`, `cargo test --locked -p rtdb-cache --test peer_cache`, and `cargo test --locked -p rtdb-cache --test read_tiers`.
 
 - `refactor(index): own the root registry and pins` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index --lib root_registry and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
 

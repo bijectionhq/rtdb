@@ -1,11 +1,15 @@
+use rtdb_store::{read_expecting, read_fresh_exact, unobserved};
+use rtdb_store::ObjectStore as _;
 #[cfg(test)]
 use crate::memory_store::MemoryStore;
+#[cfg(test)]
+use rtdb_store::sha256;
 
 use crate::ledger::{Ledger, StoreLedgerRevision};
 use rtdb_types::kernel::Settled;
 use rtdb_keys::UnitName;
 use crate::{AppleSync, IoRegion, ReservedReads};
-use rtdb_store::{Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject, digest_mismatch, sha256, wrong_size};
+use rtdb_store::{Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject, wrong_size};
 use async_trait::async_trait;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::HostClock;
@@ -208,7 +212,7 @@ impl RetainedBytes {
 }
 
 #[async_trait]
-pub trait ObjectStore: Send + Sync {
+pub trait ObjectStore: rtdb_store::ObjectStore {
     /// Whether physical transfers already acquire provider capacity.
     fn has_provider_admission(&self) -> bool { false }
     /// The durability policy used for local filesystem syncs on Apple platforms.
@@ -228,22 +232,6 @@ pub trait ObjectStore: Send + Sync {
     fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { None }
     /// This store's provider publications; `None` publishes no provider version.
     fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { None }
-    async fn head(&self, key: &ObjectKey) -> Result<StoredObject>;
-    /// Reads current metadata for the key from the backing provider.
-    /// The default is suitable when `head` already obtains current provider metadata.
-    /// Store wrappers must forward this request to the wrapped store's `head_fresh`.
-    /// A missing key returns `Error::MissingObject`.
-    async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> { self.head(key).await }
-    /// A fresh metadata read, with a provider version when the store can observe one.
-    async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
-        Ok(ObjectObservation { value: self.head_fresh(key).await?, version: None })
-    }
-    /// Reads an object's bytes as `read` asks; see [`ObjectRead`] for what each variant may be served from.
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes>;
-    /// Reads bytes with the physical version from the response supplying them, where the store can identify it.
-    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
-        unobserved(self, key, read).await
-    }
     /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
     /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
     /// such tiers does nothing.
@@ -251,21 +239,6 @@ pub trait ObjectStore: Send + Sync {
     /// This store's reads into memory the caller has already charged.
     fn reserved_reads(&self) -> &dyn ReservedReads;
     fn into_reserved_reads(self: Arc<Self>) -> Arc<dyn ReservedReads>;
-    /// The object's size and its last `length` bytes, or all of it where it is shorter.
-    /// A provider that can answer both in one request overrides this; the default asks for the size first.
-    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
-        let size = self.head(key).await?.size;
-        Ok((size, self.read_object(key, ObjectRead::Range(size.saturating_sub(length)..size)).await?))
-    }
-
-    /// Writes `bytes` at `key` if the key's current object meets `precondition`; a key that fails it reports
-    /// [`Error::ConflictingObject`]. Returns the provider version of the object the key now holds, where it has one.
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>>;
-    /// Publishes an immutable object, accepting an identical existing object as a completed retry.
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        self.write(key, bytes, Precondition::AbsentOrIdentical).await.map(drop)
-    }
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
         Ok(self
             .list(Some(base))
@@ -274,53 +247,14 @@ pub trait ObjectStore: Send + Sync {
             .filter_map(|object| StoreLedgerRevision::parse(base.as_str(), object.key.as_str()))
             .max())
     }
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
-    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.put_file(key, source).await?;
-        Ok(None)
-    }
     /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `form` declares.
     /// A sealing store seals it first; a leaf stores the bytes as given, through [`crate::raw_unit`].
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit>;
     async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit>;
-    /// Returns the object names reported under a directory, ordered lexicographically.
-    /// A listing may observe concurrent writes or deletions while enumerating the names.
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>>;
-    async fn delete(&self, key: &ObjectKey) -> Result<()>;
     /// Drops any copy of the object held on this node, leaving the remote object untouched.
     async fn forget(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
     /// The object as a file on this node's disk, for a reader that maps it rather than holding its bytes; `None` where the store keeps no local file.
     async fn local_file(&self, _key: &ObjectKey) -> Result<Option<LocalFile>> { Ok(None) }
-
-    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
-        self.put(destination, self.read_object(source, ObjectRead::Whole).await?).await
-    }
-}
-
-/// [`ObjectRead::Expecting`] for a store whose tiers check no digest: a whole read, checked here.
-pub async fn read_expecting<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> {
-    let bytes = store.read_object(key, ObjectRead::Whole).await?;
-    if rtdb_store::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
-    Ok(bytes)
-}
-
-/// [`ObjectRead::FreshExact`] for a store whose provider cannot check the size in the same response.
-pub async fn read_fresh_exact<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, length: usize) -> Result<Bytes> {
-    if store.head_fresh(key).await?.size != length as u64 {
-        return Err(wrong_size(key, length));
-    }
-    let bytes = store.read_object(key, ObjectRead::Fresh).await?;
-    if bytes.len() != length { return Err(wrong_size(key, length)); }
-    Ok(bytes)
-}
-
-/// An [`ObservedRead`] for a store that can identify no physical version: the matching [`ObjectRead`], unversioned.
-pub async fn unobserved<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
-    let value = match read {
-        ObservedRead::Exact(length) => store.read_object(key, ObjectRead::FreshExact(length)).await?,
-        ObservedRead::Range(range) => store.read_object(key, ObjectRead::Range(range)).await?,
-    };
-    Ok(ObjectObservation { value, version: None })
 }
 
 pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {
@@ -997,15 +931,7 @@ impl LocalStore {
 }
 
 #[async_trait]
-impl ObjectStore for LocalStore {
-    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
-    fn apple_sync(&self) -> AppleSync { self.apple_sync }
-    fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
-    fn syncs_checkpoints(&self) -> bool { true }
+impl rtdb_store::ObjectStore for LocalStore {
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let segments = Arc::clone(&self.segments);
@@ -1043,8 +969,6 @@ impl ObjectStore for LocalStore {
         let local = LocalFile::whole(file).map_err(|error| Error::io(source, error))?;
         self.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
     }
-    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
         self.copy_to(source, self, destination).await
@@ -1087,6 +1011,24 @@ impl ObjectStore for LocalStore {
         }).await
     }
 
+    async fn delete(&self, key: &ObjectKey) -> Result<()> {
+        self.remove_in_region(key.clone(), || ()).await
+    }
+}
+
+#[async_trait]
+impl ObjectStore for LocalStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
+    fn apple_sync(&self) -> AppleSync { self.apple_sync }
+    fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
+    fn syncs_checkpoints(&self) -> bool { true }
+    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+
     /// A local object is never rewritten under its key, and an open file outlives a delete, so the file is the object for as long as it is held.
     async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> {
         let segments = Arc::clone(&self.segments);
@@ -1096,10 +1038,6 @@ impl ObjectStore for LocalStore {
             let path = root.join(key.as_str());
             Ok(Some(LocalFile::whole(open_object(&path, key)?).map_err(|error| Error::io(&path, error))?))
         }).await
-    }
-
-    async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        self.remove_in_region(key.clone(), || ()).await
     }
 
     async fn forget(&self, key: &ObjectKey) -> Result<()> {
@@ -1249,6 +1187,7 @@ fn remove_local_object(root: &Path, path: &Path, mapped: &parking_lot::Mutex<Map
 
 #[cfg(test)]
 mod mapping_tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
 
     #[test]

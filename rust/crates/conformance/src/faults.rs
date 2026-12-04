@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use async_trait::async_trait;
 use rtdb_storage::ReservedReads;
@@ -344,17 +345,14 @@ impl FaultStore {
 }
 
 #[async_trait]
-impl ObjectStore for FaultStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+impl rtdb_store::ObjectStore for FaultStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.owner.around(Operation::Head, Some(key), self.inner.head(key)).await }
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> { self.owner.around(Operation::Head, Some(key), self.inner.head_fresh(key)).await }
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.owner.around(Operation::Get, Some(key), self.inner.prefetch_sealed(key, expected)).await }
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
         match read {
             ObjectRead::Range(range) => self.owner.around(Operation::GetRange, Some(key), self.inner.read_object(key, ObjectRead::Range(range))).await,
             ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
             read => self.owner.around(Operation::Get, Some(key), self.inner.read_object(key, read)).await,
         }
     }
@@ -362,15 +360,22 @@ impl ObjectStore for FaultStore {
         self.owner.around(Operation::Put, Some(key), self.inner.write(key, bytes, precondition)).await
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> { self.owner.around(Operation::PutFile, Some(key), self.inner.put_file(key, source)).await }
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.owner.around(Operation::List, directory, self.inner.list(directory)).await }
+    async fn delete(&self, key: &ObjectKey) -> Result<()> { self.owner.around(Operation::Delete, Some(key), self.inner.delete(key)).await }
+    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { self.owner.around(Operation::Copy, Some(destination), self.inner.copy(source, destination)).await }
+}
+
+#[async_trait]
+impl ObjectStore for FaultStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.owner.around(Operation::Get, Some(key), self.inner.prefetch_sealed(key, expected)).await }
     async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> Result<rtdb_storage::StoredUnit> {
         self.owner.around(Operation::Put, Some(name.key()), self.inner.put_unit(name, form, bytes)).await
     }
     async fn put_unit_file(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> Result<rtdb_storage::StoredUnit> {
         self.owner.around(Operation::PutFile, Some(name.key()), self.inner.put_unit_file(name, form, source)).await
     }
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.owner.around(Operation::List, directory, self.inner.list(directory)).await }
-    async fn delete(&self, key: &ObjectKey) -> Result<()> { self.owner.around(Operation::Delete, Some(key), self.inner.delete(key)).await }
-    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { self.owner.around(Operation::Copy, Some(destination), self.inner.copy(source, destination)).await }
 }
 
 #[async_trait::async_trait]

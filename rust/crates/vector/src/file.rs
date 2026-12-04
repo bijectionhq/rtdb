@@ -578,6 +578,7 @@ pub(crate) fn corrupt(detail: &str) -> Anomaly { Anomaly::fault("rtdb.vector/cor
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use futures::{StreamExt, channel::oneshot};
     use rtdb_testkit::memory_store::MemoryStore;

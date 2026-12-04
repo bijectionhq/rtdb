@@ -718,6 +718,7 @@ impl Drop for BufferPool {
 
 #[cfg(test)]
 mod fairness_tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
     use bytes::Bytes;
@@ -815,6 +816,7 @@ mod fairness_tests {
 
 #[cfg(test)]
 mod view_tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
     use bytes::Bytes;

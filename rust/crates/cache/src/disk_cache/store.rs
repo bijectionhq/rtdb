@@ -1,5 +1,6 @@
 //! A provider seen through the disk cache: reads of its immutable objects are served from kept blocks, and changes to them invalidate those blocks.
 
+use rtdb_store::ObjectStore as _;
 use std::{fs, ops::Range, path::Path, sync::Arc};
 
 use async_trait::async_trait;
@@ -89,15 +90,7 @@ impl CachedStore {
 }
 
 #[async_trait]
-impl ObjectStore for CachedStore {
-    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn rtdb_storage::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn rtdb_storage::catalog_authority::CatalogAuthority> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
-    fn apple_sync(&self) -> rtdb_storage::AppleSync { self.remote.apple_sync() }
-    fn local_maintenance_store(&self) -> Option<&rtdb_storage::LocalStore> { self.remote.local_maintenance_store() }
+impl rtdb_store::ObjectStore for CachedStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
@@ -127,7 +120,7 @@ impl ObjectStore for CachedStore {
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) => self.cached_range(key, 0..self.head(key).await?.size).await,
-            ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
             ObjectRead::Range(range) => self.cached_range(key, range).await,
             ObjectRead::Fresh => {
                 let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
@@ -157,8 +150,6 @@ impl ObjectStore for CachedStore {
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
@@ -175,8 +166,22 @@ impl ObjectStore for CachedStore {
         self.remote.delete(key).await?;
         self.cache.invalidate(&self.key(key)?)
     }
-    async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
+}
+
+#[async_trait]
+impl ObjectStore for CachedStore {
+    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn rtdb_storage::provider_publication::ProviderPublication> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn rtdb_storage::catalog_authority::CatalogAuthority> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
+    fn apple_sync(&self) -> rtdb_storage::AppleSync { self.remote.apple_sync() }
+    fn local_maintenance_store(&self) -> Option<&rtdb_storage::LocalStore> { self.remote.local_maintenance_store() }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
 }
 
 #[async_trait]

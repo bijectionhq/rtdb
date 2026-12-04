@@ -246,6 +246,7 @@ pub(crate) async fn record_audited(sealing: &dyn ObjectStore, domain: &str, issu
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
 
     #[tokio::test]

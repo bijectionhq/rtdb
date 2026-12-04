@@ -11,6 +11,7 @@
 //! only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
 //! keyring that opened them (DEC-E6).
 
+use rtdb_store::ObjectStore as _;
 use std::{ops::Range, path::Path, sync::Arc, time::Duration};
 use rtdb_storage::ReservedReads;
 
@@ -597,9 +598,7 @@ impl UnitStore {
 }
 
 #[async_trait]
-impl ObjectStore for UnitStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+impl rtdb_store::ObjectStore for UnitStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         if !sealed_family(key)? { return self.inner.head(key).await; }
         if let Some(view) = PageView::parse(key)? {
@@ -623,10 +622,43 @@ impl ObjectStore for UnitStore {
             ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
             ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
             ObjectRead::Fresh => self.read_fresh(key).await,
-            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
             ObjectRead::Range(range) => self.read_range(key, range).await,
         }
     }
+
+
+
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        raw_family(key)?;
+        self.inner.write(key, bytes, precondition).await
+    }
+
+    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+        raw_family(key)?;
+        self.inner.put_file(key, source).await
+    }
+
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+        self.inner.list(directory).await
+    }
+
+    async fn delete(&self, key: &ObjectKey) -> Result<()> {
+        KeyFamily::of(key)?;
+        if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
+        let tiers = self.tiers(key);
+        if let Some(tiers) = tiers { tiers.forget(key); }
+        self.inner.delete(key).await?;
+        if let Some(tiers) = tiers { tiers.forget(key); }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ObjectStore for UnitStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
     /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
     /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
@@ -641,21 +673,8 @@ impl ObjectStore for UnitStore {
         Ok(())
     }
 
-
-
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        raw_family(key)?;
-        self.inner.write(key, bytes, precondition).await
-    }
-
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
         self.inner.latest_ledger_revision(base).await
-    }
-
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        raw_family(key)?;
-        self.inner.put_file(key, source).await
     }
 
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
@@ -675,20 +694,6 @@ impl ObjectStore for UnitStore {
                 self.existing(name.key(), &plaintext).await
             }
         }
-    }
-
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
-        self.inner.list(directory).await
-    }
-
-    async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        KeyFamily::of(key)?;
-        if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
-        let tiers = self.tiers(key);
-        if let Some(tiers) = tiers { tiers.forget(key); }
-        self.inner.delete(key).await?;
-        if let Some(tiers) = tiers { tiers.forget(key); }
-        Ok(())
     }
 }
 
@@ -711,6 +716,7 @@ fn page_range(header: &UnitHeader, key: &ObjectKey, page: u32) -> Result<Range<u
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_types::MemoryBudget;
 
     use rtdb_types::kernel::LineageId;

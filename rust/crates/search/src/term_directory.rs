@@ -253,6 +253,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::fault("rtdb.search/term-director
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use bytes::Bytes;
     use rtdb_format::cow_tree::PageDigest;

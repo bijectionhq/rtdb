@@ -289,6 +289,7 @@ fn decode_manifest(batch: RecordBatch, backing: &Buffer, opening: &mut MemoryRes
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use arrow_array::StringArray;
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;

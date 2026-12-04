@@ -185,7 +185,8 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
 
 ### Store contract values
 
-`rtdb-store` owns object names, preconditions, read requests, provider observations, digests and storage errors in the store band.
+`rtdb-store` owns the passive `ObjectStore` byte port, object names, preconditions, read requests, provider observations, digests and storage errors in the store band.
+The runtime object store adds reservations, catalog custody, sealed unit writes and retirement to that byte port.
 The values are passive and shared by object-store callers and implementations.
 
 ### Erasure page codec

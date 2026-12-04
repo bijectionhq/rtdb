@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use std::{future::{Future, poll_fn}, ops::Range, path::Path, pin::Pin, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -53,9 +54,7 @@ impl ObservedStore {
     fn requests(&self) -> usize { self.heads.load(Ordering::SeqCst) + self.tails.load(Ordering::SeqCst) + self.ranges.lock().unwrap().len() }
 }
 #[async_trait]
-impl ObjectStore for ObservedStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+impl rtdb_store::ObjectStore for ObservedStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         self.heads.fetch_add(1, Ordering::SeqCst);
         self.inner.head(key).await
@@ -72,13 +71,13 @@ impl ObjectStore for ObservedStore {
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.ranged(key, 0..self.head(key).await?.size).await,
-            ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
-            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
+            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
             ObjectRead::Range(range) => self.ranged(key, range).await,
         }
     }
     async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<rtdb_store::ObjectObservation<Bytes>> {
-        let ObservedRead::Range(range) = read else { return rtdb_storage::object_store::unobserved(self, key, read).await };
+        let ObservedRead::Range(range) = read else { return rtdb_store::unobserved(self, key, read).await };
         let value = self.ranged(key, range).await?;
         let version = self.version.lock().unwrap().clone();
         Ok(rtdb_store::ObjectObservation { value, version })
@@ -89,10 +88,16 @@ impl ObjectStore for ObservedStore {
         let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source: source.into() })?;
         self.inner.put(key, bytes.into()).await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
+}
+
+#[async_trait]
+impl ObjectStore for ObservedStore {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]

@@ -323,6 +323,7 @@ pub async fn write_root(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use crate::catalog::pages::read::PageCache;
     use rtdb_index_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
     use rtdb_testkit::memory_store::MemoryStore;

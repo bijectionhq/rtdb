@@ -1513,6 +1513,7 @@ impl MultiFollower {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use rtdb_tx::transact::TRANSACT_REQUIRES;

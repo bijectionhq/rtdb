@@ -1,5 +1,6 @@
 use rtdb_index::root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots};
 use rtdb_crypt::{lineage, lineage_secrets};
+use rtdb_store::ObjectStore as _;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;

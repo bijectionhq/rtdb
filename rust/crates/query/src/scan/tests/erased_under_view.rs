@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,

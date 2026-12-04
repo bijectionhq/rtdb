@@ -220,6 +220,7 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
 
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those

@@ -12,6 +12,7 @@
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi
 //! database), and read through pgwire on the node that writes them.
 
+use rtdb_store::ObjectStore as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};

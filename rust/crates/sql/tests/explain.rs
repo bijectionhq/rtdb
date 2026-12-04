@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
 use rtdb_columnar::{MemoryBudget, read_value};

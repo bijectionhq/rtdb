@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};

@@ -600,6 +600,7 @@ pub fn malformed(detail: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use std::sync::Arc;
 
     use rtdb_types::kernel::Pos;

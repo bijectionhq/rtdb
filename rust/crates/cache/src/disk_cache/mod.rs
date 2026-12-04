@@ -15,6 +15,7 @@ mod store;
 mod tombstones;
 mod writer;
 
+use rtdb_store::ObjectStore as _;
 use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, ops::Range, path::{Path, PathBuf}, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}}};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};

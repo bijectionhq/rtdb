@@ -355,6 +355,7 @@ fn scan_tries(tries: &TableTries, meta: &FoldMeta) -> Result<Vec<CatalogTrie>> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use std::collections::BTreeMap;
 

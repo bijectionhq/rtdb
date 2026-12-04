@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;

@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use bytes::Bytes;
@@ -72,9 +73,7 @@ impl PinnedReads {
 }
 
 #[async_trait::async_trait]
-impl ObjectStore for PinnedReads {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+impl rtdb_store::ObjectStore for PinnedReads {
     async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
         Ok(self.observe_head(key).await?.value)
     }
@@ -99,7 +98,7 @@ impl ObjectStore for PinnedReads {
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => Ok(self.read(key, None).await?.value),
-            ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
             ObjectRead::FreshExact(length) => Ok(self.read(key, Some(length)).await?.value),
             ObjectRead::Range(range) => Ok(self.observe_object(key, ObservedRead::Range(range)).await?.value),
         }
@@ -125,12 +124,18 @@ impl ObjectStore for PinnedReads {
 
     async fn write(&self, _: &ObjectKey, _: Bytes, _: rtdb_store::Precondition) -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> { Err(read_only()) }
     async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_store::Result<()> { Err(read_only()) }
-    async fn put_unit(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { Err(read_only()) }
-    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { Err(read_only()) }
     async fn delete(&self, _: &ObjectKey) -> rtdb_store::Result<()> { Err(read_only()) }
     async fn list(&self, _: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> {
         Err(Error::Closed("The pinned S3 view only reads explicitly selected objects".into()))
     }
+}
+
+#[async_trait::async_trait]
+impl ObjectStore for PinnedReads {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    async fn put_unit(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { Err(read_only()) }
+    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { Err(read_only()) }
 }
 
 impl ReservedReads for PinnedReads {}

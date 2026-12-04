@@ -4,6 +4,7 @@
 //! silent writer's segment and fails it over, a self-seal after `Fenced`, a planned move's takeover, and an adapter
 //! handoff's successor seal (won, lost to a concurrent seal, and abandoned before its seal).
 
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use super::*;
 

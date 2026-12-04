@@ -1,0 +1,81 @@
+use std::path::Path;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+
+use crate::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject, digest_mismatch, wrong_size};
+
+/// The byte operations a store performs on its caller's task.
+#[async_trait]
+pub trait ObjectStore: Send + Sync {
+    async fn head(&self, key: &ObjectKey) -> Result<StoredObject>;
+    /// Reads current metadata for the key from the backing provider.
+    /// The default is suitable when `head` already obtains current provider metadata.
+    /// Store wrappers must forward this request to the wrapped store's `head_fresh`.
+    /// A missing key returns `Error::MissingObject`.
+    async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> { self.head(key).await }
+    /// A fresh metadata read, with a provider version when the store can observe one.
+    async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
+        Ok(ObjectObservation { value: self.head_fresh(key).await?, version: None })
+    }
+    /// Reads an object's bytes as `read` asks; see [`ObjectRead`] for what each variant may be served from.
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes>;
+    /// Reads bytes with the physical version from the response supplying them, where the store can identify it.
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
+        unobserved(self, key, read).await
+    }
+    /// The object's size and its last `length` bytes, or all of it where it is shorter.
+    /// A provider that can answer both in one request overrides this; the default asks for the size first.
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
+        let size = self.head(key).await?.size;
+        Ok((size, self.read_object(key, ObjectRead::Range(size.saturating_sub(length)..size)).await?))
+    }
+
+    /// Writes `bytes` at `key` if the key's current object meets `precondition`; a key that fails it reports
+    /// [`Error::ConflictingObject`]. Returns the provider version of the object the key now holds, where it has one.
+    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
+        -> Result<Option<rtdb_types::PhysicalObjectPublication>>;
+    /// Publishes an immutable object, accepting an identical existing object as a completed retry.
+    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        self.write(key, bytes, Precondition::AbsentOrIdentical).await.map(drop)
+    }
+    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
+    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        self.put_file(key, source).await?;
+        Ok(None)
+    }
+    /// Returns the object names reported under a directory, ordered lexicographically.
+    /// A listing may observe concurrent writes or deletions while enumerating the names.
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>>;
+    async fn delete(&self, key: &ObjectKey) -> Result<()>;
+
+    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
+        self.put(destination, self.read_object(source, ObjectRead::Whole).await?).await
+    }
+}
+
+/// [`ObjectRead::Expecting`] for a store whose tiers check no digest: a whole read, checked here.
+pub async fn read_expecting<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> {
+    let bytes = store.read_object(key, ObjectRead::Whole).await?;
+    if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
+    Ok(bytes)
+}
+
+/// [`ObjectRead::FreshExact`] for a store whose provider cannot check the size in the same response.
+pub async fn read_fresh_exact<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, length: usize) -> Result<Bytes> {
+    if store.head_fresh(key).await?.size != length as u64 {
+        return Err(wrong_size(key, length));
+    }
+    let bytes = store.read_object(key, ObjectRead::Fresh).await?;
+    if bytes.len() != length { return Err(wrong_size(key, length)); }
+    Ok(bytes)
+}
+
+/// An [`ObservedRead`] for a store that can identify no physical version: the matching [`ObjectRead`], unversioned.
+pub async fn unobserved<S: ObjectStore + ?Sized>(store: &S, key: &ObjectKey, read: ObservedRead) -> Result<ObjectObservation<Bytes>> {
+    let value = match read {
+        ObservedRead::Exact(length) => store.read_object(key, ObjectRead::FreshExact(length)).await?,
+        ObservedRead::Range(range) => store.read_object(key, ObjectRead::Range(range)).await?,
+    };
+    Ok(ObjectObservation { value, version: None })
+}

@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use rtdb_types::StructFields;
 use std::{path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
@@ -301,15 +302,12 @@ async fn publication_failure_is_observed_as_its_own_actual_anomaly() {
 
 struct DenyUpload { inner: MemoryStore, local: bool, uploads: Mutex<Vec<ObjectKey>> }
 #[async_trait]
-impl ObjectStore for DenyUpload {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+impl rtdb_store::ObjectStore for DenyUpload {
     async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> { self.inner.head(key).await }
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
         match read {
             ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
             read => self.inner.read_object(key, read).await,
         }
     }
@@ -323,10 +321,17 @@ impl ObjectStore for DenyUpload {
         }
         self.inner.put_file(key, source).await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> { self.inner.list(directory).await }
     async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> { self.inner.delete(key).await }
+}
+
+#[async_trait]
+impl ObjectStore for DenyUpload {
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
 impl ReservedReads for DenyUpload {}

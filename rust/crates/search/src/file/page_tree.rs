@@ -575,6 +575,7 @@ impl TreeReader {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use super::super::{TREE_FORMAT_VERSION, tree_file::ordinal};
     use rtdb_testkit::memory_store::MemoryStore;

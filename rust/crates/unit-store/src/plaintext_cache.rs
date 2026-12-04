@@ -14,6 +14,7 @@
 //! Entries evicted for space may spill to a local directory, sealed under a key held only in this process's memory:
 //! a restart loses the key, which leaves every spilled file unreadable. Nothing here is offered to zone peers.
 
+use rtdb_store::ObjectStore as _;
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use bytes::Bytes;

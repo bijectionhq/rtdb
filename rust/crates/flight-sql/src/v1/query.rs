@@ -1268,6 +1268,7 @@ async fn open_query(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use arrow_array::{
         BinaryArray, BooleanArray, FixedSizeListArray, Float32Array, Float64Array, Int64Array,

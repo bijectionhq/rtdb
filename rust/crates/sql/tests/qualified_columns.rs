@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 

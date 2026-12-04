@@ -858,6 +858,7 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use std::collections::HashMap;
 
@@ -1841,9 +1842,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl ObjectStore for Sealing {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    impl rtdb_store::ObjectStore for Sealing {
         async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
         async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
             match read {
@@ -1852,19 +1851,28 @@ mod tests {
                     let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
                     Ok(if self.sealed.lock().contains_key(key) { stored.slice(32..) } else { stored })
                 }
-                ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
+                ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
                 ObjectRead::Sealed(expected) => {
                     if self.punctured.lock().contains(key) { return Err(rtdb_store::Error::KeyPunctured { key: key.to_string() }); }
                     let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
                     if sha256(&stored) != expected.sha256 { return Err(rtdb_store::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
                     Ok(stored.slice(32..))
                 }
-                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
                 ObjectRead::Range(range) => self.inner.read_object(key, ObjectRead::Range(range)).await,
             }
         }
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> rtdb_store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
+        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_store::Result<()> { self.inner.put_file(key, file).await }
+        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> { self.inner.delete(key).await }
+    }
+
+    #[async_trait::async_trait]
+    impl ObjectStore for Sealing {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
             let key = name.key();
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
@@ -1874,10 +1882,7 @@ mod tests {
             self.inner.put(key, stored).await?;
             Ok(rtdb_storage::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
         }
-        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_store::Result<()> { self.inner.put_file(key, file).await }
         async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
-        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
-        async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> { self.inner.delete(key).await }
     }
 
     impl ReservedReads for Sealing {}

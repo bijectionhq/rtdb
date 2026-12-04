@@ -1259,6 +1259,7 @@ async fn visit_run_versions(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
 
     #[tokio::test]

@@ -860,6 +860,7 @@ fn lower_bound(len: usize, before: impl Fn(usize) -> bool) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use super::super::FileSpec;
     use rtdb_format::log::proto::SearchRun;

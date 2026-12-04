@@ -394,6 +394,7 @@ pub fn store_prefix(db: Uuid) -> u8 { rtdb_directory::registers::due::due_prefix
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
 
     fn roomy() -> Budgets {

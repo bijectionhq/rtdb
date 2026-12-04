@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
 use crate::ledger::{Ledger, StoreLedgerRevision};
@@ -434,15 +435,7 @@ impl RemoteStore {
 }
 
 #[async_trait]
-impl ObjectStore for RemoteStore {
-    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
-
-    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
+impl rtdb_store::ObjectStore for RemoteStore {
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
@@ -463,7 +456,7 @@ impl ObjectStore for RemoteStore {
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.provider_whole(key).await,
-            ObjectRead::Expecting(sha256) => crate::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
             ObjectRead::FreshExact(length) => Ok(self.observe_exact(key, length).await?.value),
             ObjectRead::Range(range) => self.provider_range(key, range).await,
         }
@@ -477,16 +470,6 @@ impl ObjectStore for RemoteStore {
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         self.io.read_async_sized(length, self.objects.clone(), (key.clone(), length), |objects, (key, length)| async move { objects.get_tail(&key, length).await }).await
     }
-
-    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
-        self.io
-            .read_async(
-                self.objects.clone(),
-                base.clone(),
-                |objects, base| async move { objects.latest_ledger_revision(&base).await },
-            )
-            .await
-    }
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition) -> Result<Option<PhysicalObjectPublication>> {
         match precondition {
             Precondition::AbsentOrIdentical => self.publish(key, bytes).await,
@@ -496,8 +479,6 @@ impl ObjectStore for RemoteStore {
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &std::path::Path) -> Result<Option<PhysicalObjectPublication>> {
         if self.cell {
             return Err(Error::Remote { key: key.to_string(), message: "Cell writes must supply the final sealed bytes".into() });
@@ -525,6 +506,30 @@ impl ObjectStore for RemoteStore {
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         self.io.run_async(async move { objects.delete(&key).await }).await
     }
+}
+
+#[async_trait]
+impl ObjectStore for RemoteStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
+
+    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
+
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        self.io
+            .read_async(
+                self.objects.clone(),
+                base.clone(),
+                |objects, base| async move { objects.latest_ledger_revision(&base).await },
+            )
+            .await
+    }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 }
 
 impl crate::search_staging::SearchStaging for RemoteStore {
@@ -1165,6 +1170,7 @@ impl RemoteObjects {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     #[test]
     fn terminal_retirement_observes_only_unversioned_objects_with_a_strong_tag() {
         let namespace = S3ObjectNamespace { bucket: "cell".into(), endpoint: None, region: None };

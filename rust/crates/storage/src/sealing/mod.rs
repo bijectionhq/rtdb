@@ -5,6 +5,7 @@ mod local_erasure;
 mod delivery;
 mod passthrough;
 mod publication;
+use rtdb_store::ObjectStore as _;
 pub use passthrough::{Passthrough, Register};
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
 pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, PLAINTEXT_DELIVERY_WINDOW};
@@ -601,14 +602,7 @@ impl EncryptingStore {
 }
 
 #[async_trait]
-impl ObjectStore for EncryptingStore {
-    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
-    fn apple_sync(&self) -> crate::AppleSync { self.inner.apple_sync() }
+impl rtdb_store::ObjectStore for EncryptingStore {
     async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))
     }
@@ -630,7 +624,7 @@ impl ObjectStore for EncryptingStore {
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) => self.open(key, self.inner.read_object(key, ObjectRead::Whole).await?).await,
-            ObjectRead::Expecting(sha256) => crate::object_store::read_expecting(self, key, sha256).await,
+            ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
             ObjectRead::Fresh => self.open(key, self.inner.read_object(key, ObjectRead::Fresh).await?).await,
             ObjectRead::FreshExact(length) => {
                 let exact = self.sealed_size(key, length)?;
@@ -655,8 +649,6 @@ impl ObjectStore for EncryptingStore {
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
         self.put(key, Bytes::from(bytes)).await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 
     async fn write(
         &self,
@@ -706,6 +698,19 @@ impl ObjectStore for EncryptingStore {
     async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
         self.inner.delete(key).await
     }
+}
+
+#[async_trait]
+impl ObjectStore for EncryptingStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
+    fn apple_sync(&self) -> crate::AppleSync { self.inner.apple_sync() }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
         self.inner.forget(key).await
     }
@@ -977,6 +982,7 @@ impl crate::retirement::Retirement for EncryptingStore {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use crate::ReservedReads;
     use crate::memory_store::MemoryStore;
@@ -993,14 +999,11 @@ mod tests {
     }
 
     #[async_trait]
-    impl ObjectStore for MeasuredStore {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    impl rtdb_store::ObjectStore for MeasuredStore {
         async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
             self.heads.fetch_add(1, Ordering::Relaxed);
             self.inner.head(key).await
         }
-        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
         async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
             match read {
                 ObjectRead::Range(range) => {
@@ -1008,7 +1011,7 @@ mod tests {
                     self.inner.read_object(key, ObjectRead::Range(range)).await
                 }
                 ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-                ObjectRead::FreshExact(length) => crate::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
                 read => {
                     self.gets.fetch_add(1, Ordering::Relaxed);
                     self.inner.read_object(key, read).await
@@ -1027,14 +1030,21 @@ mod tests {
         async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_store::Result<()> {
             self.inner.put_file(key, source).await
         }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> {
             self.inner.list(directory).await
         }
         async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
             self.inner.delete(key).await
         }
+    }
+
+    #[async_trait]
+    impl ObjectStore for MeasuredStore {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for MeasuredStore {

@@ -444,6 +444,7 @@ mod tests {
         drop(reader);
     }
 
+    use rtdb_store::ObjectStore as _;
     use super::*;
 
     #[test]

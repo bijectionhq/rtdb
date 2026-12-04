@@ -3,6 +3,7 @@
 //! The store a `DomainStorage` is given is rooted at `data/<domain>/`. Every object key under it already names the
 //! database id that wrote it, so a fork child reads its parent's objects in place.
 
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{sync::Arc, time::Duration};
 

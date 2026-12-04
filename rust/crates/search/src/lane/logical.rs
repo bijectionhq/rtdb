@@ -1083,6 +1083,7 @@ fn normalized_revisions_preserve_order_and_frequency() {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
     use rtdb_types::object_keys::PhysicalObjectName;

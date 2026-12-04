@@ -6726,6 +6726,7 @@ dependencies = [
  "rtdb-query-functions",
  "rtdb-sql",
  "rtdb-storage",
+ "rtdb-store",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-tx",
@@ -6897,6 +6898,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-session",
  "rtdb-storage",
+ "rtdb-store",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-types",
@@ -6950,6 +6952,7 @@ name = "rtdb-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "ring",
  "rtdb-types",
  "serde_json",
@@ -7094,6 +7097,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-plan",
  "rtdb-storage",
+ "rtdb-store",
  "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-trie",

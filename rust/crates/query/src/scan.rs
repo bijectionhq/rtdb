@@ -2994,6 +2994,7 @@ mod tests {
     mod erased_under_view;
     mod recency;
 
+    use rtdb_store::ObjectStore as _;
     #[test]
     fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
         use rtdb_format::IidPrefixRange;
@@ -3996,9 +3997,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl ObjectStore for ScanStore {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    impl rtdb_store::ObjectStore for ScanStore {
         async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> {
             assert!(!self.reject_data_head || key != &self.data);
             self.inner.head(key).await
@@ -4006,8 +4005,8 @@ mod tests {
         async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> StorageResult<Bytes> {
             match read {
                 ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => self.read_object(key, ObjectRead::Range(0..self.head(key).await?.size)).await,
-                ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
-                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
+                ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
                 ObjectRead::Range(range) => {
                     if key == &self.data { self.reads.lock().unwrap().push(range.clone()); }
                     self.inner.read_object(key, ObjectRead::Range(range)).await
@@ -4017,10 +4016,16 @@ mod tests {
         async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
         -> StorageResult<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, path: &std::path::Path) -> StorageResult<()> { self.inner.put_file(key, path).await }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> StorageResult<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.inner.delete(key).await }
+    }
+
+    #[async_trait]
+    impl ObjectStore for ScanStore {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ScanStore {

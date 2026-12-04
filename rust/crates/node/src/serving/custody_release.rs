@@ -400,6 +400,7 @@ pub(crate) fn release_unavailable() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use std::{
         num::NonZeroU64,
         sync::{

@@ -1,5 +1,6 @@
 #![cfg(feature = "remote")]
 
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{fmt, future::{Future, poll_fn}, pin::Pin, sync::{Arc, atomic::{AtomicUsize, Ordering}}, task::Poll, time::Duration};
 

@@ -15,6 +15,7 @@ pub(crate) mod patch;
 pub(crate) mod plan;
 mod swap;
 
+use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;

@@ -1,6 +1,7 @@
 //! How a MATCH's cost grows with the number of search files a table has, read through the buffer pool or mapped from this node's disk.
 //! Run with `cargo test --release -p rtdb-search --test fanout -- --ignored --nocapture`.
 
+use rtdb_store::ObjectStore as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

@@ -916,6 +916,7 @@ pub(super) fn cancelled() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_store::{ObjectRead, ObservedRead};
     use rtdb_storage::ReservedReads;
@@ -1050,9 +1051,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl ObjectStore for ReplayStore {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    impl rtdb_store::ObjectStore for ReplayStore {
 
         async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<rtdb_store::StoredObject> {
             self.inner.head(key).await
@@ -1066,8 +1065,8 @@ mod tests {
                     }
                     self.inner.read_object(key, ObjectRead::Whole).await
                 }
-                ObjectRead::Expecting(sha256) => rtdb_storage::object_store::read_expecting(self, key, sha256).await,
-                ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+                ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
+                ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
                 ObjectRead::Range(range) => {
                     if key == &self.source {
                         self.reads.lock().push(Some(range.clone()));
@@ -1082,7 +1081,7 @@ mod tests {
         }
 
         async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_store::Result<rtdb_store::ObjectObservation<bytes::Bytes>> {
-            let ObservedRead::Range(range) = read else { return rtdb_storage::object_store::unobserved(self, key, read).await };
+            let ObservedRead::Range(range) = read else { return rtdb_store::unobserved(self, key, read).await };
             let version = if self.changed_at == Some(range.start) { "replacement" } else { "original" };
             Ok(rtdb_store::ObjectObservation { value: self.read_object(key, ObjectRead::Range(range)).await?, version: Some(replay_version(key, version)) })
         }
@@ -1095,8 +1094,6 @@ mod tests {
         async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_store::Result<()> {
             self.inner.put_file(key, source).await
         }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::Result<Vec<rtdb_store::StoredObject>> {
             self.inner.list(prefix).await
@@ -1105,6 +1102,14 @@ mod tests {
         async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
             self.inner.delete(key).await
         }
+    }
+
+    #[async_trait::async_trait]
+    impl ObjectStore for ReplayStore {
+        fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ReplayStore {

@@ -114,6 +114,7 @@ impl Backend for RemoteLedger {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use object_store::memory::InMemory;
 
     use super::*;

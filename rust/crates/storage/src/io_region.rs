@@ -441,6 +441,7 @@ impl IoRegion {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
     use std::{future::{Future, poll_fn}, task::Poll};

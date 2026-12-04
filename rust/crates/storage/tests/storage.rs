@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_testkit::memory_store::MemoryStore;

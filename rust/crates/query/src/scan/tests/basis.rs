@@ -1,3 +1,4 @@
+use rtdb_store::ObjectStore as _;
 use super::{bounds, descriptor_scan, live_table_with_values};
 
 use std::{collections::BTreeMap, sync::Arc};

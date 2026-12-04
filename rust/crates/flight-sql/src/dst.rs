@@ -1,5 +1,6 @@
 //! In-process Multi and Flight fixture for the shared deterministic I/O scheduler.
 
+use rtdb_store::ObjectStore as _;
 use std::{
     future::Future,
     io,
@@ -433,10 +434,7 @@ impl ScheduledObjects {
 }
 
 #[async_trait]
-impl ObjectStore for ScheduledObjects {
-    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+impl rtdb_store::ObjectStore for ScheduledObjects {
 
     async fn head(&self, key: &ObjectKey) -> rtdb_store::Result<StoredObject> {
         self.complete("object.head", Some(key)).await?;
@@ -446,7 +444,7 @@ impl ObjectStore for ScheduledObjects {
     async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::Result<Bytes> {
         match read {
             ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-            ObjectRead::FreshExact(length) => rtdb_storage::object_store::read_fresh_exact(self, key, length).await,
+            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
             ObjectRead::Range(range) => {
                 self.complete("object.get_range", Some(key)).await?;
                 self.store.read_object(key, ObjectRead::Range(range)).await
@@ -456,10 +454,6 @@ impl ObjectStore for ScheduledObjects {
                 self.store.read_object(key, read).await
             }
         }
-    }
-
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_store::Result<()> {
-        self.store.prefetch_sealed(key, expected).await
     }
 
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
@@ -475,15 +469,6 @@ impl ObjectStore for ScheduledObjects {
             "The DST object store accepts only in-memory publications".to_owned(),
         ))
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
-        self.complete("object.put", Some(name.key())).await?;
-        let stored = self.store.put_unit(name, form, bytes).await?;
-        self.complete("object.put.reply", Some(name.key())).await?;
-        Ok(stored)
-    }
-    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
-        Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
-    }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::Result<Vec<StoredObject>> {
         self.complete("object.list", directory).await?;
@@ -493,6 +478,26 @@ impl ObjectStore for ScheduledObjects {
     async fn delete(&self, key: &ObjectKey) -> rtdb_store::Result<()> {
         self.complete("object.delete", Some(key)).await?;
         self.store.delete(key).await
+    }
+}
+
+#[async_trait]
+impl ObjectStore for ScheduledObjects {
+    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_store::Result<()> {
+        self.store.prefetch_sealed(key, expected).await
+    }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
+        self.complete("object.put", Some(name.key())).await?;
+        let stored = self.store.put_unit(name, form, bytes).await?;
+        self.complete("object.put.reply", Some(name.key())).await?;
+        Ok(stored)
+    }
+    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> {
+        Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
     }
 
     fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }

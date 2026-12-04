@@ -96,6 +96,7 @@ fn segment(name: &str) -> Result<&str> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::ObjectStore as _;
     use super::*;
     use crate::memory_store::MemoryStore;
     use rtdb_keys::KeyFamily;
