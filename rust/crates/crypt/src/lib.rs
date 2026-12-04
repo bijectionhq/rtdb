@@ -5,9 +5,7 @@ pub mod bucket;
 mod custody;
 pub mod custody_provider;
 mod envelope;
-mod framed_key;
 pub mod key_state;
-mod key_table;
 mod service;
 mod source;
 pub mod store_watch_drain;
@@ -27,8 +25,6 @@ pub use envelope::{
 pub use bucket::{
     BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, StorageDomain,
 };
-pub use framed_key::{open_framed_key, prepare_framed_key};
-pub use key_table::{KeyTable, object_context};
 pub use rtdb_types::kernel::{KeyName as ServiceGeneration, ObjectName};
 pub use service::{
     Destroyed, DestructionGrant, ErasureRequirement, KeyFailure, KeyService, LocalKeyService,
