@@ -278,7 +278,7 @@ pub fn execute_provider_store_append(
         (sample_micros < not_before || sample_micros >= before) ==> out is None,
         (last_micros matches Some(last) && sample_micros < last) ==> out is None,
 {
-    // 1. Transport parse & guard validation (`flight-sql/src/v1/store/append_decode.rs`).
+    // 1. Transport parse & guard validation (`store-api/src/append/append_decode.rs`).
     if !admits_append_parse(true, true, Some(not_before), Some(before), false, false, true) {
         return None;
     }

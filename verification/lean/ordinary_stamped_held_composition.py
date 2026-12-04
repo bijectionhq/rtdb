@@ -21,7 +21,7 @@ HISTORICAL = {**ordinary_stamped_effect_composition.HISTORICAL,
               branch_index_store_put_delete: HISTORICAL_BRANCH_REVISION}
 STORE = 'rust/crates/index/src/store/mod.rs'
 STATE = 'rust/crates/tx/src/transact/state.rs'
-TIME = 'rust/crates/base/src/epoch_timestamp.rs'
+TIME = 'rust/crates/types/src/epoch_timestamp.rs'
 SERVING = 'rust/crates/node/src/serving.rs'
 INPUTS = tuple(dict.fromkeys([*(source for module, _ in PRIOR if module not in HISTORICAL
                               for source in module.INPUTS), TIME, SERVING]))

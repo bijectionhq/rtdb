@@ -59,7 +59,7 @@ rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	retire
 rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	old replay effect prefix removed at 5b64e62db1, retained interval in RTDB.Read.Changes	design	retired
 rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/flight-sql/src/v1/store/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/store-api/src/append/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
@@ -304,8 +304,8 @@ rust/crates/tx/src/transact/store_writer/close_cut.rs	retired_store_range	verus	
 rust/crates/types/src/interval_step.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/types/src/journal_evidence.rs	sealed_stage_audit	verus	retire	r-w1-core	W4 cutoff preservation 218352096a; runtime helper detached by 7fc0b05ac9	design	retired
 rust/crates/types/src/term.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/base/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
-rust/crates/base/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/types/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
+rust/crates/types/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 verification/alloy/Reclamation.als	-	alloy	port	r-w3-reclaim	RTDB.Reclaim.Collection	design	retired

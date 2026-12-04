@@ -7,10 +7,7 @@ mod memory;
 mod decimal_text;
 mod float_text;
 mod murmur3;
-// The temporal proofs mount these source files directly.
-#[path = "../../base/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../base/src/epoch_timestamp.rs"]
 mod epoch_timestamp;
 mod calendar;
 mod instant_text;

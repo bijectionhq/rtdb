@@ -12,7 +12,6 @@ use tonic::Status;
 use crate::{v1 as proto, validate::{database_id, ranges, reads_within, within}, writer::{fence, ordered_claim}};
 
 // Verus mounts this executable predicate by path.
-#[path = "../../flight-sql/src/v1/store/append_decode.rs"]
 mod append_decode;
 
 pub struct StoreAppendInput {

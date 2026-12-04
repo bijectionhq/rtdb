@@ -1,5 +1,5 @@
 //! End-to-end provider refinement for `rtdb.store.v1.Append`:
-//! Transport decode (`flight-sql/src/v1/store/append_decode.rs`)
+//! Transport decode (`store-api/src/append/append_decode.rs`)
 //! -> Store scope (`auth/src/store_scope/prefix.rs`)
 //! -> KeyRange validity (`index/src/store/range.rs`)
 //! -> Blind writer fence (`fold/src/writer_fence.rs`)
@@ -46,7 +46,7 @@ mod store_clock;
 #[path = "../../../rust/crates/tx/src/transact/store_apply.rs"]
 mod store_apply;
 
-#[path = "../../../rust/crates/flight-sql/src/v1/store/append_decode.rs"]
+#[path = "../../../rust/crates/store-api/src/append/append_decode.rs"]
 mod append_decode;
 
 #[path = "../../../rust/crates/session/src/auth/store_scope/prefix.rs"]
