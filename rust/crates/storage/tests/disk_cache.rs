@@ -1199,3 +1199,19 @@ async fn two_claims_on_one_key_through_the_cache_reach_the_provider_and_exactly_
         Err(Error::ConflictingObject(_))), "a won claim does not let a later claim of the same bytes win");
     cache.close_and_wait().await;
 }
+
+#[tokio::test]
+async fn a_claim_after_a_cached_miss_loses_to_a_writer_that_created_the_key_at_the_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let remote = observed(&[]).await;
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let key = ObjectKey::new("ledger/0000000000000002").unwrap();
+    assert!(store.get(&key).await.is_err(), "the key is absent before the other writer creates it");
+    remote.inner.write(&key, Bytes::from_static(b"other"), rtdb_storage::Precondition::Absent).await.unwrap();
+    assert!(matches!(store.write(&key, Bytes::from_static(b"mine"), rtdb_storage::Precondition::Absent).await,
+        Err(Error::ConflictingObject(_))), "the claim is decided at the provider, not by the earlier miss");
+    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"other");
+    cache.close_and_wait().await;
+}
