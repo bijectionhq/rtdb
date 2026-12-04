@@ -53,6 +53,24 @@ theorem keeper_witness_bounds_call_time
   dsimp only
   constructor <;> omega
 
+/-- A retained witness floor preserves the call bounds when it was qualified at an earlier time. -/
+theorem keeper_witness_with_retained_floor_bounds_call_time
+    {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (keeper : env.Process) {prior invoked sampled returned : Nat} {remembered lo hi : Int}
+    (insideCall : invoked ≤ sampled ∧ sampled ≤ returned) (earlier : prior ≤ sampled)
+    (qualifiedFloor : remembered ≤ (prior : Int) + params.uncertainty.microseconds)
+    (included : lo ≤ max (env.wallReading keeper sampled) remembered ∧
+      max (env.wallReading keeper sampled) remembered ≤ hi) :
+    let skew := (params.uncertainty.microseconds : Int)
+    lo - skew ≤ (returned : Int) ∧ (invoked : Int) ≤ hi + skew := by
+  have accurate := shared.aClock keeper sampled
+  have floorUpper : remembered ≤ (sampled : Int) + params.uncertainty.microseconds := by omega
+  have signedUpper := Int.max_le.mpr ⟨accurate.2, floorUpper⟩
+  have signedLower := Int.le_trans accurate.1 (Int.le_max_left (env.wallReading keeper sampled) remembered)
+  dsimp only
+  constructor <;> omega
+
 theorem fast_keeper_witnesses_can_reach_a_future_deadline :
     let returned : Int := 100
     let skew : Int := 2
@@ -62,6 +80,13 @@ theorem fast_keeper_witnesses_can_reach_a_future_deadline :
     returned - skew ≤ first ∧ first ≤ returned + skew ∧
       returned - skew ≤ second ∧ second ≤ returned + skew ∧
       expires ≤ min first second ∧ returned < expires ∧ min first second - skew < expires := by
+  decide
+
+theorem an_accurate_sample_does_not_correct_an_unqualified_witness_floor :
+    let now : Int := 100
+    let skew : Int := 2
+    let remembered : Int := 105
+    now + skew < max now remembered := by
   decide
 
 end RTDB.System.Assumptions
