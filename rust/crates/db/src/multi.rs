@@ -649,6 +649,10 @@ impl MultiDatabase {
         // Before `complete_erase_receipt` arms the receipt.
         if request.uses_erasure() {
             self.write_owed_ledger_entry(self.state().coordinates.position(original)?).await?;
+            // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
+            // the erase is acknowledged.
+            self.refresh_ledgers().await?;
+            self.publish_exact_mirror();
         }
         if request.window.before.is_none() {
             let receipt = receipt_for(receipts, self.state().coordinates.position(original)?, &request.key)?;

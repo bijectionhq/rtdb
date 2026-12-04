@@ -431,11 +431,12 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     writer.transact(&put(1, 1, "first")).await.unwrap();
     writer.transact(&put(2, 2, "second")).await.unwrap();
     writer.transact(&erase(3, 1)).await.unwrap();
-    writer.transact(&erase(4, 2)).await.unwrap();
     writer.options.erase_ledger_bytes = crate::domain::erase_ledger::SUBJECT_BYTES;
-    let error = writer.refresh_ledgers().await.unwrap_err();
+    let error = writer.transact(&erase(4, 2)).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (rtdb_types::AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
         "two erased iids cost more than the bytes of one");
+    let error = writer.refresh_ledgers().await.unwrap_err();
+    assert_eq!(error.code.as_str(), rtdb_types::OverloadCause::Erase.code(), "and each refresh refuses alike");
     writer.options.erase_ledger_bytes = 2 * crate::domain::erase_ledger::SUBJECT_BYTES;
     writer.refresh_ledgers().await.expect("two erased iids fit the bytes of two");
 }
@@ -1758,4 +1759,15 @@ async fn a_second_erase_reaching_a_file_an_earlier_erase_replaced_rewrites_the_r
     assert!(outcome.replaced > 0, "{outcome:?}");
     assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 0);
+}
+
+#[tokio::test]
+async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let written = writer.transact(&put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
+    let written = rtdb_index::head::Cut { basis: written.basis, system_time: written.system_time };
+    writer.transact(&request(2, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
+    assert_eq!(visible_docs_at(&writer, written).await, 1, "the erased row reads absent as of the write that put it");
 }
