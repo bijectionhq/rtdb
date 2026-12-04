@@ -22,7 +22,7 @@ pub mod store;
 pub mod s3;
 
 pub use registers::{
-    AliasKind, Db, DueKind, DueMarker, LossRecord, LossStage, MaskingMark, MemberKey, MemberRecord, MemberRole, NamedRecord, Registers, RetryId, RetryRecord, RetryTimer, SegmentSubject, SubjectMember, SurvivingCut, Tagged, records_format_gate,
+    Db, DueKind, DueMarker, LossRecord, LossStage, MaskingMark, NamedRecord, Registers, RetryId, RetryRecord, RetryTimer, SegmentSubject, SubjectMember, SurvivingCut, Tagged,
 };
 pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
 #[cfg(feature = "s3")]
@@ -77,37 +77,4 @@ component!(
 
 pub(crate) fn outcome_unknown(message: impl Into<String>) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, OUTCOME_UNKNOWN, message.into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn member(role: MemberRole, reads_up_to: FormatVersion, draining: bool, expires_at: Millis) -> MemberRecord {
-        MemberRecord {
-            role, zone: "z".into(), addr: "127.0.0.1:1".into(), key_digest: "00".into(), peer_cache: None, cache: None,
-            reads_up_to, draining, utilization: 0.0, expires_at,
-        }
-    }
-
-    #[test]
-    fn the_format_gate_opens_only_as_far_as_every_unexpired_member_reads() {
-        let pool = [
-            member(MemberRole::Node, 3, false, 10), member(MemberRole::Worker, 2, true, 10), member(MemberRole::Node, 1, false, 5),
-        ];
-        assert_eq!(records_format_gate(&pool, 6), Some(2), "a draining worker still counts, an expired node does not");
-        assert_eq!(records_format_gate(&pool, 4), Some(1));
-        assert_eq!(records_format_gate(&pool, 10), None, "a pool with no unexpired member opens nothing");
-    }
-
-    #[test]
-    fn a_node_is_a_candidate_for_every_floor_up_to_what_it_reads_and_a_worker_never_is() {
-        let node = member(MemberRole::Node, 2, false, 10);
-        assert!(node.is_candidate(0, Some(1)));
-        assert!(node.is_candidate(0, Some(2)));
-        assert!(!node.is_candidate(0, Some(3)));
-        let worker = member(MemberRole::Worker, 2, false, 10);
-        assert!(!worker.is_candidate(0, None));
-        assert!(worker.is_worker(0) && !worker.is_worker(10));
-    }
 }

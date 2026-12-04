@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, Millis, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{
@@ -850,10 +851,10 @@ async fn created(node: &Node, name: &str) -> Db {
 
 async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
     let record = MemberRecord {
-        role: rtdb_directory::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
+        role: rtdb_directory::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
         reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
     };
-    registers.advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");
+    registers.members().advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");
 }
 
 async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> Vec<DueMarker> {

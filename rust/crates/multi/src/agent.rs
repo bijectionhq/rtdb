@@ -27,7 +27,8 @@ use rtdb_db::{
     ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, ResealRefused,
     SourceBinding, SourceCursor, SourceFactories, Withdrawn, Won, unknown_source_kind,
 };
-use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, EndCause, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
@@ -369,19 +370,19 @@ impl Agent {
             _ => return Ok(false),
         };
         let now = now_ms();
-        let advertised = self.registers.member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten();
+        let advertised = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten();
         Ok(!advertised.is_some_and(|(_, record)| record.expires_at > now))
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
     async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
-        let (key, record) = self.registers.member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
+        let (key, record) = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
         Some(NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
     }
 
     /// The writer key and address of the member whose node id is `node`.
     async fn member_named(&self, node: &str) -> Option<(KeyDigest, String)> {
-        let (_, record) = self.registers.member_by_node(&self.pool, &MemberNode::new(node)).await.ok()??;
+        let (_, record) = self.registers.members().member_by_node(&self.pool, &MemberNode::new(node)).await.ok()??;
         Some((parse_writer(&record.key_digest)?, record.addr))
     }
 
@@ -616,7 +617,7 @@ impl Agent {
     /// drain rate; then the member record goes. Databases left at the stop timeout fail over after `q`.
     pub async fn drain(&self) -> Result<()> {
         self.draining.store(true, Ordering::Release);
-        let key = match self.registers.advertise_member(&self.pool, &self.member, &self.member_record()).await {
+        let key = match self.registers.members().advertise_member(&self.pool, &self.member, &self.member_record()).await {
             Ok(key) => Some(key),
             Err(error) => {
                 tracing::warn!(code = %error.code, "Could not mark the member draining; moving anyway");
@@ -625,7 +626,7 @@ impl Agent {
         };
         self.move_all().await;
         if let Some(key) = key
-            && let Err(error) = self.registers.withdraw_member(&self.pool, &key).await
+            && let Err(error) = self.registers.members().withdraw_member(&self.pool, &key).await
         {
             tracing::warn!(code = %error.code, "Could not delete the member record; it expires on its own");
         }
@@ -673,7 +674,7 @@ impl Agent {
     pub(crate) fn member_record(&self) -> MemberRecord {
         let held = self.holdings.lock().len();
         MemberRecord {
-            role: rtdb_directory::MemberRole::Node,
+            role: rtdb_directory::registers::member::MemberRole::Node,
             zone: self.options.zone.clone(),
             addr: self.addr.clone(),
             key_digest: writer_digest(self.writer_key),

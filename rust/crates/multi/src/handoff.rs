@@ -69,7 +69,8 @@ mod tests {
 
     use parking_lot::Mutex;
     use rtdb_adapter::DatabaseId;
-    use rtdb_directory::{FileStore, MemberRecord};
+    use rtdb_directory::FileStore;
+    use rtdb_directory::registers::member::MemberRecord;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
 
@@ -98,11 +99,11 @@ mod tests {
 
     async fn advertise(registers: &Registers, identity: &NodeIdentity, addr: String) {
         let record = MemberRecord {
-            role: rtdb_directory::MemberRole::Node, zone: "a".into(), addr,
+            role: rtdb_directory::registers::member::MemberRole::Node, zone: "a".into(), addr,
             key_digest: writer_digest(identity.key().digest()), peer_cache: None, cache: None,
             reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
         };
-        registers.advertise_member(&Pool::new("pool"), &MemberNode::new(identity.node().to_string()), &record).await.unwrap();
+        registers.members().advertise_member(&Pool::new("pool"), &MemberNode::new(identity.node().to_string()), &record).await.unwrap();
     }
 
     #[tokio::test]

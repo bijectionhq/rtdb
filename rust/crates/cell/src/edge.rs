@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, Pool, Put, Registers, Tagged, now_ms};
+use rtdb_directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged, now_ms};
+use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
@@ -120,7 +121,7 @@ impl Edge {
 
     /// The member whose writer key is `writer`, through its writer alias: two reads, never a listing of the pool.
     pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {
-        Ok(self.registers.member_by_writer(pool, &writer_digest(writer)).await?.map(|(key, record)| Candidate { key, record }))
+        Ok(self.registers.members().member_by_writer(pool, &writer_digest(writer)).await?.map(|(key, record)| Candidate { key, record }))
     }
 
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.

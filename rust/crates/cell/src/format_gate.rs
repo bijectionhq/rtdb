@@ -13,7 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{NodeId, Pool, Registers, now_ms, records_format_gate};
+use rtdb_directory::{NodeId, Pool, Registers, now_ms};
+use rtdb_directory::registers::member::records_format_gate;
 
 use crate::rank::{K, Neighbourhood};
 use crate::seam::Fut;
@@ -45,7 +46,7 @@ impl PoolFormatGate {
     /// The lowest format the nodes of this node's neighbourhood and the pool's workers read, or `None` before this
     /// node advertises.
     async fn neighbourhood_reads(&self) -> rtdb_types::Result<Option<u32>> {
-        let Some((me, _)) = self.registers.member_by_node(&self.pool, &self.node).await? else { return Ok(None) };
+        let Some((me, _)) = self.registers.members().member_by_node(&self.pool, &self.node).await? else { return Ok(None) };
         let around = Neighbourhood::of(&self.registers, &self.pool, &me, K).await?;
         let workers = self.workers.records().await?;
         let records = around.nodes().iter().map(|candidate| &candidate.record).chain(workers.iter().map(|(_, record)| record));
@@ -71,7 +72,8 @@ impl rtdb_db::FormatGate for PoolFormatGate {
 #[cfg(test)]
 mod tests {
     use rtdb_db::FormatGate as _;
-    use rtdb_directory::{FileStore, MemberRecord, MemberRole, NodeId};
+    use rtdb_directory::{FileStore, NodeId};
+    use rtdb_directory::registers::member::{MemberRecord, MemberRole};
 
     use super::*;
 
@@ -95,10 +97,10 @@ mod tests {
         let cached = gate(&registers, &pool, &a, Duration::from_secs(3_600));
         assert_eq!(cached.pool_reads().await.unwrap(), None, "a node not yet advertised sees no member");
         let fresh = gate(&registers, &pool, &a, Duration::ZERO);
-        registers.advertise_member(&pool, &a, &record(3)).await.unwrap();
+        registers.members().advertise_member(&pool, &a, &record(3)).await.unwrap();
         let cached = gate(&registers, &pool, &a, Duration::from_secs(3_600));
         assert_eq!(cached.pool_reads().await.unwrap(), Some(3));
-        registers.advertise_member(&pool, &b, &record(2)).await.unwrap();
+        registers.members().advertise_member(&pool, &b, &record(2)).await.unwrap();
         assert_eq!(cached.pool_reads().await.unwrap(), Some(3), "the writers' path does not read the ring again");
         assert_eq!(fresh.pool_reads().await.unwrap(), Some(2), "a read that is due sees the new neighbour");
     }
@@ -108,10 +110,10 @@ mod tests {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let pool = Pool::new("p");
         let (a, b) = (NodeId::new("a"), NodeId::new("b"));
-        registers.advertise_member(&pool, &a, &record(3)).await.unwrap();
+        registers.members().advertise_member(&pool, &a, &record(3)).await.unwrap();
         let cached = gate(&registers, &pool, &a, GATE_EVERY);
         assert_eq!(cached.pool_reads().await.unwrap(), Some(3));
-        registers.advertise_member(&pool, &b, &record(2)).await.unwrap();
+        registers.members().advertise_member(&pool, &b, &record(2)).await.unwrap();
         tokio::time::advance(GATE_EVERY / 2).await;
         assert_eq!(cached.pool_reads().await.unwrap(), Some(3), "within GATE_EVERY the last read answers");
         tokio::time::advance(GATE_EVERY).await;
@@ -124,16 +126,16 @@ mod tests {
         let pool = Pool::new("p");
         let nodes: Vec<NodeId> = (0..4 * K).map(|n| NodeId::new(format!("n{n}"))).collect();
         let mut keys = Vec::new();
-        for node in &nodes { keys.push(registers.advertise_member(&pool, node, &record(3)).await.unwrap()); }
+        for node in &nodes { keys.push(registers.members().advertise_member(&pool, node, &record(3)).await.unwrap()); }
         let me = keys[0].clone();
         let around = Neighbourhood::of(&registers, &pool, &me, K).await.unwrap();
         let inside = |node: &NodeId| around.nodes().iter().any(|candidate| candidate.key.node == *node);
         let far = nodes.iter().find(|node| !inside(node)).expect("a pool of 4k nodes has nodes outside a neighbourhood");
         let near = nodes.iter().find(|node| **node != me.node && inside(node)).expect("a neighbour");
         let gate = gate(&registers, &pool, &me.node, Duration::ZERO);
-        registers.advertise_member(&pool, far, &record(1)).await.unwrap();
+        registers.members().advertise_member(&pool, far, &record(1)).await.unwrap();
         assert_eq!(gate.pool_reads().await.unwrap(), Some(3), "a node that can never take this node's databases over holds nothing");
-        registers.advertise_member(&pool, near, &record(2)).await.unwrap();
+        registers.members().advertise_member(&pool, near, &record(2)).await.unwrap();
         assert_eq!(gate.pool_reads().await.unwrap(), Some(2), "a neighbour that may take one over holds the gate");
     }
 
@@ -142,10 +144,10 @@ mod tests {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let pool = Pool::new("p");
         let me = NodeId::new("a");
-        registers.advertise_member(&pool, &me, &record(3)).await.unwrap();
+        registers.members().advertise_member(&pool, &me, &record(3)).await.unwrap();
         assert_eq!(gate(&registers, &pool, &me, Duration::ZERO).pool_reads().await.unwrap(), Some(3));
         let worker = MemberRecord { role: MemberRole::Worker, draining: true, ..record(2) };
-        registers.advertise_member(&pool, &NodeId::new("w"), &worker).await.unwrap();
+        registers.members().advertise_member(&pool, &NodeId::new("w"), &worker).await.unwrap();
         assert_eq!(gate(&registers, &pool, &me, Duration::ZERO).pool_reads().await.unwrap(), Some(2),
             "a worker reads every database's published pages, draining or not, until its record expires");
     }

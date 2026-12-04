@@ -10,7 +10,8 @@
 
 use std::time::Duration;
 
-use rtdb_directory::{MemberRecord, MemberRole, NodeId, Registers, now_ms};
+use rtdb_directory::{NodeId, Registers, now_ms};
+use rtdb_directory::registers::member::{MemberRecord, MemberRole};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::Result;
 use tokio::net::TcpListener;
@@ -49,7 +50,7 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
         async move {
             let every = (member_ttl / 3).max(Duration::from_millis(100));
             loop {
-                if let Err(error) = registers.advertise_member(&pool, &node, &record(false)).await {
+                if let Err(error) = registers.members().advertise_member(&pool, &node, &record(false)).await {
                     tracing::warn!(code = %error.code, "Could not refresh the worker's member record");
                 }
                 tokio::select! {
@@ -60,8 +61,8 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
         }
     };
     let (_, served) = tokio::join!(refresh, jobs.serve(listener, identity.clone(), cancellation.clone()));
-    match registers.advertise_member(&pool, &node, &record(true)).await {
-        Ok(key) => { let _ = registers.withdraw_member(&pool, &key).await; }
+    match registers.members().advertise_member(&pool, &node, &record(true)).await {
+        Ok(key) => { let _ = registers.members().withdraw_member(&pool, &key).await; }
         Err(error) => tracing::debug!(code = %error.code, "Could not mark the worker draining; its record expires on its own"),
     }
     served

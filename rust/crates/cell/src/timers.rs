@@ -24,7 +24,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
-use rtdb_directory::{Db, DueKind, DueMarker, MemberKey, Millis, Pool, Registers, SegmentSubject, SubjectMember};
+use rtdb_directory::{Db, DueKind, DueMarker, Millis, Pool, Registers, SegmentSubject, SubjectMember};
+use rtdb_directory::registers::member::MemberKey;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
 use rtdb_log::{PoolLog, log_error, write_error};
 use rtdb_types::Result;

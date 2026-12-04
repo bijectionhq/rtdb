@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use rtdb_db::{ColdImage, Collector, DomainStorage, LogEnded, MultiDatabase, ParentRoots};
-use rtdb_directory::{Domain, MemberRecord, MemberRole, Pool, Registers, now_ms};
+use rtdb_directory::{Domain, Pool, Registers, now_ms};
+use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;
 use tokio::net::TcpListener;
@@ -148,7 +149,7 @@ pub struct MemberWorkers {
 }
 
 /// The pool's worker records and when they were read.
-type WorkersRead = (tokio::time::Instant, Vec<(rtdb_directory::MemberKey, MemberRecord)>);
+type WorkersRead = (tokio::time::Instant, Vec<(MemberKey, MemberRecord)>);
 
 impl MemberWorkers {
     pub fn new(registers: Registers, pool: Pool) -> Arc<Self> {
@@ -156,13 +157,13 @@ impl MemberWorkers {
     }
 
     /// Every worker record of the pool, as the last listing within `WORKERS_FRESH` found them.
-    pub async fn records(&self) -> Result<Vec<(rtdb_directory::MemberKey, MemberRecord)>> {
+    pub async fn records(&self) -> Result<Vec<(MemberKey, MemberRecord)>> {
         if let Some((at, workers)) = self.cache.lock().as_ref()
             && at.elapsed() < WORKERS_FRESH
         {
             return Ok(workers.clone());
         }
-        let workers: Vec<_> = self.registers.members(&self.pool).await?
+        let workers: Vec<_> = self.registers.members().members(&self.pool).await?
             .into_iter()
             .filter(|(_, record)| record.role == MemberRole::Worker)
             .collect();

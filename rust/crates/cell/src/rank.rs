@@ -7,7 +7,8 @@
 use std::collections::HashSet;
 
 use rtdb_directory::registers::ring_position;
-use rtdb_directory::{FormatVersion, MemberKey, MemberRecord, MemberRole, Millis, NodeId, Pool, Registers};
+use rtdb_directory::{FormatVersion, Millis, NodeId, Pool, Registers};
+use rtdb_directory::registers::member::{MemberKey, MemberRecord, MemberRole};
 use rtdb_types::Result;
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
@@ -44,12 +45,12 @@ async fn nodes_from(registers: &Registers, pool: &Pool, from: &str, k: usize) ->
     let mut nodes = Vec::new();
     let mut window = k.max(1);
     loop {
-        let ring = registers.ring_from(pool, from, window).await?;
+        let ring = registers.members().ring_from(pool, from, window).await?;
         // Each listing extends the last one clockwise, so the members not yet read are the new ones, in ring order.
         for member in &ring {
             if nodes.len() >= k { break; }
             if !seen.insert(member.clone()) { continue; }
-            if let Some(record) = registers.member(pool, member).await?
+            if let Some(record) = registers.members().member(pool, member).await?
                 && record.role == MemberRole::Node
             {
                 nodes.push(Candidate { key: member.clone(), record });
@@ -146,12 +147,12 @@ async fn nodes_between(registers: &Registers, pool: &Pool, from: u64, to: u64) -
     let start = format!("{from:016x}");
     let mut window = K;
     loop {
-        let ring = registers.ring_from(pool, &start, window).await?;
+        let ring = registers.members().ring_from(pool, &start, window).await?;
         let inside = ring.iter().take_while(|member| clockwise(from, position(&member.ring)) < end).count();
         if inside < ring.len() || ring.len() < window {
             let mut nodes = Vec::new();
             for member in &ring[..inside] {
-                if let Some(record) = registers.member(pool, member).await?
+                if let Some(record) = registers.members().member(pool, member).await?
                     && record.role == MemberRole::Node
                 {
                     nodes.push(Candidate { key: member.clone(), record });
@@ -212,18 +213,18 @@ mod tests {
         let pool = Pool::new("p");
         for index in 0..K + 2 {
             let node = format!("node-{index}");
-            registers.advertise_member(&pool, &NodeId::new(&node), &member(&node, MemberRole::Node, false, 100).record).await.unwrap();
+            registers.members().advertise_member(&pool, &NodeId::new(&node), &member(&node, MemberRole::Node, false, 100).record).await.unwrap();
         }
         for index in 0..4 * K {
             let worker = format!("worker-{index}");
-            registers.advertise_member(&pool, &NodeId::new(&worker), &member(&worker, MemberRole::Worker, false, 100).record).await.unwrap();
+            registers.members().advertise_member(&pool, &NodeId::new(&worker), &member(&worker, MemberRole::Worker, false, 100).record).await.unwrap();
         }
         for key in ["db-1", "db-2", "db-3", "due/p/00"] {
             let ranked = rank(&registers, &pool, key, K, 5, None).await.unwrap();
             assert_eq!(ranked.len(), K, "{key}: k node candidates despite the workers");
             assert!(ranked.iter().all(|candidate| candidate.record.role == MemberRole::Node));
             // They are the first k nodes clockwise from the key.
-            let mut nodes: Vec<MemberKey> = registers.members(&pool).await.unwrap().into_iter()
+            let mut nodes: Vec<MemberKey> = registers.members().members(&pool).await.unwrap().into_iter()
                 .filter(|(_, record)| record.role == MemberRole::Node).map(|(member, _)| member).collect();
             nodes.sort_by(|a, b| a.ring.cmp(&b.ring));
             let from = ring_position(key);
@@ -238,7 +239,7 @@ mod tests {
         let small = Pool::new("q");
         for name in ["node-a", "worker-a", "worker-b"] {
             let role = if name.starts_with("node") { MemberRole::Node } else { MemberRole::Worker };
-            registers.advertise_member(&small, &NodeId::new(name), &member(name, role, false, 100).record).await.unwrap();
+            registers.members().advertise_member(&small, &NodeId::new(name), &member(name, role, false, 100).record).await.unwrap();
         }
         assert_eq!(rank(&registers, &small, "db-1", K, 5, None).await.unwrap().len(), 1);
     }
@@ -252,11 +253,11 @@ mod tests {
             let pool = Pool::new("p");
             for index in 0..nodes {
                 let node = format!("node-{index}");
-                registers.advertise_member(&pool, &NodeId::new(&node), &member(&node, MemberRole::Node, false, 100).record).await.unwrap();
+                registers.members().advertise_member(&pool, &NodeId::new(&node), &member(&node, MemberRole::Node, false, 100).record).await.unwrap();
             }
             for index in 0..workers {
                 let worker = format!("worker-{index}");
-                registers.advertise_member(&pool, &NodeId::new(&worker), &member(&worker, MemberRole::Worker, false, 100).record).await.unwrap();
+                registers.members().advertise_member(&pool, &NodeId::new(&worker), &member(&worker, MemberRole::Worker, false, 100).record).await.unwrap();
             }
             let mut runners = vec![0usize; 256];
             for index in 0..nodes {

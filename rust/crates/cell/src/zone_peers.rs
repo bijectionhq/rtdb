@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use rtdb_directory::{MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::{Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::registers::member::MemberRecord;
 use rtdb_storage::peer_cache::{NodeId, ZonePeers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -101,7 +102,7 @@ impl RosterPeers {
     }
 
     async fn read(&self) -> Result<Vec<(NodeId, SocketAddr, Millis)>> {
-        let members = self.registers.members(&self.pool).await?;
+        let members = self.registers.members().members(&self.pool).await?;
         let mut peers: BTreeMap<NodeId, (SocketAddr, Millis)> = BTreeMap::new();
         for (key, record) in members {
             let Some((id, addr)) = self.peer(&key.node, &record) else { continue };

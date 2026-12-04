@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use rtdb_directory::{MemberRole, Pool, Registers, now_ms};
+use rtdb_directory::{Pool, Registers, now_ms};
+use rtdb_directory::registers::member::MemberRole;
 use rtdb_identity::Certified;
 use logkeeper_contract::{HeadVersion, KeyDigest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -43,7 +44,7 @@ impl NodeHandler {
         if peer.scope.pool() != self.node.pool().as_str() { return false; }
         let digest = writer_digest(peer.key);
         let now = now_ms();
-        self.registers.members(self.node.pool()).await.is_ok_and(|members| members.iter().any(|(_, record)| {
+        self.registers.members().members(self.node.pool()).await.is_ok_and(|members| members.iter().any(|(_, record)| {
             record.role == MemberRole::Node && record.key_digest == digest && record.expires_at > now
         }))
     }

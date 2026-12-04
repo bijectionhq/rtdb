@@ -256,7 +256,7 @@ async fn publish_local_node(
     let peer = running.peer_address.to_string();
     let joined = async {
         loop {
-            let member = registers.member_by_node(running.agent.pool(), &node).await?;
+            let member = registers.members().member_by_node(running.agent.pool(), &node).await?;
             if member.is_some_and(|(_, record)| record.addr == peer && !record.draining) {
                 return Ok::<(), Anomaly>(());
             }

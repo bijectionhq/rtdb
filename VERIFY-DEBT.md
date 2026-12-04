@@ -222,6 +222,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(directory): split out route registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` `cargo test --locked -p rtdb-directory --lib registers::route` and `cargo test --locked -p rtdb-cell --lib an_old_route_reads_as_standard`.
 - `refactor(directory): split out name registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` and `cargo test --locked -p rtdb-directory --lib registers::name::tests`.
 - `refactor(directory): split out pool domain registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-multi --tests` and `cargo test --locked -p rtdb-directory --lib registers::pool_domain::tests`.
+- `refactor(directory): split out member registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` and `cargo test --locked -p rtdb-directory --lib registers::member::tests`.
 
 ## Regressions
 

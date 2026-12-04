@@ -34,7 +34,7 @@ impl Agent {
                     Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
                 }
             }
-            if bound && let Err(error) = self.registers.advertise_member(&self.pool, &self.member, &self.member_record()).await {
+            if bound && let Err(error) = self.registers.members().advertise_member(&self.pool, &self.member, &self.member_record()).await {
                 tracing::warn!(code = %error.code, "Could not refresh the member record");
             }
             tokio::select! {
