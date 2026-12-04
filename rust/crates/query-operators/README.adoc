@@ -1,3 +1,4 @@
 = rtdb-query-operators
 
 Relational decorrelation, child rewrites and optimizer column identifiers.
+Stable sorting and prefix selection order batch positions without moving their payloads.

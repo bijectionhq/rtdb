@@ -3,13 +3,13 @@
 use std::cmp::Ordering;
 use rtdb_types::{Anomaly,Result};
 
-pub(super) fn scratch_bytes(len: usize) -> Result<usize> {
+pub fn scratch_bytes(len: usize) -> Result<usize> {
     if len > i32::MAX as usize - 4 { return Err(size_error()); }
     len.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)
 }
 
 /// The caller retains `scratch_bytes(indices.len())` until return and abandons the partial order on error.
-pub(super) fn sort(indices: &mut [usize],mut compare: impl FnMut(usize,usize) -> Result<Ordering>) -> Result<()> {
+pub fn sort(indices: &mut [usize],mut compare: impl FnMut(usize,usize) -> Result<Ordering>) -> Result<()> {
     scratch_bytes(indices.len())?;
     let mut source = indices.to_vec();
     let length = indices.len();

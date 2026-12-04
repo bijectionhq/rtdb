@@ -2,13 +2,11 @@ use std::{cmp::Ordering, sync::Arc};
 use rtdb_columnar::MemoryReservation;
 use rtdb_expr::{ordered_compare_in_timezone, validate_order_type};
 use rtdb_plan::{Schema, SortExpr};
+use rtdb_query_operators::{legacy_sort, sort_size_error, timsort};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 use crate::{context::Execution, invalid};
 
 pub(crate) mod batches;
-mod timsort;
-mod legacy;
-mod select;
 
 const BLOCK_ROWS: usize = 102_400;
 const MERGE_FAN_IN: usize = 4;
@@ -40,9 +38,9 @@ pub(crate) struct Indices { pub(crate) values: Vec<usize>, _reservation: Arc<Mem
 pub(crate) fn sort_ordinals(len: usize, context: &crate::QueryContext, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Indices> {
     let scratch = match context.options.object_sort {
         rtdb_types::ObjectSort::TimSort => timsort::scratch_bytes(len)?,
-        rtdb_types::ObjectSort::LegacyMergeSort => legacy::scratch_bytes(len)?,
+        rtdb_types::ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
     };
-    let bytes = len.checked_mul(std::mem::size_of::<usize>()).and_then(|size|size.checked_add(scratch)).and_then(|size|size.checked_add(256)).ok_or_else(size_error)?;
+    let bytes = len.checked_mul(std::mem::size_of::<usize>()).and_then(|size|size.checked_add(scratch)).and_then(|size|size.checked_add(256)).ok_or_else(sort_size_error)?;
     let reservation = context.memory.reserve(bytes)?;
     let mut indices: Vec<_> = (0..len).collect();
     let compare = |left: usize,right: usize| {
@@ -51,11 +49,10 @@ pub(crate) fn sort_ordinals(len: usize, context: &crate::QueryContext, mut compa
     };
     match context.options.object_sort {
         rtdb_types::ObjectSort::TimSort => timsort::sort(&mut indices,compare)?,
-        rtdb_types::ObjectSort::LegacyMergeSort => legacy::sort(&mut indices,compare)?,
+        rtdb_types::ObjectSort::LegacyMergeSort => legacy_sort::sort(&mut indices,compare)?,
     }
     Ok(Indices { values: indices,_reservation: reservation })
 }
-fn size_error() -> rtdb_types::Anomaly { invalid("sort-size", "Sort state exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
 
 enum KeyObservation {
     Utf8(usize),
@@ -74,7 +71,7 @@ impl KeyObservation {
 
     fn retained_bytes(&self) -> Result<usize> {
         match self {
-            Self::Utf8(len) | Self::Binary(len) => len.checked_add(std::mem::size_of::<Value>()).ok_or_else(size_error),
+            Self::Utf8(len) | Self::Binary(len) => len.checked_add(std::mem::size_of::<Value>()).ok_or_else(sort_size_error),
             Self::Decoded(value) => value.retained_bytes(),
         }
     }
@@ -85,11 +82,11 @@ struct KeyTypes { values: Vec<LogicalType>, seen: Vec<Vec<LogicalType>>, _reserv
 impl KeyTypes {
     fn declared(plan: &SortPlan) -> Result<Self> {
         let mut bound = rtdb_plan::schema_allocation_bound(&plan.schema)?;
-        for order in &plan.order { bound = bound.checked_add(rtdb_plan::expression_allocation_bound(&order.expr)?).ok_or_else(size_error)?; }
-        for ty in plan.execution.parameters.types() { bound = bound.checked_add(ty.retained_bytes()?).ok_or_else(size_error)?; }
-        for schema in plan.execution.outer.schemas() { bound = bound.checked_add(rtdb_plan::schema_allocation_bound(schema)?).ok_or_else(size_error)?; }
+        for order in &plan.order { bound = bound.checked_add(rtdb_plan::expression_allocation_bound(&order.expr)?).ok_or_else(sort_size_error)?; }
+        for ty in plan.execution.parameters.types() { bound = bound.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error)?; }
+        for schema in plan.execution.outer.schemas() { bound = bound.checked_add(rtdb_plan::schema_allocation_bound(schema)?).ok_or_else(sort_size_error)?; }
         let scope = plan.execution.scope()?;
-        scope.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(size_error)?)?;
+        scope.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
         let values = plan.order.iter().map(|order| plan.execution.expression_type(&scope, &order.expr, &plan.schema)).collect::<Result<Vec<_>>>()?;
         Self::new(values, plan)
     }
@@ -101,8 +98,8 @@ impl KeyTypes {
         if values.len() != self.values.len() { return Err(invalid("sort-state", "Sort key metadata width changed")); }
         let types: Vec<LogicalType> = values.iter().map(KeyObservation::logical_type).collect();
         if self.seen.contains(&types) { return Ok(()); }
-        let bound = values.iter().try_fold(type_bytes(&self.values)?, |sum, value| sum.checked_add(value.retained_bytes()?).ok_or_else(size_error))?;
-        let _temporary = plan.execution.context.memory.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(size_error)?)?;
+        let bound = values.iter().try_fold(type_bytes(&self.values)?, |sum, value| sum.checked_add(value.retained_bytes()?).ok_or_else(sort_size_error))?;
+        let _temporary = plan.execution.context.memory.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
         let values = self.values.iter().zip(&types).map(|(ty, value)| ty.join(value)).collect();
         let mut seen = std::mem::take(&mut self.seen);
         *self = Self::new(values, plan)?;
@@ -127,8 +124,8 @@ fn orders_consistently(types: &[LogicalType]) -> bool {
     })
 }
 fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
-    let base = types.capacity().checked_mul(std::mem::size_of::<LogicalType>()).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?;
-    types.iter().try_fold(base, |sum, ty| sum.checked_add(ty.retained_bytes()?).ok_or_else(size_error))
+    let base = types.capacity().checked_mul(std::mem::size_of::<LogicalType>()).and_then(|n| n.checked_add(256)).ok_or_else(sort_size_error)?;
+    types.iter().try_fold(base, |sum, ty| sum.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error))
 }
 #[cfg(test)]
 mod object_sort_tests;

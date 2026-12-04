@@ -4,14 +4,14 @@ use std::{mem::size_of, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
+use rtdb_query_operators::{legacy_sort, select_prefix, sort_size_error, timsort};
 use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid, crate::spill::{SpillFile, SpillReader, SpillWriter}};
 use rtdb_query_set_keys::{ScalarColumn, ScalarKey, ordered::{ByteKey, BytePrefix, Key, NativeKeyKind, NativeOrder}};
 
 use super::{
-    BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, SortPlan, legacy, orders_consistently, select,
-    size_error, timsort,
+    BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, SortPlan, orders_consistently,
 };
 
 pub(crate) struct BatchSort {
@@ -118,7 +118,7 @@ impl BatchSort {
                 continue;
             }
             if self.semantic_page_rows.is_some() {
-                total_rows = total_rows.checked_add(batch.len).ok_or_else(size_error)?;
+                total_rows = total_rows.checked_add(batch.len).ok_or_else(sort_size_error)?;
                 logical_run_rows += batch.len;
                 if logical_run_rows > BLOCK_ROWS {
                     logical_runs += 1;
@@ -458,9 +458,9 @@ impl Block {
             .len
             .checked_mul(size_of::<(usize, usize)>() + size_of::<usize>())
             .and_then(|size| size.checked_add(256))
-            .ok_or_else(size_error)?;
+            .ok_or_else(sort_size_error)?;
         let scratch = Arc::get_mut(&mut self.scratch).expect("sort block owns its reservation");
-        scratch.grow_to(scratch.bytes().checked_add(base).ok_or_else(size_error)?)?;
+        scratch.grow_to(scratch.bytes().checked_add(base).ok_or_else(sort_size_error)?)?;
         if self.native && !native.is_some_and(|native| native.accepts(&batch)) {
             for earlier in &self.batches {
                 observe_scalar_keys(&earlier.as_ref().expect("block holds every input page").batch, columns, projected, types, plan)?;
@@ -499,8 +499,8 @@ impl Block {
         let prefixed = native.filter(|order| selects && order.has_leading_bytes());
         let mut comparisons = 0usize;
         let order = if let Some(order) = prefixed {
-            let _temporary = context.memory.reserve(select::scratch_bytes::<ByteKey<'_>>(limit)?)?;
-            select::first(len, limit, |index| {
+            let _temporary = context.memory.reserve(select_prefix::scratch_bytes::<ByteKey<'_>>(limit)?)?;
+            select_prefix::first(len, limit, |index| {
                 let (batch, row) = row_at(index);
                 order.leading_bytes(batch, row)
             }, |left, a, right, b| {
@@ -514,8 +514,8 @@ impl Block {
                 )
             })?
         } else if let Some(order) = native.filter(|_| selects) {
-            let _temporary = context.memory.reserve(select::scratch_bytes::<Key<'_>>(limit)?)?;
-            select::first(len, limit, |index| {
+            let _temporary = context.memory.reserve(select_prefix::scratch_bytes::<Key<'_>>(limit)?)?;
+            select_prefix::first(len, limit, |index| {
                 let (batch, row) = row_at(index);
                 order.leading_key(batch, row)
             }, |left, &a, right, &b| {
@@ -528,7 +528,7 @@ impl Block {
         } else {
             let bytes = match algorithm {
                 ObjectSort::TimSort => timsort::scratch_bytes(len)?,
-                ObjectSort::LegacyMergeSort => legacy::scratch_bytes(len)?,
+                ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
             };
             let _temporary = context.memory.reserve(bytes)?;
             let mut keys = if self.native { None } else { Some(BlockKeys::new(len, &context.memory)?) };
@@ -549,7 +549,7 @@ impl Block {
             let mut order: Vec<_> = (0..len).collect();
             match algorithm {
                 ObjectSort::TimSort => timsort::sort(&mut order, compare)?,
-                ObjectSort::LegacyMergeSort => legacy::sort(&mut order, compare)?,
+                ObjectSort::LegacyMergeSort => legacy_sort::sort(&mut order, compare)?,
             }
             order.truncate(limit);
             order
@@ -746,11 +746,11 @@ fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) ->
         .len()
         .checked_mul(slot)
         .and_then(|bytes| bytes.checked_add(256))
-        .ok_or_else(size_error)?;
+        .ok_or_else(sort_size_error)?;
     columns.iter().try_fold(base, |bytes, &column| {
         bytes
             .checked_add(batch.columns[column].bound(row)?)
-            .ok_or_else(size_error)
+            .ok_or_else(sort_size_error)
     })
 }
 
@@ -771,12 +771,12 @@ impl Runs {
                 .files
                 .len()
                 .checked_mul(2)
-                .ok_or_else(size_error)?
+                .ok_or_else(sort_size_error)?
                 .max(8);
             let bytes = capacity
                 .checked_mul(256)
                 .and_then(|bytes| bytes.checked_add(256))
-                .ok_or_else(size_error)?;
+                .ok_or_else(sort_size_error)?;
             Arc::get_mut(&mut self.reservation)
                 .expect("run list owns its reservation")
                 .grow_to(bytes)?;
@@ -837,7 +837,7 @@ struct BlockKeys {
 impl BlockKeys {
     /// The keys of a block of `rows`, charged as part of the sort's memory: a budget that cannot hold them fails the sort.
     fn new(rows: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bytes = rows.checked_mul(size_of::<Option<Key>>()).ok_or_else(size_error)?;
+        let bytes = rows.checked_mul(size_of::<Option<Key>>()).ok_or_else(sort_size_error)?;
         let reservation = memory.reserve(bytes)?;
         let keys = std::iter::repeat_with(|| None).take(rows).collect();
         Ok(Self { keys, _reservation: reservation })
@@ -1007,7 +1007,7 @@ fn read_semantic_page(
         };
         let count = (batch.len - offset).min(limit - rows);
         if offset + count < batch.len { *pending = Some((Arc::clone(&batch), offset + count)); }
-        let bytes = (sources.len() + 1).checked_mul(256).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        let bytes = (sources.len() + 1).checked_mul(256).and_then(|bytes| bytes.checked_add(256)).ok_or_else(sort_size_error)?;
         Arc::get_mut(&mut reservation).expect("The sort owns its spill page inventory").grow_to(bytes)?;
         sources.push(batch);
         spans.push(offset..offset + count);

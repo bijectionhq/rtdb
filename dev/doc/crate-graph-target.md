@@ -155,8 +155,9 @@ flowchart TB
   Evaluation receives a session timezone and clock reading with its input.
 - `rtdb-query-cursor` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.
-- `rtdb-query-operators` owns relational decorrelation, child rewrites and optimizer column identifiers.
+- `rtdb-query-operators` owns relational decorrelation, child rewrites, optimizer column identifiers and stable ordering kernels.
   Identifier allocation is a passive transient scoped to preparation.
+  Sorting and prefix selection operate on caller-funded index buffers.
 - `rtdb-query-set-keys` owns scalar, batch and ordered keys, equality hashes and funded hash indexes.
   Keys are passive views, and each passive index owns its admitted buffers.
 - `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.

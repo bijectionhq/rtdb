@@ -10,7 +10,7 @@ const MAX_LENGTH: usize = i32::MAX as usize - 4;
 #[derive(Clone,Copy,Default)]
 struct Run { base: usize,len: usize }
 
-pub(super) fn scratch_bytes(len: usize) -> Result<usize> {
+pub fn scratch_bytes(len: usize) -> Result<usize> {
     if len > MAX_LENGTH { return Err(size_error()); }
     if len < MIN_MERGE { return Ok(0); }
     (len / 2).checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)
@@ -18,7 +18,7 @@ pub(super) fn scratch_bytes(len: usize) -> Result<usize> {
 
 /// The caller must retain a reservation of `scratch_bytes(indices.len())` throughout this call.
 /// The first comparator error stops the sort; the index slice may then be partially reordered.
-pub(super) fn sort(indices: &mut [usize],mut compare: impl FnMut(usize,usize) -> Result<Ordering>) -> Result<()> {
+pub fn sort(indices: &mut [usize],mut compare: impl FnMut(usize,usize) -> Result<Ordering>) -> Result<()> {
     scratch_bytes(indices.len())?;
     let len = indices.len();
     if len < 2 { return Ok(()); }

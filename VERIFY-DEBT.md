@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query): move stable ordering kernels into the operators crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-operators timsort`, `cargo test --locked -p rtdb-query-operators select_prefix`, `cargo test --locked -p rtdb-query-operators legacy_sort`, and `cargo test --locked -p rtdb-query sort`.
+
 - `refactor(query): move calendar and period kernels into the functions crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query calendar_tests` and `cargo test --locked -p rtdb-query periods_tests`.
 - `dev(lint): register the existing expression runtime error` (codex-testkit-db): built: no. dev/lint-vocabulary.sh
 
