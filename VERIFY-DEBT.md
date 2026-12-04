@@ -225,3 +225,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(tx): a Store append at the ordering point is one StoreResolve value` (eg-w5/cgm2): not built; run `cargo check --locked -p rtdb-tx --tests`, then `cargo test --locked -p rtdb-tx store`.
 - `refactor(search): a ranked MATCH is one RankedQuery value` (eg-w5/cgm2): not built; run `cargo check --locked -p rtdb-search --tests`, then `cargo test --locked -p rtdb-search accelerate`.
 - `refactor(search): a logical run's source trie file is one TrieInput value` (eg-w5/cgm2): not built; run `cargo check --locked -p rtdb-search --tests`, then `cargo test --locked -p rtdb-search lane::logical`.
+- `refactor(search): a logical run to store is one RunDocuments value` (eg-w5/cgm2): not built; run `cargo check --locked -p rtdb-search --tests`, then `cargo test --locked -p rtdb-search lane::logical`.

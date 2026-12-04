@@ -631,7 +631,9 @@ impl SearchBuilder {
                             Err(error) if super::is_search_gap(&error, cancellation) => { self.runtime.record_serving_gap(); continue; }
                             Err(error) => return Err(error),
                         };
-                        let prepared = self.store_documents(&index, &definition.columns, &entry.slug, blocks, 0, receipt.source_rows(), contents, charge, Some(receipt), cancellation).await?;
+                        let prepared = self.store_documents(&index, &definition.columns, &entry.slug, RunDocuments {
+                            blocks, rebuild: 0, source_rows: receipt.source_rows(), contents, indexing: charge, source_receipt: Some(receipt),
+                        }, cancellation).await?;
                         let planned = snapshots.snapshot();
                         let change = self.directory_change(&index, &definition.columns, &planned.snapshot(), prepared, Vec::new(), cancellation).await?;
                         self.publish_change(publisher, &planned, &index, change).await?;
@@ -733,8 +735,10 @@ impl SearchBuilder {
                 let (local, _erase_charge) = if run.has_erases() { file.erases(&self.memory).await? }
                     else { (Erases::new(), self.memory.reserve(0)?) };
                 let rebuild = run.rebuild().checked_add(1).ok_or_else(|| fault("Search rebuild generation exhausted"))?;
-                let replacement = self.store_documents(index, columns, &entry.slug, run.blocks.clone(), rebuild, run.source_rows(),
-                    RunContents { documents, erases: local }, indexing, run.source_receipt.clone(), cancellation).await?;
+                let replacement = self.store_documents(index, columns, &entry.slug, RunDocuments {
+                    blocks: run.blocks.clone(), rebuild, source_rows: run.source_rows(), contents: RunContents { documents, erases: local },
+                    indexing, source_receipt: run.source_receipt.clone(),
+                }, cancellation).await?;
                 let planned = snapshots.snapshot();
                 let change = self.directory_change(index, columns, &planned.snapshot(), replacement, vec![run.digest().to_vec()], cancellation).await?;
                 self.publish_change(publisher, &planned, index, change).await?;
@@ -838,7 +842,9 @@ impl SearchBuilder {
                     }
                 };
                 scrub_documents(&mut contents.documents, &contents.erases);
-                let prepared = self.store_documents(&index, &definition.columns, &entry.slug, blocks, rebuild, source_rows, contents, charge, receipt, cancellation).await?;
+                let prepared = self.store_documents(&index, &definition.columns, &entry.slug, RunDocuments {
+                    blocks, rebuild, source_rows, contents, indexing: charge, source_receipt: receipt,
+                }, cancellation).await?;
                 let change = self.directory_change(&index, &definition.columns, &snapshot, prepared, vec![id.to_vec()], cancellation).await?;
                 self.publish_change(publisher, &planned, &index, change).await?;
                 Ok(!snapshots.snapshot().trie_catalog().search_runs(&table).any(|held| held.identity().is_ok_and(|held| held == id)))
@@ -870,8 +876,9 @@ impl SearchBuilder {
             if recovered.receipt.source_rows() != source_rows || !recovered.receipt.extends(prior) || has_erases != recovered_has_erases {
                 return Ok(None);
             }
-            return self.store_documents(index, columns, &entry.slug, blocks, 0, source_rows, recovered.contents, recovered.charge,
-                Some(recovered.receipt), cancellation).await.map(Some);
+            return self.store_documents(index, columns, &entry.slug, RunDocuments {
+                blocks, rebuild: 0, source_rows, contents: recovered.contents, indexing: recovered.charge, source_receipt: Some(recovered.receipt),
+            }, cancellation).await.map(Some);
         }
         let mut contents = RunContents::default();
         let bytes = inputs.iter().map(|run| run.file_size()).sum::<i64>().saturating_mul(4);
@@ -896,12 +903,13 @@ impl SearchBuilder {
             receipt.source_rows = Some(source_rows);
             receipt
         });
-        self.store_documents(index, columns, &entry.slug, blocks, 0, source_rows, contents, indexing, receipt, cancellation).await.map(Some)
+        let run = RunDocuments { blocks, rebuild: 0, source_rows, contents, indexing, source_receipt: receipt };
+        self.store_documents(index, columns, &entry.slug, run, cancellation).await.map(Some)
     }
 
-    async fn store_documents(&self, index: &LogicalIndex, columns: &[String], slug: &TableSlug, mut blocks: Vec<i64>, rebuild: i64, source_rows: i64,
-        mut contents: RunContents, indexing: Arc<rtdb_columnar::MemoryReservation>, source_receipt: Option<SourceReceipt>,
+    async fn store_documents(&self, index: &LogicalIndex, columns: &[String], slug: &TableSlug, run: RunDocuments,
         cancellation: &CancellationToken) -> Result<PreparedLogicalRun> {
+        let RunDocuments { mut blocks, rebuild, source_rows, mut contents, indexing, source_receipt } = run;
         blocks.sort_unstable();
         let has_erases = !contents.erases.is_empty();
         scrub_documents(&mut contents.documents, &contents.erases);
@@ -950,6 +958,17 @@ impl SearchBuilder {
         settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires).await)
     }
+}
+
+/// The documents and erases of a run to store, with the source blocks it covers, its rebuild generation, the source
+/// rows it was built from, the reservation that funds writing it, and its receipt.
+struct RunDocuments {
+    blocks: Vec<i64>,
+    rebuild: i64,
+    source_rows: i64,
+    contents: RunContents,
+    indexing: Arc<rtdb_columnar::MemoryReservation>,
+    source_receipt: Option<SourceReceipt>,
 }
 
 /// The data file of the trie through `source` that a logical run indexes, of `size` bytes.
@@ -1536,8 +1555,10 @@ mod tests {
         let document = LogicalDocument { iid: Iid([1; 16]), field: 0, revision: text_revision(rtdb_text::Analyzer::Simple, "test"),
             sql_id: Some(1), tokens: rtdb_text::Analyzer::Simple.analyze("test"), position: (Timestamp(1), None, 1) };
         let contents = RunContents { documents: vec![document], ..Default::default() };
-        builder.store_documents(index, &["body".into()], slug, vec![source], 0, 1, contents,
-            builder.memory.reserve(indexing_allowance(0))?, None, &CancellationToken::new()).await
+        let run = RunDocuments {
+            blocks: vec![source], rebuild: 0, source_rows: 1, contents, indexing: builder.memory.reserve(indexing_allowance(0))?, source_receipt: None,
+        };
+        builder.store_documents(index, &["body".into()], slug, run, &CancellationToken::new()).await
     }
 
     #[tokio::test]
