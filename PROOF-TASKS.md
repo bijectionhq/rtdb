@@ -221,7 +221,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
 ## Held access path correspondence
-- status: claimed: codex-rtdb 2026-12-04T14:40:49+01:00
+- status: written 3ba5d83d91
 - files: `verification/verus/system_time/proof.rs`, `rust/crates/node/src/node/owned_paths.rs`
 - obligation: Check the correspondence for ordered range evidence and lifetime release against the relocated path reader.
 - maps-to: `dev/doc/ordered-index.allium` held range release and `dev/doc/fts.allium` `CapturedReadAdmission`
