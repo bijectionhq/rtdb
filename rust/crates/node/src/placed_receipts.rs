@@ -1,4 +1,3 @@
-use rtdb_storage::log::LogOffset;
 use rtdb_types::{Anomaly, ReplicaPosition, Result, Timestamp};
 use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
@@ -9,10 +8,10 @@ pub trait ReplicaReadIndex: Send + Sync {
     fn requires_anchored_catalog(&self) -> bool { false }
 
     /// Bounds writes completed before the call on the replica log opened with this capability.
-    async fn confirm(&self) -> Result<LogOffset>;
+    async fn confirm(&self) -> Result<ReplicaPosition>;
 
     /// Keeps the protected source basis alive until the database applies it.
-    async fn protect(&self, _applied: LogOffset) -> Result<ProtectedReadIndex> {
+    async fn protect(&self, _applied: ReplicaPosition) -> Result<ProtectedReadIndex> {
         Ok(ProtectedReadIndex {
             offset: self.confirm().await?,
             wait: std::time::Duration::from_millis(20),
@@ -23,7 +22,7 @@ pub trait ReplicaReadIndex: Send + Sync {
 }
 
 pub struct ProtectedReadIndex {
-    pub offset: LogOffset,
+    pub offset: ReplicaPosition,
     pub wait: std::time::Duration,
     pub retention: Option<std::sync::Arc<dyn Send + Sync>>,
     pub certified_read: Option<std::sync::Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
@@ -56,12 +55,12 @@ impl AwaitAuthority {
 }
 
 pub enum ClosedEpochRecovery {
-    Opened(LogOffset),
+    Opened(ReplicaPosition),
     ReadIndex(Box<dyn ReplicaReadIndex>),
 }
 
 impl ClosedEpochRecovery {
-    pub(crate) async fn confirm(&self) -> Result<LogOffset> {
+    pub(crate) async fn confirm(&self) -> Result<ReplicaPosition> {
         match self {
             Self::Opened(position) => Ok(*position),
             Self::ReadIndex(index) => index.confirm().await,

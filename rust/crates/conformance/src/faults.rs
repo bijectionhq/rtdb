@@ -5,23 +5,17 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_storage::{
     Error, ExpectedObject, ObjectKey, ObjectStore, Result,
-    log::{
-        AppendReceipt, Log, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail, ReplayHead,
-        StoredLogRecord,
-    },
     object_store::{ReadReservation, RetainedBytes, StoredObject},
 };
-use rtdb_types::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap, future::Future, ops::Range, path::Path, sync::Arc, time::Duration,
+    collections::BTreeMap, future::Future, ops::Range, path::Path, sync::Arc,
 };
 use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Operation { Enqueue, DurableReceipt, RecoveryTail, Tail, Poll, ReplayPrepare, ReplayDelivery, Range, RangeNext, ReadRange, Head, Get, GetRange, Put, PutFile, List, Delete, Copy }
+pub enum Operation { Head, Get, GetRange, Put, PutFile, List, Delete, Copy }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -124,13 +118,11 @@ pub struct FaultSchedule {
 
 impl FaultSchedule {
     /// Rules count matching calls from one; overlapping rules that fire at the same point are rejected at that point.
-    /// Selected replay rules require `KeyMatch::Any`, and delivery rules require `Phase::Before`.
     /// The scenario owner closes the schedule and joins all users before collecting its final trace.
     pub fn new(rules: Vec<Rule>, maximum_events: usize) -> Result<Arc<Self>> {
         if maximum_events == 0 || rules.iter().any(|rule| rule.occurrence == 0 || rule.owner.is_empty()) {
             return Err(Error::Task("fault rules need an owner, positive occurrence, and bounded trace capacity".into()));
         }
-        Self::validate_replay_rules(&rules)?;
         let gates = rules.iter().filter_map(|rule| match &rule.action {
             Action::Hold(gate) => Some((gate.clone(), Gate::new())), Action::Fail(_) => None,
         }).collect();
@@ -138,20 +130,6 @@ impl FaultSchedule {
         Ok(Arc::new(Self { rules, gates, maximum_events, progress: watch::channel(0).0,
             state: Mutex::new(State { counts: vec![0; count], rules: vec![RuleProgress::Pending; count], next_hit: 0, active: 0,
                 events: Vec::new(), overflow: false, closed: false }) }))
-    }
-
-    fn validate_replay_rules(rules: &[Rule]) -> Result<()> {
-        for rule in rules {
-            if matches!(rule.operation, Operation::ReplayPrepare | Operation::ReplayDelivery)
-                && rule.key != KeyMatch::Any
-            {
-                return Err(Error::Task("selected replay fault rules require KeyMatch::Any".into()));
-            }
-            if rule.operation == Operation::ReplayDelivery && rule.phase == Phase::After {
-                return Err(Error::Task("selected replay delivery fault rules require Phase::Before".into()));
-            }
-        }
-        Ok(())
     }
 
     fn record(&self, state: &mut State, hit: usize, point: &Point, kind: EventKind, rule: Option<usize>, detail: Option<String>) -> Result<()> {
@@ -401,97 +379,5 @@ impl ObjectStore for FaultStore {
 impl ReservedReads for FaultStore {
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.owner.around(Operation::GetRange, Some(key), self.inner.reserved_reads().get_reserved_range(key, range, reservation)).await
-    }
-}
-
-pub struct FaultLog { inner: Arc<dyn Log>, owner: FaultEndpoint }
-impl FaultLog {
-    pub fn new(inner: Arc<dyn Log>, name: String, schedule: Arc<FaultSchedule>) -> Arc<Self> {
-        Arc::new(Self { inner, owner: FaultEndpoint { name, schedule } })
-    }
-
-    fn wrap_tail(&self, inner: Box<dyn LogTail>) -> Box<dyn LogTail> {
-        Box::new(FaultTail { inner, owner: self.owner.clone() })
-    }
-}
-#[async_trait]
-impl Log for FaultLog {
-    async fn enqueue(&self, payload: Bytes, timestamp: Timestamp) -> Result<AppendReceipt> {
-        let receipt = self.owner.around(Operation::Enqueue, None, self.inner.enqueue(payload, timestamp)).await?;
-        let owner = self.owner.clone();
-        Ok(AppendReceipt::observed(async move { owner.around(Operation::DurableReceipt, None, receipt.durable()).await }))
-    }
-    fn latest(&self) -> Result<LogOffset> { self.inner.latest() }
-    fn position_at_offset(&self, offset: LogOffset) -> Result<rtdb_types::kernel::Pos> {
-        self.inner.position_at_offset(offset)
-    }
-    fn offset_at_position(&self, position: rtdb_types::kernel::Pos) -> Result<LogOffset> {
-        self.inner.offset_at_position(position)
-    }
-    async fn retained_floor(&self) -> Result<Option<LogOffset>> { self.inner.retained_floor().await }
-    async fn retained_replay_start(&self) -> Result<Option<rtdb_storage::log::RetainedReplayStart>> {
-        self.inner.retained_replay_start().await
-    }
-    async fn recovery_tail(&self, after: LogOffset) -> Result<Option<Box<dyn LogTail>>> {
-        let tail = self.owner.around(Operation::RecoveryTail, None, self.inner.recovery_tail(after)).await?;
-        Ok(tail.map(|tail| self.wrap_tail(tail)))
-    }
-    async fn tail(&self, after: LogOffset) -> Result<Box<dyn LogTail>> {
-        Ok(self.wrap_tail(self.owner.around(Operation::Tail, None, self.inner.tail(after)).await?))
-    }
-    async fn range(&self, from: LogOffset, to: LogOffset) -> Result<Box<dyn LogRange>> {
-        let inner = self.owner.around(Operation::Range, None, self.inner.range(from, to)).await?;
-        Ok(Box::new(FaultRange { inner, owner: self.owner.clone() }))
-    }
-    async fn read_range(&self, from: LogOffset, to: LogOffset) -> Result<Vec<LogRecord>> {
-        self.owner.around(Operation::ReadRange, None, self.inner.read_range(from, to)).await
-    }
-}
-
-struct FaultTail { inner: Box<dyn LogTail>, owner: FaultEndpoint }
-#[async_trait]
-impl LogTail for FaultTail {
-    async fn poll(&mut self, timeout: Duration) -> Result<Vec<LogRecord>> {
-        self.owner.around(Operation::Poll, None, self.inner.poll(timeout)).await
-    }
-}
-
-#[async_trait]
-impl LogReplayTail for FaultTail {
-    async fn poll_head(&mut self, timeout: Duration) -> Result<Option<ReplayHead>> {
-        self.owner.around(Operation::ReplayPrepare, None, self.inner.poll_head(timeout)).await
-    }
-
-    async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord> {
-        let _call = self.owner.schedule.begin_call()?;
-        // A failed checkpoint after delivery would leave the caller behind the advanced cursor.
-        self.owner.schedule.hit(self.owner.point(Operation::ReplayDelivery, None)).await?;
-        self.inner.read_head(head, reservation).await
-    }
-
-    async fn read_stored_head(
-        &mut self,
-        head: ReplayHead,
-        reservation: ReadReservation,
-    ) -> Result<StoredLogRecord> {
-        let _call = self.owner.schedule.begin_call()?;
-        self.owner
-            .schedule
-            .hit(self.owner.point(Operation::ReplayDelivery, None))
-            .await?;
-        self.inner.read_stored_head(head, reservation).await
-    }
-
-    fn read_local_attachment(&mut self, head: ReplayHead) -> Result<Option<LogRecord>> {
-        self.inner.read_local_attachment(head)
-    }
-}
-
-struct FaultRange { inner: Box<dyn LogRange>, owner: FaultEndpoint }
-#[async_trait]
-impl LogRange for FaultRange {
-    fn allocation_bound(&self) -> usize { self.inner.allocation_bound() }
-    async fn next(&mut self, reservation: ReadReservation) -> Result<Option<LogRecord>> {
-        self.owner.around(Operation::RangeNext, None, self.inner.next(reservation)).await
     }
 }

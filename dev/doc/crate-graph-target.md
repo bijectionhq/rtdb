@@ -166,12 +166,10 @@ One trait carries every verb of every frontend.
 The target is one capability per role: `Reader` (query at a cut), `Writer` (submit and transact), `Feed` (changes and watch), `StoreSurface` (store reads, watches and holds), `Custody` (receipts and releases) and `Lifecycle` (erase, holds and the purge floor).
 A frontend is handed the capabilities it serves, and a database that lacks one passes `None` rather than answering `false`.
 
-### `storage::Log` (34) and `logkeeper::Log` (24) become one log
+### Logkeeper owns the database log
 
-Two log abstractions coexist, and the storage one carries recovery-checkpoint, replica-payload and key-retirement policy.
-The target is Logkeeper API-v1's: `append(entries, expected) -> Position | Fenced`, `read(from)`, `head` and `seal(expected_end)`, held through the `Writer` capability.
-The policy moves to the writer and to erasure; size limits become one `Limits` value.
-This waits for API-v1.
+The writer appends and reads through the `rtdb-log` capability over Logkeeper.
+`DbLog::drop_covered` takes the checkpoint that covers the segment it drops.
 
 ### `index::FoldMeta` (168 methods, 31 fields) becomes a product of sub-folds
 

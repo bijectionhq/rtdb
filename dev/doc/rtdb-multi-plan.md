@@ -372,7 +372,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | Per-database leader election by term claims in the replica log, fence on read-back | `replication/src/driver.rs` (`Role`, `start_claim`, `promote`, `demote`, `consume_record`), `replication/src/admission.rs` (`TermFence`), `replication/src/appender.rs` (idle no-op heartbeat) | Replaced in multi mode by directory epochs and loglet seals; `TermFence` stays in classic mode |
 | Resolution, staging, apply | `tx/src/resolver.rs` (`TxResolver`), `index/src/snapshot.rs` (`Snapshot::with_staged`), `index/src/partition.rs` (`PartitionState`) | Kept unchanged: the writer resolves and applies exactly as a leader does today |
 | Follower replay of resolved transactions, block adoption at `BlockUploaded` | `replication/src/driver.rs` (follower path), `replication/src/state.rs` | Kept as the `Subscription` apply path and the writer's tail replay |
-| The `Log` trait: enqueue, latest, tail, range | `storage/src/log/mod.rs` | Extended by a `Loglet` trait with conditional append and seal; `Log` stays for classic mode |
+| Classic log port | Retired | Placed databases append and read through `rtdb-log` and Logkeeper |
 | Storage root `v06[_eNN]`, keys under `blocks/`, `tables/` | `format/src/keys.rs` (`storage_root`) | Classic layout kept; multi layout adds the `StorageRoot` prefix and `e{epoch}` segment |
 | Recovery by listing `blocks/` | `replication/src/blocks.rs` (`BlockStore::recover`) | Replaced in multi mode by the directory checkpoint and the manifest |
 | Per-database `BufferPool` on a shared `CacheBudget`, each pool evicting only its own entries | `storage/src/cache.rs` | Replaced by one node-wide fair cache |
@@ -395,7 +395,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | `DeploymentRecord` | `DatabaseConfig` (`core/src/main/proto/xtdb/database/proto/db.proto`) | New proto; `DatabaseConfig` becomes derived from the record (log = loglet chain, storage = `StorageRoot`) |
 | `Epoch` | `Term` in `replication/src/admission.rs` | Epoch is allocated by directory CAS rather than read from the log |
 | `Holding` and its states | `Role { Following, Leading(Term), Stopped }` in `replication/src/driver.rs` | New `HoldingDriver` alongside `ReplicationDriver`, sharing apply and block adoption |
-| `Loglet`, `LogService` | `Log` trait in `storage/src/log/mod.rs`; `PartitionLogs` in `replication/src/logs.rs` | New `Loglet` trait; `VirtualLog` over a loglet chain; new crate `logkeeper` |
+| `Loglet`, `LogService` | `rtdb-log` and Logkeeper | The database log reads and appends across Logkeeper segments |
 | `ResolvedTx` with idempotency key | `ResolvedTx` proto and `ReplicaRecord` (`format/src/log`) | New fields: idempotency key, intake position; `EpochStart`, `Handoff`, `Parked` records |
 | Intake stream | the source log (`SourceBody`) | The source log's role survives only as an optional per-deployment intake loglet |
 | `StorageRoot`, epoch-named keys | `storage_root`, `object_prefix` (`rust/crates/s3/src/lib.rs`, `rust/crates/gcs/src/lib.rs`, `rust/crates/azure/src/lib.rs`) | New multi storage version; `StorageRoot` is the only key constructor |

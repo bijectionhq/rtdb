@@ -315,39 +315,4 @@ mod tests {
         assert!(!owner().verifies_drain(database, 1, [43; 32]).unwrap());
         assert!(owner().admit(database, 2).is_ok());
     }
-
-    #[test]
-    fn kafka_enrollment_reopens_only_with_its_original_topic_pair_and_roles() -> rtdb_types::Result<()> {
-        let base = tempfile::tempdir().unwrap();
-        let vault_dir = crate::sealing::private_tempdir();
-        let checkpoint = tempfile::tempdir().unwrap();
-        let payload = base.path().join("v06");
-        fs::create_dir(&payload).unwrap();
-        let owner = Uuid::new_v4();
-        let scope = vault_dir.path().join(owner.simple().to_string());
-        fs::create_dir(&scope).unwrap();
-        let enrollment = LocalErasureEnrollment::open_kafka(&payload, checkpoint.path(), 0)?;
-        assert!(enrollment.enroll_if_pristine(&scope, AppleSync::Full)?);
-        let custody = enrollment.clone().reopen(scope.clone(), owner, AppleSync::Full)?;
-        let vault = super::super::ClassicKeyVault::open(vault_dir.path())?;
-        let io = crate::IoRegion::new();
-        let [source, replica, other] = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
-        let database = Uuid::new_v4();
-        assert_eq!(custody.bound_kafka_topics()?, None);
-        vault.kafka_erasure_keys(source.into_bytes(), true, io.clone(), owner.into_bytes(), false)?;
-        vault.kafka_erasure_keys(replica.into_bytes(), true, io.clone(), owner.into_bytes(), true)?;
-        assert!(vault.kafka_log_keys(source.into_bytes(), false, io.clone()).is_err());
-        assert!(!vault_dir.path().join(format!("kafka-{}", source.simple())).exists());
-        assert!(vault.kafka_erasure_keys(replica.into_bytes(), false, io.clone(), owner.into_bytes(), false).is_err());
-        assert!(custody.bind(database, replica, source).is_err());
-        custody.bind(database, source, replica)?;
-        let reopened = enrollment.reopen(scope, owner, AppleSync::Full)?;
-        assert_eq!(reopened.bound_kafka_topics()?, Some([source, replica]));
-        let legacy = Uuid::new_v4().into_bytes();
-        vault.kafka_log_keys(legacy, true, io.clone())?;
-        assert!(vault.kafka_erasure_keys(legacy, true, io.clone(), owner.into_bytes(), false).is_err());
-        vault.kafka_erasure_keys(other.into_bytes(), true, io, owner.into_bytes(), true)?;
-        assert!(reopened.bind(database, source, other).is_err());
-        Ok(())
-    }
 }

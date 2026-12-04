@@ -13,8 +13,7 @@ mod publication;
 pub use passthrough::{Passthrough, Register};
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
 pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
-pub(crate) use classic::LOG_SEAL_OVERHEAD;
-pub use classic::{ClassicKeyVault, ClassicObjectKeys, LocalErasureCustody, LocalErasureEnrollment, open_local_enrollment, KAFKA_LOG_SEAL_OVERHEAD, KafkaFrameKeys, KafkaPrefixRetirement};
+pub use classic::{ClassicKeyVault, ClassicObjectKeys, LocalErasureCustody, LocalErasureEnrollment, open_local_enrollment};
 
 /// A tempdir that ClassicKeyVault::open accepts: tempfile creates directories with the default 0755.
 #[cfg(test)]

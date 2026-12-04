@@ -415,3 +415,11 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: Recheck the `hosted_held_visible_rows` Verus area with the constructor compiled only under `verus_keep_ghost`.
   The proof must still see the constructor's postcondition when it builds row candidates before applying `first_at`.
 - maps-to: `allium/live-index.allium` snapshot visibility.
+
+## Guarded append proof after classic log removal
+
+- status: todo
+- files: `rust/crates/storage/src/log/guarded_sample.rs`, `verification/verus/guarded_append_sample/` and `verification/rtdb/link/areas/guarded_append_sample/`.
+- obligation: Review the guarded append timestamp laws against the placed writer's keeper-witnessed time and checked append.
+  Bind each surviving law to the placed writer or retire the classic-only proof and its inventory and link entries.
+  The current mount is retained until that review.
