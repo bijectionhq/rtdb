@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/index-ledger/src/erase_ledger.rs"
+        "rust/crates/index/src/ledger/erase_ledger.rs"
       ],
       "require": {
         "a revocation mark covers only its own origin and earlier positions": "self\\.origin == origin && self\\.revocation\\.is_some_and\\(\\|through\\| through >= position\\)",
@@ -45,7 +45,7 @@
       "require": {
         "the owed destroys are those of the request's own revoked groups": "let groups: Vec<_> = own_revocations\\(&meta\\)\\.filter\\(\\|\\(group, _\\)\\| revoked\\.contains\\(group\\)\\)\\.collect\\(\\);",
         "the serial writer records due destroys before publishing the revocations": "self\\.owe_custody_destroys\\(&meta, &groups\\)\\.await\\?;\\s*self\\.record_revocations\\(&meta\\)\\.await\\?;",
-        "the masking mark advances after the revocation objects and keys are published": "(?s)for \\(position, groups\\) in by_position \\{\\s*rtdb_index_ledger::erase_ledger::write_revocation\\(publication\\.store\\.as_ref\\(\\), domain, self\\.database\\.options\\.database, position, groups\\)\\.await\\?;\\s*\\}\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*if let Some\\(marks\\) = self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\) \\{\\s*marks\\.advance\\(self\\.database\\.options\\.database, MaskingMark \\{ erase: None, revocation: newest \\}\\)\\.await\\?;"
+        "the masking mark advances after the revocation objects and keys are published": "(?s)for \\(position, groups\\) in by_position \\{\\s*rtdb_index::ledger::erase_ledger::write_revocation\\(publication\\.store\\.as_ref\\(\\), domain, self\\.database\\.options\\.database, position, groups\\)\\.await\\?;\\s*\\}\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*if let Some\\(marks\\) = self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\) \\{\\s*marks\\.advance\\(self\\.database\\.options\\.database, MaskingMark \\{ erase: None, revocation: newest \\}\\)\\.await\\?;"
       }
     },
     {

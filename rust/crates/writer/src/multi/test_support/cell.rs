@@ -90,7 +90,7 @@ fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
 impl Cell {
     pub fn ledger_lists(&self) -> u64 {
         [DATABASE, CHILD].into_iter().map(|issuer| {
-            let [entries, revocations, ..] = rtdb_index_ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
+            let [entries, revocations, ..] = rtdb_index::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
             self.store.list_count(&entries) + self.store.list_count(&revocations)
         }).sum()
     }

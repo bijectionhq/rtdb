@@ -5193,7 +5193,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-inventory",
  "rtdb-index-io",
- "rtdb-index-ledger",
  "rtdb-index-meta",
  "rtdb-index-reader",
  "rtdb-keys",
@@ -5652,26 +5651,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-index-ledger"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "ciborium",
- "rtdb-columnar",
- "rtdb-fold",
- "rtdb-index-meta",
- "rtdb-keys",
- "rtdb-store",
- "rtdb-testkit",
- "rtdb-types",
- "serde",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-index-live"
 version = "0.1.0"
 dependencies = [
@@ -5932,7 +5911,6 @@ dependencies = [
  "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-io",
- "rtdb-index-ledger",
  "rtdb-index-live",
  "rtdb-index-meta",
  "rtdb-keys",
@@ -7038,7 +7016,6 @@ dependencies = [
  "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-io",
- "rtdb-index-ledger",
  "rtdb-index-live",
  "rtdb-index-meta",
  "rtdb-index-reader",

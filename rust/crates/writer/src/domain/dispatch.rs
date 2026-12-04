@@ -86,7 +86,7 @@ impl JobDispatcher {
             match self.dispatch(request.clone()).await {
                 // A job planned before an entry some erase ledger of the chain now holds is refused, and planned again.
                 Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(record, request.ledger.clone()).await {
-                    Err(error) if error.code == rtdb_index_ledger::erase_ledger::OVERTAKEN => {}
+                    Err(error) if error.code == rtdb_index::ledger::erase_ledger::OVERTAKEN => {}
                     decided => decisions.push(decided?),
                 },
                 Ok(Some(JobReply::NotOffered) | None) => {}

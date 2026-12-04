@@ -532,7 +532,7 @@ The current Multi cases expect the erased row to be absent in a successful older
 An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erasure laws](kernel/6-erasure.md)
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
-The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/index-ledger/src/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
+The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/index/src/ledger/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
 An erase reaches every version at or below its `t_e` in the issuer and its descendants, a descendant's own versions written before it included, and nothing written after it (ER-12).
 The Multi rewrite uses the issuer's admission time, so a child-only write after `t_e` survives and one before it does not. [Scoped rewrite](../rust/crates/erasure/src/passes/erasure.rs) · [Erasure laws](kernel/6-erasure.md)
 The composed path still needs coverage for that boundary, lateness judged by a keeper witness (ER-11) and preservation of unaffected answers after rewrite. [Erasure laws](kernel/6-erasure.md)

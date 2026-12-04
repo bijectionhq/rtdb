@@ -39,7 +39,6 @@ rtdb-index-live = { path = "crates/index-live" }
 rtdb-index-artefact = { path = "crates/index-artefact" }
 rtdb-index-meta = { path = "crates/index-meta" }
 rtdb-index-inventory = { path = "crates/index-inventory" }
-rtdb-index-ledger = { path = "crates/index-ledger" }
 rtdb-index-io = { path = "crates/index-io" }
 rtdb-testkit = { path = "crates/testkit" }
 rtdb-simulation = { path = "crates/simulation" }

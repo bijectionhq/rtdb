@@ -110,7 +110,7 @@ pub struct MultiOptions {
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
     /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
-    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_index_ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
+    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_index::ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
     /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
     /// erases, bring it back under.
     pub erase_ledger_bytes: u64,
@@ -258,7 +258,7 @@ pub struct MultiDatabase {
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
-    ledger_reads: rtdb_index_ledger::erase_ledger::LedgerReads,
+    ledger_reads: rtdb_index::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
     store_reads: store_hold::StoreReads,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
@@ -315,7 +315,7 @@ impl MultiDatabase {
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
-            ledger_reads: rtdb_index_ledger::erase_ledger::LedgerReads::default(),
+            ledger_reads: rtdb_index::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,

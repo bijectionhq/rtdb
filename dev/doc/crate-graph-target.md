@@ -426,7 +426,7 @@ The paged catalog supplies inherited erase coordinates when the registry decides
 `rtdb-erasure::footprint` owns the passive locators for erased versions in each file and for catalog sketch pages.
 The paged catalog implements the sketch lookup declared by `rtdb-fold` and supplies the page still exposed at the erase's position.
 
-`rtdb-index-ledger` implements the passive erase-ledger storage adapter and its masking mark leases.
+`rtdb-index::ledger` implements the passive erase-ledger storage adapter and its masking mark leases.
 It supplies lineage masks through the fold's ledger read port.
 
 `rtdb-fold::erase_mask` holds the passive erase and revocation masks, the per-table erase coordinates and the remasking port.

@@ -75,7 +75,6 @@ rust/crates/identity/**	eg-w8-access
 rust/crates/identity-issuer/**	eg-w8-access
 rust/crates/index-io/**	r-w5-compaction
 rust/crates/erasure/src/footprint.rs	r-w7-erase
-rust/crates/index-ledger/**	r-w7-erase
 rust/crates/fold/src/erase_mask/**	r-w7-erase
 rust/crates/fold/src/table_catalog/**	r-w5-compaction
 rust/crates/fold/src/store_writer.rs	r-w9-retire-docs

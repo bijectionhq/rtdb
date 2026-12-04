@@ -10,7 +10,7 @@ pub trait CollectionObserver: Send + Sync {
 /// Process-wide counts of writer incidents.
 pub mod writer_incidents {
     use std::sync::atomic::{AtomicU64, Ordering};
-    use rtdb_index_ledger::{erase_ledger::PREDICATE_SPENT_TOTAL, erase_ledger::predicate_spent};
+    use rtdb_index::ledger::{erase_ledger::PREDICATE_SPENT_TOTAL, erase_ledger::predicate_spent};
 
     /// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
     pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
@@ -31,7 +31,7 @@ pub mod writer_incidents {
 
 pub mod erasure_incidents {
     use std::sync::atomic::{AtomicU64, Ordering};
-    use rtdb_index_ledger::{erase_ledger::PREDICATE_SPENT_TOTAL, erase_ledger::predicate_spent};
+    use rtdb_index::ledger::{erase_ledger::PREDICATE_SPENT_TOTAL, erase_ledger::predicate_spent};
 
     /// Erase jobs whose punctures landed after `erase_by − L_KEY`.
     pub const PUNCTURE_LATE_TOTAL: &str = "rtdb_erasure_puncture_late_total";
