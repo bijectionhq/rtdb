@@ -8,34 +8,54 @@ use rtdb_expr::{is_true, number, sql_eq_in_timezone};
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
-use crate::context::Execution;
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
-use rtdb_query_aggregate::{
+use crate::{
     AggregateTypes, NumericCell, percentile_ranks, validate_aggregate_input, without_nullability,
 };
-use rtdb_query_aggregate::arrow_reduction::{
+use crate::arrow_reduction::{
     fixed_scalar_results, byte_scalar_results, double_results, direct_rank_type,
     admits_discrete_winners, unsigned_discrete_winner_type, copy_unsigned_winners, ranked_arrow_cell,
     copy_ranked_cells, count_layout, decimal_leaf, accepts_masked_count, accepts_typed_column,
     admits_reduction_column, present_column_position, present_column_cells, NumericColumn,
 };
-use rtdb_query_aggregate::grouped::{GroupMapping, GroupStates, Rows, ScalarGroups, count_is_present};
+use crate::grouped::{GroupMapping, GroupStates, Rows, ScalarGroups, count_is_present};
 use rtdb_query_columnar::PredicateSelection;
 use rtdb_plan::OwnedRow;
 #[cfg(test)]
-use rtdb_query_aggregate::{decimal128_value, vector_float};
+use crate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_plan::EmissionMode;
-use rtdb_query_operators::{EmittedRelation};
-use rtdb_query_aggregate::keys::{BatchKeyIndex, KeyColumns};
+use crate::keys::{BatchKeyIndex, KeyColumns};
 use rtdb_query_columnar::ordered_keys::NativeKeyKind;
-use crate::invalid;
+use crate::{invalid, keys::KeyWork, sort::{SortOptions, SortWork}};
+use rtdb_query_columnar::BatchWork;
+
+pub trait AggregateSchema: Send + Sync {
+    fn schema(&self) -> &Schema;
+    fn aggregates(&self) -> Result<&[AggregateTypes]>;
+}
+
+#[async_trait]
+pub trait AggregateWork: KeyWork + Send + Clone + 'static {
+    fn parameter(&self, index: usize) -> Result<Option<&Value>>;
+    fn sort_options(&self) -> SortOptions;
+    fn sort_work(&self) -> Arc<dyn SortWork>;
+    fn expression_type(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &Schema) -> Result<LogicalType>;
+    fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a Schema, scope: &rtdb_expr::EvaluationScope) -> Result<rtdb_expr::ExpressionInvocation<'a>>;
+    fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema,
+        scope: &rtdb_expr::EvaluationScope) -> Result<Option<PredicateSelection>>;
+    async fn evaluate_constant(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr) -> Result<Value>;
+    async fn evaluate_filter_row(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+        batch: &ColumnBatch, row: usize) -> Result<Value>;
+
+    fn scope(&self) -> Result<rtdb_expr::EvaluationScope> { rtdb_expr::EvaluationScope::new(self.memory()) }
+}
 
 struct AggregateInput { batches: rtdb_query_columnar::BoxBatchCursor, projected: bool }
 
-pub(crate) struct AggregateCursor {
+pub struct AggregateCursor<W: AggregateWork> {
     input: Option<AggregateInput>, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>,
-    runtime: Arc<EmittedRelation>, execution: Execution,
+    runtime: Arc<dyn AggregateSchema>, execution: W,
 }
 
 struct ReducedGroups {
@@ -43,20 +63,20 @@ struct ReducedGroups {
     columns: Vec<AggregateColumn>,
     _reservation: Arc<rtdb_columnar::MemoryReservation>,
 }
-impl AggregateCursor {
+impl<W: AggregateWork> AggregateCursor<W> {
     /// `projected` when the batches passed through a column projection, which admits each cell's dates as it copies it.
-    pub fn from_batches(input: rtdb_query_columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Self> {
+    pub fn from_batches(input: rtdb_query_columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
         Self::with_input(AggregateInput { batches: input, projected }, schema, groups, aggregates, runtime, execution)
     }
-    fn with_input(input: AggregateInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Self> {
+    fn with_input(input: AggregateInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
         if runtime.aggregates()?.len() != aggregates.len() { return Err(invalid("runtime-plan", "Aggregate factories disagree with their expressions")); }
         for aggregate in &mut aggregates {
             aggregate.function = aggregate.function.canonical();
             if let AggregateFunction::Percentile { fraction, .. } = &mut aggregate.function {
                 if let PercentileFraction::Integer(value) = *fraction { *fraction = PercentileFraction::Literal(value as f64); }
                 if let PercentileFraction::Parameter { index } = *fraction {
-                    let _scratch = execution.context.memory.reserve(4096)?;
-                    let value = execution.parameters.get(index)?.unwrap_or(&Value::Null);
+                    let _scratch = execution.memory().reserve(4096)?;
+                    let value = execution.parameter(index)?.unwrap_or(&Value::Null);
                     let resolved = number(value).ok_or_else(|| rtdb_types::Anomaly::incorrect("xtdb/expected-number", "Percentile fraction parameter must be a number").with_context("param", serde_json::json!(format!("?_{}", index))))?;
                     *fraction = PercentileFraction::Literal(resolved);
                 }
@@ -102,8 +122,8 @@ impl AggregateCursor {
                 continue;
             }
             let positions = positions.as_ref().ok_or_else(|| invalid("aggregate-input", "A batch input reached an aggregate that reads whole rows"))?;
-            let rows = Rows::columns(&batch, positions, projected, &self.execution.context)?;
-            self.execution.context.check_cancelled()?;
+            let rows = Rows::columns(&batch, positions, projected, &self.execution)?;
+            self.execution.check_cancelled()?;
             for ((column, aggregate), types) in columns.iter_mut().zip(&self.aggregates).zip(self.runtime.aggregates()?) {
                 column.aggregate(rows, mapping, 1, aggregate, types, &self.schema, &self.execution).await?;
             }
@@ -114,15 +134,15 @@ impl AggregateCursor {
     fn accumulators(&self) -> Result<(Vec<AggregateColumn>, Arc<rtdb_columnar::MemoryReservation>)> {
         let bytes = self.aggregates.len().checked_mul(std::mem::size_of::<AggregateColumn>())
             .ok_or_else(|| invalid("aggregate-size", "Aggregate column container overflow"))?;
-        let reservation = self.execution.context.memory.reserve(bytes)?;
+        let reservation = self.execution.memory().reserve(bytes)?;
         let columns = self.aggregates.iter().map(|aggregate| AggregateColumn::new(aggregate, &self.schema, &self.execution)).collect::<Result<_>>()?;
         Ok((columns, reservation))
     }
 
     async fn reduce_grouped(&mut self, input: AggregateInput) -> Result<Option<ReducedGroups>> {
         let AggregateInput { mut batches, projected } = input;
-        let context = &self.execution.context;
-        let memory = &context.memory;
+        let context = &self.execution;
+        let memory = context.memory();
         let group_width = self.groups.len();
         let key_schema = Schema::new(self.runtime.schema().fields()[..group_width].to_vec())?;
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates).ok_or_else(|| invalid("aggregate-input", "Arrow group key column is absent"))?;
@@ -131,7 +151,7 @@ impl AggregateCursor {
         let (mut columns, reservation) = self.accumulators()?;
         while let Some(batch) = rtdb_query_columnar::poll_nested_batch(batches.as_mut()).await? {
             context.check_cancelled()?;
-            rtdb_query_aggregate::keys::validate_distinct_types(&key_schema)?;
+            crate::keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>())
                 .ok_or_else(|| invalid("aggregate-size", "Group mapping exceeds addressable memory"))?)?;
@@ -160,21 +180,21 @@ impl AggregateCursor {
 }
 
 #[async_trait]
-impl BatchCursor for AggregateCursor {
+impl<W: AggregateWork> BatchCursor for AggregateCursor<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        self.execution.context.check_cancelled()?;
+        self.execution.check_cancelled()?;
         let Some(input) = self.input.take() else { return Ok(None); };
         self.reduce(input).await
     }
 }
 
-impl AggregateCursor {
+impl<W: AggregateWork> AggregateCursor<W> {
     /// Every group, held in memory until the input ends, as XTDB's group-by holds them; it fails when the query budget
     /// cannot hold them rather than spilling.
     async fn reduce(&mut self, input: AggregateInput) -> Result<Option<ColumnBatch>> {
         let (mut batch, columns, _reservation) = if self.groups.is_empty() {
             let (columns, _reservation) = self.reduce_global(input).await?;
-            let batch = ColumnBatch::settled(vec![], 1, self.execution.context.memory.reserve(256)?)?;
+            let batch = ColumnBatch::settled(vec![], 1, self.execution.memory().reserve(256)?)?;
             (batch, columns, _reservation)
         } else {
             let Some(ReducedGroups { keys, columns, _reservation }) = self.reduce_grouped(input).await? else {
@@ -185,7 +205,7 @@ impl AggregateCursor {
             };
             (keys, columns, _reservation)
         };
-        let context = &self.execution.context;
+        let context = &self.execution;
         let schema = self.runtime.schema();
         let fields = &schema.fields()[self.groups.len()..];
         for (((column, aggregate), field), types) in columns.into_iter().zip(&self.aggregates).zip(fields).zip(self.runtime.aggregates()?) {
@@ -200,7 +220,7 @@ impl AggregateCursor {
                     let field = Arc::new(rtdb_columnar::to_field(&field.name, &logical)?);
                     let (counts, charge) = counts.into_parts();
                     let array = Arc::new(arrow_array::Int64Array::from(counts));
-                    batch.append_column(Column::Arrow { array, field, logical: Some(logical) }, charge, &context.memory)?;
+                    batch.append_column(Column::Arrow { array, field, logical: Some(logical) }, charge, context.memory())?;
                     continue;
                 }
                 Accumulation::Scalar(states) => states,
@@ -208,25 +228,25 @@ impl AggregateCursor {
                     validate_collection_order(aggregate, types, &self.schema, &self.execution)?;
                     let (column, charge) = vectors.finish(batch.len, aggregate, field, &self.execution).await?;
                     if charge.backing().is_empty() {
-                        batch.append_column(column, charge, &context.memory)?;
+                        batch.append_column(column, charge, context.memory())?;
                     } else {
-                        batch.append_funded_column(column, charge, &context.memory)?;
+                        batch.append_funded_column(column, charge, context.memory())?;
                     }
                     continue;
                 }
             };
             states.ensure(batch.len)?;
-            if let Some((column, charge)) = fixed_scalar_results(&states.values, &aggregate.function, field, &context.memory, &|row| context.check_cancelled_at(row))? {
-                batch.append_column(column, charge, &context.memory)?;
+            if let Some((column, charge)) = fixed_scalar_results(&states.values, &aggregate.function, field, context.memory(), &|row| context.check_cancelled_at(row))? {
+                batch.append_column(column, charge, context.memory())?;
                 continue;
             }
-            if let Some((column, charge)) = byte_scalar_results(&states.values, &aggregate.function, field, &context.memory, &|row| context.check_cancelled_at(row))? {
-                batch.append_column(column, charge, &context.memory)?;
+            if let Some((column, charge)) = byte_scalar_results(&states.values, &aggregate.function, field, context.memory(), &|row| context.check_cancelled_at(row))? {
+                batch.append_column(column, charge, context.memory())?;
                 continue;
             }
             let bytes = batch.len.checked_mul(std::mem::size_of::<Value>().max(40)).and_then(|bytes| bytes.checked_add(field.name.len()))
                 .and_then(|bytes| bytes.checked_add(512)).ok_or_else(|| invalid("aggregate-size", "Aggregate output exceeds addressable memory"))?;
-            let reservation = context.memory.reserve(bytes)?;
+            let reservation = context.memory().reserve(bytes)?;
             let scope = self.execution.scope()?;
             let mut reservation = reservation;
             let lease = Arc::get_mut(&mut reservation).expect("Aggregate results own their reservation");
@@ -239,9 +259,9 @@ impl AggregateCursor {
                 values.push(value);
                 scope.reset()?;
             }
-            let (column, scratch) = rtdb_query_columnar::pack_evaluated_column(&values, &context.memory)?;
+            let (column, scratch) = rtdb_query_columnar::pack_evaluated_column(&values, context.memory())?;
             drop((values, reservation));
-            batch.append_column(column, scratch, &context.memory)?;
+            batch.append_column(column, scratch, context.memory())?;
         }
         Ok(Some(batch))
     }
@@ -345,7 +365,7 @@ impl PercentileKey {
     }
 }
 
-impl AggregateCursor {
+impl<W: AggregateWork> AggregateCursor<W> {
     fn accepts_typed_aggregates(&self, batch: &ColumnBatch) -> Result<bool> {
         use AggregateFunction as A;
         let types = self.runtime.aggregates()?;
@@ -377,7 +397,7 @@ impl AggregateCursor {
                 (A::CountStar, _, Accumulation::Counts(counts)) => {
                     counts.ensure(group_count)?;
                     for (row, group) in mapping.iter().enumerate() {
-                        self.execution.context.check_cancelled_at(row)?;
+                        self.execution.check_cancelled_at(row)?;
                         counts.values[group] = counts.values[group].wrapping_add(1);
                     }
                 }
@@ -390,7 +410,7 @@ impl AggregateCursor {
                         _ => None,
                     };
                     for (row, group) in mapping.iter().enumerate() {
-                        self.execution.context.check_cancelled_at(row)?;
+                        self.execution.check_cancelled_at(row)?;
                         let present = match direct {
                             Some(array) => !array.is_null(row),
                             None => cells.next().expect("The reader reports missing cells")?.is_some(),
@@ -409,7 +429,7 @@ impl AggregateCursor {
                     };
                     let average = aggregate.function == A::Average;
                     for (row, group) in mapping.iter().enumerate() {
-                        self.execution.context.check_cancelled_at(row)?;
+                        self.execution.check_cancelled_at(row)?;
                         let value = match direct {
                             Some(array) => (!array.is_null(row)).then(|| array.value(row)),
                             None => cells.next().expect("The reader reports missing cells")?
@@ -439,11 +459,11 @@ enum DistinctSeen {
 impl DistinctSeen {
     fn select(
         &mut self, input: Rows<'_>, mapping: GroupMapping<'_>, mask: &mut [bool], argument: Option<usize>,
-        types: &AggregateTypes, execution: &Execution,
+        types: &AggregateTypes, execution: &impl AggregateWork,
     ) -> Result<()> {
         if matches!(self, Self::FirstBatch) {
             *self = match (input, argument) {
-                (_, Some(_)) => Self::Columns(Box::new(BatchKeyIndex::vector_hashing(&execution.context)?)),
+                (_, Some(_)) => Self::Columns(Box::new(BatchKeyIndex::vector_hashing(execution)?)),
                 _ => Self::Rows { index: HashMap::new(), values: Vec::new() },
             };
         }
@@ -452,12 +472,12 @@ impl DistinctSeen {
         let positions = [argument.unwrap_or_default()];
         let mut typed = None;
         for (row, (group, selected)) in mapping.iter().zip(mask).enumerate() {
-            execution.context.check_cancelled()?;
+            execution.check_cancelled()?;
             if !*selected { continue; }
             if !admitted {
                 rtdb_plan::validate_equality_types(types.input(), types.input())?;
                 if argument.is_some() {
-                    match KeyColumns::projection(input.batch, &positions).bind_typed(&execution.context) {
+                    match KeyColumns::projection(input.batch, &positions).bind_typed(execution) {
                         Ok(readers) => typed = readers,
                         Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {},
                         Err(error) => return Err(error),
@@ -470,30 +490,30 @@ impl DistinctSeen {
                     let (Rows { batch, projected, .. }, Some(argument)) = (input, argument) else {
                         return Err(invalid("aggregate-input", "A distinct batch argument is absent"));
                     };
-                    *selected = index.insert_distinct_argument(batch, argument, row, group, projected, typed.as_ref(), &mut retained_source, &execution.context)?;
+                    *selected = index.insert_distinct_argument(batch, argument, row, group, projected, typed.as_ref(), &mut retained_source, execution)?;
                 }
                 Self::Rows { index, values } => {
                     let cell = input.value(row, argument)?;
                     let value = cell.as_ref();
-                    let hash = rtdb_query_aggregate::keys::hash_values(std::iter::once(value))?;
+                    let hash = crate::keys::hash_values(std::iter::once(value))?;
                     let candidates = index.entry((group, hash)).or_default();
                     for &candidate in candidates.iter() {
                         let allocation = execution.scope()?;
-                        if sql_eq_in_timezone(value, &values[candidate].values[0], &execution.context.timezone, &allocation)? == Some(true) {
+                        if sql_eq_in_timezone(value, &values[candidate].values[0], execution.timezone(), &allocation)? == Some(true) {
                             *selected = false;
                             break;
                         }
                     }
                     if *selected {
                         candidates.push(values.len());
-                        values.push(OwnedRow::copy_parts(&[std::slice::from_ref(value)], 0, 0, &execution.context.memory)?);
+                        values.push(OwnedRow::copy_parts(&[std::slice::from_ref(value)], 0, 0, execution.memory())?);
                     }
                 }
                 Self::FirstBatch => unreachable!(),
             }
         }
         if let Self::Columns(index) = self {
-            index.finish_distinct_argument(retained_source, &execution.context)?;
+            index.finish_distinct_argument(retained_source, execution)?;
         }
         Ok(())
     }
@@ -526,37 +546,31 @@ impl AggregateMask {
 
 enum Accumulation { Counts(GroupStates<i64>), Scalar(ScalarGroups), Vectors(CollectionVectors) }
 impl AggregateColumn {
-    fn new(aggregate: &AggregateExpr,schema: &Schema,execution: &Execution) -> Result<Self> {
+    fn new(aggregate: &AggregateExpr,schema: &Schema,execution: &impl AggregateWork) -> Result<Self> {
         let accumulation = match aggregate.function {
             AggregateFunction::Count | AggregateFunction::CountStar =>
-                Accumulation::Counts(GroupStates::new(&execution.context.memory)?),
+                Accumulation::Counts(GroupStates::new(execution.memory())?),
             AggregateFunction::ArrayAgg | AggregateFunction::VecAgg | AggregateFunction::Percentile { .. } => {
                 let order = CollectionOrder::new(aggregate, schema)?;
-                Accumulation::Vectors(CollectionVectors::new(&execution.context.memory, order)?)
+                Accumulation::Vectors(CollectionVectors::new(execution.memory(), order)?)
             }
-            _ => Accumulation::Scalar(ScalarGroups::new(&execution.context.memory)?),
+            _ => Accumulation::Scalar(ScalarGroups::new(execution.memory())?),
         };
         let distinct = if aggregate.distinct && !matches!(aggregate.function,AggregateFunction::Min | AggregateFunction::Max) { Some(DistinctSeen::FirstBatch) } else { None };
         Ok(Self { accumulation,distinct })
     }
-    async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,types: &AggregateTypes,schema: &Schema,execution: &Execution) -> Result<()> {
+    async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,types: &AggregateTypes,schema: &Schema,execution: &impl AggregateWork) -> Result<()> {
         let scope = execution.scope()?;
         let mut mask = AggregateMask::All;
         if let Some(filter) = &aggregate.filter {
-            execution.context.check_cancelled()?;
-            if let Some(predicate) = rtdb_query_functions::Predicate::bind(filter, schema)
-                && let Some(selection) = predicate.selection_in(input.batch, execution.parameters.evaluator(), execution.context.function_session(), &execution.context.memory, || {
-                    execution.prepare_expression(filter, schema, &scope).map(|_| ())
-                })?
-            {
+            execution.check_cancelled()?;
+            if let Some(selection) = execution.select_predicate(input.batch, filter, schema, &scope)? {
                 mask = AggregateMask::Bitmap(selection);
             } else {
                 let invocation = execution.prepare_expression(filter, schema, &scope)?;
                 for (row, selected) in mask.flags(input.len(), &scope)?.iter_mut().enumerate() {
                     let row_scope = execution.scope()?;
-                    let input = rtdb_query_operators::expressions::BatchRow { batch: input.batch, row, admit_dates: false };
-                    let values = rtdb_expr::ExpressionRow::Borrowed(&input);
-                    *selected = is_true(&execution.evaluate_invocation_row(&row_scope, &invocation, values).await?)?;
+                    *selected = is_true(&execution.evaluate_filter_row(&row_scope, &invocation, input.batch, row).await?)?;
                 }
             }
         }
@@ -571,14 +585,14 @@ impl AggregateColumn {
                 let all = aggregate.function == AggregateFunction::CountStar;
                 let typed = input.arrow_column(argument).filter(|column| accepts_masked_count(column));
                 for (row, group) in mapping.iter().enumerate() {
-                    execution.context.check_cancelled_at(row)?;
+                    execution.check_cancelled_at(row)?;
                     if mask.contains(row) && (all || count_is_present(input, typed, row, argument)?) {
                         counts.values[group] = counts.values[group].wrapping_add(1);
                     }
                 }
             }
             Accumulation::Scalar(states) => {
-                states.aggregate(input,mapping,|row| mask.contains(row),group_count,argument,aggregate,types,&scope,&execution.context,&execution.context.timezone)?;
+                states.aggregate(input,mapping,|row| mask.contains(row),group_count,argument,aggregate,types,&scope,execution,execution.timezone())?;
             }
             Accumulation::Vectors(vectors) => {
                 let Rows { batch, projected, .. } = input;
@@ -586,18 +600,18 @@ impl AggregateColumn {
                 if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
                     let typed = input.arrow_column(Some(argument)).filter(|column| accepts_masked_count(column));
                     for (row, selected) in mask.flags(input.len(), &scope)?.iter_mut().enumerate() {
-                        execution.context.check_cancelled_at(row)?;
+                        execution.check_cancelled_at(row)?;
                         if *selected { *selected = count_is_present(input, typed, row, Some(argument))?; }
                     }
                 }
-                vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, projected, &execution.context)?;
+                vectors.append(batch, argument, mapping, |row| mask.contains(row), group_count, projected, execution)?;
             }
         }
         Ok(())
     }
 }
 
-fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, schema: &Schema, execution: &Execution) -> Result<()> {
+fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork) -> Result<()> {
     if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
         let declared = aggregate.argument.as_ref().map_or(LogicalType::Null, rtdb_plan::Expr::data_type);
         rtdb_expr::validate_order_type(&declared.join(types.input()))?;
@@ -626,7 +640,7 @@ impl CollectionVectors {
         Ok(Self { batches: Vec::new(), groups: Vec::new(), selected: 0, present: false, reservation: memory.reserve(4096)?, order, projected: false })
     }
 
-    fn append(&mut self, batch: &ColumnBatch, position: usize, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy, groups: usize, projected: bool, context: &crate::QueryContext) -> Result<()> {
+    fn append(&mut self, batch: &ColumnBatch, position: usize, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy, groups: usize, projected: bool, context: &impl AggregateWork) -> Result<()> {
         self.present |= batch.len != 0;
         self.projected |= projected;
         if let Some(order) = &self.order {
@@ -640,12 +654,12 @@ impl CollectionVectors {
             .filter_map(move |(row, group)| selected(row).then_some((row, group))), groups, context)
     }
 
-    fn collect(&mut self, batch: &ColumnBatch, position: usize, picks: impl Iterator<Item = (usize, usize)> + Clone, groups: usize, context: &crate::QueryContext) -> Result<()> {
+    fn collect(&mut self, batch: &ColumnBatch, position: usize, picks: impl Iterator<Item = (usize, usize)> + Clone, groups: usize, context: &impl AggregateWork) -> Result<()> {
         let count = picks.clone().count();
         if count == 0 { return Ok(()); }
         self.admit_positions(count, groups)?;
         let page = self.batches.len();
-        self.batches.push(batch.key_projection(&[position], &context.memory)?);
+        self.batches.push(batch.key_projection(&[position], context.memory())?);
         for (row, group) in picks {
             self.push_position(group, page, row)?;
         }
@@ -674,7 +688,7 @@ impl CollectionVectors {
     }
 
     async fn finish(mut self, groups: usize, aggregate: &AggregateExpr, output: &rtdb_plan::Field,
-        execution: &Execution) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
+        execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
         if let AggregateFunction::Percentile { kind, fraction: PercentileFraction::Literal(fraction), descending } = aggregate.function {
             let input = aggregate.argument.as_ref().map_or(LogicalType::Nothing, rtdb_plan::Expr::data_type);
             return self.percentiles(groups, kind, fraction, descending, input, output, execution).await;
@@ -682,8 +696,8 @@ impl CollectionVectors {
         if let Some(order) = self.order.take() {
             self = order.sort(self, groups, &aggregate.order_by, execution).await?;
         }
-        let context = &execution.context;
-        let memory = &context.memory;
+        let context = execution;
+        let memory = context.memory();
         let base = groups.checked_mul(64).and_then(|bytes| bytes.checked_add(4096))
             .ok_or_else(|| invalid("aggregate-size", "List aggregate allocation overflow"))?;
         let _scratch = memory.reserve(base)?;
@@ -703,10 +717,10 @@ impl CollectionVectors {
     }
 
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
-        output: &rtdb_plan::Field, execution: &Execution) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
+        output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
         use rtdb_query_columnar::ScalarKey;
-        let context = &execution.context;
-        let memory = &context.memory;
+        let context = execution;
+        let memory = context.memory();
         let bytes = groups.checked_mul(2 * std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid("aggregate-size", "Percentile results exceed addressable memory"))?;
         let mut reservation = memory.reserve(bytes)?;
@@ -770,25 +784,25 @@ impl CollectionVectors {
                 continue;
             }
             let (low, high, weight) = percentile_ranks(kind, fraction, rows.len() as i32)?;
-            let (lower, upper) = if rows.len().saturating_mul(std::mem::size_of::<usize>()) > context.options.sort_memory_bytes {
+            let (lower, upper) = if rows.len().saturating_mul(std::mem::size_of::<usize>()) > context.sort_options().memory_bytes {
                 let input = PercentileInput {
                     batches: Arc::clone(&batches),
                     rows: Arc::new(rows),
-                    context: Arc::clone(context),
+                    work: execution.clone(),
                     start: 0,
                     _reservation: Arc::clone(&self.reservation),
                 };
                 Self::spilled_ranks(input, low as u64, high as u64, descending, &input_type, self.projected, execution).await?
             } else {
                 let key = |(batch, row): (usize, usize)| batches[batch].columns[0].arrow_cell(row).and_then(ScalarKey::read);
-                let indices = rtdb_query_aggregate::sort::sort_ordinals(rows.len(), context, context.options.object_sort, |left, right| {
+                let indices = crate::sort::sort_ordinals(rows.len(), context, context.sort_options().algorithm, |left, right| {
                     let (left, right) = if descending { (rows[right], rows[left]) } else { (rows[left], rows[right]) };
                     if let Some(key) = comparison_key {
                         return key.compare(source(left), source(right));
                     }
                     if let (Some(left), Some(right)) = (key(left), key(right))
                         && let Some(order) = left.ordered_compare(right) { return Ok(order); }
-                    rtdb_expr::ordered_compare_in_timezone(read(left)?.as_ref(), read(right)?.as_ref(), false, &context.timezone)
+                    rtdb_expr::ordered_compare_in_timezone(read(left)?.as_ref(), read(right)?.as_ref(), false, context.timezone())
                 })?;
                 (rows[indices.values[low as usize]], rows[indices.values[high as usize]])
             };
@@ -822,7 +836,7 @@ impl CollectionVectors {
             let lower = read(lower)?;
             let value = lower.as_ref();
             scope.reserve(value.retained_bytes()?.checked_mul(2).ok_or_else(|| invalid("aggregate-size", "Percentile output overflow"))?)?;
-            let value = execution.evaluate(&scope, &rtdb_plan::Expr::Literal(value.clone()), &Schema::default(), &[]).await?;
+            let value = execution.evaluate_constant(&scope, &rtdb_plan::Expr::Literal(value.clone())).await?;
             let lease = Arc::get_mut(&mut reservation).expect("The percentile aggregate owns its result reservation");
             lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?).ok_or_else(|| invalid("aggregate-size", "Percentile output overflow"))?)?;
             values.push(value);
@@ -843,9 +857,9 @@ impl CollectionVectors {
         rtdb_query_columnar::pack_evaluated_column(&values, memory)
     }
 
-    async fn spilled_ranks(input: PercentileInput, low: u64, high: u64,
-        descending: bool, ty: &LogicalType, projected: bool, execution: &Execution) -> Result<((usize, usize), (usize, usize))> {
-        use rtdb_query_aggregate::sort::BatchSort;
+    async fn spilled_ranks<W: AggregateWork>(input: PercentileInput<W>, low: u64, high: u64,
+        descending: bool, ty: &LogicalType, projected: bool, execution: &W) -> Result<((usize, usize), (usize, usize))> {
+        use crate::sort::BatchSort;
         use rtdb_plan::SortExpr;
 
         let mut binder = Binder::default();
@@ -854,7 +868,7 @@ impl CollectionVectors {
         let schema = Schema::new(vec![key.clone(), ordinal])?;
         let rows = Arc::clone(&input.rows);
         let order = vec![SortExpr { expr: key.expression(), descending, nulls_first: false }];
-        let mut sorted = BatchSort::new(Box::new(input), schema, order, crate::sort::SortRuntime::new(execution.clone()), projected, low, high + 1)?;
+        let mut sorted = BatchSort::new(Box::new(input), schema, order, execution.sort_work(), projected, low, high + 1)?;
         let mut first = None;
         let mut last = None;
         while let Some(batch) = sorted.next_batch().await? {
@@ -872,29 +886,29 @@ impl CollectionVectors {
     }
 }
 
-struct PercentileInput {
+struct PercentileInput<W: AggregateWork> {
     batches: Arc<Vec<ColumnBatch>>,
     rows: Arc<Vec<(usize, usize)>>,
-    context: Arc<crate::QueryContext>,
+    work: W,
     start: usize,
     _reservation: Arc<MemoryReservation>,
 }
 
 #[async_trait]
-impl BatchCursor for PercentileInput {
+impl<W: AggregateWork> BatchCursor for PercentileInput<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        self.context.check_cancelled()?;
+        self.work.check_cancelled()?;
         if self.start == self.rows.len() {
             return Ok(None);
         }
         let bytes_per_row = size_of::<(usize, usize)>() + size_of::<i64>();
-        let run_rows = (self.context.options.sort_memory_bytes / bytes_per_row).clamp(1, 4096);
+        let run_rows = (self.work.sort_options().memory_bytes / bytes_per_row).clamp(1, 4096);
         let end = (self.start + run_rows).min(self.rows.len());
-        let memory = &self.context.memory;
+        let memory = self.work.memory();
         let rows = self.rows[self.start..end].iter().copied().map(Some);
         let (column, charge) = rtdb_query_columnar::gather_nullable_column_iter(|page| &self.batches[page], rows, 0, memory)?;
         let mut batch = ColumnBatch::settled(vec![column], end - self.start, charge)?;
-        let (column, charge) = rtdb_query_columnar::ordinal_column(batch.len, self.start as i64, "position", &self.context)?;
+        let (column, charge) = rtdb_query_columnar::ordinal_column(batch.len, self.start as i64, "position", &self.work)?;
         batch.append_column(column, charge, memory)?;
         self.start = end;
         Ok(Some(batch))
@@ -923,8 +937,8 @@ impl CollectionOrder {
         Ok(Some(Self { positions, schema, group }))
     }
 
-    fn page(&self, batch: &ColumnBatch, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool, context: &crate::QueryContext) -> Result<ColumnBatch> {
-        let memory = &context.memory;
+    fn page(&self, batch: &ColumnBatch, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool, context: &impl AggregateWork) -> Result<ColumnBatch> {
+        let memory = context.memory();
         let mut output = batch.key_projection(&self.positions, memory)?;
         let bytes = batch.len.checked_mul(16).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid("aggregate-size", "Ordered list aggregate group vector overflow"))?;
@@ -940,16 +954,16 @@ impl CollectionOrder {
         Ok(output)
     }
 
-    async fn sort(self, input: CollectionVectors, groups: usize, order: &[rtdb_plan::SortExpr], execution: &Execution) -> Result<CollectionVectors> {
-        use rtdb_query_aggregate::sort::BatchSort;
+    async fn sort(self, input: CollectionVectors, groups: usize, order: &[rtdb_plan::SortExpr], execution: &impl AggregateWork) -> Result<CollectionVectors> {
+        use crate::sort::BatchSort;
         use rtdb_query_columnar::ScalarKey;
-        let context = &execution.context;
-        let memory = &context.memory;
+        let context = execution;
+        let memory = context.memory();
         let group = self.positions.len();
         let mut output = CollectionVectors::new(memory, None)?;
         output.present = input.present;
         let source = Box::new(CollectionInput { batches: input.batches.into_iter(), _reservation: input.reservation });
-        let mut sorted = BatchSort::new(source, self.schema, order.to_vec(), crate::sort::SortRuntime::new(execution.clone()), input.projected, 0, i64::MAX as u64)?.in_memory();
+        let mut sorted = BatchSort::new(source, self.schema, order.to_vec(), execution.sort_work(), input.projected, 0, i64::MAX as u64)?.in_memory();
         while let Some(batch) = sorted.next_batch().await? {
             let group_at = |row| -> Result<Option<usize>> {
                 Ok(match batch.columns[group].arrow_cell(row).and_then(ScalarKey::read) {
@@ -1020,31 +1034,6 @@ impl BatchCursor for CollectionInput {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(self.batches.next()) }
 }
 
-pub(crate) fn project_group_keys(
-    input: rtdb_query_columnar::BoxBatchCursor, schema: Schema, groups: &[NamedExpr], execution: &Execution,
-) -> Result<(rtdb_query_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
-    use rtdb_plan::Expr;
-
-    let mut fields = schema.fields().to_vec();
-    let mut expressions = fields.iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
-    let mut binder = Binder::after(&schema)?;
-    let scope = execution.scope()?;
-    let mut project = |expression: &mut Expr| -> Result<()> {
-        if matches!(expression, Expr::Column { .. }) { return Ok(()); }
-        let ty = execution.expression_type(&scope, expression, &schema)?;
-        let field = binder.field("_aggregate_input", None, ty)?;
-        expressions.push(std::mem::replace(expression, field.expression()));
-        fields.push(field);
-        Ok(())
-    };
-    let mut groups = groups.to_vec();
-    for group in &mut groups { project(&mut group.expr)?; }
-    if fields.len() == schema.len() { return Ok((input, schema, groups)); }
-    let output = Schema::new(fields)?;
-    let scalar_fallback = !expressions.iter().all(rtdb_query_functions::projection::shaped);
-    let input = rtdb_query_operators::expressions::BatchExpressions::new(input, schema, expressions, execution.expressions()).validating_input(scalar_fallback);
-    Ok((Box::new(input), output, groups))
-}
 
 fn argument_position(argument: &rtdb_plan::Expr,schema: &Schema) -> Result<usize> {
     match argument { rtdb_plan::Expr::Column { id,.. } => schema.position(*id).ok_or_else(||invalid("aggregate-column","Aggregate argument column is absent")),_ => Err(invalid("aggregate-column","Aggregate argument must be projected before aggregation")) }
@@ -1052,3 +1041,6 @@ fn argument_position(argument: &rtdb_plan::Expr,schema: &Schema) -> Result<usize
 
 #[cfg(test)]
 mod page_tests;
+
+#[cfg(test)]
+mod fixtures;

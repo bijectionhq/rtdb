@@ -23,13 +23,7 @@ impl BatchWork for SortRuntime {
 
 impl SortWork for SortRuntime {
     fn options(&self) -> SortOptions {
-        let options = &self.0.context.options;
-        SortOptions {
-            algorithm: options.object_sort,
-            batch_rows: options.batch_rows,
-            memory_bytes: options.sort_memory_bytes,
-            top_k_rows: options.top_k_rows,
-        }
+        sort_options(&self.0.context.options)
     }
 
     fn timezone(&self) -> &str { &self.0.context.timezone }
@@ -79,3 +73,46 @@ impl RunFile for SortRun {
 
 #[cfg(test)]
 mod object_sort_tests;
+
+impl rtdb_query_aggregate::keys::KeyWork for Execution {
+    fn timezone(&self) -> &str { &self.context.timezone }
+}
+
+#[async_trait::async_trait]
+impl rtdb_query_aggregate::cursor::AggregateWork for Execution {
+    fn parameter(&self, index: usize) -> Result<Option<&rtdb_types::Value>> {
+        self.parameters.get(index)
+    }
+
+    fn sort_options(&self) -> SortOptions {
+        sort_options(&self.context.options)
+    }
+
+    fn sort_work(&self) -> Arc<dyn SortWork> { SortRuntime::new(self.clone()) }
+
+    fn expression_type(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &Schema)
+        -> Result<LogicalType> { self.expression_type(scope, expression, schema) }
+
+    fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a Schema, scope: &rtdb_expr::EvaluationScope)
+        -> Result<rtdb_expr::ExpressionInvocation<'a>> { self.prepare_expression(expression, schema, scope) }
+
+    fn select_predicate(&self, batch: &ColumnBatch, predicate: &rtdb_plan::Expr, schema: &Schema, scope: &rtdb_expr::EvaluationScope)
+        -> Result<Option<rtdb_query_columnar::PredicateSelection>> {
+        rtdb_query_operators::expressions::aggregate_selection(&self.expressions(), batch, predicate, schema, scope)
+    }
+
+    async fn evaluate_constant(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr) -> Result<rtdb_types::Value> {
+        self.evaluate(scope, expression, &Schema::default(), &[]).await
+    }
+
+    async fn evaluate_filter_row(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+        batch: &ColumnBatch, row: usize) -> Result<rtdb_types::Value> {
+        let input = rtdb_query_operators::expressions::BatchRow { batch, row, admit_dates: false };
+        self.evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input)).await
+    }
+}
+
+fn sort_options(options: &crate::QueryOptions) -> SortOptions {
+    SortOptions { algorithm: options.object_sort, batch_rows: options.batch_rows,
+        memory_bytes: options.sort_memory_bytes, top_k_rows: options.top_k_rows }
+}

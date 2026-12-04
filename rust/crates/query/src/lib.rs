@@ -3,7 +3,6 @@ pub mod ranked_ivf;
 mod ranking;
 #[doc(hidden)]
 pub use ranking::VerifiedRankRow;
-mod aggregate;
 mod context;
 mod read_capture;
 mod label_scope;

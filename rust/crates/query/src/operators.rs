@@ -282,8 +282,8 @@ async fn build_batches_at(
             let Some((input, projected)) = build_batch_input_with_state(
                 child, execution.child(0), pushdowns, output, false, count_join_rows, None,
             ).await? else { return Ok(None); };
-            let (input, schema, groups) = crate::aggregate::project_group_keys(input, schema, groups, &execution)?;
-            let aggregate = crate::aggregate::AggregateCursor::from_batches(input, projected, schema,
+            let (input, schema, groups) = rtdb_query_operators::expressions::project_group_keys(input, schema, groups, &execution.expressions())?;
+            let aggregate = rtdb_query_aggregate::cursor::AggregateCursor::from_batches(input, projected, schema,
                 groups, aggregates.clone(), runtime, execution)?;
             Ok(Some((Box::new(aggregate), false)))
         }

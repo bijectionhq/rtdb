@@ -443,3 +443,8 @@ mod parameter_tests {
         }
     }
 }
+
+impl rtdb_query_aggregate::cursor::AggregateSchema for EmittedRelation {
+    fn schema(&self) -> &Schema { self.schema() }
+    fn aggregates(&self) -> Result<&[rtdb_query_aggregate::AggregateTypes]> { self.aggregates() }
+}

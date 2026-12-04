@@ -158,8 +158,8 @@ The host reads the sealing store’s retry counters into its metrics registry.
 
 ### Query crates
 
-- `rtdb-query-aggregate` owns aggregate result typing, scalar reducers, Arrow reduction layouts, funded grouped accumulators and percentile ranks.
-  Types are passive values, and scalar accumulators are caller-owned transients.
+- `rtdb-query-aggregate` owns aggregate result typing, scalar reducers, Arrow reduction layouts, funded grouped accumulators, percentile ranks and the aggregate batch cursor.
+  Types are passive values, scalar accumulators are caller-owned transients, and the passive cursor receives expression and spill work from the executor.
   Grouping and joins share batch equality keys, equality hashes and funded hash indexes.
   Keys are passive views, and each passive index owns its admitted buffers.
   Sorting owns stable batch ordering, bounded prefix selection and run merging.

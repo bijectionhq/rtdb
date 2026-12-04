@@ -26,7 +26,7 @@ use rtdb_query_columnar::{
     projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result,
     observed_scalar_column, size_error, };
 
-use rtdb_plan::Expr;
+use rtdb_plan::{Expr, NamedExpr, Schema};
 #[cfg(test)]
 use rtdb_plan::Field;
 #[cfg(test)]
@@ -45,6 +45,8 @@ use crate::trace::OperatorCounter;
 use fixtures::fixture_context;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod group_projection_tests;
 
 pub trait FilterStageObservation: Send + Sync {
     fn observe_stage(&self, elapsed: std::time::Duration, rows: Option<usize>) -> Result<()>;
@@ -5269,4 +5271,39 @@ impl BatchCursor for RetainedBatchState {
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
     fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
+}
+
+pub fn project_group_keys(
+    input: rtdb_query_columnar::BoxBatchCursor, schema: Schema, groups: &[NamedExpr], execution: &ExpressionExecution,
+) -> Result<(rtdb_query_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
+    use rtdb_plan::Expr;
+
+    let mut fields = schema.fields().to_vec();
+    let mut expressions = fields.iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
+    let mut binder = rtdb_plan::Binder::after(&schema)?;
+    let scope = execution.scope()?;
+    let mut project = |expression: &mut Expr| -> Result<()> {
+        if matches!(expression, Expr::Column { .. }) { return Ok(()); }
+        let ty = execution.expression_type(&scope, expression, &schema)?;
+        let field = binder.field("_aggregate_input", None, ty)?;
+        expressions.push(std::mem::replace(expression, field.expression()));
+        fields.push(field);
+        Ok(())
+    };
+    let mut groups = groups.to_vec();
+    for group in &mut groups { project(&mut group.expr)?; }
+    if fields.len() == schema.len() { return Ok((input, schema, groups)); }
+    let output = Schema::new(fields)?;
+    let scalar_fallback = !expressions.iter().all(rtdb_query_functions::projection::shaped);
+    let input = BatchExpressions::new(input, schema, expressions, execution.clone()).validating_input(scalar_fallback);
+    Ok((Box::new(input), output, groups))
+}
+
+pub fn aggregate_selection(
+    execution: &ExpressionExecution, batch: &ColumnBatch, filter: &Expr, schema: &rtdb_plan::Schema,
+    scope: &rtdb_expr::EvaluationScope,
+) -> Result<Option<PredicateSelection>> {
+    let Some(predicate) = rtdb_query_functions::Predicate::bind(filter, schema) else { return Ok(None); };
+    predicate.selection_in(batch, execution.parameters.evaluator(), execution.context.function_session(),
+        execution.context.memory(), || execution.prepare_expression(filter, schema, scope).map(|_| ()))
 }

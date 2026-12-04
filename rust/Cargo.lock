@@ -6136,11 +6136,17 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-java-date",
+ "rtdb-keys",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-columnar",
+ "rtdb-query-functions",
+ "rtdb-query-operators",
  "rtdb-testkit",
  "rtdb-types",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

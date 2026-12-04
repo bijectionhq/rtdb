@@ -1,18 +1,13 @@
 use super::*;
-use rtdb_query_aggregate::{ScalarAccumulator, ScalarState, SumFactory};
-use rtdb_query_aggregate::arrow_reduction::admits_dense_temporal;
-use rtdb_query_aggregate::grouped::{AggregateScalars, square_column};
+use super::fixtures::{EmittedRelation, TestExecution, TestOptions};
+use crate::{ScalarAccumulator, ScalarState, SumFactory};
+use crate::arrow_reduction::admits_dense_temporal;
+use crate::grouped::{AggregateScalars, square_column};
 use rtdb_plan::PageBuilder;
-use std::{collections::{BTreeMap,VecDeque},sync::atomic::{AtomicUsize,Ordering}};
+use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Expr,Field,Relation,RelationNode,SortExpr};
-use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly,TimeUnit,Timestamp};
-use tokio_util::sync::CancellationToken;
-use rtdb_query_functions::parameters::BoundParameters;
-use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
-use rtdb_query_operators::expression_execution::OuterRows;
 
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,fail_after: Option<usize>,polls: Arc<AtomicUsize>,memory: Arc<MemoryBudget>, width: usize }
 #[async_trait]
@@ -27,17 +22,14 @@ impl BatchCursor for Input {
         ColumnBatch::from_page(&page.finish(), &self.memory).map(Some)
     }
 }
-fn execution(batch_rows: usize) -> Execution {
-    execution_with_options(QueryOptions { batch_rows,..Default::default() })
+fn execution(batch_rows: usize) -> TestExecution {
+    execution_with_options(TestOptions { batch_rows,..Default::default() })
 }
-fn execution_with_options(options: QueryOptions) -> Execution {
+fn execution_with_options(options: TestOptions) -> TestExecution {
     execution_with_budget(options, 1 << 27)
 }
-fn execution_with_budget(options: QueryOptions, bytes: usize) -> Execution {
-    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
-    let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(bytes),Timestamp(0),"UTC",options,&CancellationToken::new()).unwrap();
-    Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
+fn execution_with_budget(options: TestOptions, bytes: usize) -> TestExecution {
+    TestExecution::new(options, bytes)
 }
 fn field(id: u32,ty: LogicalType) -> Field { Field { id: ColumnId(id),name: format!("c{id}"),qualifier: None,qualified_only: false,unnamed: false,data_type: ty } }
 fn schema() -> Schema { Schema::new(vec![field(0,LogicalType::Scalar(ScalarType::I64)),field(1,LogicalType::Scalar(ScalarType::I64))]).unwrap() }
@@ -50,11 +42,11 @@ fn divide_filter() -> Expr {
 fn bad_regex() -> Expr {
     Expr::binary(BinaryOp::Eq,Expr::regex_replace(Expr::Literal(Value::Utf8("a".into())),rtdb_plan::RegexReplacement { pattern: raw_literal(Value::Utf8("[".into())),replacement: raw_literal(Value::Utf8("x".into())),..Default::default() }),Expr::Literal(Value::Utf8("x".into())))
 }
-fn cursor(execution: &Execution,schema: Schema,pages: Vec<Vec<Vec<Value>>>,groups: Vec<NamedExpr>,aggregates: Vec<AggregateExpr>,fail_after: Option<usize>) -> (AggregateCursor,Arc<AtomicUsize>) {
+fn cursor(execution: &TestExecution,schema: Schema,pages: Vec<Vec<Vec<Value>>>,groups: Vec<NamedExpr>,aggregates: Vec<AggregateExpr>,fail_after: Option<usize>) -> (AggregateCursor<TestExecution>,Arc<AtomicUsize>) {
     let input = Arc::new(Relation::new(schema.clone(),RelationNode::Values { rows: vec![] }).unwrap());
     let output = Schema::new(groups.iter().map(|group|group.field.clone()).chain(aggregates.iter().map(|aggregate|aggregate.field.clone())).collect()).unwrap();
     let relation = Relation::new(output,RelationNode::Aggregate { input,groups: groups.clone(),aggregates: aggregates.clone() }).unwrap();
-    let runtime = EmittedRelation::derive(Arc::new(relation),execution.parameters.types(),&execution.context.memory).unwrap();
+    let runtime = EmittedRelation::derive(Arc::new(relation),execution.expressions.parameters.types(),&execution.context.memory).unwrap();
     let polls = Arc::new(AtomicUsize::new(0));
     let input = Box::new(Input { pages: pages.into(),fail_after,polls: Arc::clone(&polls),memory: Arc::clone(&execution.context.memory), width: schema.len() });
     (AggregateCursor::from_batches(input, false,schema,groups,aggregates,runtime,execution.clone()).unwrap(),polls)
@@ -191,7 +183,7 @@ async fn global_reductions_emit_arrow_vectors_for_nullable_and_empty_inputs() {
         let batch = RecordBatch::try_new(physical, vec![Arc::new(Float64Array::from(values))]).unwrap();
         let batch = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(batch, memory).unwrap()).unwrap();
         let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false, schema.clone(), vec![],
-            aggregates.clone(), Arc::clone(&runtime), execution.clone()).unwrap();
+            aggregates.clone(), runtime.clone(), execution.clone()).unwrap();
         let result = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(result.len, 1);
         for (column, value) in result.columns.iter().zip(expected) {
@@ -524,7 +516,7 @@ async fn fallback_argument_preflight_precedes_aggregate_filters() {
 #[tokio::test]
 async fn percentile_collects_arrow_positions_before_sorting_the_group() {
     for object_sort in [rtdb_types::ObjectSort::TimSort, rtdb_types::ObjectSort::LegacyMergeSort] {
-        let execution = execution_with_options(QueryOptions { object_sort, batch_rows: 1, ..Default::default() });
+        let execution = execution_with_options(TestOptions { object_sort, batch_rows: 1, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let ty = LogicalType::Scalar(ScalarType::I64);
         let schema = Schema::new(vec![field(0, ty.clone())]).unwrap();
@@ -578,7 +570,7 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
 #[tokio::test]
 async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
     for object_sort in [rtdb_types::ObjectSort::TimSort, rtdb_types::ObjectSort::LegacyMergeSort] {
-        let execution = execution_with_options(QueryOptions { object_sort, batch_rows: 64, sort_memory_bytes: 2048, ..Default::default() });
+        let execution = execution_with_options(TestOptions { object_sort, batch_rows: 64, sort_memory_bytes: 2048, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let ty = LogicalType::Scalar(ScalarType::I64).join(&LogicalType::Scalar(ScalarType::F64)).maybe();
         let schema = Schema::new(vec![field(0, ty.clone())]).unwrap();
@@ -613,7 +605,7 @@ async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
 #[tokio::test]
 async fn typed_percentile_ranks_keep_decimal_peers_and_copy_nullable_winners() {
     for object_sort in [rtdb_types::ObjectSort::TimSort, rtdb_types::ObjectSort::LegacyMergeSort] {
-        let execution = execution_with_options(QueryOptions { object_sort, ..Default::default() });
+        let execution = execution_with_options(TestOptions { object_sort, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let int = LogicalType::Scalar(ScalarType::I64);
         let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 20, scale: 0, bit_width: 128 }).maybe();
@@ -800,7 +792,7 @@ fn dense_union_column(name: &str, legs: &[LogicalType], children: Vec<arrow_arra
     Column::Arrow { array: Arc::new(array), field, logical: None }
 }
 
-async fn grouped_discrete_percentile(execution: &Execution, ty: &LogicalType, keys: Vec<i64>, values: Column, fraction: f64) -> Result<ColumnBatch> {
+async fn grouped_discrete_percentile(execution: &TestExecution, ty: &LogicalType, keys: Vec<i64>, values: Column, fraction: f64) -> Result<ColumnBatch> {
     let memory = &execution.context.memory;
     let int = LogicalType::Scalar(ScalarType::I64);
     let schema = Schema::new(vec![field(0, int.clone()), field(1, ty.clone())]).unwrap();
@@ -1222,7 +1214,7 @@ async fn ordered_array_agg_lends_small_backing_and_detaches_wide_sort_keys() {
 #[tokio::test]
 /// XTDB sorts an ordered `ARRAY_AGG`'s rows in memory, so a sort share far smaller than they are spills nothing.
 async fn ordered_array_agg_past_its_sort_share_stays_in_memory_and_keeps_mixed_children_and_empty_group_offsets() {
-    let execution = execution_with_options(QueryOptions { batch_rows: 4, sort_memory_bytes: 1024, ..Default::default() });
+    let execution = execution_with_options(TestOptions { batch_rows: 4, sort_memory_bytes: 1024, ..Default::default() });
     let baseline = execution.context.memory.used_bytes();
     let int = LogicalType::Scalar(ScalarType::I64);
     let arg = int.join(&LogicalType::Scalar(ScalarType::Utf8)).maybe();
@@ -1267,7 +1259,7 @@ async fn array_order_admission_includes_filtered_and_empty_input() {
     }
 }
 
-fn primitive_cursor(execution: &Execution,function: AggregateFunction,declared: LogicalType,input: LogicalType,pages: Vec<Vec<Value>>,filter: Option<Expr>) -> AggregateCursor {
+fn primitive_cursor(execution: &TestExecution,function: AggregateFunction,declared: LogicalType,input: LogicalType,pages: Vec<Vec<Value>>,filter: Option<Expr>) -> AggregateCursor<TestExecution> {
     let schema = Schema::new(vec![field(0,input.clone())]).unwrap();
     let argument = field(0,declared).expression();
     let mut aggregate = AggregateExpr { field: field(1,LogicalType::Null),function,argument: Some(argument),distinct: false,filter,order_by: vec![] };
@@ -1778,7 +1770,7 @@ async fn aggregate_input_timestamp_extremum_keeps_units_and_casts_each_reached_v
     assert_eq!(memory.used_bytes(), baseline);
 }
 
-async fn page_extremum(execution: &Execution, function: AggregateFunction, ty: &LogicalType, column: Column, len: usize) -> Result<Value> {
+async fn page_extremum(execution: &TestExecution, function: AggregateFunction, ty: &LogicalType, column: Column, len: usize) -> Result<Value> {
     let batch = ColumnBatch::settled(vec![column], len, execution.context.memory.reserve(4096).unwrap()).unwrap();
     let mut cursor = primitive_cursor(execution, function, ty.clone(), ty.clone(), vec![], None);
     cursor.input = Some(AggregateInput { batches: Box::new(Pages([batch].into())), projected: true });
@@ -2454,7 +2446,7 @@ async fn drain_groups(cursor: &mut AggregateCursor) -> BTreeMap<String, Vec<Valu
 async fn grouping_holds_every_group_in_memory_and_never_spills() {
     let (schema, pages) = spread_pages();
     let (groups, aggregates) = spread_aggregates(&schema);
-    let execution = execution_with_options(QueryOptions { batch_rows: 50, ..Default::default() });
+    let execution = execution_with_options(TestOptions { batch_rows: 50, ..Default::default() });
     let baseline = execution.context.memory.used_bytes();
     let (mut grouped, _) = cursor(&execution, schema, pages, groups, aggregates, None);
     assert_eq!(drain_groups(&mut grouped).await.len(), 614);
@@ -2468,13 +2460,13 @@ async fn grouping_holds_every_group_in_memory_and_never_spills() {
 async fn grouping_past_the_query_budget_fails_rather_than_spilling() {
     let (schema, pages) = spread_pages();
     let (groups, aggregates) = spread_aggregates(&schema);
-    let reference = execution_with_options(QueryOptions { batch_rows: 50, ..Default::default() });
+    let reference = execution_with_options(TestOptions { batch_rows: 50, ..Default::default() });
     let (mut grouped, _) = cursor(&reference, schema.clone(), pages.clone(), groups.clone(), aggregates.clone(), None);
     drain_groups(&mut grouped).await;
     drop(grouped);
     let peak = reference.context.memory.peak_bytes();
 
-    let execution = execution_with_budget(QueryOptions { batch_rows: 50, ..Default::default() }, peak - 1);
+    let execution = execution_with_budget(TestOptions { batch_rows: 50, ..Default::default() }, peak - 1);
     let (mut grouped, _) = cursor(&execution, schema, pages, groups, aggregates, None);
     let error = loop {
         match grouped.next_batch().await {
@@ -2485,36 +2477,4 @@ async fn grouping_past_the_query_budget_fails_rather_than_spilling() {
     };
     assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted), "{error:?}");
     assert_eq!(execution.context.spill_peak_bytes(), 0);
-}
-
-#[tokio::test]
-async fn computed_group_keys_validate_their_batch_only_where_a_key_is_not_shaped() {
-    use arrow_array::{Int64Array, StringArray};
-
-    let execution = execution_with_budget(QueryOptions::default(), 1 << 20);
-    let memory = Arc::clone(&execution.context.memory);
-    let field = |id, scalar| Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(scalar).maybe() };
-    let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Uri)]).unwrap();
-    let uri = LogicalType::Scalar(ScalarType::Uri);
-    let uris = Column::Arrow {
-        array: Arc::new(StringArray::from(vec!["https://xtdb.com", "not a URI"])),
-        field: Arc::new(rtdb_columnar::to_field("uri", &uri).unwrap()), logical: Some(uri),
-    };
-    let expected = uris.validate_readable_cell(1, &memory).unwrap_err();
-    let input = |context| -> rtdb_query_columnar::BoxBatchCursor {
-        let numbers = Column::Arrow { array: Arc::new(Int64Array::from(vec![4, 6])),
-            field: Arc::new(ArrowField::new("c0", DataType::Int64, true)), logical: Some(LogicalType::Scalar(ScalarType::I64)) };
-        rtdb_query_columnar::single_batch(Some(ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap()), context)
-    };
-    let group = |expr: Expr| rtdb_plan::NamedExpr { field: rtdb_plan::Field { data_type: expr.data_type(), ..field(9, ScalarType::I64) }, expr };
-
-    let halved = group(Expr::binary(BinaryOp::Divide, schema.fields()[0].expression(), Expr::Literal(Value::I64(2))));
-    let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(execution.context.clone()), schema.clone(), &[halved], &execution).unwrap();
-    let page = keyed.next_batch().await.unwrap().unwrap();
-    assert_eq!((0..2).map(|row| page.columns[2].value(row).unwrap()).collect::<Vec<_>>(), [Value::I64(2), Value::I64(3)]);
-    drop((page, keyed));
-
-    let concatenated = group(Expr::binary(BinaryOp::Concat, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))));
-    let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(execution.context.clone()), schema, &[concatenated], &execution).unwrap();
-    assert_eq!(keyed.next_batch().await.err().unwrap(), expected);
 }
