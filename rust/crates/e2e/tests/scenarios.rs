@@ -377,7 +377,6 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
 // 6. D still reads every row (from c's root plus S2).
 // Must NOT happen: a head CAS for the drop (v stays 3); S1's bytes dropped while its K_S still exists.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the roll S1 -> S2 serves, but the served writer cuts no root a harness can reach, and the park `Node::checkpoint` forces instead refuses rtdb/unknown-database (a log NotFound) after the roll, with or without the stopped keeper, so S1's K_S is never dropped"]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
@@ -398,7 +397,7 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let s2 = rolled_past(&node, db, s1).await;
     assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 has its K_S");
     let rolled = node.head_version(db).await.unwrap().1;
-    node.put(db, &[(2, "plaintext-two")]).await.unwrap();
+    put_after_roll(&node, db, &[(2, "plaintext-two")]).await;
     // The served writer exposes no flush to the harness: the covering checkpoint is the park's root's.
     let parked = node.checkpoint(db).await;
     assert!(parked.is_ok(), "the park that roots D: {parked:?}");
@@ -603,7 +602,6 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
 // 5. Repeat once: a roll to S3 at v=4; S2 dropped only after its own covering checkpoint.
 // Must NOT happen: any K_S used past D_SEG or past 2^30 encryptions; a drop of S1 before c exists; a reused K_S.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "passes about half the runs: when the roll lands on a pending flush cut, the new writer's root over it has a `through` in the sealed S1, which Logkeeper's checkpoint refuses NotFound, so no root covers E(S1) within 10s; un-ignore with the Logkeeper re-pin that checkpoints a sealed predecessor's position"]
 async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_one_only_under_a_covering_checkpoint() {
     const D_SEG: Duration = Duration::from_secs(2);
     let cell = Cell::new();
@@ -618,7 +616,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert_eq!(node.head_version(db).await.unwrap().1, HeadVersion(3), "one roll, one CAS");
     let SegmentKey::Present(k2) = cell.segment_key(POOL, s2).await.unwrap() else { panic!("S2 has its K_S") };
     assert_ne!(k1, k2, "a roll takes a fresh K_S");
-    node.put(db, &[(2, "second segment")]).await.unwrap();
+    put_after_roll(&node, db, &[(2, "second segment")]).await;
     assert!(retired(&cell, s1).await, "S1's K_S is deleted once a checkpoint covers E(S1)");
     let session = node.session(db).await.unwrap();
     assert_eq!(written(&session).await, docs(&[(1, "first segment"), (2, "second segment")]));
@@ -626,7 +624,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     let s3 = rolled_past(&node, db, s2).await;
     assert_eq!(node.head_version(db).await.unwrap().1, HeadVersion(4));
     assert!(matches!(cell.segment_key(POOL, s3).await.unwrap(), SegmentKey::Present(_)));
-    node.put(db, &[(3, "third segment")]).await.unwrap();
+    put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
     // The roll reopened the database on a fresh residence, which a client reconnects to.
     let session = node.session(db).await.unwrap();
@@ -684,6 +682,21 @@ async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) 
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("the writer did not roll off {from} within 10s");
+}
+
+/// Writes `rows` to `db` just after a roll, retrying within 10s: one sent while the node reopens the database on the new
+/// segment finds no writer, and one the next roll's self-seal fences mid-flight is interrupted with its outcome unknown.
+/// A client retries each, and rewriting the same rows is idempotent.
+async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
+    const RETRIED: [&str; 4] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
+    for _ in 0..100 {
+        match node.put(db, rows).await {
+            Ok(_) => return,
+            Err(error) if RETRIED.contains(&error.code.as_ref()) => tokio::time::sleep(Duration::from_millis(100)).await,
+            Err(error) => panic!("{error:?}"),
+        }
+    }
+    panic!("the write did not land within 10s of the roll");
 }
 
 /// Whether `segment`'s K_S is deleted within 10s.
