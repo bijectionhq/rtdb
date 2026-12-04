@@ -373,6 +373,23 @@ class ShellTests(unittest.TestCase):
             matches, ("match reached.last == *end {",),
         )
 
+    def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
+        for law, original, changes in (
+            ("the terminal successor must match the position and optional time floor",
+             "at == expected.position && as_of.is_none_or(|as_of| expected.time_micros.is_none_or(|time| as_of >= time))",
+             ("at == expected.position",)),
+            ("the terminal successor must match the position and optional time floor",
+             "ChildBirth::Unrecorded => SuccessorFork::Unrecorded", ("ChildBirth::Unrecorded => SuccessorFork::At",)),
+            ("terminal expected time compares the full options", "-> bool { expected == recorded }",
+             ("-> bool { recorded.is_none() || expected == recorded }",)),
+            ("the successor check uses lineage and refuses an unrecorded cut",
+             "let birth = self.storage.child_birth(db, decision.successor).await?;",
+             ("let birth = self.same_pool_child_birth(db, decision.successor).await?;",)),
+            ("a cut with no batch time returns absence", "if position == 0 { return Ok(None); }",
+             ("if position == 0 { return Err(unretained()); }",)),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, changes)
+
     def test_feed_rejects_a_page_from_another_head(self):
         read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
         self.check_rejected_replacements(

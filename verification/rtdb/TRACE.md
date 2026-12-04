@@ -26,6 +26,7 @@
 | P21 page successors, audit and derived coverage | `db/src/domain/erasure{.rs,/patch.rs,/swap.rs,/plan.rs,/audit.rs}`, `db/src/{multi/flush,domain/jobs}.rs`, `storage/src/sealing/{keyrings,unit_store}.rs`, and `format/src/{page_patch,publication}.rs` | `RTDB.Erase.{PageSuccessors,DerivedCoverage}`, `shells/page-successors.json`, and the pinned Keyhome nearest-scope check |
 | Held row admission correspondence, retired at `6b28d62a2d` | `node/src/node/owned_rows.rs` and the owned row history API | Historical `system_time` mount and `shells/held-rows.json` at `6b28d62a2d^` |
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `db/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
+| P22 successor manifests and expected cut | `db/src/{domain/lineage,multi/roots,head}.rs` and `cell/src/{decide,lifecycle/terminal}.rs` | `RTDB.Serve.TerminalSuccessor` and `shells/terminal-successor.json` |
 | Held access path correspondence, retired at `6b28d62a2d` | `node/src/node/owned_paths.rs` and the owned path API | Historical `system_time` mount and `shells/held-paths.json` at `6b28d62a2d^` |
 | P23 ordered-index chain, structural replay, and erasure gate | `ordered-index/src/pack.rs` `PackSpan::decode`, `chain`, `PackPages::read`, `ordered-index/src/maintenance.rs` frontier, tail, replay and publication, and `ordered-index/src/tree.rs` `decode_opened_page` | `RTDB.Repr.OrderedPack` and `shells/ordered-packs.json` |
 | P24 in-writer roll | `log/src/{seat_writer,db_log}.rs`, `db/src/multi/{seat,fork,fresh,park,adapter_submit}.rs`, and the Logkeeper revision pinned by `rust/Cargo.lock` | `RTDB.Writer.SeatRoll`, `shells/seat-roll.json`, and `dependencies/logkeeper-seat-roll.json` |
@@ -220,3 +221,7 @@ The origin filter for owed custody destroys and resumption after a marker-before
 
 P29 binds reply admission to the requested seal kind and the exact or covering cut, and a roll to the predecessor's verified final seal or empty genesis.
 The signed predecessor link and the consistency of reseal paths remain open.
+
+P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
+The parked path checks the recorded time, including absence, and the successor before ordering the terminal decision.
+The already-ended path can still reach the ordering call and remains open under the successor and expected-time obligation.

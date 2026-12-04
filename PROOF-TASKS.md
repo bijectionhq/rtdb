@@ -235,7 +235,7 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: the register's transitions form `Deciding → {Refused, Sealed}`, `Refused → Deciding`, `Sealed → Dropped`, `Dropped → Dropped` and nothing else; `replay` is `Some` exactly on `Sealed` and `Dropped` and names the same decision on both; `TerminalMemo::encode` is never empty and `decode ∘ encode = id`; `LogEnded::checked` succeeds exactly on a `Terminal` end with an empty memo, or on a `Terminal` end whose memo decodes to the decision a `TerminalDropped` names at its expected position.
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
-- status (successor and expected-time checks): todo
+- status (successor and expected-time checks): claimed: codex-rtdb 2026-12-04T16:36:15+01:00
 - question (successor and expected-time checks): `cell/src/lifecycle/terminal.rs` lets `Place::Ended { moved: None }` reach `TerminalMode::Order` without checking the cut or successor.
   For a plain drop with no terminal register, `db/src/terminal.rs` takes `Begin::Decide` and writes `Deciding` before the log refuses `Gone`.
   Should (4) and (6) require the checks before any new decision record, or only before a seal that can succeed?

@@ -1,0 +1,47 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/db/src/domain/lineage.rs"
+      ],
+      "require": {
+        "the child’s manifest precedes its listing in the parent’s manifest": "edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+match\\s+lineage\\.born_of\\s+\\{\\s+Some\\(recorded\\)\\s+if\\s+recorded\\s+==\\s+born\\s+=>\\s+false,\\s+Some\\(_\\)\\s+=>\\s+\\{\\s+other\\s+=\\s+true;\\s+false\\s+\\}\\s+None\\s+=>\\s+\\{\\s+lineage\\.born_of\\s+=\\s+Some\\(born\\);\\s+true\\s+\\}\\s+\\}\\)\\.await\\?;[\\s\\S]*?edit\\(store,\\s+parent,\\s+\\|lineage\\|\\s+\\{\\s+full\\s+=\\s+!lineage\\.children\\.contains\\(\\&child\\)\\s+\\&\\&\\s+lineage\\.children\\.len\\(\\)\\s+>=\\s+MAX_FORK_FANOUT;\\s+!full\\s+\\&\\&\\s+lineage\\.children\\.insert\\(child\\)\\s+\\}\\)\\.await\\?;",
+        "the successor lookup distinguishes a fork a different birth and a missing manifest": "if\\s+!lineage\\(store,\\s+parent\\)\\.await\\?\\.children\\.contains\\(\\&child\\)\\s+\\{\\s+return\\s+Ok\\(ChildBirth::NotForked\\);\\s+\\}\\s+Ok\\(match\\s+lineage\\(store,\\s+child\\)\\.await\\?\\.born_of\\s+\\{\\s+Some\\(Parent\\s+\\{\\s+database,\\s+birth:\\s+Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+\\}\\)\\s+if\\s+database\\s+==\\s+parent\\s+=>\\s+ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\},\\s+Some\\(_\\)\\s+=>\\s+ChildBirth::NotForked,\\s+None\\s+=>\\s+ChildBirth::Unrecorded,\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/roots.rs"
+      ],
+      "require": {
+        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+birth\\s+=\\s+crate::domain::Birth::Fork\\s+\\{\\s+at:\\s+fork\\.at,\\s+as_of:\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\s+\\};\\s+crate::domain::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "require": {
+        "the terminal successor must match the position and optional time floor": "ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+if\\s+at\\s+==\\s+expected\\.position\\s+\\&\\&\\s+as_of\\.is_none_or\\(\\|as_of\\|\\s+expected\\.time_micros\\.is_none_or\\(\\|time\\|\\s+as_of\\s+>=\\s+time\\)\\)\\s+=>\\s+\\{\\s+SuccessorFork::At\\s+\\}\\s+ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+=>\\s+SuccessorFork::NotAt\\s+\\{\\s+fork:\\s+Some\\(\\(at,\\s+as_of\\)\\)\\s+\\},\\s+ChildBirth::NotForked\\s+=>\\s+SuccessorFork::NotAt\\s+\\{\\s+fork:\\s+None\\s+\\},\\s+ChildBirth::Unrecorded\\s+=>\\s+SuccessorFork::Unrecorded,",
+        "terminal expected time compares the full options": "pub\\s+fn\\s+expected_time_holds\\(expected:\\s+Option<i64>,\\s+recorded:\\s+Option<i64>\\)\\s+\\->\\s+bool\\s+\\{\\s+expected\\s+==\\s+recorded\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal.rs"
+      ],
+      "require": {
+        "a parked terminal seal checks time and successor before ordering": "Place::Parked\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+through\\s+=\\s+current\\.value\\.recorded\\(\\)\\.0;\\s+let\\s+recorded\\s+=\\s+self\\.cut_time\\(name,\\s+through\\)\\.await\\?;\\s+if\\s+through\\s+!=\\s+decision\\.expected\\.position\\s+\\|\\|\\s+!decide::expected_time_holds\\(decision\\.expected\\.time_micros,\\s+recorded\\)\\s+\\{[\\s\\S]*?if\\s+let\\s+Some\\(refused\\)\\s+=\\s+self\\.not_forked_at\\(name,\\s+db,\\s+\\&decision\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(Outcome::Done,\\s+Some\\(refused\\)\\)\\);\\s+\\}\\s+\\}\\s+\\}\\s+let\\s+reply\\s+=\\s+rtdb_db::seal_terminal\\(\\&self\\.registers,\\s+\\&self\\.options\\.cell,\\s+\\&self\\.db_log\\(db\\),\\s+decision,\\s+TerminalMode::Order\\)\\.await\\?;",
+        "the successor check uses lineage and refuses an unrecorded cut": "let\\s+birth\\s+=\\s+self\\.storage\\.child_birth\\(db,\\s+decision\\.successor\\)\\.await\\?;\\s+Ok\\(match\\s+decide::successor_fork\\(birth,\\s+\\&decision\\.expected\\)\\s+\\{\\s+SuccessorFork::At\\s+=>\\s+None,[\\s\\S]*?SuccessorFork::Unrecorded\\s+=>\\s+return\\s+Err\\(decide::successor_unrecorded\\(decision\\.successor\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/head.rs"
+      ],
+      "require": {
+        "a cut with no batch time returns absence": "if\\s+position\\s+==\\s+0\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+resident_recorded_time\\(\\&with_batches\\(head\\)\\.await\\?,\\s+storage,\\s+position\\)\\.await[\\s\\S]*?let\\s+reads\\s+=\\s+prefetch\\(head,\\s+storage,\\s+\\&BTreeSet::from\\(\\[ReadKey::BatchTime\\s+\\{\\s+pos:\\s+position\\s+\\}\\]\\),\\s+head\\.cut\\(\\),\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+reads\\.batch_time\\(position\\)"
+      }
+    }
+  ]
+}
