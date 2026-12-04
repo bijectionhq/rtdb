@@ -907,6 +907,22 @@ impl CellLifecycle {
         beaconed
     }
 
+    /// The writer tick's revocations: each database this node writes that failed to destroy a revoked custody group's
+    /// key runs a reclaim pass. This is what retries it while the database stays awake, since the `sweep` timer may run
+    /// on a node that does not write it. Errors are logged, never returned. Answers how many passed.
+    pub async fn reclaims(&self) -> usize {
+        let mut passed = 0;
+        for db in self.writing() {
+            let Some(writer) = self.writer(db) else { continue };
+            if !writer.reclaim_due() { continue; }
+            match writer.reclaim().await {
+                Ok(()) => passed += 1,
+                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A revoked custody key is still not destroyed; the next tick retries"),
+            }
+        }
+        passed
+    }
+
     /// `name`'s readable floor and restorable range, read on its writer. A parked database wakes to answer: the range
     /// needs the folded head and its batch times, which only an open database reads.
     pub async fn restore_points(&self, name: &str) -> Result<(Outcome, Option<RestorePoints>)> {

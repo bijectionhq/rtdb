@@ -36,8 +36,8 @@ impl MultiDatabase {
 
     /// Destroys, in the key home, the key of each custody group this database created and the fold has revoked; a
     /// group inherited from an ancestor keeps its key, and the fold hides it here alone. Repeatable.
-    /// A failure arms a `Revoke` due item, due now, whose sweep reaches this database's writer again, so the tombstone
-    /// is retried without waiting for the next commit or writer start.
+    /// A failure arms a `Revoke` due item, due now, and leaves [`Self::revocation_owed`] set, which the writer tick of
+    /// the node that writes the database retries while it stays awake.
     pub(super) async fn revoke_custody_keys(&mut self) -> Result<ReclaimedKeys> {
         let revoked = self.destroy_revoked_custody_keys().await;
         if revoked.is_err() {
@@ -75,7 +75,35 @@ impl MultiDatabase {
             self.options.units.forget_custody(*self.options.database.as_bytes(), group);
             reclaimed.custody_groups.push(group);
         }
+        self.settle_custody(meta.latest_custody_revocation());
         Ok(reclaimed)
+    }
+
+    /// Whether the fold has revoked a custody group this database created whose key was not yet found destroyed.
+    /// Reads no key home: a destroyed key stays destroyed, so only a revocation folded after the last pass that found
+    /// every key destroyed can owe another.
+    pub fn revocation_owed(&self) -> bool {
+        let latest = self.state().transactions.head().meta.latest_custody_revocation();
+        latest.is_some() && *self.custody_settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner) != latest
+    }
+
+    /// [`Self::revocation_owed`], asked of the key home where the memo has not settled it. A key the key home cannot
+    /// answer for is owed.
+    pub(super) async fn revocation_owed_checked(&self) -> bool {
+        if !self.revocation_owed() { return false; }
+        let meta = std::sync::Arc::clone(&self.state().transactions.head().meta);
+        let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
+        for (group, _) in meta.custody_revocations() {
+            if vault.owns(group) && !vault.destroyed(group).await.unwrap_or(false) {
+                return true;
+            }
+        }
+        self.settle_custody(meta.latest_custody_revocation());
+        false
+    }
+
+    fn settle_custody(&self, through: Option<rtdb_types::rtdb_v1::Basis>) {
+        *self.custody_settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = through;
     }
 
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses

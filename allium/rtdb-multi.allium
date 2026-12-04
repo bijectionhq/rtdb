@@ -232,7 +232,9 @@ contract DomainCollection {
         -- A custody group's key lives in the key home under the fork family's lineage, at `lineage/<lineage>/custody/<origin>/<group>`, so every fork of the family reads an inherited group under the one key.
         -- The key belongs to the database id that created it, its origin, and only that database id's revocation destroys it: the writer writes a tombstone in both buckets once the revocation commits, and where that fails arms a due item, due at once, whose sweep reaches the writer to write it again.
         -- A pass whose key home cannot say whether the key is still there has failed the same way, and arms the same due item.
-        -- The sweep wakes a parked database or reaches an awake one's writer, and runs a reclaim pass there; its timer settles only once that pass has destroyed every key it owes, and a node that does not write the database leaves it armed.
+        -- The fold owes a destroy while it has revoked a group this database id created whose key the key home has not been found to have destroyed, and every route to idle hands it over: a park arms it as a due item with the rest of what the fold owes.
+        -- The sweep wakes a parked database, or runs a reclaim pass on an awake one's writer and settles only once the pass passes.
+        -- While a writer is awake its node's writer tick runs the pass for as long as the fold owes a destroy, so a sweep that fires on a node that does not write the database settles there.
         -- Until the tombstone is written the fold already refuses the group's rows, so a failed destruction delays nothing a reader sees.
         -- Once a group's key is a tombstone no fork can open the group's values, nor create the group again.
         -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.

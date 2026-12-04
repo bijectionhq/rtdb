@@ -900,6 +900,11 @@ impl Writer for NodeWriter {
         Box::pin(async move { self.serving.database().lock().await.reclaim_keys().await.map(drop) })
     }
 
+    /// A database busy under its lock reads as not owing; the next tick looks again.
+    fn reclaim_due(&self) -> bool {
+        self.serving.database().try_lock().is_ok_and(|database| database.revocation_owed())
+    }
+
     /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
     fn unflushed_bytes(&self) -> u64 {
         self.serving.database().try_lock().map_or(0, |database| database.unflushed_bytes())

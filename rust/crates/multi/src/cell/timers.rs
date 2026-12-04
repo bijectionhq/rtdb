@@ -341,10 +341,8 @@ impl Runner {
             DueKind::Sweep => match self.head(subject()?).await? {
                 Some(Head::Hot { .. } | Head::Cold { .. }) => match self.requests.wake(subject()?, false).await? {
                     Outcome::Writing { db } => self.requests.reclaim(db).await?,
-                    // Another node writes it, and only its writer destroys a revoked key: the marker stays until a
-                    // pass reaches the writer, here or wherever it moves.
-                    Outcome::Redirect { writer } => return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable,
-                        "rtdb.multi/sweep-elsewhere", format!("{} is written by {writer:?}; the sweep fires again", marker.key()))),
+                    // Another node writes it: that node's writer tick retries a destroy its writer owes
+                    // (`CellLifecycle::reclaims`), and a writer that dies first leaves it to its successor's start.
                     _ => {}
                 },
                 // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.

@@ -69,10 +69,12 @@ struct FakeWriter {
     reclaims: Arc<Reclaims>,
 }
 
-/// The reclaim passes every writer runs, shared with the storage double: a pass fails while `failing` is set, as one
-/// whose key home cannot destroy a revoked key does.
+/// The reclaim passes every writer runs, shared with the storage double: `owed` stands in for a fold that revoked a
+/// custody group whose key is not destroyed, and a pass fails while `failing` is set, as one whose key home cannot
+/// destroy it does.
 #[derive(Default)]
 struct Reclaims {
+    owed: AtomicBool,
     failing: AtomicBool,
     passed: std::sync::atomic::AtomicUsize,
 }
@@ -237,9 +239,11 @@ impl Writer for FakeWriter {
         if self.reclaims.failing.load(Ordering::SeqCst) {
             return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/key-home", "The key home is unavailable")) });
         }
+        self.reclaims.owed.store(false, Ordering::SeqCst);
         self.reclaims.passed.fetch_add(1, Ordering::SeqCst);
         ok(())
     }
+    fn reclaim_due(&self) -> bool { self.reclaims.owed.load(Ordering::SeqCst) }
     fn unflushed_bytes(&self) -> u64 { 0 }
     fn witness_beacon_due(&self, beta: Duration) -> bool {
         self.witness.pending_since.lock().is_some_and(|since| since.elapsed() >= beta)
@@ -905,10 +909,10 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert_eq!(head(&x.log, db).await, parked);
 }
 
-/// A sweep on an awake database runs a reclaim pass on its writer, and settles only once a pass passes; a node that
-/// does not write the database leaves the marker for one that reaches the writer.
+/// A sweep on an awake database runs a reclaim pass on its writer, and stays while the pass fails. One fired on a
+/// node that does not write the database settles, and the writer's own tick runs the pass until it passes.
 #[tokio::test]
-async fn a_sweep_on_an_awake_database_reclaims_on_its_writer_and_stays_until_a_pass_passes() {
+async fn a_revocation_an_awake_writer_owes_is_reclaimed_on_its_node_wherever_the_sweep_fires() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -917,23 +921,25 @@ async fn a_sweep_on_an_awake_database_reclaims_on_its_writer_and_stays_until_a_p
     let y = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    storage.reclaims.owed.store(true, Ordering::SeqCst);
+    storage.reclaims.failing.store(true, Ordering::SeqCst);
     let sweep = DueMarker::of_db(p.clone(), now_ms(), DueKind::Sweep, db);
     registers.arm(&sweep, "x").await.expect("arm");
 
-    storage.reclaims.failing.store(true, Ordering::SeqCst);
     let on_writer = runner_of(&registers, &storage, &p, &x, "x");
     assert_eq!(on_writer.fire(&sweep, now_ms()).await.unwrap_err().code, "rtdb/key-home");
-    assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.len(), 1, "a failed pass leaves the marker");
+    assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.len(), 1, "a failed pass on the writer leaves the marker");
+    assert_eq!(x.lifecycle.reclaims().await, 0, "the tick's pass fails too while the key home does");
 
     storage.reclaims.failing.store(false, Ordering::SeqCst);
-    let elsewhere = runner_of(&registers, &storage, &p, &y, "y");
-    assert_eq!(elsewhere.fire(&sweep, now_ms()).await.unwrap_err().code, "rtdb.multi/sweep-elsewhere");
-    assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.len(), 1, "a node that does not write it leaves the marker");
+    runner_of(&registers, &storage, &p, &y, "y").fire(&sweep, now_ms()).await.expect("sweep elsewhere");
+    assert!(markers(&registers, &p, db, DueKind::Sweep).await.is_empty(), "a node that does not write it settles the marker");
     assert_eq!(storage.reclaims.passed.load(Ordering::SeqCst), 0);
+    assert_eq!(y.lifecycle.reclaims().await, 0, "only the writer's node runs the pass");
 
-    on_writer.fire(&sweep, now_ms()).await.expect("sweep");
-    assert_eq!(storage.reclaims.passed.load(Ordering::SeqCst), 1, "the writer ran the pass while awake");
-    assert!(markers(&registers, &p, db, DueKind::Sweep).await.is_empty(), "the sweep settled once its pass passed");
+    assert_eq!(x.lifecycle.reclaims().await, 1, "the writer's tick runs the pass while it stays awake");
+    assert!(!storage.reclaims.owed.load(Ordering::SeqCst));
+    assert_eq!(x.lifecycle.reclaims().await, 0, "nothing is owed once the pass passed");
 }
 
 /// A `dispose` marker read through an `End` on a certificate short of a quorum disposes nothing and stays; read

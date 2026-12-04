@@ -2731,14 +2731,14 @@ impl crate::ObligationSink for ArmedSets {
 }
 
 impl ArmedSets {
-    fn revokes(&self) -> usize {
-        self.0.lock().unwrap().iter().flat_map(|set| &set.obligations)
-            .filter(|obligation| obligation.reason == crate::ObligationReason::Revoke).count()
+    /// Whether the newest set armed owes a revoked key's destroy.
+    fn revoke_armed(&self) -> bool {
+        self.0.lock().unwrap().last().is_some_and(|set| owed(&set.obligations, crate::ObligationReason::Revoke).is_some())
     }
 }
 
-#[tokio::test]
-async fn a_revocation_the_key_home_cannot_read_arms_its_retry_and_a_later_pass_destroys_the_key() {
+/// A cell whose key home fails custody key reads while the returned flag is set.
+async fn custody_outage() -> (Cell, Arc<std::sync::atomic::AtomicBool>) {
     let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let bucket = |name: &str| -> Arc<dyn keyhome::KeyBucket> {
         Arc::new(CustodyReadOutage { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
@@ -2747,6 +2747,12 @@ async fn a_revocation_the_key_home_cannot_read_arms_its_retry_and_a_later_pass_d
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
     cell.create(DATABASE).await;
+    (cell, failing)
+}
+
+#[tokio::test]
+async fn a_revocation_the_key_home_cannot_read_arms_its_retry_and_a_later_pass_destroys_the_key() {
+    let (cell, failing) = custody_outage().await;
     let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
     let armed = Arc::new(ArmedSets::default());
     writer.options.obligation_sink = Some(armed.clone());
@@ -2758,15 +2764,41 @@ async fn a_revocation_the_key_home_cannot_read_arms_its_retry_and_a_later_pass_d
 
     failing.store(true, Ordering::SeqCst);
     writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.expect("the revocation commits");
-    assert_eq!(armed.revokes(), 1, "the failed destroy armed its retry");
+    assert!(armed.revoke_armed(), "the failed destroy armed its retry");
     assert_eq!(writer.reclaim_keys().await.unwrap_err().code, "rtdb/key-home", "a pass that cannot read the key does not report it done");
-    assert_eq!(armed.revokes(), 2, "the retry stays armed");
+    assert!(armed.revoke_armed(), "the retry stays armed");
 
     failing.store(false, Ordering::SeqCst);
     vault.check_readable(group).await.expect("the key outlived the outage");
     assert_eq!(writer.reclaim_keys().await.unwrap().custody_groups, vec![group]);
     assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
-    assert_eq!(armed.revokes(), 2, "a pass that destroyed the key arms no retry");
+    assert!(!armed.revoke_armed(), "a pass that destroyed the key owes no retry");
+}
+
+#[tokio::test]
+async fn a_revocation_still_owed_when_its_writer_parks_is_handed_over_and_the_next_open_destroys_the_key() {
+    use crate::ObligationReason;
+    let (cell, failing) = custody_outage().await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    let group = [5; 16];
+    let vault = writer.token_authority().custody_vault();
+    vault.create(group).await.unwrap();
+    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    assert!(!writer.revocation_owed());
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+
+    failing.store(true, Ordering::SeqCst);
+    writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.expect("the revocation commits");
+    assert!(writer.revocation_owed(), "the fold owes the key's destroy");
+    let parked = writer.park().await.unwrap();
+    assert!(owed(&parked.obligations.obligations, ObligationReason::Revoke).is_some(), "the park hands the destroy over as a due item");
+
+    failing.store(false, Ordering::SeqCst);
+    vault.check_readable(group).await.expect("the key outlived the park");
+    let reopened = cell.writer(DATABASE, 2).await.with_row_custody().unwrap();
+    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view", "the woken writer destroyed the key");
+    assert!(!reopened.revocation_owed());
+    assert!(owed(&reopened.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
 }
 
 /// A parent with custody group `[5; 16]` and rows, and the fork child of its retained root.

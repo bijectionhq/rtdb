@@ -31,20 +31,25 @@ pub enum ObligationReason {
     /// A root the database cut retired files, which a collection pass of the database deletes (IDEAL §5). Armed on its
     /// own by the writer that cut the root, never folded: the pending retirement records are what the pass reads.
     Collect,
-    /// A revoked custody group's key was not destroyed when its revocation committed. Armed on its own by the writer
-    /// whose destroy failed, never folded: the due item reaches the database's writer, whose start destroys it.
+    /// The fold has revoked a custody group this database created whose key is not yet destroyed. The due item reaches
+    /// the database's writer, whose start destroys it.
     Revoke,
 }
 
 impl MultiDatabase {
-    /// What the database owes from its folded head: its open erases' job. Writes nothing.
+    /// What the database owes from its folded head: its open erases' job, and the destroy of a revoked custody group's
+    /// key ([`MultiDatabase::revocation_owed`]). Writes nothing.
     pub async fn obligations(&self) -> Result<ObligationSet> {
+        let revoke = self.revocation_owed_checked().await;
         let state = self.state();
         let through = state.coordinates.position(state.head)?;
         let meta = &state.transactions.head().meta;
+        let now = meta.head().system_time;
         let obligations = meta.earliest_erase_by(u64::MAX).is_some()
-            .then(|| Obligation { at: meta.head().system_time, reason: ObligationReason::Erase })
-            .into_iter().collect();
+            .then_some(Obligation { at: now, reason: ObligationReason::Erase })
+            .into_iter()
+            .chain(revoke.then_some(Obligation { at: now, reason: ObligationReason::Revoke }))
+            .collect();
         Ok(ObligationSet { through, obligations })
     }
 }

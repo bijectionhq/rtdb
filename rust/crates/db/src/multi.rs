@@ -374,6 +374,9 @@ pub struct MultiDatabase {
     /// What timed and funded writes are decided on: `keepers`, unless the options replace it.
     time_witnesses: Arc<dyn crate::WitnessSource>,
     row_custody: bool,
+    /// The fold's newest custody revocation through which the key home was found to hold no key this database owes
+    /// destroying: a memo of the fold, valid only while it equals the fold's own (`revocation_owed`).
+    custody_settled: std::sync::Mutex<Option<Basis>>,
     catalogs: Catalogs,
     flush_cut: FlushCut,
     /// The unpublished bytes admitted and not yet absorbed into a flush (§2.1).
@@ -451,6 +454,7 @@ impl MultiDatabase {
             keepers,
             time_witnesses,
             row_custody: false,
+            custody_settled: std::sync::Mutex::new(None),
             catalogs,
             flush_cut,
             unpublished,
