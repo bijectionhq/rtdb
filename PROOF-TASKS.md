@@ -448,6 +448,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `dev/doc/tx.allium`, `dev/doc/db.allium` and `allium/live-index.allium`.
 - Placed write materialization (codex-nodeslim): rebind the funded-clock shell to the resolver's `WriterBatch::materialize` claim footprint and the node's authority seal.
   The original cut still determines the read evidence passed into the append.
+  The first-attempt read flag now follows `OpenWrite::resolve_first` in session.
 
 ## P32 A disposal's tombstone goes last, and only once nothing reads it
 - status: written 4484a38340

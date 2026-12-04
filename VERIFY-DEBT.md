@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): session resolves the first held write attempt` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --tests` and `cargo test --locked -p rtdb-node --test native transaction`.
+
 - `refactor(resolve): fingerprint scheduled SQL submissions in resolve` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-resolve -p rtdb-node --tests` and `cargo test --locked -p rtdb-node --test native retry`.
 
 - `refactor(host): health responses belong to the HTTP host` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-host -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-host -p rtdb-node --test health`.

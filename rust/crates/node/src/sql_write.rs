@@ -60,17 +60,6 @@ impl OpenWriteBackend for PlacedWrite {
     }
 }
 
-/// The attempt this transaction resolved as its statements ran, for `database`'s writer to decide first.
-async fn first(open: OpenWrite<PlacedWrite>, database: &Arc<Database>, cancellation: &CancellationToken) -> Result<FirstAttempt> {
-    let (staged, read) = open.into_parts();
-    if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/transaction-attachment",
-            "The database was attached again during the transaction"));
-    }
-    let resolved = finish(database, staged.batch, cancellation).await?;
-    Ok(if read { FirstAttempt::Read(resolved) } else { FirstAttempt::Unread(resolved) })
-}
-
 /// Resolves `operations` against a linearizable read of `database`, or takes `open`'s resolution of them, and has its
 /// writer decide them, again at a fresh read while the database changed in between and its client read nothing inside
 /// the transaction.
@@ -88,7 +77,13 @@ pub(crate) async fn submit(
     let operations: Vec<TxOp> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
     let fingerprint = rtdb_resolve::submission_fingerprint(&operations, &options, database.name(), &database.memory)?;
     let first = match open {
-        Some(open) => first(open, database, cancellation).await?,
+        Some(open) => open.resolve_first(|staged| async {
+            if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/transaction-attachment",
+                    "The database was attached again during the transaction"));
+            }
+            finish(database, staged.batch, cancellation).await
+        }).await?,
         None => FirstAttempt::None,
     };
     let memory = &database.memory;

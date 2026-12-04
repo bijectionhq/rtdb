@@ -1,8 +1,10 @@
+use std::future::Future;
+
 use async_trait::async_trait;
 use rtdb_tx::ScheduledWrite;
 use rtdb_types::Result;
 
-use crate::{QueryBasis, SessionCapture, TransactionWrite};
+use crate::{FirstAttempt, QueryBasis, ResolvedWrite, SessionCapture, TransactionWrite};
 
 #[async_trait]
 pub trait OpenWriteBackend: Send + Sync + 'static {
@@ -22,7 +24,14 @@ pub struct OpenWrite<B> {
 impl<B> OpenWrite<B> {
     pub fn new(staged: B) -> Self { Self { staged, read: false } }
 
-    pub fn into_parts(self) -> (B, bool) { (self.staged, self.read) }
+    /// The transaction's first resolution carries whether its client has already read from it.
+    pub async fn resolve_first<Resolve>(self, resolve: impl FnOnce(B) -> Resolve) -> Result<FirstAttempt>
+    where
+        Resolve: Future<Output = Result<ResolvedWrite>>,
+    {
+        let resolved = resolve(self.staged).await?;
+        Ok(if self.read { FirstAttempt::Read(resolved) } else { FirstAttempt::Unread(resolved) })
+    }
 }
 
 #[async_trait]
