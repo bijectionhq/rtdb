@@ -32,6 +32,7 @@
 #   kek/<pool>                                   a pool's key-encryption key     node: create-only (first node of
 #                                                                                the pool); read
 #   lineage-kek/<cell>/<pool>                    a pool's lineage KEK            node: create-only; workers: read
+#   due-signing/v1/<cell>/<pool>/<version>       a pool's due signing key        control: create-only; pool nodes: read
 #   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only
 # KMS wraps each pool's lineage and segment KEKs under the domain key and the exact KEK's context.
 # Each process unwraps a needed pool KEK once and locally wraps and unwraps lineage or segment keys.
@@ -65,10 +66,13 @@ locals {
   multi_data        = one(aws_s3_bucket.data[*].arn)
   multi_key_buckets = concat(aws_s3_bucket.primary_keys[*].arn, aws_s3_bucket.replica_keys[*].arn)
   # Mode "multi" creates the storage without the Multi services (`multi = null`); these are empty or null there.
-  multi_data_objects  = local.multi_services ? "${local.multi_data}/${local.multi_data_root}/*" : null
-  multi_data_prefixes = local.multi_services ? [local.multi_data_root, "${local.multi_data_root}/*"] : []
-  multi_key_homes     = local.multi_services ? [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}"] : []
-  multi_key_objects   = [for home in local.multi_key_homes : "${home}/*"]
+  multi_data_objects     = local.multi_services ? "${local.multi_data}/${local.multi_data_root}/*" : null
+  multi_data_prefixes    = local.multi_services ? [local.multi_data_root, "${local.multi_data_root}/*"] : []
+  multi_key_homes        = local.multi_services ? [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}"] : []
+  multi_due_signing_path = local.multi_services ? "due-signing/v1/${local.multi_config.cell}" : null
+  multi_control_due_signing_objects = flatten([for home in local.multi_key_homes : [
+    for pool in local.multi_pools : "${home}/${local.multi_due_signing_path}/${pool}/*"
+  ]])
   # `keys/<domain>/<path>` in both key buckets, for each key-home path pattern.
   multi_key_paths = { for name, path in {
     keyrings    = "keyrings/*"
@@ -178,8 +182,12 @@ locals {
       local.multi_data_write,
       local.multi_key_posture,
       local.multi_key_list,
-      # Every key object of the domain: lineage keys, keyrings, custody keys, segment keys and KEKs, token keys.
-      { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.multi_key_paths.lineage, local.multi_key_paths.keyrings, local.multi_key_paths.segments, local.multi_key_paths.kek, local.multi_key_paths.lineage_kek, local.multi_key_paths.tokens)
+      },
       # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, a segment's key
       # at genesis, its pool's KEK (the first node of the pool wins), a token-key generation.
       {
@@ -267,7 +275,51 @@ resource "aws_iam_role_policy" "multi" {
   for_each = { for key, unit in local.multi_units : key => unit if unit.role != "ingress" }
   name     = "rtdb-${each.value.role}"
   role     = aws_iam_role.multi[each.key].id
-  policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_role_policy[each.value.role] })
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(local.multi_role_policy[each.value.role], each.value.role == "node" ? [{
+      Sid      = "ReadPoolDueSigningKeys"
+      Effect   = "Allow"
+      Action   = "s3:GetObject"
+      Resource = [for home in local.multi_key_homes : "${home}/${local.multi_due_signing_path}/${each.value.pool}/*"]
+    }] : [])
+  })
+}
+
+resource "aws_iam_role_policy" "multi_control_due_signing" {
+  count = local.multi_services ? 1 : 0
+  name  = "rtdb-due-signing"
+  role  = aws_iam_role.multi_control[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat([
+      local.multi_key_posture,
+      local.multi_key_list,
+      {
+        Sid      = "ReadDueSigningKeys"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = local.multi_control_due_signing_objects
+      },
+      {
+        Sid       = "CreateDueSigningKeys"
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = local.multi_control_due_signing_objects
+        Condition = local.multi_key_create_only
+      },
+      {
+        Sid      = "WrapDueSigningKeys"
+        Effect   = "Allow"
+        Action   = ["kms:Encrypt", "kms:Decrypt"]
+        Resource = local.multi_domain_keys
+        Condition = merge(local.multi_key_context, {
+          # Hex of the wrapping context's purpose prefix, including its terminating zero byte.
+          StringLike = { "kms:EncryptionContext:keyhome-context" = "727464622f6b6579686f6d652f6475652d7369676e696e672f763100*" }
+        })
+      },
+    ], local.multi_data_sse)
+  })
 }
 
 resource "aws_iam_role_policy" "multi_node_retry" {

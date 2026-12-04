@@ -63,7 +63,8 @@
 #
 # Nodes write the versioned route rows by CAS under the cell's exact route namespace.
 # The separate operator role retains route repair, cross-pool moves and tier changes.
-# Its certificate names the reserved pool `control`, and the role holds no domain keys.
+# Its certificate names the reserved pool `control`.
+# The same root register and feed grants serve the operator's due-signing-key command.
 
 locals {
   multi_pools          = local.multi_services ? keys(local.multi_config.pools) : []
@@ -273,7 +274,16 @@ resource "aws_iam_role_policy" "multi_control" {
   count  = local.multi_services ? 1 : 0
   name   = "rtdb-control-routes"
   role   = aws_iam_role.multi_control[0].id
-  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.multi_register_policy["control"], local.multi_control_rebind) })
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(local.multi_register_policy["control"], local.multi_control_rebind, [{
+      # The first root and feed writes need a missing GetObject to return 404.
+      Sid      = "ReadMissingRegisters"
+      Effect   = "Allow"
+      Action   = "s3:ListBucket"
+      Resource = local.multi_registers_arn
+    }])
+  })
 }
 
 locals {

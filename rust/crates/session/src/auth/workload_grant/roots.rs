@@ -15,14 +15,13 @@ struct Observation {
 pub struct CapabilityRoots {
     clock: &'static dyn HostClock,
     observation: RwLock<Observation>,
-    due: Option<Root>,
 }
 
 impl CapabilityRoots {
-    pub fn new(clock: &'static dyn HostClock, due: Option<Root>) -> Self {
+    pub fn new(clock: &'static dyn HostClock) -> Self {
         Self { clock, observation: RwLock::new(Observation {
             roots: Arc::new(RootSet::default()), required_version: 0, fresh_until: None,
-        }), due }
+        }) }
     }
 
     pub fn version(&self) -> u64 { self.observation.read().unwrap().roots.version }
@@ -53,15 +52,16 @@ impl CapabilityRoots {
         Ok(state.roots.clone())
     }
 
+    pub fn due_root(&self) -> Result<Option<Root>> {
+        Ok(self.snapshot()?.roots.get(DUE_ROOT_ID).cloned())
+    }
+
     pub(super) fn admit(
         self: &Arc<Self>, chain: &Chain, target: Target<'_>, certificate: [u8; 32], now: Timestamp,
     ) -> Result<CapabilityAdmission> {
-        let expires_at = if chain.root_id == DUE_ROOT_ID {
-            chain.admit(self.due.as_ref().ok_or_else(invalid_grant)?, target, certificate, now)
-        } else {
-            let roots = self.snapshot()?;
-            chain.admit(roots.roots.get(&chain.root_id).ok_or_else(invalid_grant)?, target, certificate, now)
-        }.ok_or_else(invalid_grant)?;
+        let roots = self.snapshot()?;
+        let root = roots.roots.get(&chain.root_id).ok_or_else(invalid_grant)?;
+        let expires_at = chain.admit(root, target, certificate, now).ok_or_else(invalid_grant)?;
         let admitted = CapabilityAdmission {
             roots: self.clone(), id: chain.root_id.clone(), version: chain.root_version, expires_at,
         };
@@ -80,8 +80,8 @@ pub struct CapabilityAdmission {
 
 impl CapabilityAdmission {
     pub fn check(&self, now: Timestamp) -> Result<()> {
-        if now >= self.expires_at || (self.id != DUE_ROOT_ID
-            && self.roots.snapshot()?.roots.get(&self.id).is_none_or(|root| root.version != self.version))
+        if now >= self.expires_at
+            || self.roots.snapshot()?.roots.get(&self.id).is_none_or(|root| root.version != self.version)
         {
             return Err(invalid_grant());
         }
@@ -109,15 +109,13 @@ mod tests {
     }
 
     fn set(due: &DueSigner, version: u64) -> RootSet {
-        let mut root = due.root();
-        root.version = version;
-        RootSet { version, roots: BTreeMap::from([("root".into(), root)]) }
+        RootSet { version, roots: BTreeMap::from([("root".into(), due.root())]) }
     }
 
     fn cached() -> (&'static Time, Arc<CapabilityRoots>, CapabilityAdmission) {
         let clock = Box::leak(Box::new(Time(Mutex::new(Instant::now()))));
-        let cached = Arc::new(CapabilityRoots::new(clock, None));
-        cached.install(set(&DueSigner::new(&[1; 32]), 1), clock.steady_now());
+        let cached = Arc::new(CapabilityRoots::new(clock));
+        cached.install(set(&DueSigner::new(1, &[1; 32]), 1), clock.steady_now());
         let live = CapabilityAdmission { roots: cached.clone(), id: "root".into(), version: 1, expires_at: Timestamp(60_000_000) };
         (clock, cached, live)
     }
@@ -128,9 +126,9 @@ mod tests {
         assert!(live.check(Timestamp(1)).is_ok());
         cached.observe_rotation(2);
         assert!(live.check(Timestamp(1)).is_err());
-        cached.install(set(&DueSigner::new(&[2; 32]), 2), clock.steady_now());
+        cached.install(set(&DueSigner::new(2, &[2; 32]), 2), clock.steady_now());
         assert!(live.check(Timestamp(1)).is_err());
-        cached.install(set(&DueSigner::new(&[1; 32]), 1), clock.steady_now());
+        cached.install(set(&DueSigner::new(1, &[1; 32]), 1), clock.steady_now());
         assert_eq!(cached.version(), 2);
     }
 
@@ -143,7 +141,28 @@ mod tests {
         assert!(live.check(Timestamp(29_000_000)).is_ok());
         *clock.0.lock().unwrap() += Duration::from_secs(1);
         assert!(live.check(Timestamp(30_000_000)).is_err());
-        cached.install(set(&DueSigner::new(&[2; 32]), 2), clock.steady_now());
+        cached.install(set(&DueSigner::new(2, &[2; 32]), 2), clock.steady_now());
         assert!(live.check(Timestamp(30_000_000)).is_err());
+    }
+
+    #[test]
+    fn observing_a_due_root_rotation_invalidates_previously_admitted_tickets() {
+        let clock = Box::leak(Box::new(Time(Mutex::new(Instant::now()))));
+        let roots = Arc::new(CapabilityRoots::new(clock));
+        let first = DueSigner::new(1, &[1; 32]);
+        let second = DueSigner::new(2, &[2; 32]);
+        let installed = RootSet::default().replace_due(first.root()).unwrap();
+        roots.install(installed.clone(), clock.steady_now());
+        let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
+        let target = Target::Database(db, &[0]);
+        let ticket = first.issue("cell", "pool", db, cert, now).unwrap();
+        let admitted = roots.admit(&ticket, target, cert, now).unwrap();
+        roots.observe_rotation(2);
+        assert!(admitted.check(now).is_err());
+        assert!(roots.admit(&ticket, target, cert, now).is_err());
+        roots.install(installed.replace_due(second.root()).unwrap(), clock.steady_now());
+        assert!(admitted.check(now).is_err());
+        assert!(roots.admit(&ticket, target, cert, now).is_err());
+        assert!(roots.admit(&second.issue("cell", "pool", db, cert, now).unwrap(), target, cert, now).is_ok());
     }
 }

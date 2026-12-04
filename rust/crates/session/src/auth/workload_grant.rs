@@ -685,7 +685,7 @@ mod tests {
     use super::*;
 
     fn due_chain(cell: &str, pool: &str, database_id: [u8; 16]) -> Chain {
-        rtdb_types::capability::DueSigner::new(&[5; 32])
+        rtdb_types::capability::DueSigner::new(1, &[5; 32])
             .issue(cell, pool, database_id, [7; 32], Timestamp(0)).unwrap()
     }
 
@@ -939,9 +939,12 @@ mod tests {
         }
 
         async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<CapabilityRoots>> {
-            assert_eq!((cell, pool, version), ("cell", "pool", 0));
-            let signer = rtdb_types::capability::DueSigner::new(&[5; 32]);
-            Ok(Arc::new(CapabilityRoots::new(&HostTime, Some(signer.root()))))
+            let clock = &HostTime;
+            assert_eq!((cell, pool, version), ("cell", "pool", 1));
+            let signer = rtdb_types::capability::DueSigner::new(1, &[5; 32]);
+            let roots = CapabilityRoots::new(clock);
+            roots.install(rtdb_types::capability::RootSet::default().replace_due(signer.root()).unwrap(), std::time::Instant::now());
+            Ok(Arc::new(roots))
         }
     }
 

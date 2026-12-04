@@ -22,6 +22,7 @@ A missed event falls back to the 30-second maximum cache age.
 A presented newer version triggers an immediate refresh.
 Pool watch pages report the latest observed version in `pool_lifecycle` and echo it in `position.root_set_version`.
 A delivered Due event includes a 30-second ticket scoped to the changed database and bound to the TLS client certificate.
+The current built-in due root signs the ticket, and a node refuses its old tickets once the node observes the root rotation.
 A head change includes the version and the evidence of the CAS that published it, with a parked cut's fence or Exact evidence, terminal evidence, or its new genesis and predecessor.
 A keeper advance contains a writer-signed batch seal and inline genesis. The held end and the signed commit can differ.
 RTDB checks the inline evidence and links the seal against the supplied database cursor. Custody still checks rollback against the evidence it holds.

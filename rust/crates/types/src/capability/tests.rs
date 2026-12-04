@@ -79,13 +79,24 @@ fn refuses_expired_links_and_certificate_mismatches() {
 
 #[test]
 fn a_due_ticket_authorizes_only_its_database_and_certificate_until_expiry() {
-    let signer = DueSigner::new(&[2; 32]);
+    let signer = DueSigner::new(1, &[2; 32]);
     let ticket = signer.issue("cell", "pool", DB, CERT, Timestamp(0)).unwrap();
     let root = signer.root();
     assert!(ticket.admit(&root, Target::Database(DB, &[0]), CERT, Timestamp(1)).is_some());
     assert!(ticket.admit(&root, Target::Database([5; 16], &[0]), CERT, Timestamp(1)).is_none());
     assert!(ticket.admit(&root, Target::Database(DB, &[0]), [5; 32], Timestamp(1)).is_none());
     assert!(ticket.admit(&root, Target::Database(DB, &[0]), CERT, Timestamp(DUE_TICKET_MICROS)).is_none());
+}
+
+#[test]
+fn operator_replacement_preserves_the_reserved_due_root() {
+    let due = DueSigner::new(1, &[2; 32]).root();
+    let current = RootSet::default().replace_due(due.clone()).unwrap();
+    let next = current.replace(2, BTreeMap::new()).unwrap();
+    assert_eq!(next.roots[DUE_ROOT_ID], due);
+    assert!(current.replace(2, BTreeMap::from([(DUE_ROOT_ID.into(), due.definition.clone())])).is_none());
+    assert!(current.replace_due(DueSigner::new(3, &[3; 32]).root()).is_none());
+    assert!(current.replace_due(DueSigner::new(2, &[2; 32]).root()).is_none());
 }
 
 fn quorum() -> RootRule {

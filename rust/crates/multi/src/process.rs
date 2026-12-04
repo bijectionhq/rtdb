@@ -208,7 +208,12 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let opened = async {
         let own_log = settings.logs.of(&pool)?;
         let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
-        settings.heads.attach_pool_watch(pool.clone(), settings.runtime_clock);
+        let domain = storage_configuration.domain_storage.as_ref().ok_or_else(||
+            Anomaly::incorrect("rtdb.multi/domain-storage", "A node needs its pool's domain storage"))?;
+        let due_keys = crate::resources::domain_due_signing_keys(
+            domain, settings.identity.scope().cell.as_str(), pool.as_str(),
+        ).await?;
+        settings.heads.attach_pool_watch(pool.clone(), settings.runtime_clock, due_keys);
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, Arc::clone(&membership),

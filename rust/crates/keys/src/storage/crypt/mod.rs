@@ -238,6 +238,7 @@ pub mod source_credentials;
 pub mod lineage_secrets;
 pub mod lineage;
 pub mod pool_lineage;
+pub mod due_signing;
 
 #[cfg(test)]
 mod local_key_service {

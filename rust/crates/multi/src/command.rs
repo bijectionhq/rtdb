@@ -39,7 +39,8 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi move IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb-multi drain IDENTITY --node ADDR\n\
-       rtdb-multi source-credential --config FILE --name NAME --credential-file FILE [--local]\n\n\
+       rtdb-multi source-credential --config FILE --name NAME --credential-file FILE [--local]\n\
+       rtdb-multi due-signing-key --registers REGISTERS --config FILE --cell CELL --pool POOL --version N [--local]\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
@@ -56,6 +57,8 @@ resolve or restore_points; see `admin::Request`.\n\
 source-credential stores the file's credential in the key home of the configuration's storage domain as NAME, the name a\n\
 source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
 write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
+due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the next grant-root set version.\n\
+Run it with the operator's register and due-signing key-home grants.\n\
 A node serves adapter lifecycle requests for its own pool and creates at --lifecycle-tier (free or standard, default standard).\n\
 A node terminates client TLS on --client-port (default 6432, on the IP of --peer) with the cell's client certificate\n\
 (--tls-certificate, --tls-private-key: a SAN per pool hostname or a wildcard for the cell). The edge (`ingress`) holds\n\
@@ -144,21 +147,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         ..defaults
     };
     let peer = arguments.address("peer")?;
-    use rustls::pki_types::{PrivateKeyDer, pem::PemObject};
-    use zeroize::{Zeroize, Zeroizing};
-    let tls_key = Zeroizing::new(std::fs::read(arguments.required("tls-private-key")?).map_err(io)?);
+    let tls_key = zeroize::Zeroizing::new(std::fs::read(arguments.required("tls-private-key")?).map_err(io)?);
     let client_tls = client_tls(arguments.required("tls-certificate")?, &tls_key)?;
-    let mut der = PrivateKeyDer::from_pem_slice(&tls_key).map_err(|error| usage(error.to_string()))?;
-    let scope = identity.scope();
-    let context = format!("{}/{}", scope.cell, scope.pool);
-    let prk = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"rtdb/due-ticket-key/v1").extract(der.secret_der());
-    der.zeroize();
-    let info = [context.as_bytes()];
-    let mut due_seed = [0; 32];
-    prk.expand(&info, ring::hkdf::HKDF_SHA256).and_then(|key| key.fill(&mut due_seed))
-        .map_err(|_| usage("Unable to derive the pool due-ticket signing key".into()))?;
-    heads.set_due_signer(rtdb_types::capability::DueSigner::new(&due_seed));
-    due_seed.zeroize();
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
     let sources = crate::source_factories(&credentials, &memory, runtime_clock);
     let running = process::start_node(NodeSettings {
@@ -174,6 +164,35 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         agent, lifecycle_tier,
     }).await?;
     Ok(StartedNode { running, registers, _renewal: renewal })
+}
+
+pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
+    use rtdb_types::capability::DUE_ROOT_ID;
+
+    let scope = rtdb_identity::Scope::new(arguments.required("cell")?, arguments.required("pool")?)?;
+    let pool = rtdb_cell::peer::own_pool(&scope)?;
+    let version = arguments.required_number("version")?;
+    let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
+    let config = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml, clock.wall_now())? }
+        else { NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now())? };
+    let domain = config.domain_storage.as_ref()
+        .ok_or_else(|| usage("A due signing key is kept in the key home of the configuration's domain storage".into()))?;
+    let store = register_store(arguments.required("registers")?).await?;
+    let registers = Registers::new(store.clone());
+    if registers.pool_domains().pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
+        return Err(usage("The configuration names a different storage domain than the pool".into()));
+    }
+    let current = registers.grant_roots().current(&pool).await?.map(|held| held.value).unwrap_or_default();
+    if current.roots.get(DUE_ROOT_ID).is_some_and(|root| root.version == version) {
+        return Ok(());
+    }
+    if current.version.checked_add(1) != Some(version) {
+        return Err(usage(format!("The next grant-root set version must follow {}", current.version)));
+    }
+    let keys = crate::resources::domain_due_signing_keys(domain, &scope.cell, &scope.pool).await?;
+    let signer = keys.stage(version).await.map_err(|error| Anomaly::new(AnomalyCategory::Unavailable,
+        "rtdb.multi/due-signing-key", format!("The due signing key could not be staged: {error}")))?;
+    rtdb_cell::grant_roots::GrantRoots::new(store).replace_due(&pool, signer.root()).await
 }
 
 /// `--peer-cache-port`, else `zone_peers::PEER_CACHE_PORT`.
@@ -326,6 +345,7 @@ impl Arguments {
             "move" => &["node", "db-id", "to"],
             "drain" => &["node"],
             "source-credential" => &["config", "name", "credential-file", "local"],
+            "due-signing-key" => &["registers", "config", "cell", "pool", "version", "local"],
             _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();

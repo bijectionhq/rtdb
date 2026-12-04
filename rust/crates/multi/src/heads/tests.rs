@@ -139,7 +139,11 @@ impl Fixture {
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
         let logs = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities(), feed });
         let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
-        heads.attach_pool_watch(Pool::new("pool"), crate::process_runtime::process_clock());
+        let due_keys = rtdb_keys::storage::crypt::due_signing::DueSigningKeys::new(
+            "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+            Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
+        ).unwrap();
+        heads.attach_pool_watch(Pool::new("pool"), crate::process_runtime::process_clock(), due_keys);
         Self { keepers, head_registers, log, changing, registers, heads, roots }
     }
 

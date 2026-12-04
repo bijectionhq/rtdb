@@ -7,7 +7,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_session::auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
     use rtdb_session::auth::CapabilityRoots;
-    use rtdb_types::capability::DueSigner;
+    use rtdb_types::capability::{DueSigner, RootSet};
     use rtdb_store_api::v1 as store;
     use serde_json::{Value, json};
     use tonic::Code;
@@ -39,8 +39,10 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         }
 
         async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<CapabilityRoots>> {
-            assert_eq!((cell, pool, version), ("cell", "pool", 0));
-            Ok(Arc::new(CapabilityRoots::new(self.clock, Some(DueSigner::new(&[9; 32]).root()))))
+            assert_eq!((cell, pool, version), ("cell", "pool", 1));
+            let roots = CapabilityRoots::new(self.clock);
+            roots.install(RootSet::default().replace_due(DueSigner::new(1, &[9; 32]).root()).unwrap(), self.clock.steady_now());
+            Ok(Arc::new(roots))
         }
     }
 
@@ -67,7 +69,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         .with_single_cert(vec![server_cert.der().clone()], PrivatePkcs8KeyDer::from(server_key.serialize_der()).into()).unwrap();
     let certificate: [u8; 32] = Sha256::digest(client_cert.der().as_ref()).into();
     let thumbprint = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(certificate);
-    let capability = DueSigner::new(&[9; 32]).issue("cell", "pool", database_id, certificate, Timestamp(expiry - 30_000_000)).unwrap();
+    let capability = DueSigner::new(1, &[9; 32]).issue("cell", "pool", database_id, certificate, Timestamp(expiry - 30_000_000)).unwrap();
     let body = json!({
         "sub": "declaration-reader",
         "rtdb_workload_grant": {

@@ -6,7 +6,7 @@ use crate::directory::Pool;
 
 use super::{ConditionalStore, Tagged, component, encode_at, read_at};
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,10 +46,11 @@ mod tests {
     use crate::directory::{Expect, FileStore};
 
     #[tokio::test]
-    async fn refuses_an_unknown_root_set_format() {
+    async fn root_set_format_refuses_the_previous_snapshot() {
         let store = FileStore::in_memory();
         let pool = Pool::new("p");
-        store.put(&GrantRootRegisters::key(&pool).unwrap(), encode_at(0, &RootSet::default()).unwrap(), Expect::Absent).await.unwrap();
+        let legacy = Snapshot { write_id: Uuid::new_v4(), roots: RootSet { version: 1, roots: Default::default() } };
+        store.put(&GrantRootRegisters::key(&pool).unwrap(), encode_at(1, &legacy).unwrap(), Expect::Absent).await.unwrap();
         let error = GrantRootRegisters { store: &store }.current(&pool).await.err().unwrap();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }

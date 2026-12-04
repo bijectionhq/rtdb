@@ -28,8 +28,11 @@ pub(super) struct PoolWatch {
 }
 
 impl NodeHeads {
-    pub(crate) fn attach_pool_watch(&self, pool: Pool, clock: &'static dyn rtdb_types::HostClock) {
-        let roots = grant_roots::RootFollower::new(clock, self.due_signer.get().map(|signer| signer.root()));
+    pub(crate) fn attach_pool_watch(
+        &self, pool: Pool, clock: &'static dyn rtdb_types::HostClock,
+        due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys,
+    ) {
+        let roots = grant_roots::RootFollower::new(clock, due_keys);
         let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
     }
 }
@@ -263,10 +266,9 @@ impl PoolWatch {
             Entry::Head(change) => {
                 let (mut event, latest) = self.lifecycle(log, change, &id)?;
                 if let Some(proto::pool_watch_lifecycle::Detail::Due(due)) = &mut event.detail {
-                    let signer = node.due_signer.get().ok_or(Reason::Unavailable(Empty {}))?;
                     let certificate = grant.client_certificate().ok_or(Reason::Forbidden(Empty {}))?;
-                    let chain = signer.issue(node.cell.as_str(), self.pool.as_str(), change.db.db.0.to_be_bytes(), certificate, now)
-                        .ok_or_else(incomplete)?;
+                    let chain = self.roots.issue_due(node.cell.as_str(), self.pool.as_str(), change.db.db.0.to_be_bytes(), certificate, now)
+                        .await.map_err(|error| refusal(&error))?;
                     due.ticket = serde_json::to_vec(&chain).map_err(|_| incomplete())?.into();
                 }
                 if let Some(head) = latest {

@@ -36,12 +36,11 @@ pub struct NodeHeads {
     logs: Arc<dyn Logs>,
     cell: Cell,
     pool_watch: OnceLock<pool_watch::PoolWatch>,
-    due_signer: OnceLock<rtdb_types::capability::DueSigner>,
 }
 
 impl NodeHeads {
     pub fn new(registers: Registers, logs: Arc<dyn Logs>, cell: Cell) -> Arc<Self> {
-        Arc::new(Self { registers, logs, cell, pool_watch: OnceLock::new(), due_signer: OnceLock::new() })
+        Arc::new(Self { registers, logs, cell, pool_watch: OnceLock::new() })
     }
 
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {

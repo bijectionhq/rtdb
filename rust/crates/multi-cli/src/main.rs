@@ -99,6 +99,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         "drain" => operator(&arguments, clock, "node", Request::Drain).await,
         "source-credential" => source_credential(&arguments, clock).await,
+        "due-signing-key" => rtdb_host::command::due_signing_key(&arguments, clock).await,
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }

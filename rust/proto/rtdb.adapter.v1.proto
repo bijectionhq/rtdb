@@ -932,7 +932,8 @@ message Due {
   uint64 sequence = 5;
   string range_shard = 6;
   // UTF-8 capability_chain JSON, issued to this feed connection's certificate.
-  // The built-in rtdb-due root (version 0) signs one link for this database.
+  // The pool's built-in rtdb-due root signs one link for this database.
+  // The chain names the root's activation version in the pool grant root set.
   bytes ticket = 7;
 }
 

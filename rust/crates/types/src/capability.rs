@@ -170,24 +170,41 @@ pub struct RootSet {
 
 impl RootSet {
     pub fn valid(&self) -> bool {
-        self.roots.len() <= MAX_ROOTS && self.roots.iter().all(|(id, root)| {
-            identity(id) && id != DUE_ROOT_ID && root.version > 0 && root.version <= self.version
+        let due = usize::from(self.roots.contains_key(DUE_ROOT_ID));
+        self.roots.len() <= MAX_ROOTS + due && self.roots.iter().all(|(id, root)| {
+            identity(id) && root.version > 0 && root.version <= self.version
                 && root.definition.maximum_scope.valid() && root.definition.rule.valid()
+                && (id != DUE_ROOT_ID || is_due_root(&root.definition))
         })
     }
 
     pub fn replace(&self, version: u64, definitions: BTreeMap<String, RootDefinition>) -> Option<Self> {
-        if self.version.checked_add(1)? != version { return None; }
-        let roots = definitions.into_iter().map(|(id, definition)| {
+        if self.version.checked_add(1)? != version || definitions.contains_key(DUE_ROOT_ID) { return None; }
+        let mut roots: BTreeMap<_, _> = definitions.into_iter().map(|(id, definition)| {
             let version = self.roots.get(&id).filter(|root| root.definition == definition).map_or(version, |root| root.version);
             (id, Root { version, definition })
         }).collect();
+        if let Some(due) = self.roots.get(DUE_ROOT_ID) {
+            roots.insert(DUE_ROOT_ID.into(), due.clone());
+        }
         let next = Self { version, roots };
         next.valid().then_some(next)
     }
 
+    pub fn replace_due(&self, root: Root) -> Option<Self> {
+        if self.version.checked_add(1)? != root.version || !is_due_root(&root.definition)
+            || self.roots.get(DUE_ROOT_ID).is_some_and(|prior| prior.definition == root.definition)
+        {
+            return None;
+        }
+        let mut next = self.clone();
+        next.version = root.version;
+        next.roots.insert(DUE_ROOT_ID.into(), root);
+        next.valid().then_some(next)
+    }
+
     pub fn rotate(&self, cell: &str, pool: &str, rotation: &Rotation) -> Option<Self> {
-        if self.version.checked_add(1)? != rotation.version { return None; }
+        if self.version.checked_add(1)? != rotation.version || rotation.root_id == DUE_ROOT_ID { return None; }
         let current = self.roots.get(&rotation.root_id)?;
         if rotation.definition.maximum_scope != current.definition.maximum_scope
             || rotation.definition.rule == current.definition.rule
@@ -201,6 +218,11 @@ impl RootSet {
         next.roots.insert(rotation.root_id.clone(), Root { version: next.version, definition: rotation.definition.clone() });
         Some(next)
     }
+}
+
+fn is_due_root(definition: &RootDefinition) -> bool {
+    definition.maximum_scope == Scope::Pool
+        && matches!(&definition.rule, RootRule::Single { key } if key.algorithm == Algorithm::Ed25519)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -256,7 +278,7 @@ pub struct Chain {
 impl Chain {
     pub fn valid(&self) -> bool {
         identity(&self.cell) && identity(&self.pool) && identity(&self.root_id)
-            && (self.root_version == 0) == (self.root_id == DUE_ROOT_ID)
+            && self.root_version > 0
             && (1..=MAX_LINKS).contains(&self.links.len())
             && self.links.iter().all(|link| link.scope.valid()
                 && link.expires_at_micros > 0
@@ -324,32 +346,37 @@ impl Chain {
     }
 }
 
-pub struct DueSigner(Ed25519KeyPair);
+pub struct DueSigner {
+    version: u64,
+    key: Ed25519KeyPair,
+}
 
 impl DueSigner {
-    pub fn new(seed: &[u8; 32]) -> Self {
-        Self(Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed"))
+    pub fn new(version: u64, seed: &[u8; 32]) -> Self {
+        Self { version, key: Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed") }
     }
 
+    pub fn version(&self) -> u64 { self.version }
+
     pub fn root(&self) -> Root {
-        Root { version: 0, definition: RootDefinition {
+        Root { version: self.version, definition: RootDefinition {
             maximum_scope: Scope::Pool,
             rule: RootRule::Single { key: PublicKey {
-                algorithm: Algorithm::Ed25519, public_key: self.0.public_key().as_ref().to_vec(),
+                algorithm: Algorithm::Ed25519, public_key: self.key.public_key().as_ref().to_vec(),
             }},
         }}
     }
 
     pub fn issue(&self, cell: &str, pool: &str, database_id: [u8; 16], certificate: [u8; 32], now: Timestamp) -> Option<Chain> {
         let mut chain = Chain {
-            cell: cell.into(), pool: pool.into(), root_id: DUE_ROOT_ID.into(), root_version: 0,
+            cell: cell.into(), pool: pool.into(), root_id: DUE_ROOT_ID.into(), root_version: self.version,
             links: vec![Link {
                 scope: Scope::DatabaseId { database_id }, expires_at_micros: now.0.checked_add(DUE_TICKET_MICROS)?,
                 delegate: None, cnf: Some(Confirmation { thumbprint: URL_SAFE_NO_PAD.encode(certificate) }),
                 signatures: Vec::new(),
             }],
         };
-        let signed = self.0.sign(&chain.signing_bytes(0)?);
+        let signed = self.key.sign(&chain.signing_bytes(0)?);
         chain.links[0].signatures.push(Signature { key_id: None, signature: signed.as_ref().to_vec() });
         Some(chain)
     }

@@ -602,6 +602,7 @@ The register of formats:
 | 131 | The format-1 pool grant root register records the root set version, each root activation version, and a unique CAS write id. The pool head feed adds a versioned RootsRotated entry on its pool control shard. Readers refuse unknown register and rotation event formats, and writer formats below 131. |
 | 132 | Fold metadata requires the ordered custody placement high-water mark. Older metadata missing the counter is refused. |
 | 133 | A sharing fork records a format-1 reverse birth-root reference before writing its birth root. Readers refuse references of other formats. |
+| 134 | The format-2 pool grant root register includes the built-in due root and its activation version. Each generation's independently wrapped signing key lives in the pool's key home. Readers refuse format-1 root snapshots and version-zero due tickets. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

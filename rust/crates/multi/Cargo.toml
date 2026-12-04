@@ -67,7 +67,6 @@ rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
 rtdb-search.workspace = true
 tempfile.workspace = true
-ring = "0.17"
 rtdb-tx = { workspace = true, optional = true }
 rtdb-session.workspace = true
 rtdb-pgwire.workspace = true
@@ -104,6 +103,7 @@ fs2.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+ring = "0.17"
 rtdb-store.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
