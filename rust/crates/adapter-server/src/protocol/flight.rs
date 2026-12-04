@@ -1060,10 +1060,9 @@ async fn lifecycle(
             use proto::fork_reply::Outcome;
             let request: proto::ForkRequest = decode_control(frame)?;
             validate::fork(&request)?;
-            let (parent_cut, child) = (request.parent_cut.clone(), request.child_database_id.clone());
-            let outcome = match backend.fork(request).await {
+            let outcome = match backend.fork(request.clone()).await {
                 Ok(forked) => {
-                    validate::forked(&forked, parent_cut.as_ref(), &child)?;
+                    validate::forked(&forked, &request)?;
                     Outcome::Forked(forked)
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),

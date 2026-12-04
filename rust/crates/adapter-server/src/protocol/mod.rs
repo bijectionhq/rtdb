@@ -10,6 +10,15 @@ pub mod proto {
             Self { r#ref: Some(scope), pool: pool.into(), cell: cell.into() }
         }
     }
+
+    impl From<&fork_request::Filter> for forked::Filter {
+        fn from(filter: &fork_request::Filter) -> Self {
+            match filter {
+                fork_request::Filter::KeyPrefix(prefix) => Self::KeyPrefix(prefix.clone()),
+                fork_request::Filter::KeyRange(range) => Self::KeyRange(range.clone()),
+            }
+        }
+    }
 }
 
 mod anomaly;

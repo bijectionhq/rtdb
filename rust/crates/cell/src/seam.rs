@@ -288,9 +288,7 @@ pub trait Storage: Send + Sync {
     /// born keeping `window` resolved over the parent's.
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
 
-    fn prepared_filtered_fork(&self, _parent: Db, _child: Db, _position: u64, _time_micros: i64) -> Fut<'_, Option<ForkPoint>> {
-        Box::pin(async { Ok(None) })
-    }
+    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;
     /// [`Writer::cut_time`] of a parked database, read over its newest root.
     fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
         Box::pin(async { Ok(None) })

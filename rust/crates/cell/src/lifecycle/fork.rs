@@ -101,15 +101,19 @@ impl CellLifecycle {
         let db_name = child.to_string();
         if let Some(existing) = self.head(child).await? {
             unended(&db_name, existing)?;
-            return match self.storage.child_birth(parent, child).await? {
-                rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
-                    && as_of.is_none_or(|time| Some(time) == cut.time_micros) => Ok(Outcome::Created { db: child }),
-                _ => Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
+            let same_birth = match &selection {
+                Some(selection) => self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some(),
+                None => matches!(self.storage.child_birth(parent, child).await?,
+                    rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
+                        && as_of.is_none_or(|time| Some(time) == cut.time_micros)),
+            };
+            return if same_birth { Ok(Outcome::Created { db: child }) } else {
+                Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
             };
         }
 
         if let Some(selection) = &selection
-            && let Some(point) = self.storage.prepared_filtered_fork(parent, child, selection.position, selection.time_micros).await?
+            && let Some(point) = self.storage.prepared_filtered_fork(parent, child, selection).await?
         {
             let adopted = self.adopt_child(child, point).await?;
             unended(&db_name, adopted)?;

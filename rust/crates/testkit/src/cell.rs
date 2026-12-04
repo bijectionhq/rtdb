@@ -46,7 +46,7 @@ use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Storage, Writer};
 use rtdb_cell::timers::{LocalRequests, Runner};
 use rtdb_cell::Logs;
 
@@ -219,7 +219,7 @@ fn root_at(through: Lsn) -> Bytes { Bytes::from(format!("root@{}", through.0)) }
 /// Its basis is `Fork` over `parent`, the checkpoint the inherited root carries, capped at its `through`.
 async fn born_child(
     objects: &crate::memory_store::MemoryStore, born: &Mutex<HashMap<Db, Duration>>, parent: Db, child: Db, parent_window: Duration,
-    window: ChildWindow, from: Checkpoint,
+    window: ChildWindow, from: Checkpoint, selection: Option<ForkSelection>,
 ) -> Result<ForkPoint> {
     let resolved = birth_window(window.of(parent_window))?;
     born.lock().insert(child, resolved);
@@ -227,7 +227,10 @@ async fn born_child(
     let basis = RootBasis::Fork { parent: Box::new(from), cap };
     let root = rtdb_fold::placed_roots::ColdRoot::Fork(rtdb_fold::placed_roots::ForkRoot {
         parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_fold::placed_roots::ForkCut::Head, depth: 1, window: resolved,
-        filtered: None,
+        filtered: selection.map(|selection| rtdb_fold::placed_roots::FilteredFork {
+            owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_types::Timestamp(selection.time_micros),
+            filter: selection.filter, parent_root: root_at(cap),
+        }),
     });
     let cold = rtdb_fold::placed_roots::ColdImage::of(&root, basis.clone())?;
     rtdb_fold::placed_roots::put_birth_root(objects, child.0, &cold).await?;
@@ -347,7 +350,7 @@ impl Writer for FakeWriter {
 
     /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
     /// The parent writes throughout: a flush cuts the root the child inherits.
-    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, _selection: Option<rtdb_cell::seam::ForkSelection>) -> Fut<'_, ForkPoint> {
+    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let set = *self.window.lock();
             let parent = if set.is_zero() {
@@ -357,7 +360,7 @@ impl Writer for FakeWriter {
             };
             birth_window(window.of(parent))?;
             let from = self.flush().await?;
-            born_child(&self.objects, &self.born, self.db, child, parent, window, from).await
+            born_child(&self.objects, &self.born, self.db, child, parent, window, from, selection).await
         })
     }
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
@@ -693,14 +696,28 @@ impl Storage for FakeStorage {
     }
 
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
-    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, _selection: Option<rtdb_cell::seam::ForkSelection>) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW);
             birth_window(window.of(parent_window))?;
             let Some(from) = self.newest(parent).await? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
             };
-            born_child(&self.objects, &self.born, parent, child, parent_window, window, from.checkpoint).await
+            born_child(&self.objects, &self.born, parent, child, parent_window, window, from.checkpoint, selection).await
+        })
+    }
+
+    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
+        Box::pin(async move {
+            use rtdb_fold::placed_roots::{ColdRoot, birth_object};
+            let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
+            if matches!(birth.decode()?, ColdRoot::Fork(fork) if fork.parent == parent.0
+                && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
+                    && image.time.0 == selection.time_micros && image.filter == selection.filter))
+            {
+                return Ok(Some(ForkPoint { fork_root: birth.root, basis: birth.basis }));
+            }
+            Err(Anomaly::new(AnomalyCategory::Forbidden, rtdb_cell::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
         })
     }
 

@@ -7,6 +7,7 @@ use rtdb_types::object_keys::{ObjectId, ObjectKind};
 
 use prost::Message;
 use rtdb_types::applied_cut::RestoreScopeChange;
+use rtdb_types::lineage::ForkFilter;
 use rtdb_types::{Anomaly, Result, kernel, rtdb_v1::Basis};
 use uuid::Uuid;
 
@@ -99,6 +100,7 @@ pub enum Record {
         at: u64,
         root: [u8; 32],
         cap: Option<i64>,
+        filter: Option<ForkFilter>,
     },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: the child has rewritten every file
     /// its caps named, so its reads skip nothing more.
@@ -221,7 +223,7 @@ fn require_kind(id: ObjectId, kind: ObjectKind) -> Result<ObjectId> {
     Ok(id)
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly {
+pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::fault("rtdb.format/invalid-log-envelope", message)
 }
 

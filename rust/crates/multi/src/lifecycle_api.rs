@@ -224,6 +224,16 @@ pub enum Done {
 }
 
 impl Request {
+    fn recorded_reply(&self, encoded: &str) -> Reply<Done> {
+        let reply = unhex(encoded).and_then(|bytes| decode_reply(self.verb(), &bytes)).ok_or_else(unavailable)?;
+        if let (Self::Fork(request), Ok(Done::Forked(forked))) = (self, &reply)
+            && forked.filter != request.filter.as_ref().map(proto::forked::Filter::from)
+        {
+            return Err(unavailable());
+        }
+        reply
+    }
+
     fn verb(&self) -> Verb {
         match self {
             Self::Create(_) => Verb::Create,
@@ -711,7 +721,7 @@ impl LifecycleApi {
         };
         let (mut record, again) = match self.begin(id, &request.digest(), planning.map(Planning::db), fork_pool).await {
             Ok(Begun::Recorded(outcome)) => {
-                return unhex(&outcome).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()));
+                return request.recorded_reply(&outcome);
             }
             Ok(Begun::Expired) => return Err(fork_never_admitted()),
             Ok(Begun::Drive { record, again }) => (record, again),
@@ -768,7 +778,7 @@ impl LifecycleApi {
         if record.request != request.digest() { return Err(Reason::KeyConflict(Empty {})); }
         if record.fork.as_ref().is_some_and(|fork| fork.expired) { return Err(fork_never_admitted()); }
         let outcome = record.outcome.ok_or_else(unavailable)?;
-        unhex(&outcome).and_then(|bytes| decode_reply(request.verb(), &bytes)).unwrap_or_else(|| Err(unavailable()))
+        request.recorded_reply(&outcome)
     }
 
     /// The retry record of `id`: the recorded outcome, an unfinished record to re-drive, or a new one, stored
@@ -992,6 +1002,7 @@ impl LifecycleApi {
             Ok(Some(db)) if db == child => Ok(Done::Forked(proto::Forked {
                 database_id: wire(child), at: Some(parent.clone()), sealed: request.parent_seal.clone(),
                 scope: Some(scope_proto(acted.require_scope(child)?)),
+                filter: request.filter.as_ref().map(proto::forked::Filter::from),
             })),
             Ok(_) => Err(unavailable()),
             Err(reason) => Err(reason),

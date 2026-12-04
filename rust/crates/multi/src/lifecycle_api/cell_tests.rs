@@ -804,6 +804,8 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     assert_eq!(receipt.database_id, fork.child_database_id);
     assert_eq!(receipt.at, fork.parent_cut);
     assert_eq!(receipt.sealed, fork.parent_seal);
+    assert_eq!(receipt.filter, Some(proto::forked::Filter::KeyPrefix(Bytes::from_static(b"left/"))));
+    assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt.clone()));
     assert_eq!(backend.fork(fork.clone()).await, Ok(receipt));
     fork.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"right/")));
     assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::KeyConflict(Empty {})));

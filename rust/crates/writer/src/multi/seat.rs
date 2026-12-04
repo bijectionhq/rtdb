@@ -250,6 +250,7 @@ impl SeatLifecycle<'_> {
         let first = match cold {
             ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {
                 parent: fork.parent, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0),
+                filter: fork.filtered.map(|image| image.filter),
             }),
             _ => None,
         };

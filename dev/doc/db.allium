@@ -2764,6 +2764,8 @@ rule ForkReincarnatesCatalog {
     -- A filtered fork writes the selected byte-key history through its exact parent cut into its own catalog before adopting its head.
     -- Its birth root authenticates that catalog and carries the immutable parent checkpoint root bytes used by RootFetch.
     -- A filtered child's first wake and log recovery use the catalog its birth root names.
+    -- The child's first batch records the selection from its birth root in `Forked`, under the batch's Exact seal.
+    -- A replay from the birth root refuses a first record whose selection differs from the one in that root.
     -- An erase the parent admits after c reaches the child through the parent's erase job, which reads the root the child reads and records successors the child follows.
     -- Until the job has run, the child's reads, flushes and compactions apply the parent's erase ledger by reference, its entries after c included: a read within `L_KEY` of the parent's writer advancing its masking mark, a flush or compaction at once (rtdb-multi.allium EraseCoversTheIssuerAndItsDescendants).
     when: ForkReincarnatesCatalog(parent_root, child)
@@ -2804,7 +2806,7 @@ value RootObject {
 
 value ColdRoot {
     -- A `Cold` head's root bytes decode to an empty birth, a published root, or a fork birth with its parent publication, cut, depth and window.
-    -- A filtered fork birth also holds its exact cut, its materialized catalog reference and the parent checkpoint root bytes.
+    -- A filtered fork birth also holds its exact cut, key selection, materialized catalog reference and the parent checkpoint root bytes.
     -- The parent root a `ForkRoot` inherits is named by the checkpoint its head's `RootBasis::Fork` holds, capped at that root's `through`, the one copy of the cap; the root object at that checkpoint holds the publication at `at` with top-page digest `root`.
     -- `window` is the history window the database keeps from its first cut, more than zero and at most 35 days; a create or fork asking for any other is refused `rtdb.multi/history-window` before anything is written.
     -- A declared-loss successor's `ForkRoot` keeps the lost database's window.
@@ -2814,7 +2816,7 @@ value ColdRoot {
     -- A fork child's `Cold` head is at its basis's cap.
     -- While the child's newest root object is its birth root, collection walks the catalog it names.
     -- `Empty` stands at the empty chain on Logkeeper's `RootBasis::Empty`; a `ForkRoot` stands at the parent root's chain on `RootBasis::Fork`.
-    -- The bytes lead with format number 9, and a node refuses any other format.
+    -- The bytes lead with format number 10, and a node refuses any other format.
     kind: empty | root | fork
 }
 

@@ -123,7 +123,8 @@ impl Forks<'_> {
         let (root, _) = write_root(&catalog, &empty, through, &output).await?;
         keys.publish().await?;
         fork.filtered = Some(FilteredFork {
-            owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time, parent_root: parent_root.root,
+            owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time,
+            filter: filter.clone(), parent_root: parent_root.root,
         });
         if let Some(parent) = fork.checkpoint_image(&origin.parent)? {
             self.database.options.domain_storage.parent_roots().remember_object(origin.parent.db.clone(), &parent);

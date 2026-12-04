@@ -1061,13 +1061,14 @@ fn fork_from(at: ForkAt) -> ForkFrom {
 }
 
 async fn prepared_filtered_fork(
-    storage: &rtdb_writer::DomainStorage, parent: Db, child: Db, position: u64, time_micros: i64,
+    storage: &rtdb_writer::DomainStorage, parent: Db, child: Db, selection: &ForkSelection,
 ) -> Result<Option<ForkPoint>> {
     let buffers = storage.buffers();
     let Some(cold) = rtdb_fold::placed_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else { return Ok(None); };
     if let ColdRoot::Fork(fork) = cold.decode()?
         && fork.parent == parent.0
-        && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == position && image.time.0 == time_micros)
+        && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
+            && image.time.0 == selection.time_micros && image.filter == selection.filter)
         && let logkeeper_contract::RootBasis::Fork { parent, .. } = &cold.basis
         && let Some(image) = fork.checkpoint_image(parent)?
     {
@@ -1098,7 +1099,7 @@ async fn write_fork_birth(
         Ok(()) => Ok(ForkPoint { fork_root: cold.root, basis: cold.basis }),
         Err(error) => {
             if let Some(selection) = selection
-                && let Some(point) = prepared_filtered_fork(storage, parent, child, selection.position, selection.time_micros).await?
+                && let Some(point) = prepared_filtered_fork(storage, parent, child, &selection).await?
             {
                 return Ok(point);
             }
@@ -1222,10 +1223,10 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn prepared_filtered_fork(&self, parent: Db, child: Db, position: u64, time_micros: i64) -> Fut<'_, Option<ForkPoint>> {
+    fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
         Box::pin(async move {
             let agent = self.agent()?;
-            prepared_filtered_fork(agent.databases.storage(), parent, child, position, time_micros).await
+            prepared_filtered_fork(agent.databases.storage(), parent, child, selection).await
         })
     }
 

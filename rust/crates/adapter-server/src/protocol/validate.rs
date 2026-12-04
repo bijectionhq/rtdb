@@ -728,12 +728,14 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
         .map_err(|_| Status::invalid_argument("adapter fork requires an Exact seal with inline genesis"))
 }
 
-pub(super) fn forked(forked: &proto::Forked, parent: Option<&proto::Cut>, child: &[u8]) -> Result<(), Status> {
-    serving_scope_reply(forked.scope.as_ref(), child)?;
-    if forked.database_id.as_ref() != child || forked.at.as_ref() != parent || forked.sealed.is_none() {
+pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Result<(), Status> {
+    serving_scope_reply(forked.scope.as_ref(), &request.child_database_id)?;
+    if forked.database_id != request.child_database_id || forked.at != request.parent_cut || forked.sealed.is_none()
+        || forked.filter != request.filter.as_ref().map(proto::forked::Filter::from)
+    {
         return Err(Status::internal("adapter fork answered another decision or omitted its seal"));
     }
-    custody_seal(forked.sealed.as_ref(), parent.map_or(0, |cut| cut.position))
+    custody_seal(forked.sealed.as_ref(), request.parent_cut.as_ref().map_or(0, |cut| cut.position))
 }
 
 pub(super) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
@@ -1047,16 +1049,28 @@ mod seal_terminal_tests {
         let other_batch = seal_evidence::seal_evidence(&segment, Some(&earlier), proto::SealKind::Exact);
         assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(other_batch.clone())), ..sealed }, &asked).is_err());
 
-        let parent = asked.database_id.clone();
-        let reply = |position: u64, sealed: proto::SealEvidence| proto::Forked {
-            database_id: vec![3; 16].into(),
-            at: Some(proto::Cut { database_id: parent.clone(), position, time_micros: None }),
-            sealed: Some(sealed),
-            scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: vec![3; 16].into(), writer_epoch: 1 }, "p", "c")),
+        let fork = |position| proto::ForkRequest {
+            child_database_id: vec![3; 16].into(),
+            parent_cut: Some(proto::Cut { database_id: asked.database_id.clone(), position, time_micros: None }),
+            filter: Some(proto::fork_request::Filter::KeyRange(proto::ByteRange {
+                start: vec![0, 0xff].into(), end: None,
+            })),
+            ..Default::default()
         };
-        assert!(forked(&reply(3, exact.clone()), &parent, 3).is_ok());
-        assert!(forked(&reply(3, other_batch), &parent, 3).is_err(), "the seal is of the batch holding the fork's cut");
-        assert!(forked(&reply(5, exact), &parent, 5).is_ok(), "a cut at the batch's end is held by it");
+        let reply = |fork: &proto::ForkRequest, sealed| proto::Forked {
+            database_id: fork.child_database_id.clone(),
+            at: fork.parent_cut.clone(),
+            sealed: Some(sealed),
+            scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: fork.child_database_id.clone(), writer_epoch: 1 }, "p", "c")),
+            filter: fork.filter.as_ref().map(proto::forked::Filter::from),
+        };
+        let requested = fork(3);
+        let receipt = reply(&requested, exact.clone());
+        assert!(forked(&receipt, &requested).is_ok());
+        assert!(forked(&proto::Forked { filter: None, ..receipt }, &requested).is_err());
+        assert!(forked(&reply(&requested, other_batch), &requested).is_err(), "the seal is of the batch holding the fork's cut");
+        let requested = fork(5);
+        assert!(forked(&reply(&requested, exact), &requested).is_ok(), "a cut at the batch's end is held by it");
     }
 
     #[test]

@@ -94,6 +94,7 @@ pub use log_headers::{
 };
 
 pub mod db_log;
+pub mod fork_filter;
 
 mod placed_admission;
 

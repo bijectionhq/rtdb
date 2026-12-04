@@ -32,6 +32,7 @@ async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_
     use rtdb_fold::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold::persisted::history::ForkFrom;
     use rtdb_fold::placed_roots::{ColdRoot, put_birth_root};
+    use rtdb_tx::log_entry::RecordLog;
     use rtdb_types::lineage::ForkFilter;
 
     let cell = Cell::new();
@@ -70,7 +71,23 @@ async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_
         assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_types::store::Error::MissingObject(_))));
     }
     assert!(present(&cell, &child_files).await);
-    assert_eq!(fork_byte_rows(&cell.writer(CHILD, 1).await).await, expected);
+    let writer = cell.writer(CHILD, 1).await;
+    assert_eq!(fork_byte_rows(&writer).await, expected);
+    let seat = writer.db_log.seat().unwrap();
+    let segment = seat.segment();
+    let at = segment.genesis.base;
+    assert_eq!(at.0, fork.at + 1);
+    let exact = writer.write_view().exact_seal(at.0).await.unwrap();
+    let seal = seals_exactly(exact, at.0);
+    assert_eq!(seal.previous_last.0 + 1, at.0);
+    assert_eq!(seal.last, at);
+    let page = seat.log.reads.read(&segment, at, 1).await.unwrap();
+    let [(position, frame)] = page.records.as_slice() else { panic!("expected the birth frame"); };
+    assert_eq!(*position, at);
+    assert_eq!(logkeeper_contract::chain_fold(seal.previous, [frame]), seal.chain);
+    assert_eq!(writer.db_log.decode(at, &frame.bytes).unwrap().record, rtdb_format::db_log::Record::Forked {
+        parent: DATABASE, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter: Some(range),
+    });
     assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
 }
 

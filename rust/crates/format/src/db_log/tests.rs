@@ -42,8 +42,11 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
         Record::Fork { child: Uuid::from_u128(7), at: u64::MAX, root: [7; 32] },
-        Record::Forked { parent: Uuid::from_u128(8), at: 1, root: [8; 32], cap: None },
-        Record::Forked { parent: Uuid::from_u128(8), at: 4, root: [8; 32], cap: Some(150) },
+        Record::Forked { parent: Uuid::from_u128(8), at: 1, root: [8; 32], cap: None, filter: None },
+        Record::Forked { parent: Uuid::from_u128(8), at: 4, root: [8; 32], cap: Some(150),
+            filter: Some(ForkFilter::Prefix(Vec::new())) },
+        Record::Forked { parent: Uuid::from_u128(8), at: 4, root: [8; 32], cap: Some(150),
+            filter: Some(ForkFilter::Range { start: vec![0xff], end: None }) },
         Record::ForkMaterialized { at: 4 },
         Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::FormatFloor { version: 2 },
@@ -59,8 +62,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 27, 35 and 40 belonged to removed records and stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 41, 41, 37, 38, 39];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 17, 18, 19, 20, 25, 27, 35 and 40 stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 42, 42, 42, 32, 29, 26, 28, 31, 36, 33, 33, 34, 41, 41, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -82,6 +85,15 @@ fn a_format_114_store_hold_record_is_refused() {
     old.extend_from_slice(&[3; 32]);
     old.extend_from_slice(&[0x20, 50, 0x28, 1]);
     assert!(Record::decode(&old).is_err());
+}
+
+#[test]
+fn an_older_forked_record_without_filter_evidence_is_refused() {
+    let birth = Record::Forked { parent: Uuid::from_u128(8), at: 4, root: [8; 32], cap: Some(150), filter: None };
+    let mut previous = birth.encode().unwrap();
+    previous[RECORD_HEADER.len()..][..2].copy_from_slice(&[0xca, 0x01]);
+    assert_eq!(Record::decode(&previous).unwrap_err().code, "rtdb.format/invalid-log-envelope");
+    assert_eq!(crate::require_format(119).unwrap_err().code, crate::FORMAT_BELOW_FLOOR);
 }
 
 #[test]

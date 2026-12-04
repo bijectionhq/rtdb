@@ -4,13 +4,14 @@ use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 use uuid::Uuid;
 
 use super::{ObjectKind, invalid, require_kind};
+use crate::fork_filter::WireForkFilter;
 use crate::log::proto;
 
 #[derive(Message)]
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42")]
     kind: Option<Kind>,
 }
 
@@ -40,8 +41,6 @@ enum Kind {
     Removed(proto::Removed),
     #[prost(message, tag = "24")]
     Fork(Fork),
-    #[prost(message, tag = "25")]
-    Forked(Fork),
     #[prost(message, tag = "26")]
     FormatFloor(FormatFloor),
     #[prost(message, tag = "28")]
@@ -58,6 +57,8 @@ enum Kind {
     HistoryPinReleased(HistoryPinReleased),
     #[prost(message, tag = "41")]
     Restored(Restored),
+    #[prost(message, tag = "42")]
+    Forked(Forked),
     #[prost(message, tag = "36")]
     Beacon(Beacon),
     #[prost(message, tag = "37")]
@@ -243,7 +244,6 @@ struct FormatFloor {
     version: u64,
 }
 
-/// `Fork` names the child in `database id`, `Forked` the parent and, for a fork at a cut below the root, its cap.
 #[derive(Message)]
 struct Fork {
     #[prost(bytes, tag = "1")]
@@ -252,8 +252,20 @@ struct Fork {
     at: u64,
     #[prost(bytes, tag = "3")]
     root: Vec<u8>,
+}
+
+#[derive(Message)]
+struct Forked {
+    #[prost(bytes, tag = "1")]
+    parent: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    at: u64,
+    #[prost(bytes, tag = "3")]
+    root: Vec<u8>,
     #[prost(int64, optional, tag = "4")]
     cap: Option<i64>,
+    #[prost(message, optional, tag = "5")]
+    filter: Option<WireForkFilter>,
 }
 
 #[derive(Message)]
@@ -347,9 +359,12 @@ impl TryFrom<&super::Record> for Record {
                     census_micros: Some(clock.census_micros), lower_bound_micros: Some(clock.lower_bound_micros),
                 })
             },
-            Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: None }),
+            Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
-            Forked { parent, at, root, cap } => Kind::Forked(self::Fork { database_id: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap }),
+            Forked { parent, at, root, cap, filter } => Kind::Forked(self::Forked {
+                parent: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap,
+                filter: filter.as_ref().map(WireForkFilter::try_from).transpose()?,
+            }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
             HistoryPin { name, time, expires, after } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires, after: *after }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
@@ -435,8 +450,9 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
                 Kind::Forked(fork) => Self::Forked {
-                    parent: uuid(&fork.database_id)?, at: fork.at,
+                    parent: uuid(&fork.parent)?, at: fork.at,
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
+                    filter: fork.filter.map(TryInto::try_into).transpose()?,
                 },
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },
                 Kind::HistoryPin(pin) => Self::HistoryPin { name: pin.name, time: pin.time, expires: pin.expires, after: pin.after },

@@ -995,6 +995,11 @@ message Forked {
   // The Exact seal of at, with its segment genesis inline on every answer.
   SealEvidence sealed = 3;
   ServingScope scope = 4;
+  // The selection committed in the child's first batch when its writer opens.
+  oneof filter {
+    bytes key_prefix = 5;
+    ByteRange key_range = 6;
+  }
 }
 
 message ForkReply {
