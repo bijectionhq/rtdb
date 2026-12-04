@@ -127,6 +127,7 @@ contract DomainCollection {
         -- A file is inherited when the catalog entry that admitted it names another database id as its producer, and the cap judges it by its data-through, the cut its trie key names, never by the log position its `Publish` landed at.
         -- A file the child's own catalog admitted, a cap rewrite of an inherited file among them, is the child's own and is judged by its admission, so a cap rewrite is offered once.
         -- An inherited file is live from the child's first position, so a compaction the child plans finds it live at its base, whatever position the ancestor's catalog admitted it at.
+        -- For the same reason a child's erase taints every file the child inherits, and the child's rewrite of one without the erased rows is a file of its own, leaving the ancestor's copy untouched.
         -- The cap takes in only files whose data-through is at or below the pinned root's cut, and reads their rows at system time at or below c: a file straddling c is kept and filtered, never taken whole.
         -- The child's catalog stands at its basis, so its first record, an erase among them, lands above it.
         -- The child's compaction drops an inherited file's events above c as it reads them, before every other merge rule, so the rewritten files hold exactly the state at c with the child's writes above it.

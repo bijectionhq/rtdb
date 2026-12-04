@@ -14,7 +14,8 @@ use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_sinc
 /// and, once an applied publication consumed it, when it stopped being live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Life {
-    pub admitted: Pos,
+    /// A position in the producer's log; a reader compares it only as [`Life::admitted_in`] its own.
+    pub(super) admitted: Pos,
     pub removed: Option<Pos>,
     pub first: Pos,
     /// A catalog that reads a file another database id admitted has inherited it.
@@ -167,7 +168,7 @@ impl TableCat {
     /// The decision on `record` at `at` in the catalog of `own`: a derived publication's by `decide_derived`, any
     /// other's by `decide_files`.
     pub fn decide(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
-        if record.is_derived() { self.decide_derived(at, record) } else { self.decide_files(at, own, record.publication()) }
+        if record.is_derived() { self.decide_derived(at, own, record) } else { self.decide_files(at, own, record.publication()) }
     }
 
     /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
@@ -176,7 +177,7 @@ impl TableCat {
     /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
     /// to a trie admitted before it: a derived publication carries no erasure witness, so nothing says its files omit
     /// what the erase removed.
-    fn decide_derived(&self, at: Pos, record: &PublishRecord) -> Decision {
+    fn decide_derived(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
         for derivation in record.derivations() {
@@ -199,7 +200,7 @@ impl TableCat {
             }
             let adds = |derivation: &rtdb_format::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
             if let Some(name) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live)).map(|(derivation, _)| derivation.trie())
-                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted.0, erase.0, None)))
+                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, None)))
             {
                 return Decision::TaintedInput { name, erase };
             }
@@ -246,7 +247,7 @@ impl TableCat {
                 return Decision::ErasedSincePlan(erase);
             }
             if let Some(&name) = p.inputs.iter().find(|name| {
-                self.life_of(name).is_some_and(|life| !erase_witness_covers_input(life.admitted.0, erase.0, witness))
+                self.life_of(name).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness))
             }) {
                 return Decision::TaintedInput { name, erase };
             }

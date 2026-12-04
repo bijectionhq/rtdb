@@ -367,7 +367,7 @@ pub struct TableTries {
     descriptors: Vec<Arc<publication::File>>,
     /// The lowest position each of `files` holds rows of, in the same order.
     firsts: Vec<Pos>,
-    /// The position each of `files` was admitted at, in the same order.
+    /// The position each of `files` was admitted at in this catalog's own log ([`Life::admitted_in`]), in the same order.
     admitted: Vec<Pos>,
     /// The position a fork or restore cap judges each of `files` at, in the same order.
     capped_at: Vec<Pos>,
@@ -381,7 +381,7 @@ impl TableTries {
     fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Pos>, own: DatabaseId) -> Self {
         let live = || body.into_iter().flat_map(|body| body.cat.live_files());
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
-        let admitted = |file: &LiveFile| life(file).map_or(Pos(0), |life| life.admitted);
+        let admitted = |file: &LiveFile| life(file).map_or(Pos(0), |life| life.admitted_in(own));
         let capped_at = |file: &LiveFile| if life(file).is_some_and(|life| life.producer == own) { admitted(file) } else {
             file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::keys::TrieKey>().ok())
                 .map_or(Pos(0), |key| key.through())
@@ -422,7 +422,8 @@ impl TableTries {
     pub fn tainted(&self) -> impl Iterator<Item = bool> + '_ {
         self.admitted.iter().map(|admitted| self.last_erase.is_some_and(|erase| *admitted < erase))
     }
-    /// The position each of [`TableTries::files`] was admitted at, in the same order.
+    /// The position each of [`TableTries::files`] was admitted at in this catalog's own log, in the same order: an
+    /// inherited file's is 0, since it was live from that log's start.
     pub fn admitted(&self) -> &[Pos] { &self.admitted }
     /// The position a fork or restore cap judges each of [`TableTries::files`] at, in the same order: an inherited
     /// file's data-through, or the admission of one this catalog's database id admitted.

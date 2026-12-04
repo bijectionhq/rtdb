@@ -25,6 +25,54 @@ async fn erased_in_a_family() -> (Cell, MultiDatabase, MultiDatabase) {
     (cell, parent, child)
 }
 
+/// A child's erase of a row only a file it inherits holds: the file is tainted in the child's catalog, the child
+/// rewrites it as a file of its own without the row, and the parent's copy stays as it was.
+#[tokio::test]
+async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_the_child_and_leaves_the_parent() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    parent.transact(&put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&erase(3, 1)).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let tainted = |writer: &MultiDatabase| {
+        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
+    };
+    assert_eq!(tainted(&child).await, 1, "the inherited file may hold the erased row");
+
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let mut applied = Vec::new();
+    for _ in 0..8 {
+        child.retained_root(None).await.unwrap();
+        let requests = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap();
+        if requests.is_empty() { break; }
+        for request in requests {
+            let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
+            applied.push((request.job.clone(), child.accept_job(&request, JobReply::Built(built)).await.unwrap()));
+        }
+    }
+    assert!(cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().is_empty(), "no job is offered for ever: {applied:?}");
+    assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_index::catalog::Decision::Applied)), "{applied:?}");
+    assert_eq!(tainted(&child).await, 0, "the child rewrote the inherited file as its own, without the row: {applied:?}");
+
+    let outcomes = cell.storage.run_erasures(CHILD).await.unwrap();
+    let outcome = outcomes.values().next().expect("the child's erase has a ledger entry");
+    assert_eq!(outcome.reached, BTreeSet::from([CHILD]), "the child's erase is scoped to the child: {outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the parent's copy is untouched");
+}
+
 #[tokio::test]
 async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_versions_but_not_a_later_one() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
