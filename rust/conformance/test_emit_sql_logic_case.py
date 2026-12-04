@@ -17,7 +17,7 @@ def write_json(path, value):
     return path
 
 
-def capture(archive, change=None, source_suffix=b"", build_change=None):
+def capture(archive, change=None, source_suffix=b"", build_change=None, fixture_example=False):
     identity = read_json(CONFIGURATION)["runtime_identity"]
     reference = identity["reference"]
     implementation = "a" * 40
@@ -49,7 +49,8 @@ def capture(archive, change=None, source_suffix=b"", build_change=None):
     binaries.mkdir(parents=True)
     original_build = original / "production"
     repository = original / "build-checkout"
-    executable = binaries / "1-rtdb-conformance"
+    native_target = "rtdb-conformance-fixtures" if fixture_example else "rtdb-conformance"
+    executable = binaries / f"1-{native_target}"
     executable.write_bytes(b"selected native production fixture")
     binary = relocate(executable, original_build / executable.relative_to(production).as_posix())
     other = binaries / "0-rtdb"
@@ -63,7 +64,10 @@ def capture(archive, change=None, source_suffix=b"", build_change=None):
                 "manifest_path": str(source_root / "Cargo.toml"), "profile": {"test": test},
                 "executable": str(original / "cargo-target/debug" / compiler_path)}
 
-    compiler = compiled("rtdb-conformance", "conformance")
+    compiler = compiled(native_target, "conformance")
+    if fixture_example:
+        compiler["target"].update(kind=["example"], src_path=str(repository / "rust/crates/conformance/examples/fixtures.rs"))
+        compiler["executable"] = str(original / "cargo-target/debug/examples" / native_target)
     other_compiler = compiled("rtdb", "server")
     selected_artifact = {**binary, "compiler_artifact": compiler, "retained_artifact": retained(production, executable)}
     cargo = ["cargo", "build", "--manifest-path", str(repository / "rust/Cargo.toml"), "--locked",
@@ -195,6 +199,14 @@ class SqlLogicCaseReceipts(unittest.TestCase):
             native.write_bytes(native.read_bytes() + b"\n")
             with patch("sys.argv", verify), self.assertRaisesRegex(ValueError, "receipt differs from its archived proof: native.json"):
                 main()
+
+    def test_fixture_example_keeps_the_selected_executable_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory)
+            external = capture(archive, fixture_example=True)
+            bundle = receipt_bundle(external, "captured-slt")
+            binary = archive / "capture/production/binaries/1-rtdb-conformance-fixtures"
+            self.assertEqual(sha256(binary), json.loads(bundle["native.json"])[0]["context"]["binary_sha256"])
 
     def test_equal_reported_versions_are_projected_from_execution_evidence(self):
         def change(_side, _process, execution, _rows):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run upstream XTDB's SQL Logic Test corpus against a cargo-built rtdb-conformance binary (no Gradle, no JVM)."""
+"""Run upstream XTDB's SQL Logic Test corpus against a Cargo-built rtdb-conformance-fixtures example (no Gradle, no JVM)."""
 
 import argparse
 import concurrent.futures
@@ -167,7 +167,7 @@ def run_script(native: Path, root: Path, reference: str, out_root: Path, index: 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native", type=Path, required=True, help="Path to cargo-built rtdb-conformance binary")
+    parser.add_argument("--native", type=Path, required=True, help="Path to Cargo-built rtdb-conformance-fixtures example")
     parser.add_argument("--output", type=Path, required=True, help="Output directory (must not exist)")
     parser.add_argument("--repo", type=Path, default=HERE.parents[1], help="Git repository containing the upstream commit")
     parser.add_argument("--commit", choices=(UPSTREAM_COMMIT, C84_REFERENCE), default=UPSTREAM_COMMIT,

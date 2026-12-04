@@ -1,6 +1,6 @@
 use super::Error;
-use crate::sql_logic::{Running, combine};
-use crate::{ObservationReceipt, Outcome};
+use super::super::sql_logic::{Running, combine};
+use rtdb_conformance::{ObservationReceipt, Outcome};
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::Node;
 use rtdb_session::NativeSessionService;
@@ -137,7 +137,7 @@ pub(crate) async fn observe(fixture: &Fixture) -> Result<Vec<ObservationReceipt>
 #[tokio::test]
 async fn historical_window_after_erase() {
     let fixture = include_bytes!("../../../../conformance/fixtures/as-of-erase.json");
-    let observations = crate::controls::observe(fixture).await.unwrap();
+    let observations = super::observe(fixture).await.unwrap();
     let ids: Vec<_> = observations.iter().map(|observation| observation.id.as_str()).collect();
     assert_eq!(ids, [
         "as_of_before_erase_with_live_erase",

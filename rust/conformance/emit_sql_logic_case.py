@@ -59,14 +59,19 @@ def verify_production_build(evidence, run, binary):
                             if value["path"] == selected["path"] and value["sha256"] == selected["sha256"])
     compiler = artifact["compiler_artifact"]
     target = compiler["target"]
-    if (target["name"] != "rtdb-conformance" or target["kind"] != ["bin"]
-            or compiler["profile"]["test"] is not False):
+    if target["name"] == "rtdb-conformance" and target["kind"] == ["bin"]:
+        entry = "src/main.rs"
+    elif target["name"] == "rtdb-conformance-fixtures" and target["kind"] == ["example"]:
+        entry = "examples/fixtures.rs"
+    else:
+        raise ValueError("selected SQL assertion uses a different Cargo target")
+    if compiler["profile"]["test"] is not False:
         raise ValueError("selected SQL assertion uses a different Cargo target")
     source = repository / "rust/crates/conformance"
-    if compiler.get("manifest_path") != str(source / "Cargo.toml") or target.get("src_path") != str(source / "src/main.rs"):
+    if compiler.get("manifest_path") != str(source / "Cargo.toml") or target.get("src_path") != str(source / entry):
         raise ValueError("selected SQL assertion Cargo target has a different source manifest or entry point")
     executable = PurePosixPath(compiler["executable"])
-    if not executable.is_absolute() or executable.name != "rtdb-conformance":
+    if not executable.is_absolute() or executable.name != target["name"]:
         raise ValueError("selected SQL assertion uses a different original Cargo executable")
     copy = f"binaries/{ordinal}-{executable.name}"
     retained = artifact["retained_artifact"]

@@ -1,9 +1,10 @@
-use rtdb_conformance::{Outcome, controls::observe};
+use crate::fixtures::controls::observe;
+use rtdb_conformance::Outcome;
 use serde_json::{Value, json};
 
-const TEMPORAL: &[u8] = include_bytes!("../../../conformance/fixtures/temporal-ceilings.json");
-const TERM: &[u8] = include_bytes!("../../../conformance/fixtures/term-sequence.json");
-const TABLE: &[u8] = include_bytes!("../../../conformance/fixtures/table-column.json");
+const TEMPORAL: &[u8] = include_bytes!("../../../../conformance/fixtures/temporal-ceilings.json");
+const TERM: &[u8] = include_bytes!("../../../../conformance/fixtures/term-sequence.json");
+const TABLE: &[u8] = include_bytes!("../../../../conformance/fixtures/table-column.json");
 
 async fn values(bytes: &[u8]) -> serde_json::Map<String, Value> {
     observe(bytes).await.unwrap().into_iter().map(|observation| {

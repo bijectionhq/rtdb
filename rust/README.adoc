@@ -20,6 +20,7 @@ cargo build --locked -p rtdb-multi --features s3,aws
 cargo build --locked -p rtdb-ffi -p rtdb-filesystem-observer
 cargo build --locked -p rtdb-identity-issuer
 cargo build --locked -p rtdb-conformance
+cargo build --locked -p rtdb-conformance --example rtdb-conformance-fixtures
 ----
 
 The cell executable is `rust/target/debug/rtdb-multi`.

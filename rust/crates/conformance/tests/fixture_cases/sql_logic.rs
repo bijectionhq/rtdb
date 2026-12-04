@@ -37,7 +37,7 @@ async fn synthetic_schema_inserts_real_documents_and_hides_id_from_query_binding
     let directory = tempfile::tempdir().unwrap();
     let plan = plan(directory.path(), vec![statement("CREATE TABLE t1(a INTEGER, b INTEGER)"), statement("INSERT INTO t1(b,a) VALUES(101,104)"), query("SELECT a FROM t1", "104\n")], false, None);
     let output = directory.path().join("output");
-    let execution = rtdb_conformance::sql_logic::execute(&plan, &output).await.unwrap();
+    let execution = crate::fixtures::sql_logic::execute(&plan, &output).await.unwrap();
     assert_eq!(execution["execution_complete"], true, "{execution:#}");
     assert_eq!(execution["source_dirty"], env!("RTDB_CONFORMANCE_DIRTY") != "false");
     assert!(execution.get("artifact_dirty").is_none());
@@ -54,7 +54,7 @@ async fn skipped_queries_consume_limit_and_keep_following_statement_receipt() {
     let mut skipped = query("SELECT 1", "1\n"); skipped["skipif"] = json!(["xtdb"]);
     let plan = plan(directory.path(), vec![skipped, statement("INSERT INTO t(_id) VALUES(1)")], true, Some(1));
     let output = directory.path().join("output");
-    rtdb_conformance::sql_logic::execute(&plan, &output).await.unwrap();
+    crate::fixtures::sql_logic::execute(&plan, &output).await.unwrap();
     let rows = receipts(&output);
     assert_eq!(rows[0]["disposition"], "engine_condition");
     assert_eq!(rows[0]["query_count_after"], 1);
@@ -67,7 +67,7 @@ async fn pinned_halt_error_does_not_remove_subsequent_query() {
     let directory = tempfile::tempdir().unwrap();
     let plan = plan(directory.path(), vec![json!({"type":"halt"}), query("SELECT 1", "1\n")], true, None);
     let output = directory.path().join("output");
-    rtdb_conformance::sql_logic::execute(&plan, &output).await.unwrap();
+    crate::fixtures::sql_logic::execute(&plan, &output).await.unwrap();
     let rows = receipts(&output);
     assert_eq!(rows[0]["disposition"], "halt_error");
     assert_eq!(rows[1]["disposition"], "query_ok", "{}", rows[1]);
@@ -86,7 +86,7 @@ async fn original_record_identity_tampering_prevents_completed_script_evidence()
     plan["scripts"][0]["records_sha256"] = format!("{:x}",Sha256::digest(bytes.as_bytes())).into();
     fs::write(&plan_path, serde_json::to_vec(&plan).unwrap()).unwrap();
     let output = directory.path().join("output");
-    let execution = rtdb_conformance::sql_logic::execute(&plan_path, &output).await.unwrap();
+    let execution = crate::fixtures::sql_logic::execute(&plan_path, &output).await.unwrap();
     assert_eq!(execution["execution_complete"], false);
     assert_eq!(execution["scripts"][0]["execution_complete"], false);
 }
@@ -99,7 +99,7 @@ async fn unavailable_script_still_verifies_original_assertion_denominator() {
     plan["scripts"][0]["parse_errors"] = 1.into();
     plan["scripts"][0]["assertions"] = 2.into();
     fs::write(&plan_path, serde_json::to_vec(&plan).unwrap()).unwrap();
-    let execution = rtdb_conformance::sql_logic::execute(&plan_path, &directory.path().join("output")).await.unwrap();
+    let execution = crate::fixtures::sql_logic::execute(&plan_path, &directory.path().join("output")).await.unwrap();
     assert_eq!(execution["execution_complete"], false);
 }
 
@@ -111,8 +111,8 @@ async fn upstream_pinned_commit_is_accepted_and_unpinned_reference_is_rejected()
     fs::create_dir(&accepted_dir).unwrap();
     fs::create_dir(&rejected_dir).unwrap();
     let accepted = plan_at(&accepted_dir, "0b9fa440f23d2165250d215209f7fa9bd7c26a6f", vec![query("SELECT 1", "1\n")], true, None);
-    let execution = rtdb_conformance::sql_logic::execute(&accepted, &directory.path().join("accepted-out")).await.unwrap();
+    let execution = crate::fixtures::sql_logic::execute(&accepted, &directory.path().join("accepted-out")).await.unwrap();
     assert_eq!(execution["execution_complete"], true, "{execution:#}");
     let rejected = plan_at(&rejected_dir, "0000000000000000000000000000000000000000", vec![query("SELECT 1", "1\n")], true, None);
-    assert!(rtdb_conformance::sql_logic::execute(&rejected, &directory.path().join("rejected-out")).await.is_err());
+    assert!(crate::fixtures::sql_logic::execute(&rejected, &directory.path().join("rejected-out")).await.is_err());
 }

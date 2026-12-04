@@ -113,13 +113,14 @@ The owner calls `begin_cleanup()` before draining resources; nested subprocess o
 Each JVM process finishes before the next Gradle invocation begins.
 The orchestrator owns a newly created result directory and atomically replaces only its own receipt snapshots.
 
-After the source completeness gate opens, build `rtdb-conformance` and execute:
+After the source completeness gate opens, build the fixture runner and execute the controls.
 
 [source,shell]
 ----
+cargo build --locked --manifest-path rust/Cargo.toml -p rtdb-conformance --example rtdb-conformance-fixtures
 python3 rust/conformance/run_controls.py --phase-two \
   --reference /absolute/path/to/pinned-reference \
-  --native /absolute/path/to/rtdb-conformance \
+  --native "$PWD/rust/target/debug/examples/rtdb-conformance-fixtures" \
   --output build/conformance/controls-001
 ----
 

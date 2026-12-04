@@ -1,4 +1,4 @@
-use crate::{ObservationReceipt, Outcome};
+use rtdb_conformance::{ObservationReceipt, Outcome};
 use rtdb_format::envelope::ReplicaEnvelope;
 use rtdb_fold::temporal::{Polygon, Resolver};
 use rtdb_types::{EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
@@ -7,7 +7,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
 
+#[path = "controls/as_of_erase.rs"]
 mod as_of_erase;
+#[path = "controls/table_column.rs"]
 mod table_column;
 
 type Error = Box<dyn std::error::Error>;

@@ -2,3 +2,7 @@
 
 Compares RTDB results with the reference implementation and SQL fixtures.
 Its band is `test`.
+
+The `rtdb-conformance` binary compares recorded receipts.
+Build the `rtdb-conformance-fixtures` example to run `observe` or `sql-logic` against the placed fixture.
+The `fixtures` integration target exercises both commands' implementation.
