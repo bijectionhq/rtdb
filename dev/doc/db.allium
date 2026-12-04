@@ -11,233 +11,44 @@
 --
 -- Source and replica are separate ordered streams.
 -- A packed log cursor uses a nonnegative 48-bit provider offset or the empty-prefix offset of minus one.
--- Classic uses two durable logs.
--- On an Apple volume shared by a Classic source and replica, each full-sync writer selects its ready batch after taking its turn to append.
--- Each writer acknowledges its batch after its own durability fence succeeds.
--- A source writer that waits for a replica fence gives additional arrivals a bounded interval to join a partially filled batch.
--- Every advance of a durable source position has a replica frame, so no reopened source position can reuse a committed coordinate.
--- The source reports the actual position restored from a checkpoint, advanced by replay or application admission.
--- Opening a partition refuses a configured source epoch older than the restored intake or a same-epoch log ending before that intake, including followers and partitions with indexing disabled.
--- The default source and replica logs share the `SharedLog` port for ordered append, latest position, and replay from a prior position.
--- Kafka prefix deletion requires the current writer epoch and an exact floor read back from the database reclamation ledger.
--- The source floor names the native source and its log epoch.
--- The provider confirms the original topic and partition before reporting deletion complete.
--- Ordered Kafka logs open only with effective infinite retention, unclean election disabled, and an in-sync replica minimum of two or more.
--- The default database applies the ordered topic profile when it opens either log, including erasure-enabled logs.
--- The default profile requires at least three assigned replicas.
--- Automatically created ordered logs use three replicas with a flush bound of one message.
--- Writable logs and barrier producers require acknowledgements from the in-sync replica set.
--- A read-only replica that produces barriers verifies the ordered topic profile before opening and can append only barrier frames.
--- Kafka read barriers occupy replica positions.
--- Requesting a barrier on a Kafka source log leaves its intake unchanged.
--- The configured replica assignment guarantees rack diversity for every eligible in-sync set, or the effective configuration records a finite flush bound.
--- A time-based flush needs a finite topic interval and a finite flush check interval on every assigned broker.
--- A sharing fork inherits the verified parent state at its retained cut.
--- Its independent source starts with empty intake watermarks, and its authenticated lineage record starts the child's replica history.
--- Kafka checkpoints authenticate a sharing fork's lineage position, including cuts before the first writer term.
--- A Local append attests the digest of the stored payload after its durability fence.
--- Replay at the same position recomputes that digest before opening a sealed payload.
--- Bounded replica read-back advances the chain using the provider's exact stored-frame digest and checks the authenticated selector.
--- When the provider attests an ordinary replica frame's selector, replay checks its term and sequence before applying the frame or completing a pending write.
--- An admitted chained transaction contributes its stored-frame digest to the next record's predecessor.
--- A writer applies a pending kernel record only when read-back agrees with its reserved position and exact body.
--- The writer waits for the durable stored digest of each chained append before encoding its successor.
--- An offloaded chained write stores its ordinary outcome separately and links the stored reference frame.
--- Kafka's generation seal authenticates the stream and frame role under a domain-scoped key.
--- Kafka opens a generation-sealed log against its registered topic identity and reports the authenticated selector on read-back.
--- The seal checks whether the generation was destroyed before releasing opened payload bytes.
--- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
--- Its stored outcome names a positive replica position independently of the external source coordinate.
--- External outcome replay uses the admitted replica position and the stored outcome time.
--- Replaying an external coordinate already covered by the installed watermark skips that batch.
--- A skipped intake records no new acknowledgement at its replica position.
--- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
--- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
--- A catalog publication frame projects a catalog publication at its admitted position.
--- A queued catalog removal reserves memory for its full object-name set and its complete log frame before append.
 -- A published data, metadata or derived object with a seal names its lineage, its publication keyring and its object ordinal in that keyring before admission or catalog restore.
 -- A freshly flushed file's publication covers every page's IID, temporal and event position ranges.
--- A flush for ordinal-format readers stores each row's frozen batch time and assigned event ordinal.
--- Its publication retains the replica position range of those same rows.
 -- When a page lacks an authenticated event position, the file's event position range is unknown.
--- Certified replay accepts a projected catalog publication or removal only when its effect equals the one carried in the stored frame.
--- An applied catalog publication or removal updates the serving catalog on its ordered read-back.
--- Typed and legacy table retirement records apply the same catalog transition at their admitted position.
--- An admitted table-drop batch retires every named table in one catalog step at its replica position and recorded effective time.
--- The writer refuses a retirement request before append if any named table lacks a registry entry at the applied cut.
--- Source resolution after a queued table retirement waits for the retirement's ordered application.
--- The writer acknowledges a table-drop request after reading back the exact batch in its term and installing that retirement.
--- Each chained kernel record names the most recent preceding durable publication as its replay pointer.
--- A format floor frame carries an explicit version.
+-- A format floor record carries an explicit version.
 -- A writer appends a format floor above its log's only once the pool's format gate admits it: every unexpired member of the pool advertises that it reads up to that format (IDEAL L8, T10).
 -- Until the gate admits it, the writer's epoch is refused `rtdb.fold/format-gate-closed`, so a node that reads the log's floor holds the database.
--- A flush writes its catalog pages before appending the publication at the reserved replica position.
--- The writer advances its catalog delta base after reading back that exact publication at its reserved position.
--- Publishing a flush root leaves the replica log retained until a committed reclamation floor authorizes deletion.
--- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band publication scan.
--- The first retained record can carry the publication for the preceding cut.
--- Opening a trimmed replica starts with the recovery publication at the provider's retained floor and uses its term and sequence to seed admission.
--- The recovery scan selects publications and format floor records from the admitted writer sequence.
--- A reopened replica publishes an installed prefix once ordered read-back covers the selected root's publication.
--- Recovery from an untrimmed log requires a supported format floor before its first applied record that changes database state or source progress.
 -- A log that reached no root and has no fork cut is of format 1 when a write precedes its first format floor, and is refused `rtdb.fold/format-below-floor` at open.
--- Replica read-back requires a supported format floor before applying state changes and source progress received after open.
 -- Opening a publication with an unsupported catalog image codec returns a typed refusal before opening its pages.
--- The installed catalog's canonical top page matches the published root, and the certified cut precedes the publication's replica position.
--- The scan verifies each admitted chained frame against the preceding admitted chained frame's stored digest and replay pointer.
--- Opening through an exact replica position reports log regression when the observed head is behind that position.
--- The recovery scan must reach that exact retained record, and restores the root's recorded time without a clock sample.
--- A default writer term opens through an admitted claim at sequence zero.
--- Replica replay consumes an authenticated Kafka barrier as an ordered slot without changing the writer term or transaction state.
--- A higher term that begins without a sequenced claim is void from its first record.
--- Before promotion, the driver reads back the claim at its durable receipt's position with the same term and recorded time.
--- The driver publishes an installed prefix when Fold readiness places the applied cut at the replica reader's position.
--- A resolved transaction's identifier is its replica log position.
--- The default writer checks that the transaction identifier matches the admitted replica position before it freezes a flush cut.
--- Local replica positions count complete frames, and the provider translates them to byte offsets for reads and append receipts.
--- A placed transaction's source position identifies its original admission even when the replica position differs.
--- A chained database control outcome carries its replica transaction position and its independent source admission position.
--- Database control replay requires the stored transaction position to equal the admitted replica position.
--- Certified replay binds the attached database id or detached name, the assigned time and the source watermark to the stored control outcome.
--- The stored attachment includes a database configuration as well as its database id and log identity.
--- A chained table-drop batch binds its ordered table identities and effective time and contributes exactly those DropTable operations.
--- A committed database operation updates the folded attachment set before it reaches the node's attachment effect.
--- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
--- Recovery opens replay at the provider's retained cursor and checks that its first delivery is the first retained record.
--- A published root is installable only when it covers the retained log's predecessor.
--- A reopened local log keeps surviving frames at their original offsets and positions after a persisted retained base.
--- Replay of the retained suffix certifies the candidate before installation.
+-- A flush cut refuses frozen rows whose newest transaction is not at the cut's log position.
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the published cut.
 -- The publication also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
 -- The catalog image contains the frozen cut's Fold metadata, and open restores it before replay.
 -- Recovery requires the Fold metadata's transaction position to match the published cut exactly.
--- A default checkpoint carries the table registry captured at its frozen cut.
+-- A root carries the table registry captured at its frozen cut.
 -- Applying a flush publication preserves table identities already registered by later live transactions.
--- A default checkpoint publication records the full domain and generation of its key.
--- It also records the generations the catalog still reaches through live files or pages, including shared pages inherited by a fork.
--- Opening an empty database begins at its source log floor.
 -- Every frozen batch publishes a batch-time row with its log position, assigned time and write labels.
 -- The writer orders a cut's batch-time file publication before its user row-file publications.
--- The writer publishes a flush cut after its exact queued publications have applied and the catalog covers the cut.
--- The publication carries the chain at the frozen transaction position.
--- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.
--- The cut binds the clean checkpoint digest, the exclusive offset and the receipt deadline.
--- Arming requires an exact position census through the observed broker tip and preserves every key in the retained suffix.
--- The provider persists the key admission floor before withdrawing slots and resumes withdrawal from durable progress.
--- Classic retention continues to settle keys through the broker's verified floor.
--- Local erasure persists the exact replacement root as a recovery floor before closing either sealed log prefix.
--- Both prefixes bind the same ordered checkpoint digest and original deadline.
--- A writable sealed Kafka topic can settle keys for its prefix when the selected recovery store holds the same exact cut.
--- Per-frame withdrawal preserves the log record coordinates and the suffix used to replay the retirement record.
--- The Default erasure rewrite binds its fresh physical membership to the pending canonical receipt and its original source position, replica position and term.
--- The native SQL rewrite keeps events for a targeted IID at or after its selected erase position and excludes events with selected inherited origins.
--- Surviving occurrences of one original event position must agree after clearing recency and removing null and absent struct fields, including inside sequences and map values.
--- The rebuild writes one event at each surviving original position in transaction and ordinal order, keeping the stored IID.
--- A document with all fields present and compatible plain leaves can supply its survivor by Arrow position under a retained page reservation.
--- One transaction can combine these positions with individually normalized documents in its original event order.
--- Its output retains numeric types, temporal units and zones, byte cells and nested field order, with the same inferred types as the normalized document.
--- Recovery accepts the rewrite only when the authenticated checkpoint contains that same receipt installation.
--- An authenticated inventory binds prior checkpoint and replay objects to the exact replacement.
--- A Local retirement installs the erasure floor, refusing prior catalogs, and waits for the original deadline; no reader hold delays it.
--- Default erasure keeps the prior generation readable for the configured `garbage_lifetime`, and at least the sealed plaintext delivery window when sealed.
--- Object retirement follows settlement of both ordered log prefixes.
--- Recovery resumes object retirement from the same inventory and cursor after an interruption.
--- Generation retirement requires durable closure of earlier views, plaintext caches and exports at the original deadline.
--- The ordered terminal certifies the exact predecessor and successor, settled object inventory and reader closure.
--- Only the admitted terminal arms the canonical erasure receipt and releases ordinary writes.
--- Normal writes and checkpoint recovery use the authenticated installed successor generation.
--- Sealed Kafka reference evidence survives broker offset expiry and covers each unavailable replica coordinate before a new retirement can proceed.
--- Missing object provenance or a gap in the required replica prefix keeps the route gated.
--- A live adoption switches subsequent native read delivery to the verified successor generation and preserves the generation of previously acquired views.
--- Retained replay requires the Default recovery fence before it can cross a pending erase or copy its checkpoint.
--- A default attachment with a stable branch authority shares main-branch relation effects between the physical partition and the v1 transaction fold.
--- Default development and the bundled default cluster configuration enable this route for the primary database.
--- Replicas use the database id published in that database's object store.
--- The Classic partition continues to install transactions from its source log.
--- Classic transaction bookkeeping and role membership stay in the physical catalog and do not close the branch intake path.
--- Classic read-back projects resolved user table effects into the v1 fold at the admitted replica cut, using physical IIDs for deletes and erases.
--- Ordered canonical v1 read-back installs main effects in the physical partition under the source transaction coordinate and the receipt's system time.
--- A Classic resolution that follows a v1 decision waits for that decision's physical effects to install.
--- A v1 resolution that follows a Classic transaction waits for its resolved effects to enter the shared fold.
--- A Classic checkpoint predating v1 can seed the shared fold from its selected live tries.
--- The checkpoint's retained event positions identify earlier written versions.
--- Historical events without original transaction provenance carry no written-basis value.
--- A shared checkpoint records that its physical partition and branch fold cover the same prefix.
--- An authenticated Classic migration preserves retained literal event clocks, bounds and their known written identity in the private native fold.
--- Native candidate recovery reads the imported byte commitment from a committed restore checkpoint before reporting its mapped cut.
--- An attachment without a shared write projection can serve an empty branch fold from the exact published Classic catalog.
--- A terminal shared decision records its original source position and term-admitted replica position as evidence on the canonical receipt.
--- A checkpoint covers only receipt positions within its authenticated source and replica prefix.
--- A replayed reply preserves the original receipt position.
--- The canonical fold checkpoints Store writer fence changes at their applied positions.
+-- The fold metadata records each Store writer fence change at its applied position.
 -- Each Store writer claim uses its applied position as its generation and checkpoints the opaque claim identity with the placement fence.
--- Retained SQL cuts, table history and offline repair apply shared decision effects through the same projector as live replication.
--- A sealed shared checkpoint requires its original read authority for replay.
--- Offline repair authenticates the selected sealed image and verifies its receipts and fold against the admitted replica interval.
--- A repaired store copies the selected sealed object into independent storage with its original key generation and receipt coordinates.
--- Classic writes to a relation with canonical label or custody authority are refused before replication.
--- The shared projector keeps a protected assertion or revocation in the canonical fold.
--- A protected assertion withdraws only previously clear ranges for its installed Classic IID.
--- Default custody admission requires the installed release and delivery fence.
--- A pristine sealed Local store enrolls its original object and log identities and private checkpoint authority before serving data.
--- An enrolled Kafka log binds two dedicated sealed topic identities and their roles to one original Local object storage and its private checkpoint authority.
--- Its broker policy preserves the uncompacted suffix required by Local recovery.
--- Before a new erasure decision, the Kafka writer verifies the exact sealed publication census and replica reference evidence through the applied cut.
--- The enrolled Local writer closes predecessor generation and Classic catalog admission before recording the reader deadline.
--- Native Queries and Changes retain the selected generation through delivery.
--- Classic SQL rechecks the Local erasure floor before reading; it registers no catalog hold.
--- The provider persists the exact read-closure evidence after admitted holds drain.
--- The ordered retirement intent arms the predecessor key against its original deadline.
--- The terminal verifies the provider evidence, retired object inventory and predecessor key destruction before arming the canonical erasure receipt.
--- The Kafka terminal also verifies completed key withdrawal on both original topics at the ordered cuts.
--- The enrolled Local route uses a single publication owner and keeps independent copies outside its admission.
--- The trusted Default export owner selects one exact published shared Basis with retained files.
--- It verifies the selected native image and stages the complete dependency manifest in durable source backing before ordering a replica pin.
--- A pin keeps its first admitted receipt, manifest and expiry across retries and source checkpoint advancement.
--- A checkpoint pin has its own replica position and does not advance transaction or source progress.
--- Restore admits the original pin, verifies the independent files and reopens the exact checkpoint from the destination before success.
--- Restore retries verify and return the same detached backing for the pin in its provisioned destination.
--- Sealed or custody-held histories require an explicit destination binding for Default export.
--- Histories with retained label-controlled definitions also require a protected destination binding.
--- A trusted Default Local restore authenticates the exact source attachment and original ordered receipt.
--- The destination uses a fresh database id, independently synced storage and its own source and replica logs.
--- The destination seed preserves the selected transaction state and starts both logs at a new epoch floor.
--- The synced installation terminal binds the receipt, selected source coordinates, destination root and log floors before catalog attachment can be ordered.
--- Reopening an attachment verifies the checkpoint against the installed database id and durable log heads.
--- An ordered catalog attachment consumes its installation, and replay or a retry returns the same active database id after a lost reply.
--- An ordered pin release rejects new restore admissions and reclaims the plain archive after admitted copies have drained.
--- Release retains the original pin and ordered release receipts for replay and retry.
 -- A Multi byte-store floor preflight checks the settled writer prefix and requires the plan's basis to name a readable transaction cut in that database id.
 -- Each opaque guard range must be unchanged after that cut, including when a key written in the range is now absent.
--- An advancing candidate is refused while a checkpoint pin, scoped hold or surviving native branch ancestry can retain affected history.
+-- An advancing candidate is refused while a Store read in flight, a Store hold or a history pin can retain affected history.
 -- A Multi writer orders an advancing store floor in the next log slot of the checked prefix under its current writer fence.
 -- Replay advances the floor monotonically within the retained database id.
--- A reclaim authorization withdraws older cuts from new reads, watches, append guards, forks and exports at that slot.
+-- A reclaim authorization withdraws older cuts from new reads, watches, append guards and forks at that slot.
 -- Replay prunes superseded plain byte-entry versions strictly below the floor while preserving the value or deletion at the retained boundary, newer events and exact retry receipts.
 -- A permission-only record can be consumed by a new checked authorization at the same floor.
 -- Checkpoints preserve the authorized floor and retained history boundary at their captured cut.
--- A fresh restore starts with authorization zero and carries the source image's retained history boundary.
--- The certified checkpoint trim sets the replay interval and preserves the suffix required by replicas.
--- Manifest collection requires a retained checkpoint covering the authorized floor and protects every manifest in the retained checkpoint, record and pin closure.
--- Branch Transact submissions with operations append the canonical request and its authenticated admission context to the source log.
--- The admission context preserves the receipt namespace, label scope, verified claims and any sealed custody request digest.
--- A source with a generation authority seals new admission payloads under that generation and binds the seal to its database history and admission identity.
--- Every source admission is sealed under a key service generation: the checkpoint generation where one is configured, otherwise generation 1 of the database's own domain in the node's key service.
--- No admission secret is stored, and a record sealed under the admission key earlier formats stored refuses as `rtdb/source-admission`.
--- The confirmed writer resolves source requests in source order and stamps the replica transaction decision with its own admission time.
--- Each replica transaction decision carries the scoped key, canonical request and decided outcome with its effects.
+-- The writer decides requests in log order and stamps each logged transaction decision with its own admission time.
+-- Each logged transaction decision carries the scoped key, canonical request and decided outcome with its effects.
 -- The canonical request is the request's deterministic binary encoding, and a decoder refuses bytes that do not re-encode to themselves.
--- The source admission and the replica transaction decision are each that same binary encoding behind a leading version byte, and a decoder refuses a version it does not write.
--- A deduplicated request or a request rejected before decision consumes its source position through a replica reply record.
--- The matching term-admitted read-back advances the applied branch fold and source position, releases the receipt and publishes settled effect keys with the applied basis.
--- A timed original retains its source position for recovery, and read-back of Settle or Refuse installs that source position and the final receipt.
+-- A logged transaction record is that same binary encoding behind a leading version byte, and a decoder refuses a version it does not write.
 -- Multi obtains the applied receipt and effect group from the same transaction application.
 -- Settlement publishes the pending transaction's effects at its receipt position, and refusal contributes no effects.
 -- Multi log entries go to the log as plaintext: the log client seals each under its segment's data key `K_S`, wrapped under the pool's KEK, and RTDB holds no log key (IDEAL §0.1).
 -- A segment's key goes with its drop, so a read below a dropped segment falls back to the root its coverage checkpoint names.
--- The commissioned scope is checked before the entire framed record is decoded.
--- A writer recovering a timed original orders Refuse before it resumes the source after that position.
--- A funded DecisionClock source request carries the canonical request and the authenticated booking command in one admission.
+-- A writer recovering a timed original with no terminal appends its Refuse before it accepts new writes.
+-- A funded DecisionClock request carries the canonical request and the authenticated booking command in one logged record.
 -- A funded write or timed Store append reads its record cap, quota, q and application log id from its seat's log, and is refused as unavailable with `rtdb/cell-limits-unset` while any of them is unset (rtdb-multi.allium UnsetCellLimitsFailClosed).
 -- Timed and funded decisions are made on keeper-witnessed time, never on a node's clock: each append returns its acking quorum's clock readings, and `[lo, hi]` is their least and greatest.
 -- The writer folds each append's interval and its acks, named by the last position the append committed, into the signed header of its next committed entry, so the interval a decision used is in the log at or before the decision, and replay recovers it.
@@ -250,31 +61,18 @@
 -- Until its terminal, a before-T write is pending and its effect absent at every cut.
 -- A before-T write's lower check before appending is an early refusal only: it refuses once the newest witnessed `lo` has reached T.
 -- The lower bound a writer holds never falls, across its own appends and across a takeover, so a keeper whose clock lags cannot take back an instant already witnessed, and one whose clock runs ahead cannot bring an "after T" action forward.
--- The confirmed writer resolves funded acceptance against installed receiver evidence and orders the accepting record through the timed original quorum.
--- Default read-back verifies the committed replica delivery's timed cutoff and certificate against the exact funded record.
+-- The writer resolves funded acceptance against the evidence its fold holds and orders the accepting record through the timed original quorum.
 -- An Original appointment preparation reserves its receipt point without row effects, and the subsequent activation and terminal decision each use the timed original quorum.
 -- The canonical activation records the guarded control writes, and the canonical terminal records the selected effects and exact create-only Original receipt together.
 -- The ordered fold and its checkpoint preserve the appointment's stage, original reading, bounds and exact retry fingerprints.
 -- Managed Multi appointment records and checkpoints also retain the appointment's private receipt namespace.
 -- Read-only validation answers at a linearizable applied cut.
--- A block produced for the branch attachment carries its fold and receipt checkpoint at the block boundary.
--- An append receipt reports the durable position and timestamp of the record.
--- Native client submissions and replica writes use this port to append.
--- The source reader and replica reader each start prepared replay after their own persisted position.
 -- The serving driver supplies the applied cut and snapshot behind a query, the resolved receipt behind a write or status lookup, and the retained effect history behind Changes.
 -- A Store watch reports the first commit after its cursor that touched any requested range and all original range ordinals touched by that commit.
 -- A Store watch without a touch advances through the inspected prefix with an empty set of range ordinals.
--- The default and Multi drivers establish the barriers their own logs require before they serve these results.
--- One node holds one role per database at a time, leading or following, and one live index shared between them.
--- A leader feeds that index from its own replica-log READ-BACK; a follower feeds it from the replica messages it reads.
--- A native leader can order a block boundary when live and queued batch reservations reach the memory threshold for the open block.
--- It counts published live batches and queued transactions beyond the applied head.
--- Native synchronous transaction waits can use the exact outcome of a recent ordinary commit after a later transaction has applied.
--- An installed writer queues ordinary synchronous placed transactions directly for resolution.
--- Its resolved replica record binds the exact attempt, original admission time and input commitment.
--- Live, snapshot and archive replay admit the direct outcome at the exact source position only outside an open receiver slot.
--- An asynchronous or timed placed attempt retains the receiver reservation and terminal protocol.
--- The memory trigger uses the same resolution pause, ordered boundary and checkpoint adoption as the row and timer triggers.
+-- The Multi driver establishes the barriers its log requires before it serves these results.
+-- One node holds one role per database at a time, writer or follower, over one applied state shared between them.
+-- A writer applies its own appends on read-back from its own segment; a follower applies the records it reads from the log.
 
 -- The compactor writes L1+ tries to the source log, and the leader forwards them to the replica log.
 --
@@ -283,19 +81,7 @@
 --   That read-back IS the fence.
 --   Four stages: RESOLVE a transaction against what the leader already holds and stage it; APPEND it to the replica log, stamped with the term and its position within the term; READ BACK, this node's own replica read delivering each record to whichever role is live; APPLY what the fence admits.
 --   Resolution and apply never interleave, so a transaction is never half-applied.
---   The source and replica cursors each prepare one record at a time and advance on delivery under a caller reservation.
---   The driver uses the durable tip to bound a group of source resolutions or replica deliveries.
---   The leader resolves ready source records in that group while holding replica records read back during resolution.
---   The reader follows the stored frame chain while resolution runs, and holds state-changing effects for ordered application.
---   A fence ends the in-flight resolution and the new term applies after the prepared predecessor effects.
---   A consecutive run of inert records advances applied coverage after its preceding effect, including any exact transferred-debt boundary in that run.
---   The driver applies the prepared effects before starting the next source resolution in the group.
---   The driver applies ready replica records in log order before selecting new work, so the writers whose records one flush made durable are answered together.
 --   Staging, ownership and the durability handles: live-index.allium. The role lifecycle, the claim and the term: log-processor-lifecycle.allium.
---
--- The installed writer reports the first admitted committed erase together with its replica position.
--- Each managed replica effect carries its stable origin across fork replay.
--- A dependent erase filters the authenticated origins at its own selected head.
 
 -- Two heads, two homes — callers choose:
 --   RESOLVED head (on the resolver): the highest transaction resolved, and so staged.
@@ -341,10 +127,10 @@
 -- A patched page holds the same rows in the same order, each erased version a payload-free erase at its own iid and system time, so a read at any cut answers as it did before the patch.
 -- No erased value survives in a patched page, nor in the statistics, blooms, byte bounds or bounds of its leaf, which are rebuilt from the page's surviving rows, nor in the file's column sketches, which a patched file's metadata drops.
 -- The masks of a read are built once per fold-metadata version, erase set and table catalog, and shared by every read over them.
--- A serving view holds a `Read`, which only `read` makes, and a query's database is built from `Read`s alone, so no serving path can scan an unfiltered snapshot.
--- The local SQL path reads each captured partition through `read` under the root installed on it, so its `SNAPSHOT_TIME` below the floor is refused too.
+-- A serving view holds a `Read`, which only `read` makes, and a query's database is built from `Read`s alone; the adapter's key reads and change pages, which read events from a head without one, check the floor and apply the same masks (`read::masks`).
+-- The SQL path reads each database through `read` at the head it captures, so its `SNAPSHOT_TIME` below the floor is refused too.
 -- The system-catalog definition reads of the search, vector, spatial and ordered indexes go through `read` too, so a definition naming an erased entity is not read: maintenance reads the partition under its installed root, whose erases are the head's, and a query-time accelerator reads through its query's database.
--- The classic engine's resolver and its search hooks, handed bare snapshots, still build a database from unfiltered snapshots; they go with the classic engine.
+-- The writer's resolver builds its database from the snapshot of a `Read`, so its reads are filtered too.
 --
 -- Date64 values retain their raw epoch milliseconds in source and data files.
 -- A same-type Date64 cast and a Date64 extremum preserve the selected raw milliseconds.
@@ -361,7 +147,7 @@
 -- Value-predicate statistics preserve pages that may contribute a redacted winner.
 -- Redaction by itself confers no entity-wide shortcut.
 -- A scan narrowed to one ordinary IID can also skip loading pages whose greatest system time is older than a covering assertion.
--- Ordered indexes use a new page namespace when their Date64 key encoding switches to UTC day flooring.
+-- An ordered index takes a new artefact id when its page layout changes, as when its Date64 key encoding switched to UTC day flooring.
 -- A keyword ID's IID is derived from its bare name, so a write and a lookup of the same keyword agree.
 --
 --
@@ -571,15 +357,11 @@ entity TableCatalog {
 entity Watchers {
     -- The DURABLE watermarks for one database, plus the external-source resume token where it has one.
     -- Whichever role is live advances them only once a message has been applied.
-    -- An intake acknowledgement names the source position. The caller waits for that source position, then
-    -- opens its transaction receipt by the source position recorded in the same commit. The receipt names the
-    -- transaction id of the replica's ordering position. A promotion uses the source watermark to resume intake.
+    -- A promotion uses the source watermark to resume intake.
     --
     -- A block's covered source position is reported on the ADOPT, by whichever role adopts the block: a node that has not recorded the block claims none of the position it covers, so a caller that flushes a block and then awaits this watermark is told of it once the flush is done.
     --
     -- A Kotlin wait that observes a failed state receives an IngestionStoppedException carrying the fault, including when its watermark was reached before the fault.
-    -- The native monitor checks its applied watermarks first and reports the fault to requests the applied prefix has yet to satisfy.
-    -- Cancelling a wait releases that subscription and leaves the other waits and applied watermarks in place.
     latest_tx_id: MessageId
     latest_source_msg_id: MessageId
     latest_tx_result: TransactionResult?
@@ -653,8 +435,6 @@ value Block {
     tables: List<TableEntry>
 }
 
--- Native log and block inspection publish bounded Arrow pages in record order.
--- Inspection columns declared as EDN retain their text representation.
 
 value TableEntry {
     -- A table's identity, and the directory under which its files live.
@@ -700,22 +480,9 @@ variant Detach : DbOp {
 ---- Source Log Messages
 
 -- Messages on the source log. Written by clients, by the leader (flush-block), and by the block upload and the compactor (tries-added).
--- An append retains its encoded record for as long as the log holds those bytes.
--- The encoder releases temporary memory before handing the record to the log.
--- A writable native local log collects up to ten ready appends in queue order within a byte budget.
--- A frame above the byte budget occupies its own batch.
--- A successful flush makes the batch's records visible and completes their append receipts.
--- A writable, unsealed, unbound Classic replica log may discard a structurally incomplete final append after opening its paired source log.
--- With intact framing, reopening after an interrupted append preserves the complete prefix, including every previously acknowledged frame.
--- Classic source logs and read-only opens report an incomplete final frame at its offset.
--- Detected framing inconsistencies stop recovery and preserve the file.
--- A native development node opens the ordinary local source and replica logs and filesystem storage under its selected data directory.
--- Restarting a development node with the same directory recovers committed data through ordinary local replay.
 
 entity SourceMessage {
     msg_id: MessageId
-    -- An in-memory source log with a configured clock samples it for each transaction in append order.
-    -- A failed clock sample rejects the append before assigning a position or publishing a record.
     log_timestamp: Timestamp
     kind: TxMessage | FlushBlockMessage | TriesAddedMessage
          | ArtefactsAddedMessage | ArtefactsRemovedMessage | AttachDbMessage | DetachDbMessage
@@ -727,11 +494,8 @@ variant TxMessage : SourceMessage {
     -- Operation argument columns write the retained argument IPC bytes into Arrow binary cells.
     -- JVM SQL source encoding copies the framed one-page argument stream into a single binary cell.
     -- An absent JVM SQL argument relation produces a null cell, while a zero-row relation retains its schema and empty page.
-    -- An unguarded Classic append without a retry key or placed attempt writes dense union tags from a uniform Arrow argument upload as child ordinals, including nested unions.
     -- Receipt encoding and the source encoding of keyed, guarded and placed transactions preserve the explicit type IDs in uniform Arrow argument uploads.
     -- Source replay accepts existing argument streams with explicitly declared non-ordinal type IDs.
-    -- The read-only ordinal-argument eligibility check for keyed and bounded retries requires the existing and candidate source records to yield the same receipt digest after source decoding.
-    -- The check refuses placed attempts, ordered source-only operations, application and private replay guards, and nonempty opaque SQL argument bytes.
     -- A uniformly typed upload can reuse its sole populated page of null-free numeric vectors with unannotated fields for a single source IPC batch.
     -- When a source operation leg has one populated cell from typed SQL arguments, the binary column can adopt the encoded stream as its values buffer.
     -- The encoder writes the operation IPC into the retained source record with the same protobuf field order and framing.
@@ -760,7 +524,6 @@ variant TxMessage : SourceMessage {
     -- Compatible SQL map arguments align their ordered entries in Arrow while preserving the canonical null-key rejection.
     -- A coalesced plain scalar argument column can expand a compatible run-end chunk by Arrow position when its canonical target is unencoded.
     -- Compatible temporal SQL arguments keep their stored unit, value and zone label when aligned into the canonical source stream.
-    -- SQL source replay binds Arrow argument rows by position and reads a scalar parameter when evaluation reaches it.
     -- A source operation carries entity IDs and never IIDs: documents carry their `_id`, and delete and erase operations carry an `ids` list in the submitted order.
     -- Only the resolver derives an IID, from the table and the entity ID, through one derivation shared by every write path.
     -- A SQL INSERT, UPDATE or PATCH plans rows that carry each document's `_id` and no IID, and the query engine evaluates no IID.
@@ -775,14 +538,12 @@ variant TxMessage : SourceMessage {
     -- A store range lists no key whose row or nomination an erase hides.
     -- A store range read visits every nomination, keeps the keys of its range in key order and point-reads each; it prunes no page by key.
     -- Every database of a fork family has the lineage secret of its family, so a fork reads its parent's rows under the IIDs they were written with, and a restore keeps a database's IIDs.
-    -- Importing or attaching rows from another lineage re-derives every IID under the destination's key.
     -- The JVM engine derives its server-side IIDs unkeyed, and no store is shared between the JVM and the native engines.
     -- The native Multi path opens a database only from its own log, whose first write follows a format floor, and from roots of its own format, so it reads nothing the JVM engine wrote.
     -- An invalid ID is refused with the first reached logical value before source append.
     -- Source replay validates fixed-range binary and text bounds from the selected child positions.
     -- PATCH replay binds compatible document vectors, with the IIDs the resolver derives from their IDs, to the mutation plan as one list of records.
     -- Put and create-only insert replay retain their Arrow document vectors.
-    -- Governed Arrow writes fill acceptance-relative binary slots during staging and give the filled buffers to their selected Arrow columns.
     -- For an Arrow document, source encoding validates its active typed ID cell and the resolver derives the IID from that cell.
     -- A supported ID borrows its selected payload under the source buffer's reservation.
     -- A missing ID reports the original document in its error context.
@@ -803,7 +564,7 @@ variant TxMessage : SourceMessage {
     -- Compatible numeric list columns are coalesced from their submitted Arrow buffers in that layout.
     -- Embedded Transit delete and erase arguments retain their ID column in the row writer's source layout, with the request order and valid-time bounds.
     -- Pgwire Transit COPY builds compatible Arrow page columns from ordered field entries and fills omitted cells with nulls.
-    -- The default Classic server reads decimal values and resolves subsequent type tags at their Transit cache indices.
+    -- Transit COPY reads decimal values and resolves subsequent type tags at their Transit cache indices.
     -- Pgwire Transit COPY joins those pages in input order into one document struct for the source operation.
     -- The source operation preserves the submitted document layout and the original document data used in rejection diagnostics.
     -- An ADBC bind with multiple Arrow pages and one document schema submits them in one transaction in page order.
@@ -830,21 +591,7 @@ variant TxMessage : SourceMessage {
     -- Uploaded union tags for the same value layout share a canonical Arrow child, including signed execution aliases.
     -- The source encoding is a function of the submitted data alone: an upload the allocation budget cannot normalize is refused, never encoded in another layout.
     -- A normalized union with one value layout uses that Arrow type and its validity bitmap.
-    -- A historical native keyed submission can carry an optional guard envelope with a submission clock sample and guard position.
-    -- Current ordinary keyed submissions carry the key in metadata and omit the historical guard envelope.
-    -- The key marker is valid from its submission sample, inclusive, until one hour later, exclusive.
-    -- For a record carrying the envelope, the failed assertion must have the recorded position to identify a duplicate.
-    -- Typed outcome lookup selects the latest marker visible at the retry's system time whose validity extends past the retry's submission sample.
-    -- Outcome queries reuse preparations against the catalog captured for the requested read.
     -- Stored transaction errors remain Transit payloads.
-    -- A private replay submission instead carries its engine key, admission sample and exclusive cutoff.
-    -- These values are required together when the private replay envelope is present.
-    -- Submission refuses a sample at or after the cutoff before appending a source record.
-    -- A new permit record identifies its legacy-resolver assertion in the envelope and places that assertion first in its operations.
-    -- A supporting resolver checks and consumes the assertion before resolving the user's operations.
-    -- A resolver that ignores the new field leaves the assertion in the operation sequence.
-    -- An existing marker can resolve the duplicate before operation execution.
-    -- Execution of the assertion aborts the transaction before any user operation.
     -- A document union leg retains columns in their first encounter order across document operations for the same table and mutation kind.
     -- JVM staging derives IIDs from compatible Arrow ID cells using the submitted identity's canonical bytes.
     -- A staged JVM put with a server-derived IID copies that IID as given.
@@ -855,17 +602,8 @@ variant TxMessage : SourceMessage {
     user_metadata: Bytes?
 }
 
-variant ServingTransactMessage : SourceMessage {
-    -- The sealed source admission: the canonical request with its admission context, in the binary record encoding;
-    -- a native rtdb.v1 transaction is framed for an XTDB node to refuse, per XtdbRefusesRtdbExtensionRecords.
-    authenticated_request: Bytes
-}
-
 variant FlushBlockMessage : SourceMessage {
     -- The leader sends this to itself to trigger a block flush on timeout, so that the cut goes through resolution in log order like any other boundary trigger.
-    -- A manual request reads its expected index from the database's adopted table catalog.
-    -- The embedded node can request a flush from each open writable database and await each request's applied source position.
-    -- Wire observations preserve the message and the presence of its expected index for replay verification.
     expected_block_idx: Integer?
 }
 
@@ -916,9 +654,6 @@ variant DetachDbMessage : SourceMessage {
 
 ---- Replica Log Messages
 
--- A fresh native replica log receives its lineage header before the first record.
--- Its record offsets and lineage are stable across replay and prefix retirement.
-
 -- Messages on the replica log, written by the leader for its term.
 -- Consumed by every node, the leader itself included on read-back, and by its own follower after a demote.
 
@@ -942,9 +677,7 @@ entity ReplicaMessage {
 }
 
 variant ResolvedTxMessage : ReplicaMessage {
-    -- An event written with table history carries its accepted commit identity, within-commit ordinal, and original block.
     -- A resolved transaction: put, delete and erase events that require no database reads.
-    -- Replica replay reads each table batch from its retained Arrow IPC bytes.
     -- An attach or detach result is carried as a database operation within it.
     -- For an external-source database it carries the resume token as at the transaction boundary.
     tx_id: MessageId                          -- the source-log position of the original message,
@@ -954,18 +687,10 @@ variant ResolvedTxMessage : ReplicaMessage {
     error: Throwable?                         -- the abort reason, null if committed
     db_op: DbOp?                              -- an attach or detach side-effect, if any
     table_data: Map<String, Bytes>            -- the resolved row data per table
-    -- An admitted public history index can carry an Arrow IPC token delta in the same accepted record as the table data.
-    -- Leader readback can install the prepared Arrow batch for that delta once the accepted field is confirmed.
-    -- Replay decodes token vectors directly from the accepted IPC buffers.
-    search_delta: Bytes?
     external_source_token: ExternalSourceToken?
 
     -- The leader's RESOLVE-side source watermark when this record was produced: for a source-log transaction its own position, for an external-source one the leader's current source-log position, so that followers keep their durable watermark in step between block boundaries.
     src_msg_id: MessageId
-
-    -- A strict placed commit retains its rounded writer staging sample and exclusive staging cutoff inline with its effect and receipt. The sample and resolved system time both precede the cutoff. These coordinates record the admission check before quorum durability.
-    staging_clock_upper: Timestamp?
-    staging_cutoff: Timestamp?
 }
 
 variant BlockBoundaryMessage : ReplicaMessage {
@@ -973,12 +698,10 @@ variant BlockBoundaryMessage : ReplicaMessage {
     -- Injected in RESOLUTION order, off the resolve-side row gauge or on a successful flush CAS, so that it lands after this block's transactions and before the next block's.
     -- Whichever role reads it holds a pending block until the matching upload, and the leader that cut it also produces the block here.
     -- A blocking boundary holds the records behind it until adoption.
-    -- A deferred boundary seals the applied live generation and opens the next live generation in a single partition change.
     -- L0 tries are delivered in the subsequent upload rather than separately.
     block_index: Integer
     latest_processed_msg_id: MessageId           -- the resolve-side source watermark at block time
     external_source_token: ExternalSourceToken?
-    deferred_checkpoint: Boolean?
 }
 
 variant BlockUploadedMessage : ReplicaMessage {
@@ -991,8 +714,6 @@ variant BlockUploadedMessage : ReplicaMessage {
     storage_epoch: Integer
     tries: List<trie_cat/TrieDetails>
     external_source_token: ExternalSourceToken?
-    -- The block catalog's naming epoch, present only when above 0, so that the upload is framed for an XTDB node to refuse.
-    naming_epoch: Integer?
 }
 
 variant TriesAddedMessage : ReplicaMessage {
@@ -1034,13 +755,11 @@ variant TriesDeletedMessage : ReplicaMessage {
 }
 
 variant NoOpMessage : ReplicaMessage {
-    -- Carries leadership controls, source progress and applied branch records.
+    -- Carries leadership controls and source progress.
     --   1. A leadership claim. A node appends one stamped with a term above the highest it has read, at position 0 in that term; whether that claim confers leadership is settled by where the log put it (see log-processor-lifecycle.allium).
     --   2. A leader's assertion that it is still there, on a database with no traffic to write. A leader with work needs none, its own writes carrying the same term.
     --   3. Carrying the leader's source watermark forward where no other record would — a flush whose CAS fails, and which therefore finishes no block.
-    --   4. Installing a serving decision or completing a source occurrence with an already decided result.
-    src_msg_id: MessageId?   -- set on records that complete a source occurrence
-    serving_record: Bytes?   -- branch transaction decision, timed terminal or source reply
+    src_msg_id: MessageId?   -- set on records that carry the source watermark forward
 }
 
 variant OversizedMessage : ReplicaMessage {
@@ -1051,9 +770,6 @@ variant OversizedMessage : ReplicaMessage {
     -- Readers resolve it as the record is read, ahead of both the pending-block hold and the staleness check: an offloaded upload closes a block, and one left unresolved would be held behind the block it closes.
     -- block_index is the block the standing-in record lands in — the open one, not the last completed — because XTDB's block collector (BlockGarbageCollector.kt) collects on it.
     -- New references authenticate the exact encoded body with SHA-256; older references still verify the decoded term and sequence.
-    -- Leader read-back compares the authenticated body digest to the pending append's digest.
-    -- Owned offload reads retain the fetched allocation and its charge while decoded fields share its bytes.
-    -- Protected snapshot replay copies the fields it decodes so its applied state can outlive the delivery.
     storage_version: Integer
     storage_epoch: Integer
     block_index: Integer
