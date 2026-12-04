@@ -151,12 +151,17 @@ pub(crate) struct WriterSeat {
     pub(crate) opened: Lsn,
 }
 
-/// Where this database stands on the head register, as a writer.
+/// Where this database stands on the head register, as a writer, and how far a park of its seat has gone.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Seating {
-    /// Not seated: a scratch database, or one whose seat a move or a park ended.
+    /// Not seated: a scratch database, or one whose seat a move or a park's seal ended.
     Unseated,
     Seated(WriterSeat),
+    /// A park is flushing the seat: admission refuses new batches until it returns.
+    Parking(WriterSeat),
+    /// A park's fence withdrew the writer; the head still names the seat until [`MultiDatabase::seal_parked`] installs
+    /// the parked root.
+    Parked(WriterSeat),
     /// An adapter handoff fenced this database's segment and withdrew its writer. The head still names the segment
     /// until a successor's seal lands over it; only [`MultiDatabase::open_writer`] here leaves this state.
     HandedOff,
@@ -165,9 +170,13 @@ pub(crate) enum Seating {
 impl Seating {
     pub(crate) fn held(self) -> Option<WriterSeat> {
         match self {
-            Self::Seated(seat) => Some(seat),
+            Self::Seated(seat) | Self::Parking(seat) | Self::Parked(seat) => Some(seat),
             Self::Unseated | Self::HandedOff => None,
         }
+    }
+
+    pub(crate) fn parking(self) -> bool {
+        matches!(self, Self::Parking(_))
     }
 }
 
@@ -307,6 +316,20 @@ impl MultiDatabase {
     /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.
     pub fn head_version(&self) -> Option<HeadVersion> {
         self.seat.held().map(|seat| seat.version)
+    }
+
+    /// Starts a park of the seated writer: admission refuses new batches until [`Self::end_parking`].
+    pub(super) fn begin_parking(&mut self) -> Result<WriterSeat> {
+        let Seating::Seated(seat) = self.seat else { return Err(super::no_writer()) };
+        self.seat = Seating::Parking(seat);
+        Ok(seat)
+    }
+
+    /// Ends the park [`Self::begin_parking`] started: `Parked` once its fence withdrew the writer, else seated again.
+    pub(super) fn end_parking(&mut self, fenced: bool) {
+        if let Seating::Parking(seat) = self.seat {
+            self.seat = if fenced { Seating::Parked(seat) } else { Seating::Seated(seat) };
+        }
     }
 
     /// An adapter handoff ([`MultiDatabase::adapter_handoff`]) fenced this database's segment and withdrew its writer,

@@ -54,8 +54,7 @@ impl MultiDatabase {
         }
         let writer_epoch = self.authority()?;
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
-        let opened = self.seat.held().ok_or_else(no_writer)?.opened;
-        self.parking = true;
+        let opened = self.begin_parking()?.opened;
         let parked = async {
             while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
             self.refresh().await?;
@@ -84,7 +83,7 @@ impl MultiDatabase {
             }
             Ok(ColdParked { due, root, chain: recovered })
         }.await;
-        self.parking = false;
+        self.end_parking(parked.is_ok());
         match parked {
             Err(error) => Err(self.tail_moving_or(error).await),
             parked => parked,

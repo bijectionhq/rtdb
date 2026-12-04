@@ -643,9 +643,9 @@ impl MultiDatabase {
     pub async fn park(&mut self) -> Result<Parked> {
         self.refresh().await?;
         let writer_epoch = self.authority()?;
-        self.parking = true;
+        self.begin_parking()?;
         let parked = self.park_as(writer_epoch).await;
-        self.parking = false;
+        self.end_parking(false);
         parked
     }
 

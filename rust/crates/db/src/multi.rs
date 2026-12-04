@@ -402,8 +402,6 @@ pub struct MultiDatabase {
     flush_cut: FlushCut,
     /// The unpublished bytes admitted and not yet absorbed into a flush (§2.1).
     unpublished: Arc<UnpublishedBudget>,
-    /// Set while `park` runs: admission refuses new batches.
-    parking: bool,
     committed: Option<Committed>,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
@@ -479,7 +477,6 @@ impl MultiDatabase {
             catalogs,
             flush_cut,
             unpublished,
-            parking: false,
             committed: None,
             #[cfg(test)]
             apply_fault: None,
