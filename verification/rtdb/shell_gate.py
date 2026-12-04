@@ -461,6 +461,27 @@ class ShellTests(unittest.TestCase):
             kind, (kind.replace("is_some_and", "is_none_or"), kind.replace("proto::SealKind::Exact", "proto::SealKind::Covering")),
         )
 
+    def test_receipt_seals_keep_the_first_reply_and_sweep_only_closed_hours(self):
+        kept = ("if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {\n"
+                "            return kept(bytes).map(Some);\n        }")
+        for law, original, replacement in (
+            ("exact submit retries read the kept seal before asking the writer or keepers", kept, ""),
+            ("exact submit publishes the kept seal and replies with the stored winner",
+             "publication.keys.publish().await?;", ""),
+            ("the last expired hour ends no later than the expiry cut",
+             ".div_euclid(HOUR_MICROS)).ok()?.checked_sub(1)", ".div_euclid(HOUR_MICROS)).ok()"),
+            ("submit deduplicates genesis only for covering seals",
+             ".filter(|sealed| sealed.kind() == proto::SealKind::Covering)", ""),
+            ("a fresh erase faults rather than replying without evidence",
+             "if fresh && seal == EraseSeal::Unavailable {", "if false {"),
+            ("a park keeps a committed checkpoint seal before dropping the segment",
+             "self.keep_parked_seal(db, seal).await?;", ""),
+            ("a parked seal must match the committed checkpoint and hold the cut",
+             "seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain",
+             "seal.holds(at) && seal.last == checkpoint.through"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
     def test_roll_cannot_accept_an_unverified_or_differently_bound_final_seal(self):
         verify = "Some(seal) => verify(predecessor, seal)?.end(),"
         matches = "match reached == (BatchEnd { segment: *id, last: *end, chain: *chain }) {"

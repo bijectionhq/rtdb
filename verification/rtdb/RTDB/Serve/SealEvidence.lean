@@ -220,4 +220,24 @@ theorem a_roll_continues_the_verified_final_seal_or_the_genesis [DecidableEq Dig
     | some batch => exact Or.inl (congrArg some selected)
   · simp [compatible] at linked
 
+def keepSeal (stored : Option Evidence) (candidate : Evidence) : Option Evidence :=
+  stored.or (some candidate)
+
+theorem a_second_issuer_reads_back_the_first_kept_seal (first competing : Evidence) :
+    keepSeal (keepSeal none first) competing = some first := rfl
+
+theorem loss_of_the_batch_does_not_change_a_kept_reply (kept : Evidence) (fromLog : Option Evidence) :
+    (some kept).or fromLog = some kept := rfl
+
+def hourMicros : Nat := 3600000000
+
+theorem sweeping_a_complete_hour_only_removes_expired_receipts (hour stamp expiresBefore : Nat)
+    (included : hour < expiresBefore / hourMicros) (inHour : stamp < (hour + 1) * hourMicros) :
+    stamp < expiresBefore := by
+  unfold hourMicros at *
+  omega
+
+theorem the_hour_containing_the_expiry_cut_is_not_swept (expiresBefore : Nat) :
+    ¬ expiresBefore / hourMicros < expiresBefore / hourMicros := Nat.lt_irrefl _
+
 end RTDB.Serve.SealEvidence

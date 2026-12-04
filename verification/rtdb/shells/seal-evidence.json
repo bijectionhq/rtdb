@@ -37,6 +37,93 @@
       "require": {
         "the keeper path accepts only links and genuine reseals": "if\\s+!path\\.windows\\(2\\)\\.all\\(\\|pair\\|\\s*pair\\[1\\]\\.links_onto\\(\\&pair\\[0\\]\\)\\s+\\|\\|\\s+pair\\[1\\]\\.reseals\\(\\&pair\\[0\\]\\)\\)\\s*\\{\\s*return\\s+Err\\(log_error\\(Refusal::Corrupted\\)\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/adapter_submit.rs"
+      ],
+      "require": {
+        "exact submit retries read the kept seal before asking the writer or keepers": "if\\s+let\\s+Some\\(bytes\\)\\s+=\\s+receipt_seals::seal\\(store,\\s+domain,\\s+database,\\s+receipt\\.system_time,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+kept\\(bytes\\)\\.map\\(Some\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(seal\\)\\s+=\\s+self\\.exact_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?\\s+else",
+        "a fresh exact submit faults rather than replying without evidence": "if\\s+!receipt\\.replayed\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/submit\\-unsealed\",[\\s\\S]*?return\\s+Ok\\(None\\);",
+        "exact submit publishes the kept seal and replies with the stored winner": "receipt_seals::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+receipt\\.system_time,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+bytes\\s+=\\s+receipt_seals::seal\\(store,\\s+domain,\\s+database,\\s+receipt\\.system_time,\\s+key\\)\\.await\\?[\\s\\S]*?kept\\(bytes\\)\\.map\\(Some\\)",
+        "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match\\s+seat\\.log\\.reads\\.seal_holding\\(holding,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+sealed\\(seal\\),",
+        "catch up sweeps only the expired hours": "Some\\(through\\)\\s+if\\s+expired\\s+\\-\\s+through\\s+<=\\s+receipt_seals::CATCH_UP_HOURS\\s+=>\\s+\\(through\\s+\\+\\s+1\\.\\.=expired\\)\\.collect\\(\\),[\\s\\S]*?\\.filter\\(\\|hour\\|\\s+\\*hour\\s+<=\\s+expired\\)\\.collect\\(\\),[\\s\\S]*?receipt_seals::sweep_hour\\(store,\\s+domain,\\s+database,\\s+hour\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/receipt_seals.rs"
+      ],
+      "require": {
+        "the last expired hour ends no later than the expiry cut": "u64::try_from\\(expired_before\\.0\\.div_euclid\\(HOUR_MICROS\\)\\)\\.ok\\(\\)\\?\\.checked_sub\\(1\\)",
+        "an exact submit seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+database,\\s+time,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_storage::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erase_progress.rs"
+      ],
+      "require": {
+        "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_storage::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/adapter_erase.rs"
+      ],
+      "require": {
+        "a fresh erase faults rather than replying without evidence": "if\\s+fresh\\s+\\&\\&\\s+seal\\s+==\\s+EraseSeal::Unavailable\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/erase\\-unsealed\",",
+        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+crate::domain::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+crate::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.db\\.write_view\\(\\)\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?crate::domain::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+crate::domain::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter/src/flight.rs"
+      ],
+      "require": {
+        "submit deduplicates genesis only for covering seals": "if\\s+let\\s+Some\\(sealed\\)\\s+=\\s+applied\\.sealed\\.as_mut\\(\\)\\.filter\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Covering\\)\\s+\\{[\\s\\S]*?true\\s+=>\\s+sealed\\.genesis\\s+=\\s+Bytes::new\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle.rs"
+      ],
+      "require": {
+        "a park keeps a committed checkpoint seal before dropping the segment": "if\\s+let\\s+Some\\(seal\\)\\s+=\\s+\\&at_park\\s+\\{\\s+self\\.keep_parked_seal\\(db,\\s+seal\\)\\.await\\?;\\s+\\}\\s+self\\.drop_parked_segment\\(segment,\\s+\\&head\\)\\.await\\?;",
+        "a parked seal must match the committed checkpoint and hold the cut": "let\\s+CheckpointEvidence::Committed\\s+\\{\\s+genesis:\\s+header,\\s+batch_seal\\s+\\}\\s+=\\s+\\&checkpoint\\.evidence\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?kept\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(at\\)\\s+\\&\\&\\s+seal\\.last\\s+==\\s+checkpoint\\.through\\s+\\&\\&\\s+seal\\.chain\\s+==\\s+checkpoint\\.chain\\)[\\s\\S]*?if\\s+!batch_seal\\.holds\\(at\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/fork.rs"
+      ],
+      "require": {
+        "a fork uses the parent parked seal if the keepers no longer hold it": "if\\s+let\\s+Some\\(\\(genesis,\\s+seal\\)\\)\\s+=\\s+self\\.db_log\\(db\\)\\.seal_holding\\(at\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?[\\s\\S]*?self\\.parked_seal_at\\(db,\\s+\\&head\\.value,\\s+at\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/terminal.rs"
+      ],
+      "require": {
+        "the terminal decider keeps the seal before settling the decision": "keep_seal\\(registers,\\s+cell,\\s+log,\\s+\\&decision,\\s+parked\\)\\.await\\?;\\s+settle\\(registers,\\s+cell,\\s+db,\\s+\\&deciding,\\s+deciding\\.value\\.sealed\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/directory/src/registers/terminal.rs"
+      ],
+      "require": {
+        "the terminal seal is created once": "pub\\s+async\\s+fn\\s+keep_terminal_seal\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+seal:\\s+\\&TerminalSeal\\)\\s+\\->\\s+Result<Put>\\s+\\{\\s+cas\\(self\\.store,\\s+\\&Self::terminal_seal_key\\(cell,\\s+db\\)\\?,\\s+None,\\s+seal\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/collection.rs"
+      ],
+      "require": {
+        "disposal sweeps the database kept seal prefix": "super::receipt_seals::prefix\\(self\\.storage\\.domain\\.as_str\\(\\),\\s+db_id\\),"
+      }
     }
   ]
 }
