@@ -59,6 +59,27 @@ def check_shell(root, manifest):
 
 
 class ShellTests(unittest.TestCase):
+    def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
+        law = "read admission selects the cut and checks erasure on the same head"
+        check = next(check for check in json.loads((RULES / "view-cache.json").read_text())["checks"]
+                     if law in check.get("require", {}))
+        relative = check["paths"][0]
+        source = (ROOT / relative).read_text()
+        gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
+        self.assertEqual(source.count(gate), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = root / relative
+            driver.parent.mkdir(parents=True)
+            manifest = root / "view-cache.json"
+            manifest.write_text(json.dumps({"checks": [{"paths": [relative], "require": {law: check["require"][law]}}]}))
+            driver.write_text(source)
+            self.assertEqual(check_shell(root, manifest), [])
+            for replacement in (gate.replace("(head,", "(other_head,"), ""):
+                with self.subTest(replacement=replacement):
+                    driver.write_text(source.replace(gate, replacement, 1))
+                    self.assertEqual(check_shell(root, manifest), [f"view-cache: missing {law} in {relative}"])
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

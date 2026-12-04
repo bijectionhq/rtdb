@@ -9,6 +9,7 @@
 | P3 `NativeSqlCheckpointReads` | `node/src/catalog.rs` `PlacementToken::{placed, rolled, continues}` and `DatabaseCatalog::placement_for` | `RTDB.Serve.Placement` `continues_minted_iff`, `rolled_chain`, `fresh_head_refuses_an_earlier_placement` |
 | P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
 | P6 adapter erase receipts | `db/src/multi/adapter_erase.rs` `erase_rows`, `never_committed`, `committed_since`, and `db/src/domain/erase_progress.rs` `record_attempt` | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
+| P10 same-head read admission | `node/src/multi_serving.rs` `MultiServing::admit_read` | `shells/view-cache.json` `read admission selects the cut and checks erasure on the same head` |
 
 P1's trigger uses `CustodyIndex::may_hold` for both an index listing the group and `Any`, with P2 covering index membership.
 Its witness uses explicit output listings, with `Any` left to the plan-position check as `DecideRevokedInput` specifies.
@@ -36,3 +37,7 @@ It models `erase_rows` under the serialized writer and its log fence, with the r
 A crash after `record_attempt` can leave the anchor without an append, and receipt expiry leaves the anchor and committed-position history intact.
 The new-key result concerns a completed erase of its selected subjects and retains every prior mask.
 The correspondence to the storage and log ports is by source review.
+
+P10 binds the read cut, masking check, and custody scan to the same `head` parameter.
+It also requires the masking check to propagate failure before constructing `AdmittedRead`.
+The structural controls substitute another head and remove the check.
