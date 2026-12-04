@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_cell::read_tokens::ReadTokens;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::{
     database_handle::{AttachmentHealth, DatabaseControl, DatabaseHandle}, read_progress::InflightBasis,
     work_gate::WriterWorkGate,
@@ -46,7 +46,7 @@ pub struct MultiServing {
     tokens: ReadTokens,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
-    storage: Arc<BufferPool>,
+    storage: DatabaseFiles,
     placement_cpu: Option<Arc<rtdb_query::QueryCpu>>,
     route: Option<Arc<dyn MultiWriteRoute>>,
     work_gate: Option<Arc<WriterWorkGate>>,
@@ -301,7 +301,7 @@ impl MultiServing {
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
     pub fn new(handle: DatabaseHandle, memory: Arc<MemoryBudget>) -> Self {
         let clock = handle.runtime_clock();
-        let buffers = handle.buffers();
+        let buffers = handle.files();
         let database_id = handle.database_id();
         let tokens = handle.read_tokens();
         let mut features = handle.write_features().to_vec();
@@ -583,7 +583,7 @@ impl ServingDriver for MultiServing {
 
     fn read_tokens(&self) -> Option<ReadTokens> { Some(self.tokens.clone()) }
 
-    fn files(&self) -> Option<Arc<BufferPool>> { Some(Arc::clone(&self.storage)) }
+    fn files(&self) -> Option<DatabaseFiles> { Some(self.storage.clone()) }
 
     fn features(&self) -> &[&str] {
         &self.features
@@ -1034,7 +1034,7 @@ impl Custody for MultiServing {
         self.custody_head(cancellation).await
     }
 
-    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
+    fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<MemoryBudget>)> {
         Some((&self.storage, &self.memory))
     }
 

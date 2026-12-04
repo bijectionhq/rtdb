@@ -57,8 +57,8 @@ impl StatementRead {
         memory: Arc<MemoryBudget>, clock: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = match read {
-            Some(read) => DatabaseSnapshot::new(vec![read], Arc::clone(files.storage()), open_source),
-            None => DatabaseSnapshot::without_partitions(Arc::clone(files.storage()), open_source),
+            Some(read) => DatabaseSnapshot::new(vec![read], Arc::clone(files.storage().engine_files()), open_source),
+            None => DatabaseSnapshot::without_partitions(Arc::clone(files.storage().engine_files()), open_source),
         };
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?;
         QueryContext::new(catalog, memory, clock, "UTC", QueryOptions::default(), cancellation).map(Self)
@@ -70,7 +70,7 @@ impl StatementRead {
     ) -> Result<Self> {
         let custody = head.custody_scan.take();
         let loaded = cut::read(&head.head, head.cut, &cut::Reads::Tables(Vec::new())).await?;
-        let snapshot = DatabaseSnapshot::new(vec![loaded], Arc::clone(files.storage()), open_source);
+        let snapshot = DatabaseSnapshot::new(vec![loaded], Arc::clone(files.storage().engine_files()), open_source);
         let time = head.cut.system_time;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into(), false)?
             .with_statement_residency(Arc::new(cut::HeadResidency::new(head, database.to_owned())));

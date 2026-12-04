@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Durati
 use async_trait::async_trait;
 use rtdb_cell::{LocalAttachment, LocalCatalog, PlacementToken};
 use rtdb_format::basis::decode_tx_basis;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::{CatalogSnapshot, QueryContext};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{ScheduledOperation, SubmitOptions, SubmittedTx, TransactionResult, TxOp};
@@ -92,7 +92,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         Ok(current)
     }
 
-    fn attachment_storage(attachment: &Self::Attachment) -> &Arc<BufferPool>;
+    fn attachment_storage(attachment: &Self::Attachment) -> &DatabaseFiles;
 
     /// A query context over the admitted read, with the host's configured runtime and query options.
     fn build_query_context(
@@ -108,7 +108,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         for name in catalog.database_names() {
             self.admit(name, DatabaseAccess::Read, identity, cancellation).await?;
             let current = self.catalog().database(name)?;
-            if !catalog.belongs_to_storage(name, Self::attachment_storage(&current))? {
+            if !catalog.belongs_to_storage(name, Self::attachment_storage(&current).engine_files())? {
                 return Err(lost_placement(name));
             }
         }

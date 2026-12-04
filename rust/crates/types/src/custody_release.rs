@@ -149,3 +149,11 @@ fn response_registration_expires_at_its_exclusive_cutoff() {
     assert!(registration.require_live_time(Timestamp(0)).is_err());
     assert!(registration.require_live_time(registration.expires_at).is_err());
 }
+
+pub fn erased_under_view() -> Anomaly {
+    crate::Anomaly::new(
+        crate::AnomalyCategory::NotFound,
+        "rtdb/erased-under-view",
+        "The view requires an erased key generation",
+    )
+}

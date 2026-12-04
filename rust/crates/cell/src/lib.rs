@@ -44,6 +44,7 @@ pub mod fresh;
 pub mod history;
 pub mod head_evidence;
 pub mod read_capture;
+pub mod read_files;
 pub mod read_progress;
 pub mod read_tokens;
 pub mod timed_store;

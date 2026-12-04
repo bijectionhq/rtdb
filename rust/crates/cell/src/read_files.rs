@@ -1,0 +1,97 @@
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_fold::{
+    HeadState,
+    inventory::CatalogTrie,
+    persisted::{self, KeySeek, RangeSeek, ReadKey, ReadSet},
+    table_catalog::Admission,
+};
+use rtdb_format::data::{EventBatch, StoredEvent};
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_types::{
+    MemoryBudget, Result, TableRef, Timestamp,
+    applied_cut::Cut,
+    object_keys::TableSlug,
+    rtdb_v1::{Basis, LabelScope},
+};
+use tokio_util::sync::CancellationToken;
+
+/// The file capability of one captured placement.
+#[derive(Clone)]
+pub struct DatabaseFiles(Arc<BufferPool>);
+
+impl From<Arc<BufferPool>> for DatabaseFiles {
+    fn from(buffers: Arc<BufferPool>) -> Self {
+        Self(buffers)
+    }
+}
+
+impl DatabaseFiles {
+    /// Supplies files to a query or resolution engine at its existing typed entry point.
+    pub fn engine_files(&self) -> &Arc<BufferPool> {
+        &self.0
+    }
+
+    pub fn pool_retained_bytes(&self) -> usize {
+        self.0.pool_retained_bytes()
+    }
+
+    pub fn scan_byte_limit(&self) -> usize {
+        self.0.scan_byte_limit()
+    }
+
+    pub async fn read_with_limit(
+        &self, head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, bytes: u64,
+    ) -> Result<ReadSet> {
+        persisted::read_with_limit(head, &self.0, keys, at, bytes).await
+    }
+
+    pub async fn batch_time(&self, head: &HeadState, position: u64) -> Result<Timestamp> {
+        persisted::batch_time(head, &self.0, position).await
+    }
+
+    pub async fn recorded_time(&self, head: &HeadState, position: u64) -> Result<Option<Timestamp>> {
+        persisted::recorded_time(head, &self.0, position).await
+    }
+
+    pub async fn batch_at(&self, head: &HeadState, time: Timestamp) -> Result<u64> {
+        persisted::batch_at(head, &self.0, time).await
+    }
+
+    pub async fn batch_written_at(&self, head: &HeadState, time: Timestamp) -> Result<u64> {
+        persisted::batch_written_at(head, &self.0, time).await
+    }
+
+    pub async fn projected(
+        &self, head: &HeadState, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
+    ) -> Result<Basis> {
+        persisted::projected(head, &self.0, memory, scope, cut).await
+    }
+
+    pub async fn source_cut(
+        &self, head: &HeadState, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+    ) -> Result<Cut> {
+        persisted::source_cut(head, &self.0, memory, scope, projected).await
+    }
+
+    pub async fn seek_ranges(
+        &self, head: &HeadState, table: &TableRef, cut: Cut, seeks: &[KeySeek<'_>],
+        counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
+    ) -> Result<RangeSeek> {
+        persisted::seek_ranges(head, &self.0, table, cut, seeks, counts, admission).await
+    }
+
+    pub async fn visit_full_trie_events(
+        &self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken, slug: &TableSlug, trie: &CatalogTrie,
+        visit: impl FnMut(&EventBatch) -> Result<()>,
+    ) -> Result<()> {
+        persisted::visit_full_trie_events(&self.0, memory, cancellation, slug, trie, visit).await
+    }
+
+    pub async fn lookup_custody<T>(
+        &self, head: &HeadState, admission: &mut Admission, first: BTreeSet<ReadKey>,
+        query: impl FnMut(&ReadSet) -> Result<rtdb_tx::transact::Lookup<T>>,
+    ) -> Result<T> {
+        rtdb_tx::transact::read_until(head, &self.0, admission, first, query).await.map(|(found, _)| found)
+    }
+}

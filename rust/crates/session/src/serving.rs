@@ -11,7 +11,7 @@ use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_cell::{AdapterLifecycle, database_handle::AttachmentHealth};
 use crate::{Adapter, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
 use crate::{StoreChangedKeys, StoreChanges};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::history::StoreReadTurn;
@@ -162,7 +162,7 @@ pub trait StoreSurface: Send + Sync {
 pub trait Custody: Send + Sync {
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState>;
 
-    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<rtdb_types::MemoryBudget>)>;
+    fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<rtdb_types::MemoryBudget>)>;
 
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt>;
 
@@ -204,7 +204,7 @@ pub trait ServingDriver: Send + Sync {
     fn features(&self) -> &[&str];
     fn read_tokens(&self) -> Option<ReadTokens> { None }
 
-    fn files(&self) -> Option<Arc<BufferPool>> { None }
+    fn files(&self) -> Option<DatabaseFiles> { None }
 
         fn timed_store(&self) -> Option<&dyn TimedStore> { None }
 

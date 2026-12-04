@@ -1,7 +1,5 @@
-use std::sync::Arc;
-
 use rtdb_fold::{HeadState, persisted::basis_ahead, read::Read};
-use rtdb_keys::storage::cache::BufferPool;
+use crate::read_files::DatabaseFiles;
 use rtdb_types::{
     Anomaly, AnomalyCategory, OverloadCause, Result, TableRef,
     applied_cut::Cut,
@@ -46,13 +44,13 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
 
 /// The cut `at` selects against `head`, refused `rtdb/history-window` below its floor.
 /// `Linearizable` is the head: the caller has already confirmed it.
-pub async fn resolve(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<Cut> {
+pub async fn resolve(head: &HeadState, storage: &DatabaseFiles, at: At) -> Result<Cut> {
     let cut = select(head, storage, at).await?;
     rtdb_fold::read::within_floor(cut, head.catalog.fold().read_floor())?;
     Ok(cut)
 }
 
-async fn select(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<Cut> {
+async fn select(head: &HeadState, storage: &DatabaseFiles, at: At) -> Result<Cut> {
     let current = head.cut();
     match at {
         At::Latest | At::Linearizable => Ok(current),
@@ -63,18 +61,18 @@ async fn select(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<C
         }
         At::Exactly(basis) => exact(head, storage, basis).await,
         At::AsOf(time) => {
-            let position = rtdb_fold::persisted::batch_at(head, storage, time).await?;
+            let position = storage.batch_at(head, time).await?;
             exact(head, storage, Basis::new(current.basis.database_id(), position)).await
         }
     }
 }
 
-pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) -> Result<Cut> {
+pub async fn exact(head: &HeadState, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
     let current = head.cut();
     require_database_id(current, basis)?;
     if basis > current.basis { return Err(basis_ahead()); }
     if basis == current.basis { return Ok(current); }
-    Ok(Cut { basis, system_time: rtdb_fold::persisted::batch_time(head, storage, basis.position()).await? })
+    Ok(Cut { basis, system_time: storage.batch_time(head, basis.position()).await? })
 }
 
 /// Opens a captured cut with the requested tables resident.

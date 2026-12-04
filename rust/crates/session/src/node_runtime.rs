@@ -230,7 +230,7 @@ impl Node {
         let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
         let read = crate::cut::read(&head.head, head.cut, &crate::cut::Reads::Tables(Vec::new())).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
-        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage), rtdb_query::open_source))]);
+        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(database.storage.engine_files()), rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await
@@ -349,14 +349,14 @@ impl PlacedSessionHost for Node {
     fn receipt_authority(attachment: &Database) -> &AwaitAuthority { &attachment.await_authority }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
     async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
-    fn attachment_storage(attachment: &Database) -> &Arc<rtdb_keys::storage::cache::BufferPool> {
+    fn attachment_storage(attachment: &Database) -> &rtdb_cell::read_files::DatabaseFiles {
         attachment.storage()
     }
 
     fn build_query_context(&self, database: &str, held: &Arc<Database>, read: rtdb_fold::read::Read, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&held.storage), rtdb_query::open_source))]);
+        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(held.storage.engine_files()), rtdb_query::open_source))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
             .with_ordered_indexes((self.ordered_inventory)());
         if !matches!(cut, CatalogReadCut::Single) {

@@ -1,4 +1,5 @@
 use rtdb_types::transaction_api::workload::OriginalFamilyClaimScope;
+use rtdb_types::custody_release::erased_under_view;
 use std::sync::Arc;
 
 use aes_siv::{KeyInit, siv::Aes256Siv};
@@ -16,7 +17,7 @@ use rtdb_types::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::storage::crypt::{DataKey, KeyService, ServiceGeneration, aead, erased_under_view, record_key_failure};
+use crate::storage::crypt::{DataKey, KeyService, ServiceGeneration, aead, record_key_failure};
 
 const FORMAT: &[u8] = b"RTDBT\x01";
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";

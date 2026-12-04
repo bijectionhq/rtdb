@@ -6,8 +6,8 @@ use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::scoped_hold::ScopedHold;
 use rtdb_fold::meta::{Visibility, scoped_publication_version};
-use rtdb_fold::persisted::{projected, source_cut, visible_to_labels};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_fold::persisted::visible_to_labels;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::LabelFilter;
 use rtdb_tx::transact::ScopedTransact;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
@@ -50,7 +50,7 @@ impl ServingScope {
     }
 
     pub async fn open_hold(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, id: [u8; 16], now: impl FnOnce() -> Timestamp,
+        &self, head: &HeadState, storage: &DatabaseFiles, id: [u8; 16], now: impl FnOnce() -> Timestamp,
     ) -> Result<ScopedHold> {
         let held = head.meta.retention().scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
@@ -63,7 +63,7 @@ impl ServingScope {
     /// A label-filtered read at the raw cut that `source`, in projected coordinates, selects.
     /// Returns the view, whose cut is projected, and the raw basis it reads.
     pub async fn query(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
+        &self, head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
     ) -> Result<(ScopedQuery, Basis)> {
         if head.meta.custody().has_groups() && !self.custody_evidence {
             return Err(protected_read_required());
@@ -71,13 +71,13 @@ impl ServingScope {
         let raw = match source.at {
             At::Latest | At::Linearizable => head.cut(),
             At::AtLeast(projected) => {
-                source_cut(head, storage, memory, &self.labels, projected).await?;
+                storage.source_cut(head, memory, &self.labels, projected).await?;
                 head.cut()
             }
-            At::Exactly(projected) => source_cut(head, storage, memory, &self.labels, projected).await?,
+            At::Exactly(projected) => storage.source_cut(head, memory, &self.labels, projected).await?,
             At::AsOf(_) => rtdb_cell::read_capture::resolve(head, storage, source.at).await?,
         };
-        let basis = projected(head, storage, memory, &self.labels, raw).await?;
+        let basis = storage.projected(head, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {
             let publication = match head.meta.retention().scoped_hold(id, self.receipt_namespace) {
                 Some(hold) => scoped_hold_publication(head, storage, hold, raw, &self.labels).await?,
@@ -101,7 +101,7 @@ impl ServingScope {
     pub async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
         request.require_limit()?;
         let (head, storage, memory) = (source.head, source.storage, source.memory);
-        let projected_head = projected(head, storage, memory, &self.labels, head.cut()).await?;
+        let projected_head = storage.projected(head, memory, &self.labels, head.cut()).await?;
         let position = |basis: Basis| {
             if basis.database_id() != projected_head.database_id() {
                 return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
@@ -119,7 +119,7 @@ impl ServingScope {
             Some(basis) => {
                 // The scope sees no batch a restore undid, so the last raw position of a cursor at a cap can lie inside
                 // the undone interval: the cursor stands at the cap, where it gets the marker.
-                let last = source_cut(head, storage, memory, &self.labels, basis).await?.basis;
+                let last = storage.source_cut(head, memory, &self.labels, basis).await?.basis;
                 let cap = head.meta.lineage().restores().iter().rev()
                     .find(|restore| restore.position < last.position() && last.position() < restore.at)
                     .map(|restore| restore.position);
@@ -132,14 +132,14 @@ impl ServingScope {
         let upper = match bound.stop {
             Some(stop) => {
                 let cap = Cut { basis: Basis::new(raw_head.database_id(), stop.position), system_time: stop.cap };
-                upper.min(projected(head, storage, memory, &self.labels, cap).await?.position())
+                upper.min(storage.projected(head, memory, &self.labels, cap).await?.position())
             }
             // The page carries the marker of a restore whose record lies past the head, so it reads no batch: it
             // advances the reader to the cap, never past it into the undone interval.
             None if bound.through < raw_head.position() => match bound.restored {
                 Some(mark) => {
                     let cap = Cut { basis: Basis::new(raw_head.database_id(), mark.position), system_time: mark.cap };
-                    upper.min(projected(head, storage, memory, &self.labels, cap).await?.position()).max(after)
+                    upper.min(storage.projected(head, memory, &self.labels, cap).await?.position()).max(after)
                 }
                 None => upper.min(after),
             },
@@ -155,7 +155,7 @@ impl ServingScope {
             Box::new(applied.iter())
         };
         for batch in ordered {
-            let projected = projected(head, storage, memory, &self.labels, batch.cut).await?;
+            let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = &batch.writes;
             let before = point_histories(
@@ -208,7 +208,7 @@ const PUBLICATION_READ_BYTES: u64 = 1 << 20;
 /// `hold`'s publication row as `labels` reads it at `at`, the raw cut its basis selects: the hold names the row by its
 /// table's oid and keyed iid, and the table's name comes from the catalog's sealed schema.
 async fn scoped_hold_publication(
-    head: &HeadState, storage: &Arc<BufferPool>, hold: &ScopedHold, at: Cut, labels: &LabelScope,
+    head: &HeadState, storage: &DatabaseFiles, hold: &ScopedHold, at: Cut, labels: &LabelScope,
 ) -> Result<Option<StoredEvent>> {
     let Some(table) = head.snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };
     let Some(visibility) = head.meta.definitions().definition_at(table, at.system_time)

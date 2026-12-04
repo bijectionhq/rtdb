@@ -743,7 +743,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             }
             if let Some(number) = generation
                 && self.keys.destroyed(fixture_generation(self.database, number)).await? {
-                return Err(rtdb_keys::storage::crypt::erased_under_view());
+                return Err(rtdb_types::custody_release::erased_under_view());
             }
             Ok(())
         }
@@ -798,7 +798,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         installation,
         instance: attached_instance,
         driver: fenced.clone(),
-        files: Arc::clone(&storage).into(),
+        files: storage.clone().into(),
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
     };

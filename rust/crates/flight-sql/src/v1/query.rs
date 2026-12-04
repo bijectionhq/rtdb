@@ -888,7 +888,7 @@ mod tests {
             let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
             let view = rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot());
             let context = StatementRead::from_view(
-                "xtdb", &QueryFiles::from(storage), Some(view), memory, Timestamp(3), &CancellationToken::new(),
+                "xtdb", &QueryFiles::from(rtdb_cell::read_files::DatabaseFiles::from(storage)), Some(view), memory, Timestamp(3), &CancellationToken::new(),
             ).unwrap().with_scoped_rows("xtdb", labels, None).unwrap();
             let prepared = prepare_read("SELECT _id FROM docs ORDER BY _id", &context, &[], None).unwrap();
             let (mut cursor, _) = context.execute_query(&prepared, None, false).await.unwrap();

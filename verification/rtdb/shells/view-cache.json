@@ -16,7 +16,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(handle: DatabaseHandle, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let clock = handle\\.runtime_clock\\(\\);\\s*let buffers = handle\\.buffers\\(\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*handle,\\s*storage: buffers,",
+        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(handle: DatabaseHandle, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let clock = handle\\.runtime_clock\\(\\);\\s*let buffers = handle\\.files\\(\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*handle,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn linearizable_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.handle\\.linearizable_head\\(\\)\\.await\\s*\\}",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\)\\)",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",

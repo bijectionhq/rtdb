@@ -11,7 +11,8 @@ mod service;
 pub mod token_keys;
 pub mod tokens;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
+use rtdb_types::custody_release::erased_under_view;
+use rtdb_types::{Anomaly, Result, kernel::DatabaseId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -226,14 +227,6 @@ fn record_key_failure(failure: KeyFailure) -> Anomaly {
 
 fn invalid_envelope() -> Anomaly {
     Anomaly::fault("rtdb.crypt/invalid-envelope", "Invalid encrypted envelope")
-}
-
-pub fn erased_under_view() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::NotFound,
-        "rtdb/erased-under-view",
-        "The view requires an erased key generation",
-    )
 }
 
 #[cfg(test)]

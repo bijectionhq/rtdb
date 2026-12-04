@@ -4,7 +4,7 @@ use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::Admission;
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 use rtdb_fold::meta::{FoldMeta};
-use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease, read_until};
+use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
@@ -328,9 +328,8 @@ async fn custody_lookup<T>(
 ) -> Result<T> {
     let (storage, memory) = custody.custody_read_resources().ok_or_else(release_unavailable)?;
     let mut admission = Admission::read(memory)?;
-    let (found, _) = cancellation.run_until_cancelled(read_until(head, storage, &mut admission, first, query))
-        .await.ok_or_else(release_unavailable)??;
-    Ok(found)
+    cancellation.run_until_cancelled(storage.lookup_custody(head, &mut admission, first, query))
+        .await.ok_or_else(release_unavailable)?
 }
 
 async fn writer_matches(
@@ -354,7 +353,7 @@ pub async fn check_release_cut(
     }
     for &group in groups {
         if !head.meta.custody().group_live(group)? {
-            return Err(rtdb_keys::storage::crypt::erased_under_view());
+            return Err(rtdb_types::custody_release::erased_under_view());
         }
     }
     Ok(())
@@ -364,7 +363,7 @@ fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration)
     if meta.custody().group_live(registration.group)? {
         Ok(())
     } else {
-        Err(rtdb_keys::storage::crypt::erased_under_view())
+        Err(rtdb_types::custody_release::erased_under_view())
     }
 }
 
@@ -384,6 +383,7 @@ mod tests {
     };
 
     use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_cell::read_files::DatabaseFiles;
     use rtdb_tx::transact::{Cell, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact, TransactState, ValidTime, Window};
     use rtdb_format::protected_row::CustodyPayload;
     use rtdb_types::{
@@ -415,7 +415,7 @@ mod tests {
 
     struct Driver {
         state: Mutex<TransactState>,
-        storage: Arc<BufferPool>,
+        storage: DatabaseFiles,
         memory: Arc<MemoryBudget>,
         lose_reply: AtomicBool,
     }
@@ -451,7 +451,7 @@ mod tests {
         async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
             let mut state = self.state.lock().await;
             let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
-            let (receipt, _) = apply_test_transaction(&mut state, &self.storage, &request, TestClock.now(), &claims).await?;
+            let (receipt, _) = apply_test_transaction(&mut state, self.storage.engine_files(), &request, TestClock.now(), &claims).await?;
             if self.lose_reply.swap(false, Ordering::SeqCst) {
                 return Err(Anomaly::new(
                     AnomalyCategory::Interrupted,
@@ -471,7 +471,7 @@ mod tests {
 
     #[async_trait]
     impl Custody for Driver {
-        fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
+        fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<MemoryBudget>)> {
             Some((&self.storage, &self.memory))
         }
 
@@ -495,7 +495,7 @@ mod tests {
             cancellation: &CancellationToken,
         ) -> Result<()> {
             if generation == Some(7) {
-                return Err(rtdb_keys::storage::crypt::erased_under_view());
+                return Err(rtdb_types::custody_release::erased_under_view());
             }
             let head = self.current_custody(cancellation).await?;
             check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
@@ -573,7 +573,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 27);
         let driver = Driver {
             state: Mutex::new(TransactState::new(head(&store), Arc::clone(&memory))),
-            storage: Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)),
+            storage: Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)).into(),
             memory,
             lose_reply: AtomicBool::new(false),
         };
@@ -713,7 +713,7 @@ mod tests {
                 .check_contributors(&expected, &[registration], Some(7))
                 .await
                 .unwrap_err(),
-            rtdb_keys::storage::crypt::erased_under_view()
+            rtdb_types::custody_release::erased_under_view()
         );
         let incomplete = [(GROUP, occurrence), ([99; 16], [99; 32])].into();
         assert!(

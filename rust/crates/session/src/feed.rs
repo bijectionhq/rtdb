@@ -8,7 +8,7 @@ use rtdb_fold::meta::{store_rows::StoreReads};
 use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::persisted::{ReadKey, ReadSet};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use crate::feed_batches::{AppliedBatch, read_applied_batches};
 use crate::StatementRead;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
@@ -269,7 +269,7 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
 /// The head a change feed reads its batches above `floor` from, and reads their before images against.
 pub struct ChangeSource<'a> {
     pub head: &'a HeadState,
-    pub storage: &'a Arc<BufferPool>,
+    pub storage: &'a DatabaseFiles,
     pub memory: &'a Arc<MemoryBudget>,
     pub floor: u64,
     pub generation: Option<u64>,
@@ -353,9 +353,9 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
 }
 
 pub async fn point_histories(
-    head: &HeadState, storage: &Arc<BufferPool>, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>,
+    head: &HeadState, storage: &DatabaseFiles, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>,
     bytes: u64,
 ) -> Result<ReadSet> {
     let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
-    rtdb_fold::persisted::read_with_limit(head, storage, &keys, at, bytes).await
+    storage.read_with_limit(head, &keys, at, bytes).await
 }

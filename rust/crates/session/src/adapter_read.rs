@@ -15,7 +15,7 @@ use rtdb_fold::head::HeadState;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::persisted::KeySeek;
 use rtdb_cell::delivery::{AnswerRead, DeliveryGrant};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::adapter::Value as AdapterValue;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};
@@ -96,7 +96,7 @@ pub struct AdapterRows {
 pub const ADAPTER_READ_BYTES: u64 = 64 << 20;
 
 /// Resolves a read's position within the published history window.
-pub(crate) async fn adapter_read_cut(head: &HeadState, storage: &Arc<BufferPool>, at: Option<u64>) -> Result<Cut> {
+pub(crate) async fn adapter_read_cut(head: &HeadState, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
     let current = head.cut();
     Ok(match at {
         None => current,
@@ -105,7 +105,7 @@ pub(crate) async fn adapter_read_cut(head: &HeadState, storage: &Arc<BufferPool>
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
         Some(position) => {
-            let system_time = rtdb_fold::persisted::recorded_time(head, storage, position).await?.unwrap_or(Timestamp::MIN);
+            let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
             if system_time < head.catalog.fold().read_floor() {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The requested cut is below the published history floor"));
             }
@@ -116,14 +116,14 @@ pub(crate) async fn adapter_read_cut(head: &HeadState, storage: &Arc<BufferPool>
 
 /// Reads `ranges` at the head, or at the applied position `at` within the history window.
 pub async fn read_adapter_ranges(
-    head: &HeadState, storage: &Arc<BufferPool>, ranges: &[AdapterRange], at: Option<u64>,
+    head: &HeadState, storage: &DatabaseFiles, ranges: &[AdapterRange], at: Option<u64>,
 ) -> Result<AdapterRows> {
     let cut = adapter_read_cut(head, storage, at).await?;
     read_adapter_ranges_at(head, storage, ranges, cut).await
 }
 
 pub(crate) async fn read_adapter_ranges_at(
-    head: &HeadState, storage: &Arc<BufferPool>, ranges: &[AdapterRange], cut: Cut,
+    head: &HeadState, storage: &DatabaseFiles, ranges: &[AdapterRange], cut: Cut,
 ) -> Result<AdapterRows> {
     let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
     let missing = head.unresident(&tables);
@@ -148,7 +148,7 @@ pub(crate) async fn read_adapter_ranges_at(
         let counts = |events: &[StoredEvent]| {
             visible(events, cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&erasures, &table, event)).is_some()
         };
-        let seek = rtdb_fold::persisted::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
+        let seek = storage.seek_ranges(head, &table, cut, &seeks, &counts, &mut admission).await?;
         for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
         let scan = rtdb_fold::persisted::range_work(head, &table, cut)?;
         work.insert(table, AdapterWork {
@@ -167,7 +167,7 @@ pub(crate) async fn read_adapter_ranges_at(
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
-                None => AdapterOrigin { database: None, position: rtdb_fold::persisted::batch_written_at(head, storage, version.system_from).await? },
+                None => AdapterOrigin { database: None, position: storage.batch_written_at(head, version.system_from).await? },
             };
             rows.push((key, value(&range.table, cells)?, origin));
         }

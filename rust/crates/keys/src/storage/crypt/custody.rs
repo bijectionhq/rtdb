@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc};
 
+use rtdb_types::custody_release::erased_under_view;
 use ring::{aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey}, rand::{SecureRandom, SystemRandom}};
 use rtdb_types::{Anomaly, Result, kernel::{DatabaseId, RetirementGrant}};
 use sha2::{Digest, Sha256};
@@ -8,7 +9,7 @@ use zeroize::Zeroizing;
 
 use crate::storage::crypt::{
     Context, Destroyed, KeyFailure, KeyRetirement, KeyService, Plaintext, SealedRecord, ServiceGeneration, ServicePlaintext,
-    erased_under_view, open_in_generation, record_key_failure, seal_with_service,
+    open_in_generation, record_key_failure, seal_with_service,
 };
 
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;

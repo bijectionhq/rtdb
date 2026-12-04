@@ -399,7 +399,8 @@ mod tests {
         let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
         commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
         let memory = MemoryBudget::new(1 << 24);
-        let source = ChangeSource { head: state.head(), storage: &storage, memory: &memory, floor: 0, generation: None };
+        let files = rtdb_cell::read_files::DatabaseFiles::from(storage);
+        let source = ChangeSource { head: state.head(), storage: &files, memory: &memory, floor: 0, generation: None };
         let request = Changes {
             tables: BTreeSet::from([documents()]), after: None, until: None,
             order: ChangeOrder::Ascending, images: ChangeImages::After, limit: 16, wait: std::time::Duration::ZERO,

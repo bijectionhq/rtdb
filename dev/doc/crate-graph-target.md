@@ -141,6 +141,7 @@ The host supplies Kafka consumer and producer configuration, configuration-provi
 `rtdb-cell` is the only crate that hands out database handles.
 Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold` and `rtdb-keys` only through those handles.
 A placed handle owns confirmed heads, ordered writes, applied progress, retention turns and the placement’s source and maintenance loops.
+The cell supplies file reads, token and custody key checks, and protected delivery grants to the session.
 The cell admits custody inspections and confirms derivative retirement against the authority of the original carrier.
 The edge serves ingress and peer relay using the cell's routing contract.
 
@@ -251,5 +252,4 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | Kind | From | To | Fixing lane | Reason |
 | --- | --- | --- | --- | --- |
 | normal | `rtdb-session` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts read-view capture behind the cell-issued handle. |
-| normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts storage and custody access behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and observation behind the cell-issued handle. |

@@ -1,8 +1,9 @@
 use std::{collections::BTreeSet, sync::Arc};
 
+use rtdb_types::custody_release::erased_under_view;
 use rtdb_fold::{HeadState, meta::FoldMeta, snapshot::Snapshot};
 use rtdb_format::protected_row::CustodyPayload;
-use rtdb_keys::storage::crypt::{CustodyVault, erased_under_view};
+use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_types::{Anomaly, Result, StructFields, Value, custody_release::CustodyGroupId};
 
 /// Read authority for the custody keys of one database's fork family.

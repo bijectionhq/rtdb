@@ -151,7 +151,7 @@ impl crate::storage::crypt::CustodyKeys for FamilyCustody {
             let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
             match self.families.keys.create_custody(lineage, origin.into_bytes(), group).await {
                 Ok(()) => Ok(()),
-                Err(keyhome::Error::Punctured) => Err(crate::storage::crypt::erased_under_view()),
+                Err(keyhome::Error::Punctured) => Err(rtdb_types::custody_release::erased_under_view()),
                 Err(error) => Err(custody_error(error)),
             }
         })

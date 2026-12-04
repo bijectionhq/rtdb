@@ -1,9 +1,8 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_keys::storage::ObjectStore;
 use crate::placed_receipts::AwaitAuthority;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -28,7 +27,7 @@ pub struct Database {
     attachment: u64,
     pub(crate) protected_equality_epoch: uuid::Uuid,
     name: String,
-    pub(crate) storage: Arc<BufferPool>,
+    pub(crate) storage: DatabaseFiles,
     pub(crate) resolve: Arc<SqlResolve>,
     pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<dyn ServingDriver>,
@@ -55,7 +54,7 @@ impl Database {
     }
 
     pub fn query_files(&self) -> crate::QueryFiles {
-        Arc::clone(self.storage()).into()
+        self.storage().clone().into()
     }
 
     pub fn wire_tokens_supported(&self) -> bool { self.serving.read_tokens().is_some() }
@@ -82,8 +81,7 @@ impl Database {
     }
     pub fn submitted_bytes(&self) -> u64 { self.submitted_bytes.load(Ordering::Relaxed) }
     pub(crate) fn record_submission(&self, bytes: u64) { self.submitted_bytes.fetch_add(bytes, Ordering::Relaxed); }
-    pub fn object_store(&self) -> &Arc<dyn ObjectStore> { self.storage.object_store() }
-    pub fn storage(&self) -> &Arc<BufferPool> { &self.storage }
+    pub fn storage(&self) -> &DatabaseFiles { &self.storage }
     pub(crate) fn cancel(&self) {
         self.custody_provider.close(&self.cancellation);
     }
@@ -156,7 +154,7 @@ impl crate::PlacedWriteHost for Database {
     }
 
     async fn materialize_batch(&self, batch: Self::Batch) -> Result<(Vec<rtdb_tx::transact::Op>, rtdb_types::rtdb_v1::ClaimEvidence)> {
-        batch.materialize(&self.storage, &self.memory).await
+        batch.materialize(self.storage.engine_files(), &self.memory).await
     }
 }
 
@@ -187,7 +185,7 @@ impl DatabaseFactory {
             decision_clock: self.decision_clock.clone(),
             write_event_origins: self.write_event_origins,
             owned_witness_scope: None,
-            database: name.clone(), storage: Arc::clone(&storage), memory: Arc::clone(&memory),
+            database: name.clone(), storage: Arc::clone(storage.engine_files()), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             scan_accelerators: Arc::clone(&self.accelerators),
             cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),

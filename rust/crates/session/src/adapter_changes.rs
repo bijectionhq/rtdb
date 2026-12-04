@@ -19,7 +19,7 @@ use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_fold::meta::{FeedRestore, RestoreCoverage};
 use rtdb_fold::erase_mask::EraseMark;
 use rtdb_fold::persisted::ReadKey;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
 
@@ -85,7 +85,7 @@ pub enum AdapterChanges {
 }
 
 /// The touches the request selects, read at the head.
-pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
+pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
     let AdapterChangesRequest { table, ranges, after, through, scope } = request;
     let (after, through, scope) = (*after, *through, scope.as_ref());
     let current = head.cut();
@@ -95,7 +95,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
         match position {
             0 => Ok(Timestamp::MIN),
             position if position == seen => Ok(current.system_time),
-            position => rtdb_fold::persisted::batch_time(head, storage, position).await,
+            position => storage.batch_time(head, position).await,
         }
     };
     let meta = &head.meta;
@@ -107,7 +107,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
     let after_time = match time(after).await {
         Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
         _ => {
-            let floor = rtdb_fold::persisted::batch_at(head, storage, floor_time).await?.saturating_add(1);
+            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1);
             let last_restore = match meta.lineage().restore_coverage(floor) {
                 RestoreCoverage::None => None,
                 RestoreCoverage::Last(mark) => Some(ExpiredRestore {
@@ -132,7 +132,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
     let keys = ranges.iter()
         .map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default() })
         .collect::<BTreeSet<_>>();
-    let set = rtdb_fold::persisted::read_with_limit(head, storage, &keys, current, ADAPTER_READ_BYTES).await?;
+    let set = storage.read_with_limit(head, &keys, current, ADAPTER_READ_BYTES).await?;
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
@@ -265,10 +265,10 @@ fn written(cells: &rtdb_types::StructFields<Value>) -> Option<u64> {
 
 /// The position of the batch whose system time is `time`, bisected once per distinct time.
 async fn position_at(
-    head: &HeadState, storage: &Arc<BufferPool>, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
+    head: &HeadState, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
 ) -> Result<u64> {
     if let Some(position) = positions.get(&time) { return Ok(*position); }
-    let position = rtdb_fold::persisted::batch_written_at(head, storage, time).await?;
+    let position = storage.batch_written_at(head, time).await?;
     positions.insert(time, position);
     Ok(position)
 }

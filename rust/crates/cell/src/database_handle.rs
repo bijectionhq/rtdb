@@ -69,7 +69,9 @@ impl DatabaseHandle {
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn runtime_clock(&self) -> &'static dyn HostClock { self.clock }
-    pub fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
+    pub fn files(&self) -> crate::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
+
+    pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
     pub fn read_tokens(&self) -> crate::read_tokens::ReadTokens { self.tokens.clone().into() }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn exact_mirror(&self) -> ExactQuorumMirror { self.exact_mirror.clone() }
@@ -291,6 +293,8 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
         Role::Follower => panic!("test writer was opened as a follower"),
     };
     let handle = DatabaseHandle::open(writer);
+    let files = handle.files();
+    assert!(Arc::ptr_eq(files.engine_files(), &handle.control().lock().await.buffers()));
     assert_eq!(handle.local_writer_epoch().await, Some(expected_epoch));
     assert_eq!(handle.written_stream().await, Some(expected_stream));
     {

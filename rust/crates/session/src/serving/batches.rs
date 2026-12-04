@@ -4,6 +4,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
 use rtdb_types::applied_cut::Cut;
 use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 
 #[cfg(test)]
@@ -14,7 +15,7 @@ mod tests {
 
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
     /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
-    async fn head_without_the_later_docs_file() -> (HeadState, Arc<BufferPool>) {
+    async fn head_without_the_later_docs_file() -> (HeadState, DatabaseFiles) {
         use rtdb_types::object_keys::published_object_key;
         use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, PageCache};
         use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
@@ -59,7 +60,7 @@ mod tests {
         store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
         let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).unwrap();
-        (head, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)))
+        (head, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)).into())
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -104,7 +105,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
         let database_id = head.cut().basis.database_id();
-        let cap = projected(&head, &storage, &memory, &labels,
+        let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
         let scope = ServingScope { labels, receipt_namespace: [0; 32], custody_evidence: true, hold: None };
         let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None };
@@ -120,17 +121,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
-        use rtdb_fold::persisted::{projected, source_cut};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
         let tip = head.cut();
-        let cap = projected(&head, &storage, &memory, &labels,
+        let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(tip.basis.database_id(), 2), system_time: Timestamp(20) }).await.unwrap();
-        assert_eq!(projected(&head, &storage, &memory, &labels, tip).await.unwrap(), cap, "the scope sees no undone batch");
-        let raw = source_cut(&head, &storage, &memory, &labels, cap).await.unwrap();
+        assert_eq!(storage.projected(&head, &memory, &labels, tip).await.unwrap(), cap, "the scope sees no undone batch");
+        let raw = storage.source_cut(&head, &memory, &labels, cap).await.unwrap();
         assert_eq!(raw.basis, tip.basis, "the cursor stands past every batch it cannot see, not at the first raw cut");
     }
 
@@ -176,9 +176,9 @@ mod tests {
     #[tokio::test]
     async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
         let (head, storage) = head_without_the_later_docs_file().await;
-        assert_eq!(rtdb_fold::persisted::batch_at(&head, &storage, Timestamp(20)).await.unwrap(), 4,
+        assert_eq!(storage.batch_at(&head, Timestamp(20)).await.unwrap(), 4,
             "the catalog's publish records at 3 and 4 carry batch 2's time");
-        assert_eq!(rtdb_fold::persisted::batch_written_at(&head, &storage, Timestamp(20)).await.unwrap(), 2);
-        assert_eq!(rtdb_fold::persisted::batch_written_at(&head, &storage, Timestamp(10)).await.unwrap(), 1);
+        assert_eq!(storage.batch_written_at(&head, Timestamp(20)).await.unwrap(), 2);
+        assert_eq!(storage.batch_written_at(&head, Timestamp(10)).await.unwrap(), 1);
     }
 }

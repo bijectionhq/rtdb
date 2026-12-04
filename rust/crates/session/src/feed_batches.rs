@@ -9,7 +9,7 @@ use rtdb_fold::store::watch::StoreWatchIndex;
 use rtdb_types::applied_cut::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_fold::persisted::ReadKey;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_fold::temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
@@ -52,7 +52,7 @@ pub fn batch_store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 /// restore undid refuses `rtdb/feed-restored`; a change page bounds `upper` and reports the marker by
 /// `Lineage::feed_bound` before it reads.
 pub async fn read_applied_batches(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
+    head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
 ) -> Result<Vec<AppliedBatch>> {
     head.meta.lineage().check_feed_resume(after)?;
@@ -64,8 +64,8 @@ pub async fn read_applied_batches(
     let window = Window {
         after,
         upper,
-        from: if after == 0 { Timestamp::MIN } else { rtdb_fold::persisted::batch_time(head, storage, after).await? },
-        through: if upper == current.basis.position() { current.system_time } else { rtdb_fold::persisted::batch_time(head, storage, upper).await? },
+        from: if after == 0 { Timestamp::MIN } else { storage.batch_time(head, after).await? },
+        through: if upper == current.basis.position() { current.system_time } else { storage.batch_time(head, upper).await? },
     };
     let tables = if tables.is_empty() {
         head.snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
@@ -103,7 +103,7 @@ pub async fn read_applied_batches(
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
         for trie in snapshot.trie_entries_covering(&table, Pos(window.after), Pos(window.upper)) {
-            rtdb_fold::persisted::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
+            storage.visit_full_trie_events(memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     let event = events.read_event(row)?;
                     if trie.hides(&event.header()) { continue; }
@@ -119,7 +119,7 @@ pub async fn read_applied_batches(
         let position = match placements.get(&event.system_from) {
             Some(&position) => position,
             None => {
-                let position = rtdb_fold::persisted::batch_written_at(head, storage, event.system_from).await?;
+                let position = storage.batch_written_at(head, event.system_from).await?;
                 placements.insert(event.system_from, position);
                 position
             }
@@ -141,7 +141,7 @@ pub async fn read_applied_batches(
 
 /// Each position's cut and the cut before it, from one read of `rtdb$batches`.
 async fn batch_cuts(
-    head: &HeadState, storage: &Arc<BufferPool>, positions: impl Iterator<Item = u64>,
+    head: &HeadState, storage: &DatabaseFiles, positions: impl Iterator<Item = u64>,
 ) -> Result<BTreeMap<u64, (Cut, Cut)>> {
     let positions = positions.collect::<Vec<_>>();
     let mut found = BTreeMap::new();
@@ -150,7 +150,7 @@ async fn batch_cuts(
         .flat_map(|&position| [position, position.saturating_sub(1)])
         .map(|pos| ReadKey::BatchTime { pos })
         .collect::<BTreeSet<_>>();
-    let times = rtdb_fold::persisted::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let times = storage.read_with_limit(head, &keys, head.cut(), CHANGE_READ_BYTES).await?;
     let database_id = head.cut().basis.database_id();
     let cut = |position: u64| -> Result<Cut> {
         Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
@@ -164,7 +164,7 @@ async fn batch_cuts(
 /// The `_id` of every entity in `written`: from the version itself, else from the entity's history at the head.
 /// An entity no version names, such as one erased whole, has none and is left out.
 async fn identities(
-    head: &HeadState, storage: &Arc<BufferPool>, written: &[(u64, TableRef, StoredEvent)],
+    head: &HeadState, storage: &DatabaseFiles, written: &[(u64, TableRef, StoredEvent)],
 ) -> Result<BTreeMap<(TableRef, Iid), EntityId>> {
     let mut ids = BTreeMap::new();
     let mut unnamed = BTreeSet::new();
@@ -179,7 +179,7 @@ async fn identities(
         return Ok(ids);
     }
     let keys = unnamed.iter().map(|(table, iid)| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
-    let histories = rtdb_fold::persisted::read_with_limit(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
+    let histories = storage.read_with_limit(head, &keys, head.cut(), CHANGE_READ_BYTES).await?;
     for (table, iid) in unnamed {
         if let Some(id) = histories.point(&table, iid)?.iter().find_map(id_of) {
             ids.insert((table, iid), id);

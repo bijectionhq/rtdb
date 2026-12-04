@@ -1,7 +1,7 @@
 use std::{future::Future, sync::Arc};
 
 use rtdb_fold::HeadState;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_types::applied_cut::RestoreMark;
 use rtdb_types::store::read::KeyRange;
@@ -40,7 +40,7 @@ impl StoreWatch {
     pub async fn poll_attachment<Head>(
         &self, applied: impl Future<Output = AppliedProgress>, mut current_head: impl FnMut() -> Head,
         now: impl Fn() -> Instant, interrupted: impl FnOnce() -> Anomaly,
-        storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, database_id: [u8; 16], cancellation: &CancellationToken,
+        storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, database_id: [u8; 16], cancellation: &CancellationToken,
     ) -> Result<StoreWatchResult>
     where
         Head: Future<Output = Result<HeadState>>,

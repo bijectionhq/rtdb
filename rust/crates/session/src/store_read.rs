@@ -12,7 +12,7 @@ use rtdb_fold::store::{
     sizes::{StorageSizes, store_sizes_table},
 };
 use rtdb_fold::persisted::{ReadKey, ReadSet};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::{Anomaly, Iid, MemoryBudget, Result, TableRef, rtdb_v1::Basis};
 
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
@@ -23,12 +23,12 @@ use crate::{StoreChangedKeys, StoreChanges, StoreTouches, batch_store_touches, r
 const SIZES_READ_BYTES: u64 = 8 << 20;
 
 /// The byte balances of the whole store at the head, one row per bucket.
-pub async fn store_size_snapshot(head: &HeadState, storage: &Arc<BufferPool>) -> Result<StorageSizes> {
+pub async fn store_size_snapshot(head: &HeadState, storage: &DatabaseFiles) -> Result<StorageSizes> {
     require_unlabelled_store(&head.meta)?;
     let cut = head.cut();
     let table = store_sizes_table();
     let key = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let reads = rtdb_fold::persisted::read_with_limit(head, storage, &BTreeSet::from([key]), cut, SIZES_READ_BYTES).await?;
+    let reads = storage.read_with_limit(head, &BTreeSet::from([key]), cut, SIZES_READ_BYTES).await?;
     StorageSizes::from_rows(cut.basis, reads.range(&table, &[], &[])?, cut.system_time)
 }
 
@@ -36,13 +36,13 @@ pub async fn store_size_snapshot(head: &HeadState, storage: &Arc<BufferPool>) ->
 const STORE_PAGE_READ_BYTES: u64 = 8 << 20;
 
 /// One Store page at `cut`, read as a prefetched range of the store relation beside the closure markers its fence reads.
-pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, read: &StoreRead) -> Result<StorePage> {
+pub async fn store_page(head: &HeadState, storage: &DatabaseFiles, at: Cut, read: &StoreRead) -> Result<StorePage> {
     let range = read.range.page_range(read.after.as_deref(), read.reverse);
     let markers = closure_marker_ranges(std::slice::from_ref(&read.range), at.basis);
     let keys = std::iter::once(range).chain(markers.iter().cloned())
         .map(|range| ReadKey::Range { table: rtdb_fold::meta::store_rows::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
         .collect();
-    let reads = rtdb_fold::persisted::read_with_limit(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
+    let reads = storage.read_with_limit(head, &keys, at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
 }
 
@@ -53,14 +53,14 @@ pub fn closure_sensitive_store_ranges(ranges: impl IntoIterator<Item = KeyRange>
 
 /// Refuses while a store closure over `ranges` is still building at `served`.
 pub async fn require_store_closure_ready(
-    head: &HeadState, storage: &Arc<BufferPool>, ranges: &[KeyRange], served: Basis,
+    head: &HeadState, storage: &DatabaseFiles, ranges: &[KeyRange], served: Basis,
 ) -> Result<()> {
     if !ranges.iter().any(needs_closure_check) {
         return ranges.iter().try_for_each(KeyRange::check);
     }
     let cut = head.cut();
     let key = ReadKey::Range { table: rtdb_fold::meta::store_rows::store_table(), lo: Vec::new(), hi: Vec::new() };
-    let reads = rtdb_fold::persisted::read_with_limit(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
+    let reads = storage.read_with_limit(head, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&WholeStore(&reads), &head.meta, cut, head.snapshot.lineage_keys()).require_store_closure_ready_at(ranges, served)
 }
 
@@ -86,7 +86,7 @@ impl StoreReads for WholeStore<'_> {
 /// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_fold::meta::Lineage::feed_bound`] allows: a
 /// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub async fn store_touches(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
+    head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
 ) -> Result<StoreTouches> {
     let store = BTreeSet::from([rtdb_fold::meta::store_rows::store_table()]);
     let bound = if after.position() <= through.position() {
@@ -104,7 +104,7 @@ pub async fn store_touches(
 
 /// One page of the store keys changed in `(changes.after, changes.through]`, retained above `floor`.
 pub async fn changed_store_keys(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, changes: &StoreChanges, floor: Basis,
+    head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, changes: &StoreChanges, floor: Basis,
 ) -> Result<StoreChangedKeys> {
     require_store_closure_ready(head, storage, changes.ranges(), changes.after).await?;
     let through = head.cut().basis;

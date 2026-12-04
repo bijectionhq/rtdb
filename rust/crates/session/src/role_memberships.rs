@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_value};
 use rtdb_fold::HeadState;
 use rtdb_types::applied_cut::Cut;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_observe::CatalogRows;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
@@ -15,7 +15,7 @@ use crate::{cut::{self, Reads}, prepare_query};
 pub struct MembershipRead<'a> {
     pub head: &'a HeadState,
     pub cut: Cut,
-    pub storage: &'a Arc<BufferPool>,
+    pub storage: &'a DatabaseFiles,
 }
 
 pub async fn role_memberships(
@@ -27,7 +27,7 @@ pub async fn role_memberships(
     let memberships = TableRef::new("xt", "role_membership");
     let read = cut::read(head, cut, &Reads::Tables(vec![memberships.clone()])).await?;
     if !read.snapshot().contains_table(&memberships) { return empty(); }
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(storage), rtdb_query::open_source))]), false)?;
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(storage.engine_files()), rtdb_query::open_source))]), false)?;
     let context = QueryContext::with_owner(catalog, Arc::clone(memory), now(), "UTC", QueryOptions::default(), cancellation, owner)?;
     let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?
         .execute(context, Vec::new()).await?;
