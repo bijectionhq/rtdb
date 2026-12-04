@@ -5444,7 +5444,6 @@ dependencies = [
  "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
- "rtdb-writer",
  "serde",
  "serde_json",
  "sha2 0.10.9",

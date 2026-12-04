@@ -73,7 +73,6 @@ tokio = { workspace = true, features = ["test-util"] }
 rtdb-directory.workspace = true
 rtdb-flight-sql = { path = ".", features = ["multi"] }
 rtdb-testkit.workspace = true
-rtdb-writer = { workspace = true, features = ["dst"] }
 
 [lints]
 workspace = true

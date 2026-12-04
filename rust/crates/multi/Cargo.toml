@@ -12,7 +12,6 @@ name = "rtdb-multi"
 path = "src/main.rs"
 
 [features]
-dst = ["rtdb-writer/dst"]
 # `--registers s3://BUCKET/PREFIX`: the registers on S3 with conditional puts.
 s3 = ["rtdb-directory/s3", "dep:aws-config"]
 # The node identity port over AWS Private CA.

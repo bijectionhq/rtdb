@@ -561,10 +561,6 @@ impl Authority {
         let file_gate = ["before_choice", "after_choice"].into_iter()
             .find_map(|stage| dst_trace::dev_store_gate(stage).map(|path| (stage, path)));
         let stage = file_gate.map(|(stage, _)| stage);
-        #[cfg(feature = "dst")]
-        let reply_hook = dst_trace::store_reply_hook();
-        #[cfg(feature = "dst")]
-        let stage = stage.or(reply_hook.map(|_| "after_choice"));
         let store_fields = stage.and_then(|stage| {
             writes.iter().zip(&records).find_map(|(write, (position, record))| {
                 let Record::Tx { payload, .. } = &write.entry.record else { return None };
@@ -601,12 +597,6 @@ impl Authority {
             }
         }
         hold_store_gate(file_gate, store_fields.as_ref(), "after_choice").await;
-        #[cfg(feature = "dst")]
-        if let (Some(hook), Some(fields)) = (reply_hook, store_fields)
-            && let dst_trace::StoreReplyDecision::Lose = hook(fields).await
-        {
-            return Err(AttemptError::DbLog(DbLogError::Unavailable));
-        }
         Ok(Appended { upper, accepted })
     }
 }
