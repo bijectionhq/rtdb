@@ -301,15 +301,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("page-successors", law, original, replacements)
 
-    def test_a_failed_erase_pages_only_inside_the_margin_without_changing_its_error(self):
+    def test_a_failed_erase_pages_when_in_margin_or_unreadable_without_changing_its_error(self):
         for original, replacements in (
             ("Err(error) if error.code != ERASURE_INCIDENT => error,", ("Err(error) => error,",)),
-            ("for (position, erase_by) in owed {\n            if within_margin(&self.storage, erase_by).await {",
-             ("for (position, erase_by) in owed {\n            if true {", "for (position, erase_by) in owed {\n            if false {")),
+            ("let owed = owed.unwrap_or_else(|| still_owed(&[], &positions));",
+             ("let owed = owed.unwrap_or_default();",)),
+            ("Some(erase_by) => within_margin(&self.storage, erase_by).await,\n                None => true,",
+             ("Some(_) => true,\n                None => true,", "Some(erase_by) => within_margin(&self.storage, erase_by).await,\n                None => false,")),
             ("incident.raise();\n            }\n        }\n        Err(error)", ("incident.raise();\n            }\n        }\n        Ok(BTreeMap::new())",)),
         ):
             self.check_rejected_replacements(
                 "page-successors", "the incident path checks only owed deadlines and returns the original error",
+                original, replacements,
+            )
+
+    def test_a_failed_erase_retains_prior_unresolved_current_and_later_positions(self):
+        for original, replacements in (
+            ("let settled = [failed.as_slice(), unfinished.as_slice()].concat();",
+             ("let settled = failed.clone();",)),
+            ("*owed = Some(still_owed(&settled, &positions[index..]));",
+             ("*owed = Some(still_owed(&settled, &positions[index + 1..]));",)),
+            ("[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]",
+             ("settled, &positions[index + 1..]", "[settled, vec![(position, entry.erase_by)]].concat(), &[]")),
+        ):
+            self.check_rejected_replacements(
+                "page-successors", "a failing pass retains previous unresolved erases and every unprocessed position",
                 original, replacements,
             )
 

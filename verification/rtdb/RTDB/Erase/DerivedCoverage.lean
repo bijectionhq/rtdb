@@ -87,21 +87,80 @@ inductive Page where
   | contended | failed
   deriving DecidableEq
 
-def pageFailure (failure : Failure) (near owed : Bool) : Option Page :=
-  if near && owed then
+def stillOwed (unresolved : List (Nat × Int)) (unread : List Nat) : List (Nat × Option Int) :=
+  unresolved.map (fun (position, deadline) => (position, some deadline)) ++
+    unread.map (fun position => (position, none))
+
+theorem known_deadline_stays_owed {unresolved : List (Nat × Int)} {unread : List Nat}
+    {position : Nat} {deadline : Int} (owed : (position, deadline) ∈ unresolved) :
+    (position, some deadline) ∈ stillOwed unresolved unread :=
+  List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨(position, deadline), owed, rfl⟩))
+
+theorem unread_position_stays_owed {unresolved : List (Nat × Int)} {unread : List Nat}
+    {position : Nat} (owed : position ∈ unread) : (position, none) ∈ stillOwed unresolved unread :=
+  List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨position, owed, rfl⟩))
+
+theorem loaded_current_stays_owed (unresolved : List (Nat × Int)) (unread : List Nat)
+    (position : Nat) (deadline : Int) :
+    (position, some deadline) ∈ stillOwed (unresolved ++ [(position, deadline)]) unread :=
+  known_deadline_stays_owed (by simp)
+
+theorem owed_position_is_unresolved_or_unread {unresolved : List (Nat × Int)} {unread : List Nat}
+    {position : Nat} {deadline : Option Int} (owed : (position, deadline) ∈ stillOwed unresolved unread) :
+    (∃ known, (position, known) ∈ unresolved) ∨ position ∈ unread := by
+  rcases List.mem_append.mp owed with known | pending
+  · obtain ⟨⟨p, deadline⟩, included, same⟩ := List.mem_map.mp known
+    cases same
+    exact Or.inl ⟨deadline, included⟩
+  · obtain ⟨p, included, same⟩ := List.mem_map.mp pending
+    cases same
+    exact Or.inr included
+
+def knownDeadline (held reread : Option Int) : Option Int := held.orElse (fun () => reread)
+
+def pageFailure (failure : Failure) (withinMargin : Int → Bool) (deadline : Option Int) : Option Page :=
+  if deadline.all withinMargin then
     match failure with
     | .contended => some .contended
     | .other => some .failed
     | .incident => none
   else none
 
-theorem contended_pages_exactly_when_near_and_owed (near owed : Bool) :
-    pageFailure .contended near owed = some .contended ↔ near = true ∧ owed = true := by
-  cases near <;> cases owed <;> decide
+def pages (failure : Failure) (withinMargin : Int → Bool) (reread : Nat → Option Int)
+    (owed : List (Nat × Option Int)) : List (Nat × Page) :=
+  owed.filterMap fun (position, held) =>
+    (pageFailure failure withinMargin (knownDeadline held (reread position))).map (position, ·)
 
-theorem an_incident_failure_does_not_raise_a_second_page (near owed : Bool) :
-    pageFailure .incident near owed = none := by
-  cases near <;> cases owed <;> rfl
+theorem page_names_an_owed_position {failure : Failure} {withinMargin : Int → Bool}
+    {reread : Nat → Option Int} {owed : List (Nat × Option Int)} {position : Nat} {page : Page}
+    (paged : (position, page) ∈ pages failure withinMargin reread owed) :
+    ∃ held, (position, held) ∈ owed := by
+  obtain ⟨⟨p, held⟩, included, selected⟩ := List.mem_filterMap.mp paged
+  cases judged : pageFailure failure withinMargin (knownDeadline held (reread p)) with
+  | none => simp [judged] at selected
+  | some incident =>
+    simp only [judged, Option.map_some, Option.some.injEq] at selected
+    cases selected
+    exact ⟨held, included⟩
+
+theorem contended_pages_exactly_when_near_or_unknown (withinMargin : Int → Bool)
+    (deadline : Option Int) :
+    pageFailure .contended withinMargin deadline = some .contended ↔ deadline.all withinMargin = true := by
+  cases judged : deadline.all withinMargin <;> simp [pageFailure, judged]
+
+theorem other_failures_page_exactly_when_near_or_unknown (withinMargin : Int → Bool)
+    (deadline : Option Int) :
+    pageFailure .other withinMargin deadline = some .failed ↔ deadline.all withinMargin = true := by
+  cases judged : deadline.all withinMargin <;> simp [pageFailure, judged]
+
+theorem an_unreadable_deadline_pages (withinMargin : Int → Bool) :
+    pageFailure .contended withinMargin (knownDeadline none none) = some .contended ∧
+      pageFailure .other withinMargin (knownDeadline none none) = some .failed := by
+  exact ⟨rfl, rfl⟩
+
+theorem an_incident_failure_does_not_raise_a_second_page (withinMargin : Int → Bool)
+    (deadline : Option Int) : pageFailure .incident withinMargin deadline = none := by
+  cases judged : deadline.all withinMargin <;> simp [pageFailure, judged]
 
 theorem widening_the_upper_bound_cannot_delay_a_puncture_incident {thenNow upper deadline : Int}
     (widened : thenNow ≤ upper) (late : deadline < thenNow) : deadline < upper := by omega
