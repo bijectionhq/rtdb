@@ -14,8 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemClock, Trust};
-use rtdb_logkeeper::LogId;
-use rtdb_logkeeper::log::LogLimits;
+use rtdb_log::{LogId, LogLimits};
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
 use rtdb_edge::ingress::IngressOptions;

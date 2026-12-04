@@ -57,7 +57,7 @@ use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
 use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
-use rtdb_logkeeper::log::WriterKey;
+use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -82,7 +82,7 @@ pub const EXPIRE_EVERY: Duration = Duration::from_secs(300);
 /// `ControlPlane` does), and the member a writer key names.
 pub trait Acts: Send + Sync {
     fn act<'a>(&'a self, pool: &'a Pool, db: Option<Db>, act: &'a Act) -> Fut<'a, Acted>;
-    fn writer<'a>(&'a self, pool: &'a Pool, writer: WriterKey) -> Fut<'a, Option<NodeRef>>;
+    fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>>;
 }
 
 #[derive(Clone, Debug)]

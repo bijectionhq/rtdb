@@ -5305,11 +5305,11 @@ name = "rtdb-edge"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "logkeeper-contract",
  "parking_lot",
  "rtdb-cell",
  "rtdb-directory",
  "rtdb-identity",
- "rtdb-logkeeper",
  "rtdb-pg-codec",
  "rtdb-types",
  "tokio",
@@ -5782,6 +5782,7 @@ dependencies = [
  "async-trait",
  "aws-config",
  "bytes",
+ "logkeeper-contract",
  "parking_lot",
  "prost",
  "rtdb-adapter",

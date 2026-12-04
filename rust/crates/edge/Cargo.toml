@@ -11,7 +11,7 @@ description = "RTDB edge: the SNI splice, the node's client front and its peer r
 rtdb-cell.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
-rtdb-logkeeper = { path = "../logkeeper" }
+logkeeper-contract.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true

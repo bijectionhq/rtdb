@@ -71,7 +71,6 @@ mod tests {
     use rtdb_adapter::DatabaseId;
     use rtdb_directory::{FileStore, MemberRecord};
     use rtdb_identity::Certified;
-    use rtdb_logkeeper::log::WriterKey;
     use tokio_util::sync::CancellationToken;
 
     use super::*;
@@ -100,7 +99,7 @@ mod tests {
     async fn advertise(registers: &Registers, identity: &NodeIdentity, addr: String) {
         let record = MemberRecord {
             role: rtdb_directory::MemberRole::Node, zone: "a".into(), addr,
-            key_digest: writer_digest(WriterKey(identity.key().digest())), peer_cache: None, cache: None,
+            key_digest: writer_digest(identity.key().digest()), peer_cache: None, cache: None,
             reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
         };
         registers.advertise_member(&Pool::new("pool"), &MemberNode::new(identity.node().to_string()), &record).await.unwrap();

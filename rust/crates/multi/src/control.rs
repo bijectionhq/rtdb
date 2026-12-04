@@ -49,7 +49,7 @@ use rtdb_cell::admin::{Reply, Request};
 use rtdb_cell::wire::{Act, Acted};
 use crate::lifecycle_api::{self, Acts, LifecycleApi, LifecycleOptions};
 use rtdb_cell::peer::{self, Answer, Dialer, Handler, NodeRef, Transport};
-use rtdb_logkeeper::log::WriterKey;
+use logkeeper_contract::KeyDigest;
 
 /// How many redirects one act follows before it gives up and the operator retries.
 const HOPS: usize = 4;
@@ -283,7 +283,7 @@ impl Acts for ControlPlane {
         Box::pin(ControlPlane::act(self, pool, db, act))
     }
 
-    fn writer<'a>(&'a self, pool: &'a Pool, writer: WriterKey) -> Fut<'a, Option<NodeRef>> {
+    fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>> {
         Box::pin(async move {
             Ok(self.edge.writer(pool, writer).await?.map(|candidate| NodeRef {
                 node: candidate.key.node.as_str().to_owned(),

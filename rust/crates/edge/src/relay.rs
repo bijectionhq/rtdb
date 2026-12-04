@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_directory::{MemberRole, Pool, Registers, now_ms};
 use rtdb_identity::Certified;
-use rtdb_logkeeper::log::{HeadVersion, WriterKey};
+use logkeeper_contract::{HeadVersion, KeyDigest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_cell::edge::writer_digest;
@@ -25,7 +25,7 @@ pub trait NodeActs: Send + Sync {
     /// A planned move's second half: seal the head to this node and serve.
     async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict>;
     /// An adapter handoff's successor seal, expecting head version `handed`.
-    async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict>;
+    async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict>;
     /// Moves every database away, as `SIGTERM` does.
     async fn drain(&self) -> Result<()>;
 }
@@ -41,7 +41,7 @@ impl NodeHandler {
     /// member record of the pool advertises its key.
     async fn pool_node(&self, peer: &Certified) -> bool {
         if peer.scope.pool() != self.node.pool().as_str() { return false; }
-        let digest = writer_digest(WriterKey(peer.key));
+        let digest = writer_digest(peer.key);
         let now = now_ms();
         self.registers.members(self.node.pool()).await.is_ok_and(|members| members.iter().any(|(_, record)| {
             record.role == MemberRole::Node && record.key_digest == digest && record.expires_at > now
@@ -66,7 +66,7 @@ impl Handler for NodeHandler {
             )),
             // As a takeover: only a node of this pool seals over a handoff here; the seal itself re-reads the head.
             Request::SealHandoff { db_id, handed, last_writer } if self.pool_node(&peer).await => {
-                let (handed, last_writer) = (HeadVersion(handed), WriterKey(last_writer));
+                let (handed, last_writer) = (HeadVersion(handed), last_writer);
                 match self.node.seal_handoff(db_id, handed, last_writer).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),
