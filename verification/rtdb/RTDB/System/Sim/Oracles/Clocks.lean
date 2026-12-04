@@ -13,6 +13,13 @@ structure LocalClockReading where
   localMicros : Nat
   virtualMicros : Nat
 
+structure PinExpiryObservation where
+  deadlineMicros : Int
+  recordedLowerMicros : Int
+  witnessMinimumMicros : Int
+  uncertaintyMicros : Nat
+  admittedLowerMicros : Int
+
 inductive TimingLaw where
   | servingLease | erasureDeadline | stamp
 
@@ -21,6 +28,7 @@ inductive ClockObservation where
   | served (requested delivered : LocalClockReading) (window rateError : Nat)
   | disclosedErasedView (deadline : Int) (epsilon : Nat) (disclosedAt : Int)
   | acceptedStamp (challengeAt returnedAt lower upper : Int) (honestSampleTimes : List Int)
+  | collectedExpiredPin (observation : PinExpiryObservation)
   | refused (law : TimingLaw)
 
 private def sameClock (left right : LocalClockReading) : Prop :=
@@ -49,12 +57,22 @@ private instance (challengeAt returnedAt lower upper sampledAt : Int) :
   unfold boundsSample
   infer_instance
 
+private def pinExpirySafe (observation : PinExpiryObservation) : Prop :=
+  let correctedLower := observation.witnessMinimumMicros - (observation.uncertaintyMicros : Int)
+  observation.deadlineMicros < observation.admittedLowerMicros ∧
+  observation.admittedLowerMicros ≤ max observation.recordedLowerMicros correctedLower
+
+private instance (observation : PinExpiryObservation) : Decidable (pinExpirySafe observation) := by
+  unfold pinExpirySafe
+  infer_instance
+
 private def clockSafe : ClockObservation → Prop
   | .comparedForSafety left right => sameClock left right
   | .served requested delivered window rateError => withinServiceWindow requested delivered window rateError
   | .disclosedErasedView deadline epsilon disclosedAt => disclosedAt < deadline + (epsilon : Int)
   | .acceptedStamp challengeAt returnedAt lower upper samples =>
     ∃ sampledAt ∈ samples, boundsSample challengeAt returnedAt lower upper sampledAt
+  | .collectedExpiredPin observation => pinExpirySafe observation
   | .refused _ => True
 
 private def clockCheck : ClockObservation → Bool
@@ -63,6 +81,7 @@ private def clockCheck : ClockObservation → Bool
   | .disclosedErasedView deadline epsilon disclosedAt => decide (disclosedAt < deadline + (epsilon : Int))
   | .acceptedStamp challengeAt returnedAt lower upper samples =>
     samples.any fun sampledAt => decide (boundsSample challengeAt returnedAt lower upper sampledAt)
+  | .collectedExpiredPin observation => decide (pinExpirySafe observation)
   | .refused _ => true
 
 private theorem clockCheck_iff (observation : ClockObservation) :
@@ -111,6 +130,16 @@ theorem late_erased_view_disclosure_rejected :
 
 theorem stamp_without_bounded_honest_sample_rejected :
     clockOracle.check ([], [.acceptedStamp 100 130 90 101 [90, 110]]) = false := by decide
+
+example : clockOracle.check ([], [.collectedExpiredPin ⟨100, 97, 103, 2, 101⟩]) = true := by decide
+
+example : clockOracle.check ([], [.collectedExpiredPin ⟨100, 101, 99, 2, 101⟩]) = true := by decide
+
+theorem biased_keeper_witness_cannot_release_an_unexpired_pin :
+    clockOracle.check ([], [.collectedExpiredPin ⟨100, 97, 101, 2, 101⟩]) = false := by decide
+
+theorem collection_at_the_pin_expiry_boundary_is_rejected :
+    clockOracle.check ([], [.collectedExpiredPin ⟨100, 97, 102, 2, 100⟩]) = false := by decide
 
 theorem untimed_failure_remains_a_failure :
     clockOracle.check ([⟨4096, 4097⟩], [.refused .servingLease]) = false := by decide
