@@ -959,6 +959,7 @@ fn malformed_spill_fragments_keep_the_decoder_error() {
     assert!(error.message.as_deref().unwrap().contains("fragment frame is truncated"));
 }
 
+#[cfg(test)]
 #[test]
 fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     let memory = MemoryBudget::new(1 << 20);

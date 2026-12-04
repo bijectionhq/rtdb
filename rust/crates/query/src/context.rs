@@ -1317,6 +1317,7 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
     assert!(error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded));
 }
 
+#[cfg(test)]
 #[tokio::test]
 async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custody() -> Result<()> {
     use rtdb_index::{LiveIndex, TableCatalog, TransactionBuffer, TrieCatalog};
