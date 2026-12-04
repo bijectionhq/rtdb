@@ -149,6 +149,9 @@ impl FrozenCut {
     pub(super) fn meta(&self) -> &Arc<FoldMeta> { &self.meta }
 
     fn capture(hi: TransactionKey, through: Pos, source: SourcePosition, chain: Digest, metadata: &FoldMeta, schema: Arc<TableCatalog>) -> Result<Self> {
+        if u64::try_from(hi.tx_id.0) != Ok(through.0) {
+            return Err(invalid("The frozen transaction is at a different log position"));
+        }
         let head = metadata.head();
         let basis = Basis::new(head.basis.database_id(), through.0);
         let cut = Cut {
@@ -360,7 +363,7 @@ impl ReplicationDriver {
             return Ok(());
         }
         let hi = cut.hi;
-        let through = u64::try_from(hi.tx_id.0).map(Pos).map_err(|_| invalid("A flushed transaction precedes the log"))?;
+        let through = Pos(cut.meta.head().basis.position());
         let intake_hw = u64::try_from(cut.source.0).map_err(|_| invalid("A flushed transaction precedes the source log"))?;
         let catalog = Arc::new(
             self.fold
@@ -803,6 +806,30 @@ mod tests {
             assert!(pending.check(Pos(8), &frame).is_err());
             assert!(pending.check(Pos(7), &substituted).is_err());
             assert!(pending.check(Pos(7), &ChainedBody::Claim([0; 16])).is_err());
+        }
+    }
+
+    #[test]
+    fn recovery_flush_refuses_to_freeze_a_different_replica_position() {
+        let head = FoldMeta::new([3; 16]);
+        let schema = Arc::new(TableCatalog::default());
+        for tx_id in [TxId(-1), TxId(2), TxId(4)] {
+            let key = TransactionKey {
+                tx_id,
+                system_time: Timestamp(42),
+            };
+            let refused = FrozenCut::capture(
+                key,
+                Pos(3),
+                SourcePosition(0),
+                [3; 32],
+                &head,
+                Arc::clone(&schema),
+            );
+            assert_eq!(
+                refused.err().unwrap().message.as_deref(),
+                Some("The frozen transaction is at a different log position"),
+            );
         }
     }
 

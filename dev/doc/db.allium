@@ -98,6 +98,7 @@
 -- Before promotion, the driver reads back the claim at its durable receipt's position with the same term and recorded time.
 -- The driver publishes an installed prefix when Fold readiness places the applied cut at the replica reader's position.
 -- A resolved transaction's identifier is its replica log position.
+-- The default writer checks that the transaction identifier matches the admitted replica position before it freezes a flush cut.
 -- Local replica positions count complete frames, and the provider translates them to byte offsets for reads and append receipts.
 -- A placed transaction's source position identifies its original admission even when the replica position differs.
 -- A chained database control outcome carries its replica transaction position and its independent source admission position.
