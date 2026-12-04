@@ -4,7 +4,8 @@ use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::db_log::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
 use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect, StoreHeld};
 use rtdb_storage::sealing::DeliveryDeadline;
-use rtdb_tx::transact::{Lookup, ReadKey};
+use rtdb_tx::transact::{Lookup};
+use rtdb_index::read_set::ReadKey;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp, rtdb_v1::{At, Basis},
 };

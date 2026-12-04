@@ -20,7 +20,7 @@
       ],
       "require": {
         "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+for\\s+root\\s+in\\s+domain::named_roots\\(self\\.storage\\.store\\.as_ref\\(\\),\\s+member\\.database\\)\\.await\\?\\s+\\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}",
-        "root resolution uses retained catalogs and the entry admission time": "for\\s+catalog\\s+in\\s+self\\.retained_catalogs\\(member\\)\\.await\\?\\s+\\{\\s+let\\s+Some\\(slug\\)\\s+=\\s+catalog\\.table_catalog\\(\\)\\.entry\\(table\\)\\.map\\(\\|entry\\|\\s+entry\\.slug\\.clone\\(\\)\\)\\s+else\\s+\\{\\s+continue\\s+\\};\\s+for\\s+descriptor\\s+in\\s+catalog\\.tries\\(table\\)\\.await\\?\\.descriptors\\(\\)\\s+\\{\\s+if\\s+descriptor\\.data\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+trie\\s+=\\s+CatalogTrie::published\\(descriptor\\)\\?;\\s+match\\s+rtdb_query::predicate_iids_of\\(\\&buffers,\\s+\\&self\\.storage\\.options\\.memory,\\s+\\&cancellation,\\s+\\&slug,\\s+\\&trie,\\s+predicate,\\s+t_e\\)\\.await\\s+\\{\\s+Ok\\(found\\)\\s+=>\\s+iids\\.extend\\(found\\),",
+        "root resolution uses retained catalogs and the entry admission time": "for\\s+catalog\\s+in\\s+self\\.retained_catalogs\\(member\\)\\.await\\?\\s+\\{\\s+let\\s+Some\\(slug\\)\\s+=\\s+catalog\\.table_catalog\\(\\)\\.entry\\(table\\)\\.map\\(\\|entry\\|\\s+entry\\.slug\\.clone\\(\\)\\)\\s+else\\s+\\{\\s+continue\\s+\\};\\s+for\\s+descriptor\\s+in\\s+catalog\\.tries\\(table\\)\\.await\\?\\.descriptors\\(\\)\\s+\\{\\s+if\\s+descriptor\\.data\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+trie\\s+=\\s+CatalogTrie::published\\(descriptor\\)\\?;\\s+match\\s+rtdb_index::page_reader::predicate_iids_of\\(\\&buffers,\\s+\\&self\\.storage\\.options\\.memory,\\s+\\&cancellation,\\s+\\&slug,\\s+\\&trie,\\s+predicate,\\s+t_e\\)\\.await\\s+\\{\\s+Ok\\(found\\)\\s+=>\\s+iids\\.extend\\(found\\),",
         "job records the scanned root cut and the matched IIDs": "let\\s+iids\\s+=\\s+self\\.predicate_iids\\(member,\\s+table,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?;\\s+let\\s+resolver\\s+=\\s+Resolver::Root\\s+\\{\\s+through:\\s+member\\.through,\\s+cut\\s+\\};\\s+erase_ledger::record_resolution\\(sealing,\\s+domain,\\s+issuer,\\s+position,\\s+member\\.database,\\s+resolver,\\s+\\&iids\\)\\.await\\?;",
         "key spend checks the entire scope before revoking the predicate key": "let\\s+covered:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\s+\\.filter\\(\\|member\\|\\s+recorded\\.get\\(\\&member\\.database\\)\\.is_some_and\\(\\|through\\|\\s+\\*through\\s+>=\\s+member\\.through\\)\\)\\s+\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+rooted:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+resolutions\\s+=\\s+erase_ledger::resolutions\\(self\\.storage\\.store\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?;\\s+let\\s+scope\\s+=\\s+entry\\.scope\\(\\);\\s+let\\s+erase\\s+=\\s+PredicateErase\\s+\\{\\s+issuer,\\s+t_e:\\s+entry\\.t_e,\\s+scope:\\s+\\&scope,\\s+resolutions:\\s+\\&resolutions\\s+\\};\\s+if\\s+!erase\\.key_spent\\(\\&rooted,\\s+\\&covered\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.predicate_vault\\(issuer\\)\\.revoke\\(key_id\\(issuer,\\s+request\\)\\)\\.await",
         "deferred resolution near the deadline raises the incident before refusing": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.resolve_ended\\(issuer,\\s+position,\\s+\\&entry,\\s+request,\\s+database\\)\\.await\\s+\\{\\s+if\\s+within_margin\\(self\\.storage,\\s+entry\\.erase_by\\)\\.await\\s+\\{\\s+ErasureIncident::DisposalUnresolved\\s+\\{\\s+database,\\s+issuer,\\s+position,\\s+erase_by:\\s+entry\\.erase_by\\s+\\}\\.raise\\(\\);\\s+\\}\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+DISPOSAL_AWAITS_RESOLUTION,",
@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/query/src/read_set.rs"
+        "rust/crates/index/src/read_set.rs"
       ],
       "require": {
         "the writer predicate selects matching put identities": "let\\s+id\\s+=\\s+id\\.owned_entity_id\\(\\)\\?;\\s+if\\s+predicate\\.matches\\(\\&id\\)\\s+\\{\\s+charge\\.event\\(\\&event\\)\\?;\\s+found\\.insert\\(event\\.iid,\\s+id\\);\\s+\\}"
@@ -111,7 +111,7 @@
     },
     {
       "paths": [
-        "rust/crates/query/src/scan.rs"
+        "rust/crates/index/src/page_reader.rs"
       ],
       "require": {
         "the root predicate selects matching put identities only through admission": "if\\s+header\\.op\\s+!=\\s+EventOp::Put\\s+\\|\\|\\s+header\\.system_from\\s+>\\s+t_e\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+Some\\(id\\)\\s+=\\s+events\\.borrow_event\\(row\\)\\?\\.put_identity\\(\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};\\s+let\\s+mut\\s+integer\\s+=\\s+\\[0;\\s+8\\];\\s+let\\s+\\(tag,\\s+payload\\)\\s+=\\s+id\\.handle_parts\\(\\&mut\\s+integer\\);\\s+if\\s+predicate\\.matches_handle\\(\\&\\[\\&\\[tag\\]\\[\\.\\.\\],\\s+payload\\]\\.concat\\(\\)\\)\\s+\\{\\s+iids\\.insert\\(header\\.iid\\);\\s+\\}"

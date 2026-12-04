@@ -4,7 +4,7 @@ use rtdb_index::{
     catalog::{Admission, Limits, UnpublishedBudget},
     head::{Cut, HeadState},
 };
-use rtdb_query::{ReadKey, ReadSet, prefetch, projected_basis};
+use rtdb_index::read_set::{ReadKey, ReadSet, prefetch, projected_basis};
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::batches_table;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::{Basis, LabelScope}};

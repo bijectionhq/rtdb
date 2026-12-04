@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_index::{HeadState, store::{StoreReads, sizes::{StorageSizes, store_sizes_table}}};
-use rtdb_query::ReadKey;
+use rtdb_index::read_set::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::Result;
 

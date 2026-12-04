@@ -5,9 +5,10 @@ use rtdb_types::MemoryBudget;
 use rtdb_index::{catalog::{CatalogEvent, OwedNotice, Revocation, Taint}, store::StoreView, StagedWrite};
 
 use super::db_writer::{
-    Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReadKey, ReadSet, ReceiptRow, Reads, Staged,
+    Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
     Version, head_cut, point, stage, store_point, visible, whole_table,
 };
+use rtdb_index::read_set::{ReadKey, ReadSet};
 use super::*;
 
 /// The outcome of one resolve round.

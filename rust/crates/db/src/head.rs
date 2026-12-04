@@ -9,7 +9,7 @@ use rtdb_index::{
     fold_meta::FoldMeta,
     head::{Cut, HeadState},
 };
-use rtdb_query::{ReadKey, prefetch};
+use rtdb_index::read_set::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::batches_table;
 use rtdb_trie::TrieConfig;

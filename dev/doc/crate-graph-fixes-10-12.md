@@ -206,8 +206,10 @@ Each slice updates the Verus `area.json` bindings that name the files it moves (
 
 1. `refactor(types,spatial,tx)`: `SpatialGeometryEncoding::parse_declared` in `rtdb-types`; the resolver reads the cell and parses with it.
 2. `refactor(query,spatial,node,tx)`: the path-extension trait in `rtdb-query`, implemented by `rtdb-spatial`, registered by `rtdb-node` into `ResolveContext`; delete `tx → spatial`.
-3. `refactor(index,query,tx,db,replication)`: move `query::read_set` to `rtdb-index`.
-   It waits for the persisted-trie reader it calls in `query::scan` to move into `rtdb-index` first, as `PageReader` with the five-primitive cut.
+3. Landed (2026-12-04): the fold owns `PageReader`, the persisted-trie reads and the read set.
+   The move uses the existing funded buffer pool and keeps the query clock and point tracing in the executor.
+   The five-primitive store cut can replace the reader’s storage adapter independently.
+   Both the writer and the database call the fold directly, and the deleted replication crate needs no re-point.
 4. `refactor(tx)`: declare `Resolve` in `rtdb-tx`, and route `TxResolver` and the pipeline through an implementation of it that wraps today's resolver, still inside the crate.
    Landed: `tx::resolve` declares `Resolve`, `ResolveRequest`, `PredecessorHead`, `ResolveInput` and `ResolveOutcome`, and `SqlResolve` in `resolver` implements it.
    The request is the snapshot, the reserved position `at`, the predecessor head (its key, its receipt clock, whether transactions are staged, the system-time lead) and one input: a source transaction, a source abort, a database operation, an external writer's transaction, or an interactive commit's funded refusal.

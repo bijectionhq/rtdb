@@ -281,7 +281,7 @@ async fn finish(database: &Database, batch: WriterBatch) -> Result<Vec<Op>> {
     let mut ids = BTreeMap::new();
     for (table, iids) in unnamed_entities(&staged)? {
         let mut admission = Admission::read(&database.memory)?;
-        let found = rtdb_query::entities_ever(base.head(), &database.storage, &table, None, &iids, &mut admission).await?;
+        let found = rtdb_index::read_set::entities_ever(base.head(), &database.storage, &table, None, &iids, &mut admission).await?;
         ids.insert(table, found);
     }
     let meta = &base.head().meta;

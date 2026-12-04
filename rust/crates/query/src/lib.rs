@@ -7,11 +7,6 @@ pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork,
 mod aggregate;
 mod context;
 mod read_capture;
-mod read_set;
-pub use read_set::{
-    CountRange, KeySeek, OrderedWork, RangeSeek, ReadKey, ReadSet, TableWork, UNORDERED_ID, entities_ever, prefetch, projected_basis, range_work,
-    seek_ranges,
-};
 mod label_scope;
 mod cell_opener;
 pub use label_scope::LabelFilter;
@@ -39,8 +34,6 @@ mod window;
 mod scan;
 #[doc(hidden)]
 pub use scan::{trie_row_count_up_to, visit_trie_iids};
-#[doc(hidden)]
-pub use scan::{ErasedPages, erased_pages_of, predicate_iids_of, visit_full_trie_events, visit_projected_data_events, visit_trie_events, visit_trie_headers_of};
 mod fragment;
 mod columnar;
 mod cosine;

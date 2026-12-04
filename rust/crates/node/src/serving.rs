@@ -11,7 +11,8 @@ use rtdb_index::{
 };
 use rtdb_index::store::watch::StoreWatchIndex;
 use rtdb_index::store::{StoreReads, StoreView};
-use rtdb_query::{QueryContext, ReadKey, ReadSet};
+use rtdb_query::{QueryContext};
+use rtdb_index::read_set::{ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 pub use rtdb_log::LogId;
@@ -434,7 +435,7 @@ pub async fn visible_rows(
 ) -> Result<(Vec<(EntityId, Arc<StructFields<Value>>)>, u64)> {
     let iids = view.snapshot.snapshot().iids(table);
     let points = ids.iter().map(|id| (id.clone(), iids.of(id))).collect::<Vec<_>>();
-    let count = ReadKey::Count { table: table.clone(), range: rtdb_query::CountRange::Present { columns: vec!["_id".into()], valid_at: None } };
+    let count = ReadKey::Count { table: table.clone(), range: rtdb_index::read_set::CountRange::Present { columns: vec!["_id".into()], valid_at: None } };
     let keys = points.iter().map(|(_, iid)| ReadKey::Point { table: table.clone(), iid: *iid })
         .chain(std::iter::once(count.clone())).collect::<BTreeSet<_>>();
     let reads = reads::read(view.snapshot.head(), files, &keys, view.cut, 64 << 20).await?;

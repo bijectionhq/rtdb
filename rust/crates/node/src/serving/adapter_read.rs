@@ -8,7 +8,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::{Cut, HeadState};
-use rtdb_query::{KeySeek, OrderedWork, TableWork};
+use rtdb_index::read_set::{KeySeek, OrderedWork, TableWork};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
@@ -122,9 +122,9 @@ pub(crate) async fn read(
         let counts = |events: &[StoredEvent]| {
             visible(events, cut.system_time, |event| erasures.hides_event(&table, event)).is_some()
         };
-        let seek = rtdb_query::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
+        let seek = rtdb_index::read_set::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
         for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
-        let scan = rtdb_query::range_work(head, &table, cut)?;
+        let scan = rtdb_index::read_set::range_work(head, &table, cut)?;
         work.insert(table, AdapterWork { scan, ordered: seek.work });
     }
     let own = current.basis.database_id();

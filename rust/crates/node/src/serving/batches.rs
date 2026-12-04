@@ -8,7 +8,7 @@ use rtdb_index::{
     store::{StoreReads, watch::{StoreWatchIndex, store_key}},
     visibility::written_basis,
 };
-use rtdb_query::ReadKey;
+use rtdb_index::read_set::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
@@ -104,7 +104,7 @@ pub(crate) async fn read(
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
         for trie in snapshot.trie_entries_covering(&table, Pos(window.after), Pos(window.upper)) {
-            rtdb_query::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
+            rtdb_index::page_reader::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     let event = events.read_event(row)?;
                     if trie.hides(&event.header()) { continue; }

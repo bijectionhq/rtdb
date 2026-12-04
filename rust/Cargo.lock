@@ -5197,7 +5197,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-metrics",
- "rtdb-query",
  "rtdb-search",
  "rtdb-storage",
  "rtdb-temporal",
@@ -5542,6 +5541,7 @@ name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-schema",
  "arrow-select",
  "async-trait",
@@ -6419,7 +6419,6 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-log",
  "rtdb-plan",
- "rtdb-query",
  "rtdb-storage",
  "rtdb-temporal",
  "rtdb-trie",

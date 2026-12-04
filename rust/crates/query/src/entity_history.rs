@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
 use futures::{FutureExt, TryStreamExt};
 use rtdb_format::entity_history::{self, HistoryRoot};
-use rtdb_index::{CatalogTrie, TrieState};
+use rtdb_index::{CatalogTrie, TrieState, page_reader::path_contains};
 use rtdb_storage::{ObjectKey, cache::{BufferPool, CacheLease}};
 use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, AnomalyKind, EventHeader, EventOp, Iid, MemoryBudget, Result};
 
@@ -70,7 +70,7 @@ async fn read_history(
     let mut charge = request.memory.reserve(4096usize.saturating_add(keys.len().saturating_mul(480)))?;
     let mut histories = BTreeMap::<Iid, Vec<LocatedHistoryEvent<()>>>::new();
     let mut sources = request.snapshot.trie_catalog().iter_tries(table).filter(|trie| trie.state == TrieState::Live
-        && keys.iter().any(|key| contains(trie.key.part(), *key)));
+        && keys.iter().any(|key| path_contains(trie.key.part(), *key)));
     let entry = request.snapshot.table_entry(table);
     let mut reads = futures::stream::FuturesOrdered::new();
     let mut count = 0usize;
@@ -173,10 +173,6 @@ pub(crate) fn charge_history(charge: &mut Arc<rtdb_types::MemoryReservation>, co
     Ok(())
 }
 
-pub(crate) fn contains(part: &[u8], iid: Iid) -> bool {
-    part.iter().enumerate().all(|(depth, digit)| (iid.0[depth / 4] >> (6 - 2 * (depth % 4))) & 3 == *digit)
-}
-
 pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Entity history read cancelled") }
 
 /// `None` when more than `limit` IIDs, or more events than their budget, are uncovered.
@@ -245,7 +241,7 @@ async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<Pos>,
         let is_l0 = trie.key.level() == 0;
         let block = trie.key.through();
         if is_l0 && covered.contains(&block) { continue; }
-        if scope.is_some_and(|keys| !keys.iter().any(|key| contains(trie.key.part(), key))) { continue; }
+        if scope.is_some_and(|keys| !keys.iter().any(|key| path_contains(trie.key.part(), key))) { continue; }
         let Some(rows) = visit_trie_events(request, &entry.slug, trie, scope, budget.saturating_sub(inspected), |event, _| {
             if event.origin.is_some_and(|origin| covered.contains(&origin.source())) { return Ok(true); }
             nominate(event.header)

@@ -19,6 +19,7 @@ rtdb-storage.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 arrow-array.workspace = true
+arrow-buffer.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
 async-trait.workspace = true

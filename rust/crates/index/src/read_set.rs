@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_index::{
+use crate::{
     CatalogTrie, Snapshot, StoredEvent, StoredOperation,
     catalog::pressure::Admission,
     head::{Cut, HeadState},
@@ -415,7 +415,7 @@ fn view_at(head: &HeadState, cut: Cut) -> Result<(Snapshot, i64, bool)> {
 fn files_at<'s>(snapshot: &'s Snapshot, at_head: bool, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
     snapshot.trie_entries(table).into_iter().filter(|trie| {
         (!at_head || trie.key.level() == 0 || trie.key.recency().is_none() || trie.fork_cap.is_some())
-            && iid.is_none_or(|iid| crate::entity_history::contains(trie.key.part(), iid))
+            && iid.is_none_or(|iid| crate::page_reader::path_contains(trie.key.part(), iid))
     }).collect()
 }
 
@@ -470,7 +470,8 @@ type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;
 
 /// An inclusive IID span or a sorted list of the identities nominated for a key range.
 #[derive(Clone, Copy)]
-pub(crate) enum EventSelection<'a> {
+#[doc(hidden)]
+pub enum EventSelection<'a> {
     Span(Iid, Iid),
     Selected(&'a [Iid]),
 }
@@ -556,7 +557,7 @@ impl<'a> Reader<'a> {
         let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
         for trie in self.files(table, selected.point()) {
             let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
-            crate::scan::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, selected, put_columns, &mut uncapped).await?;
+            crate::page_reader::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, selected, put_columns, &mut uncapped).await?;
         }
         Ok(())
     }
@@ -577,7 +578,7 @@ impl<'a> Reader<'a> {
             .is_some_and(|bounds| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi));
         for trie in self.files(table, None) {
             let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
-            crate::scan::trie_events_admitted(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, page_meets, &mut uncapped).await?;
+            crate::page_reader::trie_events_admitted(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, page_meets, &mut uncapped).await?;
         }
         Ok(())
     }
@@ -707,7 +708,7 @@ impl<'a> Reader<'a> {
         let tries = self.files(table, None);
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
-            for trie in &tries { keyed.push(crate::scan::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
+            for trie in &tries { keyed.push(crate::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
         }
         let mut decoded = BTreeMap::<(usize, usize), u64>::new();
 
@@ -784,7 +785,7 @@ impl<'a> Reader<'a> {
     /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
     /// whose IID bounds may hold one of them. Every page decoded is recorded in `decoded` with its row count.
     async fn seek_histories(
-        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [crate::scan::KeyedTrie], iids: &[Iid],
+        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [crate::page_reader::KeyedTrie], iids: &[Iid],
         decoded: &mut BTreeMap<(usize, usize), u64>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let erased = self.snapshot.lineage_erasures();
@@ -910,7 +911,7 @@ impl<'a> Reader<'a> {
         }
         if let Some(entry) = self.snapshot.table_entry(&table) {
             for trie in self.files(&table, None) {
-                if let Some(event) = crate::scan::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, target).await? {
+                if let Some(event) = crate::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, target).await? {
                     offer(event);
                 }
             }

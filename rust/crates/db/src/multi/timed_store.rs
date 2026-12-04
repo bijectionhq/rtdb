@@ -6,7 +6,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_format::db_log::Record;
-use rtdb_query::{ReadSet, prefetch};
+use rtdb_index::read_set::{ReadSet, prefetch};
 use logkeeper_contract::BoxFuture;
 use rtdb_log::LogId;
 use rtdb_tx::transact::{Decision, Outcome, Receipt, Transact, TransactionRecord};

@@ -12,7 +12,7 @@ use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
-    Lookup, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
+    Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
 use rtdb_index::{
     catalog::{Decision as CatalogDecision, pressure::{Admission, UnpublishedBudget}},
@@ -21,7 +21,7 @@ use rtdb_index::{
     store::{KeyRange, StoreWriterClaim, StoreWriterHandoff},
 };
 use rtdb_maintenance::CapRewrite;
-use rtdb_query::{ReadSet, prefetch};
+use rtdb_index::read_set::{ReadKey, ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_metrics::dst_trace;
@@ -2380,7 +2380,7 @@ async fn project_scoped_receipt(
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_index::head::Cut { basis: receipt.basis, system_time: receipt.system_time };
-    let position = rtdb_query::projected_basis(head, storage, memory, cut, labels).await?;
+    let position = rtdb_index::read_set::projected_basis(head, storage, memory, cut, labels).await?;
     receipt.basis = rtdb_types::rtdb_v1::Basis::new(receipt.basis.database_id(), position);
     Ok(receipt)
 }

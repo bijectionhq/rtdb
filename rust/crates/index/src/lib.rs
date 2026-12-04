@@ -11,7 +11,9 @@ pub mod head;
 pub mod lineage_erasures;
 mod live;
 mod prepared_order;
+pub mod page_reader;
 pub mod read;
+pub mod read_set;
 mod partition;
 #[allow(dead_code)]
 mod row_address;

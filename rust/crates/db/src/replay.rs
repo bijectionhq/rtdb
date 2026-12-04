@@ -8,7 +8,7 @@ use rtdb_index::{
     store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
         store_table},
 };
-use rtdb_query::{ReadKey, prefetch};
+use rtdb_index::read_set::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::DbLogError;
