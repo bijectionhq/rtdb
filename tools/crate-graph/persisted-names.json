@@ -3458,7 +3458,7 @@
    "Request=operation",
    "StoreFence=role",
    "StoreProvisioning=role",
-   "SuspensionAnswer=suspension",
+   "SuspensionAnswer=outcome",
    "SuspensionRefusal=refusal",
    "TerminalAnswer=terminal"
   ],
