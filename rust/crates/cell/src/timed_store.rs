@@ -17,7 +17,11 @@ pub type TimedStoreAuthorizer =
     Box<dyn FnOnce(TimedStoreCommitment) -> Pin<Box<dyn Future<Output = Result<Transact>> + Send>> + Send>;
 
 impl TimedStoreRequest {
-    pub(super) fn into_writer(self) -> rtdb_writer::TimedStoreAppend {
+    pub async fn append(self, writer: &rtdb_writer::WritePipeline) -> Result<TimedStoreReceipt> {
+        writer.append_timed_store(self.into_writer()).await.map(TimedStoreReceipt::from)
+    }
+
+    fn into_writer(self) -> rtdb_writer::TimedStoreAppend {
         let Self { preview, effect, application_log, decision_before, log_cutoff, authorize } = self;
         rtdb_writer::TimedStoreAppend {
             preview,

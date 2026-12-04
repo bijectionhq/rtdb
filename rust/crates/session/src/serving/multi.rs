@@ -1,6 +1,6 @@
 use rtdb_fold::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::future::Future;
-use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, time::Duration};
+use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_fold::store::{StoreChangedKeys, StoreChanges};
@@ -9,7 +9,9 @@ use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
-use rtdb_fold::meta::{erase_inflight::ERASED_SINCE_BASIS, erase_inflight::InflightBasis};
+use rtdb_fold::meta::erase_inflight::InflightBasis;
+#[cfg(test)]
+use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::{FoldMeta, SourceBinding, SourceCursor, Cut};
 use rtdb_fold::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
@@ -26,7 +28,7 @@ use uuid::Uuid;
 
 use crate::serving::{AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
 use rtdb_cell::history::StoreReadTurn;
-use super::{TimedStoreReceipt, TimedStoreRequest};
+use rtdb_cell::{read_progress::{self, AppliedProgress, MirrorEvidence}, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
@@ -52,7 +54,7 @@ pub struct MultiServing {
     writer_gate: Option<WriterWorkGate>,
     heads: FreshViewCoalescer<Arc<HeadState>>,
     exact_mirror: rtdb_fold::exact_mirror::ExactQuorumMirror,
-    quorum_head: FreshViewCoalescer<rtdb_log::QuorumHead>,
+    quorum_head: FreshViewCoalescer<MirrorEvidence>,
 }
 
 /// A source command's receipt: refused when the writer refused the command.
@@ -456,7 +458,7 @@ impl MultiServing {
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
         let live = self.quorum_head.run(false, |_| {
             let probe = mirrored.probe.clone();
-            async move { probe.quorum_head().await }
+            async move { MirrorEvidence::probe(&probe).await }
         }).await?;
         if !live.agrees_through(mirrored.committed_head)? || !mirrored.ledgers_unchanged().await? {
             return Ok(None);
@@ -712,8 +714,9 @@ impl MultiServing {
         }
     }
 
-    pub async fn watch_applied(&self) -> rtdb_log::AppliedWatch {
-        self.database.lock().await.watch_applied()
+    pub async fn watch_applied(&self) -> AppliedProgress {
+        let database = self.database.lock().await;
+        AppliedProgress::watch(&database)
     }
 
     pub async fn build_derived(
@@ -792,22 +795,7 @@ impl ServingDriver for MultiServing {
     async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
             let head = self.current_head().await?;
-            let (deadline, witnesses) = {
-                let database = self.database.lock().await;
-                let (current, witnesses) = database.erasure().erase_inflight();
-                let Some(missed) = basis.missed(&head, current) else { return Ok(()) };
-                let mut bounds = BTreeMap::new();
-                for (position, _) in &missed.own {
-                    bounds.insert(*position, database.erasure().recorded_inflight(*position).await?);
-                }
-                (missed.deadline(|position| Ok(bounds[&position]))?, witnesses)
-            };
-            match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
-                Ok(now) => rtdb_fold::meta::erase_inflight::require_within(deadline, now.lower),
-                Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
-                    "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
-                    deadline.0, error.code))),
-            }
+            read_progress::check_erased_since(&self.database, &head, basis).await
         }).await.ok_or_else(interrupted)?
     }
 
@@ -964,8 +952,9 @@ impl Workload for MultiServing {
 
 #[async_trait]
 impl WorkloadFeed for MultiServing {
-    async fn watch_applied(&self) -> rtdb_log::AppliedWatch {
-        self.database.lock().await.watch_applied()
+    async fn watch_applied(&self) -> AppliedProgress {
+        let database = self.database.lock().await;
+        AppliedProgress::watch(&database)
     }
 
     async fn changes_workload_root(
@@ -1110,8 +1099,8 @@ impl TimedStore for MultiServing {
         &self, request: TimedStoreRequest, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.writes.append_timed_store(request.into_writer()))
-                .await.ok_or_else(interrupted)?.map(TimedStoreReceipt::from)
+            cancellation.run_until_cancelled(request.append(&self.writes))
+                .await.ok_or_else(interrupted)?
         }).await
     }
 }
@@ -1384,9 +1373,8 @@ fn interrupted() -> Anomaly {
 impl MultiServing {
     /// Refuses unless this node's state covers every commit now: a writer whose segment a successor fenced, or a
     /// reader that cannot reach the register's committed target, answers `NOT_HELD` rather than serve a stale state.
-    /// Answers the cut the fresh round answered at.
-    pub async fn confirm_linearizable(&self) -> Result<rtdb_log::FreshCut> {
-        self.writes.confirm_read().await.map_err(not_held)
+    pub async fn confirm_linearizable(&self) -> Result<()> {
+        self.writes.confirm_read().await.map(drop).map_err(not_held)
     }
 
     /// The head covering every commit now.

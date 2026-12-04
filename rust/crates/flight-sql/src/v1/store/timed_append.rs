@@ -6,7 +6,7 @@ use arrow_flight::FlightData;
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::serving::{TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt, TimedStoreRequest, WitnessedInterval};
+use rtdb_cell::timed_store::{TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt, TimedStoreRequest, WitnessedInterval};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_tx::CertifiedDecisionClock;
 use rtdb_types::{Anomaly, AnomalyCategory, TimedLogCutoff, Timestamp};

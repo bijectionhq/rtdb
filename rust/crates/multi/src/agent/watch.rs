@@ -16,7 +16,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_log::AppliedWatch;
+use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_store::directory::Db;
 use rtdb_identity::Standing;
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -146,7 +146,7 @@ impl Agent {
 
     /// Reports each record `db_id` applies to the writer tick, whoever wrote it: a client, its source or a job. A
     /// passive forwarder: it waits on the one watch, and the tenancy's guard stops it.
-    pub(crate) fn watch_appends(&self, db_id: LineageDbId, mut applied: AppliedWatch) -> DropGuard {
+    pub(crate) fn watch_appends(&self, db_id: LineageDbId, mut applied: AppliedProgress) -> DropGuard {
         let stop = CancellationToken::new();
         let (agent, stopped) = (self.me.clone(), stop.clone());
         tokio::spawn(async move {

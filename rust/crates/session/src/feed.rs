@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::meta::{CustodyGroupId, Cut, RestoreMark, store_rows::StoreReads};
-use rtdb_log::AppliedWatch;
+use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_keys::storage::cache::BufferPool;
@@ -59,7 +59,7 @@ impl Changes {
 
     /// Reads one held page per observed applied position until the request can answer or its wait expires.
     pub async fn poll_attachment<Page>(
-        &self, watch: impl Future<Output = AppliedWatch>, now: impl Fn() -> Instant,
+        &self, watch: impl Future<Output = AppliedProgress>, now: impl Fn() -> Instant,
         cancellation: &CancellationToken, interrupted: impl FnOnce() -> Anomaly, mut read: impl FnMut() -> Page,
     ) -> Result<ChangePage>
     where
@@ -171,7 +171,7 @@ pub trait WorkloadFeed: Send + Sync {
 
     /// Watches the log position this attachment has applied, and the log past it; a long poll over
     /// `changes_workload_root` waits on it between pages.
-    async fn watch_applied(&self) -> AppliedWatch;
+    async fn watch_applied(&self) -> AppliedProgress;
 }
 
 /// Appends the change rows of one written event of `id`, slicing its valid interval at every boundary

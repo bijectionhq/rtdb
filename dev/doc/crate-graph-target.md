@@ -182,7 +182,9 @@ The servers may use `rtdb-session` and `rtdb-cell` for requests, `rtdb-native-ap
 **Crates.** `rtdb-conformance`, `rtdb-e2e`, `rtdb-ffi`, `rtdb-filesystem-observer`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-multi`, `rtdb-node`, `rtdb-simulation`, `rtdb-testkit`.
 
 **Owns.** Process and harness entry points select implementations and connect ports.
-`rtdb-host` shares process assembly, listener startup and teardown.
+`rtdb-host` shares process assembly, listener startup and teardown for the Multi executable, the FFI entry point, conformance and the filesystem observer.
+The session installs the SQL runtime environment and the metrics root owns the recording implementations.
+Protocol tests assemble a placed node with `rtdb-testkit`.
 `rtdb-metrics` provides the concrete observation implementation.
 `rtdb-simulation` supplies deterministic execution support and `rtdb-testkit` owns shared test fixtures.
 
@@ -277,7 +279,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-reclaim` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-session` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts read-view capture behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts storage and custody access behind the cell-issued handle. |
-| normal | `rtdb-session` | `rtdb-log` | `cut-wiring` | The Control plane database-handle rule puts log evidence and witnessed cuts behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and observation behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-writer` | `cut-wiring` | The Control plane database-handle rule puts writer capabilities behind the cell-issued handle. |
 | normal | `rtdb-store-api` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts Store validation and fencing behind the cell-issued handle. |

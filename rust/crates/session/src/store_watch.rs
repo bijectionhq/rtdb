@@ -2,7 +2,7 @@ use std::{future::Future, sync::Arc};
 
 use rtdb_fold::HeadState;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_log::AppliedWatch;
+use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_fold::meta::RestoreMark;
 use rtdb_fold::store::{KeyRange, store_watch_window, watch::StoreWatchIndex};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, rtdb_v1::Basis};
@@ -37,7 +37,7 @@ pub struct StoreTouches {
 
 impl StoreWatch {
     pub async fn poll_attachment<Head>(
-        &self, applied: impl Future<Output = AppliedWatch>, mut current_head: impl FnMut() -> Head,
+        &self, applied: impl Future<Output = AppliedProgress>, mut current_head: impl FnMut() -> Head,
         now: impl Fn() -> Instant, interrupted: impl FnOnce() -> Anomaly,
         storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, database_id: [u8; 16], cancellation: &CancellationToken,
     ) -> Result<StoreWatchResult>

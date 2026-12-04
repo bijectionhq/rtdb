@@ -1,13 +1,13 @@
 use std::future::Future;
 
-use rtdb_log::AppliedWatch;
+use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, Timestamp};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// Waits for the held attachment to apply the requested system time.
 pub async fn await_applied_time<Time>(
-    watch: impl Future<Output = AppliedWatch>, mut applied_time: impl FnMut() -> Time,
+    watch: impl Future<Output = AppliedProgress>, mut applied_time: impl FnMut() -> Time,
     time: Timestamp, deadline: Instant, clock: &dyn HostClock, cancellation: &CancellationToken,
     cancelled: impl FnOnce() -> Anomaly,
 ) -> Result<()>

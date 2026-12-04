@@ -35,7 +35,6 @@ normal rtdb-query-operators rtdb-metrics # cut-wiring Use observation ports with
 normal rtdb-reclaim rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
 normal rtdb-session rtdb-fold # cut-wiring The Control plane database-handle rule puts read-view capture behind the cell-issued handle.
 normal rtdb-session rtdb-keys # cut-wiring The Control plane database-handle rule puts storage and custody access behind the cell-issued handle.
-normal rtdb-session rtdb-log # cut-wiring The Control plane database-handle rule puts log evidence and witnessed cuts behind the cell-issued handle.
 normal rtdb-session rtdb-tx # cut-wiring The Control plane database-handle rule puts transaction submission and observation behind the cell-issued handle.
 normal rtdb-session rtdb-writer # cut-wiring The Control plane database-handle rule puts writer capabilities behind the cell-issued handle.
 normal rtdb-store-api rtdb-fold # cut-wiring The Control plane database-handle rule puts Store validation and fencing behind the cell-issued handle.
