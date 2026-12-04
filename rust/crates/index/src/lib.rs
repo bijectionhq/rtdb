@@ -1,4 +1,5 @@
-pub mod allocated_pages;
+#[cfg(test)]
+mod allocated_pages;
 pub mod artefact;
 pub mod catalog;
 pub mod derived;
