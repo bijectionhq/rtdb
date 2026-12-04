@@ -6037,7 +6037,6 @@ dependencies = [
  "ctr",
  "event-listener",
  "futures",
- "libc",
  "parking_lot",
  "ring",
  "rtdb-columnar",

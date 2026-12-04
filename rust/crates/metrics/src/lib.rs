@@ -8,8 +8,10 @@ pub mod histogram;
 mod trace;
 pub mod step;
 mod processor;
+mod thread_cpu;
 mod observed;
 pub use observed::{ObservedSeries, ObservedTotals};
+pub use thread_cpu::ThreadCpuMeter;
 pub mod logging;
 pub use trace::{
     CursorPull, CursorTiming,
