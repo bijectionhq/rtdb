@@ -2,7 +2,7 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
+use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
 use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
 use {rtdb_query_columnar::{Column, ColumnBatch}, crate::invalid, rtdb_query_aggregate::keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
@@ -373,7 +373,7 @@ pub trait JoinProbe: BatchWork {
 pub struct PushdownBuilder { keys: Vec<Key>, _reservation: Arc<MemoryReservation> }
 impl PushdownBuilder {
     pub fn new(condition: Option<&Expr>, build: &Schema, probe: &Schema, probe_relation: &Relation, rows: i64, blooms: bool, context: &dyn JoinProbe) -> Result<Self> {
-        let count = condition.map_or(0, key_bound);
+        let count = condition.map_or(0, join_key_bound);
         let bound = map_bound(count)?.checked_add(condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0)).ok_or_else(size_error)?;
         let reservation = context.memory().reserve(bound)?;
         let mut keys = Vec::new();
@@ -382,14 +382,23 @@ impl PushdownBuilder {
             let scan = probe_scan(probe_relation);
             let iid_limit = iid_candidate_limit(scan.and_then(|scan| context.table_rows(&scan.table.name)));
             let probe_iids = scan.and_then(|scan| context.table_iids(&scan.table.name));
-            let probe = ProbeSide { schema: probe, iids: probe_iids.as_ref() };
             // Without the probe's database to seed them, the keys go unfiltered by blooms rather than hashed under
             // a seed no page of it was written under.
             let blooms = blooms.then(|| {
                 let database = scan.map_or(context.default_database(), |scan| scan.table.name.database.as_str());
                 context.stats_seed(database)
             }).flatten();
-            collect_keys(condition, build, &probe, bitmap_bound, blooms, rows, iid_limit, context, &mut keys)?;
+            visit_join_keys(condition, build, probe, |expression, field| {
+                let iids = IidCandidates::for_probe(field, iid_limit, probe_iids.as_ref());
+                if blooms.is_none() && iids.is_none() { return Ok(false); }
+                let dense = blooms.is_some() && rows > DENSE_ROWS;
+                let pending = if blooms.is_none() { 0 } else if dense { DENSE_WORDS * size_of::<u64>() } else { PENDING_POSITIONS * size_of::<u32>() };
+                let reservation = context.memory().reserve(if blooms.is_some() { bitmap_bound.saturating_add(pending) } else { 256 })?;
+                let filter = ColumnFilter { bloom: blooms.map(|seed| SeededBloom { seed, filter: BloomFilter::default() }), iids, _reservation: reservation };
+                let pending = if dense { Pending::Dense(vec![0; DENSE_WORDS]) } else { Pending::Sorted(Vec::with_capacity(if blooms.is_some() { PENDING_POSITIONS } else { 0 })) };
+                keys.push(Key { expression: expression.clone(), probe: field.id, filter, pending, recorded: RecordedIntegers::default() });
+                Ok(true)
+            })?;
         }
         Ok(Self { keys, _reservation: reservation })
     }
@@ -486,50 +495,11 @@ fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rt
     Ok(Some(key.bloom_hashes(seed)))
 }
 
-/// The one scan whose rows the probe side passes on unmerged, if it is one.
-fn probe_scan(mut relation: &Relation) -> Option<&rtdb_plan::Scan> {
-    loop {
-        relation = match relation.node() {
-            RelationNode::Scan(scan) => return Some(scan),
-            RelationNode::Filter { input, .. } | RelationNode::Project { input, .. }
-            | RelationNode::Rename { input, .. } | RelationNode::Extend { input, .. } => input,
-            _ => return None,
-        };
-    }
-}
-
-struct ProbeSide<'a> { schema: &'a Schema, iids: Option<&'a TableIids> }
-
 fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
     let cap = IidEntries::MAX_CANDIDATES as u64;
     probe_rows.map_or(cap, |rows| rows.saturating_sub(1).clamp(1, cap)) as usize
 }
 
-fn key_bound(expr: &Expr) -> usize { match expr { Expr::Binary { op: BinaryOp::And, left, right } => key_bound(left).saturating_add(key_bound(right)), _ => 1 } }
-fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound: usize, blooms: Option<StatsSeed>, rows: i64, iid_limit: usize, context: &dyn JoinProbe, keys: &mut Vec<Key>) -> Result<()> {
-    match expr {
-        Expr::Binary { op: BinaryOp::And, left, right } => { collect_keys(left, build, probe, bitmap_bound, blooms, rows, iid_limit, context, keys)?; collect_keys(right, build, probe, bitmap_bound, blooms, rows, iid_limit, context, keys)?; }
-        Expr::Binary { op: BinaryOp::Eq, left, right } => {
-            for (expression, candidate) in [(left.as_ref(), right.as_ref()), (right.as_ref(), left.as_ref())] {
-                let Expr::Column { id, .. } = candidate else { continue; };
-                let Some(field) = probe.schema.fields().iter().find(|field| field.id == *id) else { continue; };
-                let iids = IidCandidates::for_probe(field, iid_limit, probe.iids);
-                if blooms.is_none() && iids.is_none() { continue; }
-                let columns = expression.referenced_columns();
-                if columns.is_empty() || columns.iter().any(|id| !build.fields().iter().any(|field| field.id == *id)) { continue; }
-                let dense = blooms.is_some() && rows > DENSE_ROWS;
-                let pending = if blooms.is_none() { 0 } else if dense { DENSE_WORDS * std::mem::size_of::<u64>() } else { PENDING_POSITIONS * std::mem::size_of::<u32>() };
-                let reservation = context.memory().reserve(if blooms.is_some() { bitmap_bound.saturating_add(pending) } else { 256 })?;
-                keys.push(Key { expression: expression.clone(), probe: *id, filter: ColumnFilter { bloom: blooms.map(|seed| SeededBloom { seed, filter: BloomFilter::default() }), iids, _reservation: reservation },
-                    pending: if dense { Pending::Dense(vec![0; DENSE_WORDS]) } else { Pending::Sorted(Vec::with_capacity(if blooms.is_some() { PENDING_POSITIONS } else { 0 })) },
-                    recorded: RecordedIntegers::default() });
-                break;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
 fn keyword(name: &str) -> TransitValue { TransitValue::Keyword(name.into()) }
 fn map_bound(count: usize) -> Result<usize> { count.checked_mul(512).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error) }
 fn size_error() -> rtdb_types::Anomaly { invalid("pushdown-size", "Join filter allocation exceeds addressable memory") }

@@ -60,6 +60,7 @@ pub use cursor_rows::{BoxCursor, BoxPageCursor, EmissionMode, OwnedPage, OwnedRo
 
 mod decorrelate;
 mod optimize;
+pub mod pushdown;
 mod rewrite;
 
 pub use decorrelate::{decorrelate, filtered_left_unnest_source};

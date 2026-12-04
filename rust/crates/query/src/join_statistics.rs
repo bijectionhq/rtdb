@@ -116,7 +116,7 @@ fn an_empty_partition_adds_no_rows_rather_than_hiding_the_others() {
     assert_eq!(partition_rows([(None, 0), (Some(0), 0)]), Some(0));
 }
 
-impl rtdb_query_operators::pushdown::JoinProbe for crate::QueryContext {
+impl rtdb_query_operators::join_filters::JoinProbe for crate::QueryContext {
     fn default_database(&self) -> &str { &self.catalog.default_database }
 
     fn table_rows(&self, table: &QualifiedTable) -> Option<u64> {

@@ -10,7 +10,7 @@ use rtdb_query_columnar::FilteredUnnestCounts;
 use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
-use rtdb_query_operators::{EmittedRelation, pushdown::Pushdowns};
+use rtdb_query_operators::{EmittedRelation, join_filters::Pushdowns};
 use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
 use rtdb_query_aggregate::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
 use crate::invalid;

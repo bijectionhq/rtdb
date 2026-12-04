@@ -14,7 +14,7 @@ use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use rtdb_query_aggregate::keys::{HashIndex, combine_cell_hash};
-use crate::pushdown::{JoinProbe, PushdownBuilder, Pushdowns};
+use crate::join_filters::{JoinProbe, PushdownBuilder, Pushdowns};
 use crate::spill::{SpillFile, SpillReader, SpillWriter};
 use crate::EmittedRelation;
 use rtdb_query_columnar::{ScalarColumn, ScalarKey};

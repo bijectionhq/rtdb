@@ -16,7 +16,7 @@ pub mod expression_execution;
 pub mod expressions;
 mod cosine;
 pub mod trace;
-pub mod pushdown;
+pub mod join_filters;
 
 pub mod batch_join;
 pub mod batches;

@@ -183,6 +183,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
 - `rtdb-plan` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.
   The planner owns relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
+  It identifies the source scan and eligible equality terms for join pushdown.
   The planner calls passive ports for statistics and the set of tables whose scans evaluate MATCH.
   Identifier allocation is a passive transient scoped to preparation.
 - `rtdb-query-operators` owns compiled schemas, operator templates, funded plan descriptions and spill files.
