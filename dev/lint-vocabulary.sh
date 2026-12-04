@@ -191,6 +191,15 @@ if [[ -n $skip_hits ]]; then
   failed=1
 fi
 
+# Nothing builds until the final pass, so a committed merge conflict would go unseen: refuse conflict markers in any
+# tracked file.
+markers=$(git grep -n -I -E '^(<<<<<<<|>>>>>>>)( |$)' -- . || true)
+if [[ -n $markers ]]; then
+  echo "Unresolved merge conflict markers:"
+  echo "$markers"
+  failed=1
+fi
+
 # The crate-graph checks (dev/doc/crate-graph.md §9): a persisted name changes only with a FORMAT_VERSION bump, and
 # verification/, bindings/, allium/, dev/doc/ and docs/ cite no new path, crate or module that does not exist, and no
 # new effect enters a pure crate and no new read of the node's clock enters a kernel crate.
