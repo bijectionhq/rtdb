@@ -426,8 +426,10 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
 
     cell.at(6_000);
     parent.writes().transact(&erase(6, 2)).await.unwrap();
+    let before = child.head().cut();
     let refused = child.flush_writer().publish_derived(built, request.ledger.clone()).await.unwrap_err();
     assert_eq!(refused.code, crate::domain::erase_ledger::OVERTAKEN, "the publish itself reads the ledgers again");
+    assert_eq!(child.head().cut(), before, "the overtaken publish is never appended");
 }
 
 #[tokio::test]

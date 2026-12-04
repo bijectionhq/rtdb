@@ -528,16 +528,12 @@ impl FlushWriter<'_> {
     /// Only an `Applied` decision is appended: replay folds every `Publish` it reads, so a refused one would stop it.
     ///
     /// A job's output, `planned` against the lineage chain's erase ledgers, is refused `rtdb/publish-ledger-overtaken`
-    /// when a ledger holds a newer entry, read here after the refresh rather than only when the job came back. An entry
-    /// that lands after this read is covered by this writer's next root, since an applied job's mark is kept unrooted.
+    /// when a ledger holds a newer entry, read last before the append, after every other await. No fence at the append
+    /// is possible, since an ancestor's ledger is another database's: an entry that lands after this read is covered
+    /// by this writer's next root, since an applied job's mark is kept unrooted.
     pub async fn publish_derived(&mut self, record: PublishRecord, planned: rtdb_maintenance::jobs::LedgerMark) -> Result<Decision> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
-        let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
-            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
-            return Err(crate::domain::erase_ledger::overtaken_refusal());
-        }
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
                 "A derived publication waits for the in-flight writes to apply"));
@@ -562,6 +558,11 @@ impl FlushWriter<'_> {
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             crate::domain::record_unrooted(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
+            let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
+                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+            if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
+                return Err(crate::domain::erase_ledger::overtaken_refusal());
+            }
             self.database.writes().append_group(writer_epoch, vec![Record::Publish(record)]).await?;
             self.database.erasure_work().masked_under(&planned);
             // With no rows to flush, nothing else would name the publication in a root.
