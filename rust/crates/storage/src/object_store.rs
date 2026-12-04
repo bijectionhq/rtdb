@@ -338,8 +338,6 @@ pub trait IndexPageLifecycle: Send + Sync {
 
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
-    /// Whether returned bytes may be reused across reads without returning to this owner.
-    fn permits_shared_read_cache(&self) -> bool { false }
     /// Whether physical transfers already acquire provider capacity.
     fn has_provider_admission(&self) -> bool { false }
     /// The durability policy used for local filesystem syncs on Apple platforms.
@@ -497,8 +495,6 @@ impl ObjectStore for MemoryStore {
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    // The map hands readers owned bytes before the atomic removal.
-    fn permits_shared_read_cache(&self) -> bool { true }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let objects = self.objects.read();
         let bytes = objects.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))?;
@@ -565,7 +561,10 @@ impl crate::search_staging::SearchStaging for MemoryStore {
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
 }
 
-impl ReservedReads for MemoryStore {}
+impl ReservedReads for MemoryStore {
+    // The map hands readers owned bytes before the atomic removal.
+    fn permits_shared_read_cache(&self) -> bool { true }
+}
 
 #[async_trait]
 impl crate::reclaim::Reclamation for MemoryStore {
@@ -1222,8 +1221,6 @@ impl ObjectStore for LocalStore {
     /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
     /// `get` does.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    // An opened immutable inode survives unlink. An unopened one retries the new replay base.
-    fn permits_shared_read_cache(&self) -> bool { true }
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
     fn syncs_checkpoints(&self) -> bool { true }
@@ -1393,6 +1390,8 @@ impl crate::catalog_authority::CatalogAuthority for LocalStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for LocalStore {
+    // An opened immutable inode survives unlink. An unopened one retries the new replay base.
+    fn permits_shared_read_cache(&self) -> bool { true }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         let segments = Arc::clone(&self.segments);

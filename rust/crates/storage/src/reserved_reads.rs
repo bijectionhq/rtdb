@@ -11,6 +11,8 @@ use crate::{Error, ObjectKey, ObjectStore, Result};
 /// one that overrides nothing reads through its own `get_range`.
 #[async_trait]
 pub trait ReservedReads: ObjectStore {
+    /// Whether returned bytes may be reused across reads without returning to this owner.
+    fn permits_shared_read_cache(&self) -> bool { false }
     /// Retains the allocation charge during the read and with the returned bytes.
     /// Implementations that offload work beyond this future must move the reservation into that work.
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {

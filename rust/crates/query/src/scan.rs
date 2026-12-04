@@ -2579,7 +2579,7 @@ impl ScanVerifier<'_> {
             bounds, memory: &execution.context.memory, current_time: execution.context.current_time,
             cancellation: &execution.context.cancellation, constants: self.constants,
             verifier: self, read };
-        let pages = (iids.len() == 1 && !self.storage.object_store().permits_shared_read_cache())
+        let pages = (iids.len() == 1 && !self.storage.shares_reads())
             .then(|| PointPages::new(scan));
         let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         if resolved.is_none() {
@@ -5733,7 +5733,6 @@ mod tests {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { key != &self.data || self.ranged }
-        fn permits_shared_read_cache(&self) -> bool { self.shares_plaintext && self.inner.permits_shared_read_cache() }
         async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> {
             assert!(!self.reject_data_head || key != &self.data);
             self.inner.head(key).await
@@ -5753,7 +5752,9 @@ mod tests {
         async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.inner.delete(key).await }
     }
 
-    impl ReservedReads for ScanStore {}
+    impl ReservedReads for ScanStore {
+        fn permits_shared_read_cache(&self) -> bool { self.shares_plaintext && self.inner.reserved_reads().permits_shared_read_cache() }
+    }
 
     #[tokio::test]
     async fn a_cold_point_scan_returns_arrow_after_reading_the_selected_page() {

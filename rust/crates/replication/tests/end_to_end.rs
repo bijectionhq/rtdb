@@ -336,7 +336,6 @@ impl ObjectStore for Puncturing {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn rtdb_storage::reclaim::Reclamation> { self.inner.reclamation() }
-    fn permits_shared_read_cache(&self) -> bool { true }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.inner.head(key).await }
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
         self.open(key)?;
@@ -369,7 +368,9 @@ impl rtdb_storage::search_staging::SearchStaging for Puncturing {
     async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> { Ok(None) }
 }
 
-impl ReservedReads for Puncturing {}
+impl ReservedReads for Puncturing {
+    fn permits_shared_read_cache(&self) -> bool { true }
+}
 
 #[tokio::test]
 async fn a_writer_whose_sketch_page_an_erase_punctured_drops_its_sketches_and_keeps_publishing() {

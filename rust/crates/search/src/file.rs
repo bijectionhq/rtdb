@@ -1394,10 +1394,11 @@ mod tests {
         async fn put_unit_file(&self, name: &rtdb_storage::UnitName, _form: rtdb_storage::ObjectForm, source: &std::path::Path) -> rtdb_storage::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
         async fn list(&self, key: Option<&rtdb_storage::ObjectKey>) -> rtdb_storage::Result<Vec<StoredObject>> { self.store.list(key).await }
         async fn delete(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<()> { self.store.delete(key).await }
-        fn permits_shared_read_cache(&self) -> bool { true }
     }
 
-    impl ReservedReads for Remote {}
+    impl ReservedReads for Remote {
+        fn permits_shared_read_cache(&self) -> bool { true }
+    }
 
     #[tokio::test]
     async fn a_cold_ranked_read_fetches_neither_phrase_positions_nor_unrelated_postings() {

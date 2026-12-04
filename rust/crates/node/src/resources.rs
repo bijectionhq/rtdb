@@ -599,7 +599,7 @@ impl ResourceFactory for NativeResources {
                     installed_log = opened.installed_log;
                     checkpoint_metadata = opened.checkpoint_metadata;
                     fragment_storage = opened.fragment_storage;
-                    let storage = if factory.use_disk_cache() && remote.permits_shared_read_cache() {
+                    let storage = if factory.use_disk_cache() && remote.reserved_reads().permits_shared_read_cache() {
                         let cache = self.disk_cache.as_ref().ok_or_else(|| invalid("Remote storage requires a disk cache"))?;
                         let namespace = cache_namespace(&configuration.type_url, &factory.cache_identity(configuration)?, storage_epoch)?;
                         cache.scope_in(namespace, remote, Arc::clone(&io))?

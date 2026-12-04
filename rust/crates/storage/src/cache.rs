@@ -250,6 +250,7 @@ impl CatalogAdmission {
 pub struct BufferPool {
     identity: Arc<()>,
     store: Arc<dyn ObjectStore>,
+    shares_reads: bool,
     budget: Arc<CacheBudget>,
     memory: Arc<MemoryBudget>,
     id: u64,
@@ -298,7 +299,8 @@ impl BufferPool {
     fn open(store: Arc<dyn ObjectStore>, budget: Arc<CacheBudget>, metadata: Option<Arc<MemoryBudget>>) -> Self {
         let id = budget.pools.fetch_add(1, Ordering::Relaxed);
         let memory = budget.memory.scope();
-        Self { identity: Arc::new(()), store, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
+        let shares_reads = store.reserved_reads().permits_shared_read_cache();
+        Self { identity: Arc::new(()), store, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
     }
 
     /// Charges the bookkeeping of retained objects to `metadata`, and their bytes and every view to `budget`.
@@ -324,6 +326,8 @@ impl BufferPool {
     pub fn pool_retained_bytes(&self) -> usize { self.memory.used_bytes() }
 
     pub fn object_store(&self) -> &Arc<dyn ObjectStore> { &self.store }
+    /// Whether this pool keeps what it reads for later reads, as its store permits.
+    pub fn shares_reads(&self) -> bool { self.shares_reads }
 
     /// Admits one read of a captured catalog through the storage owner, returning the custody it grants, if any.
     /// Nothing is registered for a store that grants none, so a read costs no storage round trip.
@@ -575,7 +579,7 @@ impl BufferPool {
 
     /// Tries to cache an exact immutable object using only the shared pool's budget.
     pub async fn get_exact_cached_or(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        if !self.store.permits_shared_read_cache() || length > self.budget.limit_bytes() {
+        if !self.shares_reads || length > self.budget.limit_bytes() {
             return self.get_exact_or(key, length, fallback).await;
         }
         let mut cleanup = EmptyEntryCleanup { pool: self, key, armed: true };
@@ -635,7 +639,7 @@ impl BufferPool {
     /// Concurrent fetches of a key share one load; cancellation releases that caller's wait.
     /// An empty entry is removed when its last fetcher fails or is cancelled.
     pub async fn get(&self, key: &ObjectKey) -> Result<CacheLease> {
-        if !self.store.permits_shared_read_cache() {
+        if !self.shares_reads {
             let size = self.store.head(key).await?.size;
             let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
             let allocation = self.fetch_whole(key, size, |bytes| self.reserve(bytes)).await?;
@@ -664,13 +668,13 @@ impl BufferPool {
     /// Reserves `bytes` from the pool's budget for a view about to be decoded, evicting idle entries to make room.
     /// None where the view would take more than an eighth of the budget, or does not fit once nothing idle is left.
     pub fn admit(&self, bytes: usize) -> Option<Arc<MemoryReservation>> {
-        if !self.store.permits_shared_read_cache() || bytes > self.budget.limit_bytes() / 8 { return None; }
+        if !self.shares_reads || bytes > self.budget.limit_bytes() / 8 { return None; }
         self.reserve(bytes).ok()
     }
 
     /// Holds `value` as `view` of the object in place of any it held; false, holding nothing, where its bookkeeping does not fit.
     pub fn insert_view<T: Cached>(&self, key: &ObjectKey, view: View, value: Arc<T>) -> bool {
-        if !self.store.permits_shared_read_cache() { return false; }
+        if !self.shares_reads { return false; }
         let Ok(overhead) = self.reserve(view_overhead(key)) else { return false };
         let value = Value::View { value, in_use: in_use_of::<T>, _overhead: overhead };
         let replaced = self.budget.lru.lock().insert(self.id, key, Slot::View(view), value);

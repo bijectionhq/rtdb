@@ -457,9 +457,6 @@ impl ObjectStore for ScheduledObjects {
     fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn permits_shared_read_cache(&self) -> bool {
-        self.store.permits_shared_read_cache()
-    }
 
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
         self.complete("object.head", Some(key)).await?;
@@ -535,7 +532,9 @@ impl rtdb_storage::search_staging::SearchStaging for ScheduledObjects {
     }
 }
 
-impl ReservedReads for ScheduledObjects {}
+impl ReservedReads for ScheduledObjects {
+    fn permits_shared_read_cache(&self) -> bool { self.store.reserved_reads().permits_shared_read_cache() }
+}
 
 #[async_trait]
 impl rtdb_storage::reclaim::Reclamation for ScheduledObjects {

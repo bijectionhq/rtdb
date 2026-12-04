@@ -91,7 +91,6 @@ impl ObjectStore for CachedStore {
     /// The read tiers' cached provider: [`crate::sealing::unit_store::UnitStore`] checks what it returns against the
     /// catalog digest and drops a copy that does not match.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    fn permits_shared_read_cache(&self) -> bool { self.remote.permits_shared_read_cache() }
     fn apple_sync(&self) -> crate::AppleSync { self.remote.apple_sync() }
     fn local_maintenance_store(&self) -> Option<&crate::LocalStore> { self.remote.local_maintenance_store() }
     fn index_page_lifecycle(&self) -> Option<&dyn crate::object_store::IndexPageLifecycle> {
@@ -219,6 +218,7 @@ impl crate::catalog_authority::CatalogAuthority for CachedStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for CachedStore {
+    fn permits_shared_read_cache(&self) -> bool { self.remote.reserved_reads().permits_shared_read_cache() }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.read(key, None, range, reservation, None, None).await
     }

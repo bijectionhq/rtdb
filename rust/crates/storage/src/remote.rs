@@ -399,7 +399,6 @@ impl ObjectStore for RemoteStore {
     /// `get` does.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
 
-    fn permits_shared_read_cache(&self) -> bool { true }
     fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
@@ -533,6 +532,7 @@ impl crate::catalog_authority::CatalogAuthority for RemoteStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for RemoteStore {
+    fn permits_shared_read_cache(&self) -> bool { true }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         let bytes = range.end - range.start;

@@ -1078,7 +1078,6 @@ mod tests {
     impl ObjectStore for MeasuredStore {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        fn permits_shared_read_cache(&self) -> bool { self.inner.permits_shared_read_cache() }
         async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
             self.heads.fetch_add(1, Ordering::Relaxed);
             self.inner.head(key).await
@@ -1116,7 +1115,9 @@ mod tests {
         }
     }
 
-    impl ReservedReads for MeasuredStore {}
+    impl ReservedReads for MeasuredStore {
+        fn permits_shared_read_cache(&self) -> bool { self.inner.reserved_reads().permits_shared_read_cache() }
+    }
 
     struct MeasuredCipher {
         cipher: Cipher,

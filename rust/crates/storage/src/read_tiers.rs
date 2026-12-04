@@ -136,7 +136,6 @@ mod tests {
     impl ObjectStore for Provider {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        fn permits_shared_read_cache(&self) -> bool { true }
         async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
             self.reads.fetch_add(1, Ordering::SeqCst);
             self.inner.head(key).await
@@ -161,7 +160,9 @@ mod tests {
         async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }
     }
 
-    impl ReservedReads for Provider {}
+    impl ReservedReads for Provider {
+        fn permits_shared_read_cache(&self) -> bool { true }
+    }
 
     struct Zone(Vec<(NodeId, SocketAddr)>);
     impl ZonePeers for Zone {

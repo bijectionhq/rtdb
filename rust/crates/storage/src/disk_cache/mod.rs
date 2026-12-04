@@ -312,7 +312,7 @@ impl DiskCache {
         if namespace.as_str().split('/').next() == Some(VERSIONED_KEYS) {
             return Err(Error::InvalidKey(namespace.to_string()));
         }
-        if !remote.permits_shared_read_cache() {
+        if !remote.reserved_reads().permits_shared_read_cache() {
             return Err(Error::Closed("The object owner requires a fresh read for each use".into()));
         }
         Ok(Arc::new(store::CachedStore::new(Arc::clone(self), namespace, remote, io)))
