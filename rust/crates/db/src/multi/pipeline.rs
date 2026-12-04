@@ -1359,6 +1359,9 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
                 "The database is parking and admits no new batch"));
         }
+        if self.committed.is_none() {
+            return Err(no_writer());
+        }
         let head = self.durable_transactions().head();
         let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
         self.unpublished.admit(request.admission_bytes()?, max_l0)
@@ -1574,8 +1577,17 @@ impl MultiDatabase {
         // Each admission drops here, once its batch is in the live index.
         for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
             if at > state.head {
-                state.make_resident(at, &entry).await?;
-                state.apply(at, entry, charge)?;
+                // A failed entry may have applied part of itself, so the state is no longer a prefix of the log.
+                let applied = match state.make_resident(at, &entry).await {
+                    Ok(()) => state.apply(at, entry, charge),
+                    Err(error) => Err(error),
+                };
+                #[cfg(test)]
+                let applied = match self.apply_fault.take() { Some(fault) => Err(fault), None => applied };
+                if let Err(error) = applied {
+                    self.withdraw_writer();
+                    return Err(error);
+                }
                 if at == through {
                     state.read_back(tail);
                 }

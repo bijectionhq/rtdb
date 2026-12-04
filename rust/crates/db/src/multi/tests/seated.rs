@@ -844,6 +844,17 @@ async fn a_before_t_write_whose_writer_dies_before_its_terminal_is_absent_then_v
 }
 
 #[tokio::test]
+async fn a_write_after_a_failed_apply_refuses_for_want_of_a_writer() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_fault = Some(Anomaly::fault("test/apply", "The entry does not apply"));
+    assert_eq!(first.transact(&put(1, 1, "acknowledged, not applied")).await.unwrap_err().code, "test/apply");
+    assert_eq!(first.transact(&put(2, 2, "after")).await.unwrap_err().code, "rtdb/no-writer");
+}
+
+#[tokio::test]
 async fn a_beacon_folds_the_newest_witness_when_no_write_follows() {
     let cell = Cell::new();
     let log = MemoryLog::default();

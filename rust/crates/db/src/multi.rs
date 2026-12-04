@@ -381,6 +381,9 @@ pub struct MultiDatabase {
     /// Set while `park` runs: admission refuses new batches.
     parking: bool,
     committed: Option<Committed>,
+    /// Fails the next acknowledged entry's apply.
+    #[cfg(test)]
+    apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     ledger_reads: crate::domain::erase_ledger::LedgerReads,
@@ -453,6 +456,8 @@ impl MultiDatabase {
             unpublished,
             parking: false,
             committed: None,
+            #[cfg(test)]
+            apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             ledger_reads: crate::domain::erase_ledger::LedgerReads::default(),
             unrooted: None,
