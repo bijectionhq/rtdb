@@ -668,7 +668,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Scoped delivery under the segment head lease
 
-- status: claimed
+- status: written ef3d66852f
 - claimed: codex-rtdb 2026-12-05T00:53:15+01:00
 - proof: Intersecting keeper quorums, the send timestamp, ceiling drift, and the keeper timer precision bound the final post-snapshot check strictly before a successor's quiet fence.
   Voluntary fencing and a same-epoch roll invalidate local lease selection.
