@@ -140,6 +140,7 @@ impl Cell {
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,
+            adapter_erasure: Arc::new(crate::erasure_test::adapter_erase::OrderedAdapterErasure),
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,

@@ -32,6 +32,7 @@ use std::collections::BTreeSet;
 use rtdb_format::data::StoredOperation;
 use rtdb_index::{catalog::{Limits, UnpublishedBudget}, fold_meta::EraseBy, store::StoreReads as _};
 use rtdb_index::read_set::ReadKey;
+use rtdb_tx::adapter::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
     Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, ErasePredicate, Iid, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
@@ -39,71 +40,6 @@ use rtdb_types::{
 };
 
 use crate::erasure_writer::{EraseSite, MultiDatabase, PREDICATE_READ_BYTES};
-
-/// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EraseSelector {
-    Keys(Vec<EraseKey>),
-    Predicate(ErasePredicate),
-}
-
-/// One key an erase names: an adapter key, naming the entity whose binary or string id it spells, or a typed id.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-pub enum EraseKey {
-    Bytes(Vec<u8>),
-    Id(EntityId),
-}
-
-/// Which databases an erase reaches: the issuer and the databases forked from it, or its whole lineage family.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EraseReach {
-    IssuerAndDescendants,
-    Family,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EraseRows {
-    pub table: TableRef,
-    /// The transaction key the erase is recorded under, already scoped to the requesting principal.
-    pub key: Vec<u8>,
-    pub permit_digest: [u8; 32],
-    pub selector: EraseSelector,
-    pub reach: EraseReach,
-}
-
-/// A recorded erase: its own cut, at its admission time, and its legal deadline, with the number of entities this
-/// database holds under its selector and the keys under which it holds none.
-/// A predicate that resolved nothing transacted no erase: its cut is the one it resolved at, and its deadline that cut's time.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ErasedRows {
-    pub basis: Basis,
-    pub system_time: Timestamp,
-    pub erase_by: Timestamp,
-    pub resolved: u64,
-    pub unmatched: Vec<EraseKey>,
-    /// The digest of the frame at the cut, as a read's evidence names it ([`MultiDatabase::adapter_frame_digest`]);
-    /// none at position zero.
-    pub frame_digest: Option<[u8; 32]>,
-    /// The databases the erase covers: this one and every descendant its lineage manifests named once its admission
-    /// time was fixed; none where it transacted no erase.
-    pub scope: Vec<uuid::Uuid>,
-    /// `T_INFLIGHT` as this database answered: no work opened before the erase is served past its admission time plus
-    /// this.
-    pub inflight: std::time::Duration,
-    pub seal: EraseSeal,
-}
-
-/// The writer's seal an erase receipt anchors to, obtained before the first answer and kept beside it, so every retry
-/// answers the same one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EraseSeal {
-    /// The erase transacted nothing: no batch holds a consequence of it.
-    NothingCommitted,
-    /// The seal of the batch ending at the erase's position, with its segment genesis.
-    Exact(crate::erasure_writer::WriterSeal),
-    /// A retry whose first answer predates kept seals, and whose batch the writer no longer holds.
-    Unavailable,
-}
 
 /// What an erase request's selector resolved to, recorded under its key before the erase transacts: keyed iids and
 /// the cut it resolved at, never an id.
@@ -127,6 +63,15 @@ struct Selection {
 pub async fn erase_rows(db: &mut MultiDatabase, request: EraseRows) -> Result<ErasedRows> {
     let site = db.erasure().erase_site();
     AdapterErase { db, site }.erase_rows(request).await
+}
+
+pub struct OrderedAdapterErasure;
+
+#[async_trait::async_trait]
+impl crate::erasure_writer::domain::AdapterErasure for OrderedAdapterErasure {
+    async fn erase(&self, database: &mut MultiDatabase, request: EraseRows) -> Result<ErasedRows> {
+        erase_rows(database, request).await
+    }
 }
 
 /// One adapter erase over the writer of the database it erases in, and what it reads of that database.

@@ -182,13 +182,13 @@ async fn a_rebind_at_an_explicit_cursor_below_an_erase_still_drops_what_the_eras
 
 #[tokio::test]
 async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_those_that_arrived_after() {
-    use crate::erasure_test::adapter_erase::EraseReach::IssuerAndDescendants;
+    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
     let string = |id: &str| EntityId::String(id.into());
     let rows = vec![doc_of(0, string("sa"), "text", "a"), doc_of(1, string("sb"), "text", "b"), doc_of(2, string("x"), "text", "x")];
     let erase_s = async |parent: &mut MultiDatabase| {
         parent.writes().transact(&erasable(8)).await.unwrap();
-        let predicate = crate::erasure_test::adapter_erase::EraseRows {
-            selector: crate::erasure_test::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
+        let predicate = rtdb_tx::adapter::EraseRows {
+            selector: rtdb_tx::adapter::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
         crate::erasure_test::adapter_erase::erase_rows(parent, predicate).await.unwrap();

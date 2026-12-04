@@ -68,6 +68,7 @@ mod storage {
             read_cache: cache.cloned(),
             plaintext_cache: plaintext_cache(settings, memory)?,
             lineage_secrets,
+            adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
             erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,

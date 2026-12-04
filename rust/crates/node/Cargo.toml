@@ -48,7 +48,6 @@ rtdb-query.workspace = true
 rtdb-tx.workspace = true
 rtdb-resolve.workspace = true
 rtdb-db.workspace = true
-rtdb-erasure.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-kafka = { workspace = true, optional = true }

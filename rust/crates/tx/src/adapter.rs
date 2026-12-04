@@ -14,6 +14,8 @@ use crate::{
 };
 
 mod bounded_add;
+mod erase;
+pub use erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 mod frame;
 pub use frame::SubmitFrame;
 

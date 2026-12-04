@@ -83,6 +83,7 @@ pub struct DomainOptions {
     pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
     /// Each database's `MultiOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
     pub erase_backlog: usize,
+    pub adapter_erasure: Arc<dyn AdapterErasure>,
     /// Each database's `MultiOptions::erase_ledger_bytes`, and the bound on what one job reads of a chain's ledgers;
     /// [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment names one.
     pub erase_ledger_bytes: u64,
@@ -123,6 +124,12 @@ pub struct DomainStorage {
     /// The domain's root objects, read from its store and remembered as fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::multi::parent_roots::ParentRoots>,
     collection: Arc<dyn Collection>,
+}
+
+/// Orders an adapter erase on the database's writer.
+#[async_trait::async_trait]
+pub trait AdapterErasure: Send + Sync {
+    async fn erase(&self, database: &mut crate::MultiDatabase, request: rtdb_tx::adapter::EraseRows) -> Result<rtdb_tx::adapter::ErasedRows>;
 }
 
 /// The domain's collection and erase passes, as its writers ask for them.

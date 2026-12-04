@@ -263,12 +263,12 @@ impl AdapterEraseRoute for NodeErase {
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
         let permit_digest = request.permit_digest.as_ref().try_into().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         let selector = match &request.selector {
-            Some(Selector::Keys(keys)) => rtdb_erasure::EraseSelector::Keys(
-                keys.keys.iter().map(|key| rtdb_erasure::EraseKey::Bytes(key.to_vec()))
-                    .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_erasure::EraseKey::Id))
+            Some(Selector::Keys(keys)) => rtdb_tx::adapter::EraseSelector::Keys(
+                keys.keys.iter().map(|key| rtdb_tx::adapter::EraseKey::Bytes(key.to_vec()))
+                    .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_tx::adapter::EraseKey::Id))
                     .collect(),
             ),
-            Some(Selector::Predicate(predicate)) => rtdb_erasure::EraseSelector::Predicate(
+            Some(Selector::Predicate(predicate)) => rtdb_tx::adapter::EraseSelector::Predicate(
                 rtdb_types::ErasePredicate::over_keys(
                     predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))),
                 ).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?,
@@ -276,15 +276,15 @@ impl AdapterEraseRoute for NodeErase {
             None => return Err(Reason::InvalidPredicate(proto::Empty {})),
         };
         let reach = match request.scope() {
-            EraseReach::IssuerAndDescendants => rtdb_erasure::EraseReach::IssuerAndDescendants,
-            EraseReach::Family => rtdb_erasure::EraseReach::Family,
+            EraseReach::IssuerAndDescendants => rtdb_tx::adapter::EraseReach::IssuerAndDescendants,
+            EraseReach::Family => rtdb_tx::adapter::EraseReach::Family,
         };
         let mut key = Sha256::new();
         key.update(b"rtdb.adapter.v1.erase\0");
         key.update(call.principal.user_id().unwrap_or_default().as_bytes());
         key.update(b"\0");
         key.update(&request.retry_key);
-        let erase = rtdb_erasure::EraseRows {
+        let erase = rtdb_tx::adapter::EraseRows {
             table: rtdb_types::TableRef::new(&table.schema, &table.name),
             key: key.finalize().to_vec(),
             permit_digest,
@@ -301,9 +301,9 @@ impl AdapterEraseRoute for NodeErase {
             time_micros: (position > 0).then_some(erased.system_time.0),
         };
         let sealed = match erased.seal {
-            rtdb_erasure::EraseSeal::NothingCommitted => None,
-            rtdb_erasure::EraseSeal::Exact(seal) => Some(sealed_exactly(Some(seal), &cut)?),
-            rtdb_erasure::EraseSeal::Unavailable => Some(sealed_exactly(None, &cut)?),
+            rtdb_tx::adapter::EraseSeal::NothingCommitted => None,
+            rtdb_tx::adapter::EraseSeal::Exact(seal) => Some(sealed_exactly(Some(seal), &cut)?),
+            rtdb_tx::adapter::EraseSeal::Unavailable => Some(sealed_exactly(None, &cut)?),
         };
         Ok(EraseRecorded {
             cut: Some(cut),
@@ -329,12 +329,12 @@ fn erase_id(id: &proto::EraseId) -> Result<rtdb_types::EntityId, Reason> {
     })
 }
 
-fn unmatched_key(key: rtdb_erasure::EraseKey) -> proto::UnmatchedKey {
+fn unmatched_key(key: rtdb_tx::adapter::EraseKey) -> proto::UnmatchedKey {
     use proto::{erase_id::Id, unmatched_key::Key};
     use rtdb_types::EntityId;
     let key = match key {
-        rtdb_erasure::EraseKey::Bytes(bytes) => Key::Bytes(bytes.into()),
-        rtdb_erasure::EraseKey::Id(id) => Key::Id(proto::EraseId {
+        rtdb_tx::adapter::EraseKey::Bytes(bytes) => Key::Bytes(bytes.into()),
+        rtdb_tx::adapter::EraseKey::Id(id) => Key::Id(proto::EraseId {
             id: Some(match id {
                 EntityId::Integer(integer) => Id::Integer(integer),
                 EntityId::String(string) => Id::String(string),

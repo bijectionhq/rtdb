@@ -521,7 +521,7 @@ pub trait Lifecycle: Send + Sync {
         async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
 
     /// The adapter's erase, through the database's one erase entry point.
-        async fn erase_rows(&self, request: rtdb_erasure::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_erasure::ErasedRows>;
+        async fn erase_rows(&self, request: rtdb_tx::adapter::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::ErasedRows>;
 
         async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
