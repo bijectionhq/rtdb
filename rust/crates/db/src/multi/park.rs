@@ -92,7 +92,7 @@ impl MultiDatabase {
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.held().ok_or_else(no_writer)?;
-        let tenure = Tenure { epoch: rtdb_logkeeper::Epoch(writer.version.0) };
+        let tenure = Tenure { epoch: crate::db_log::Epoch(writer.version.0) };
         match seat.log.seal(writer.db, writer.version, parked.root.next(parked.chain, Vec::new())?).await {
             Ok(head) => {
                 self.seat = Seating::Unseated;

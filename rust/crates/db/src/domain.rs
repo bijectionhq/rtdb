@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{MultiDatabase, MultiOptions, db_log::Stream};
+use crate::{MultiDatabase, MultiOptions, db_log::DbLog};
 
 mod collection;
 mod dispatch;
@@ -193,7 +193,6 @@ impl DomainStorage {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
             database: db_id,
-            stream: rtdb_logkeeper::StreamId(rtdb_lineage::LineageDbId(db_id).stream()),
             drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
@@ -214,7 +213,7 @@ impl DomainStorage {
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,
         };
-        let stream = Stream::new(db_id, options.stream);
+        let stream = DbLog::new(db_id);
         MultiDatabase::open(options, stream, Arc::clone(&self.options.clock))
     }
 

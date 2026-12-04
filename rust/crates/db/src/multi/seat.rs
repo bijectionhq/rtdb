@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
+use crate::db_log::Epoch;
 use rtdb_logkeeper::{
-    Epoch, Lsn,
+    Lsn,
     log::{
         DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, root_digest,
     },

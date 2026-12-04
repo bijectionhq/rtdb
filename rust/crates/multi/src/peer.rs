@@ -48,7 +48,6 @@ pub fn parse_db_id(text: &str) -> Result<LineageDbId> {
 }
 
 /// The database's log stream id, as storage's scratch residences and disposal name it.
-pub fn stream(db_id: LineageDbId) -> rtdb_logkeeper::StreamId { rtdb_logkeeper::StreamId(db_id.stream()) }
 
 /// The pool name the cell's keepers run under: Logkeeper's, never a data pool.
 pub const KEEPERS_POOL: &str = "keepers";

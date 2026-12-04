@@ -9,7 +9,7 @@ use rtdb_index::{
     store::{KeyRange, StoreWriterHandoff},
 };
 use rtdb_storage::{IoClass, IoRegion};
-use rtdb_logkeeper::{Epoch, DbLogError, Lsn, StreamId};
+use rtdb_logkeeper::{DbLogError, Lsn};
 use rtdb_store::{DatabaseKeys, ObjectStore, StoredTokenKeys};
 use rtdb_tx::transact::{
     Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    db_log::{Entry, Stream, db_log_error, log_head_regressed, next, retained_charge},
+    db_log::{DbLog, Entry, Epoch, db_log_error, log_head_regressed, next, retained_charge},
     replay::{Catalogs, Committed, LogCoordinates, ReplayError},
 };
 
@@ -71,7 +71,7 @@ pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, Store
 /// It never holds the residence, so the waiter reads afresh after each wake.
 pub struct AppliedWatch {
     applied: tokio::sync::watch::Receiver<u64>,
-    stream: Stream,
+    stream: DbLog,
 }
 
 impl AppliedWatch {
@@ -206,9 +206,7 @@ pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct MultiOptions {
     pub database: Uuid,
-    /// The log holding the database.
-    pub stream: StreamId,
-    /// The bound on this node's clock error, which widens every time bound it samples.
+    /// The bound on this node's clock error, which widens the Store ordering clock's samples. No safety judgement reads it.
     pub drift_micros: i64,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
@@ -353,7 +351,7 @@ impl Writer {
 
 pub struct MultiDatabase {
     options: MultiOptions,
-    stream: Stream,
+    stream: DbLog,
     /// `options.units`, as an object store.
     store: Arc<dyn ObjectStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
@@ -409,7 +407,7 @@ impl MultiDatabase {
     /// A residence over `stream`, through `DomainStorage`. It only reads until [`MultiDatabase::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
-        stream: Stream,
+        stream: DbLog,
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     ) -> Result<Self> {
         if options.drift_micros < 0 {
@@ -916,9 +914,9 @@ impl MultiDatabase {
         self.publish_exact_mirror();
     }
 
-    /// The log stream holding this database.
-    pub fn log_stream(&self) -> StreamId {
-        self.stream.id
+    /// The number this database's log is traced under: its database id.
+    pub fn log_number(&self) -> u128 {
+        self.stream.number()
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {
@@ -954,7 +952,7 @@ impl MultiDatabase {
             && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
         {
             rtdb_types::dst_trace::record("log_terminal", || serde_json::json!({
-                "stream_id": format!("{:032x}", self.stream.id.0), "epoch": tenure.epoch.0,
+                "stream_id": format!("{:032x}", self.log_number()), "epoch": tenure.epoch.0,
                 "position": at.0, "payload_sha256": rtdb_types::dst_trace::hex(&tail),
                 "original_position": original_position, "outcome": outcome,
             }));
@@ -1026,10 +1024,10 @@ impl MultiDatabase {
     }
 
     fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
-        if matches!(error, DbLogError::Fenced { .. } | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
+        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
             self.tenure = None;
         }
-        if matches!(error, DbLogError::Fenced { .. } | DbLogError::Unauthorized | DbLogError::Ended { .. }
+        if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }
             | DbLogError::Conflict { .. } | DbLogError::Unavailable)
         {
             self.withdraw_writer();

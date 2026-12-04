@@ -3,6 +3,7 @@ mod domain;
 mod head;
 pub use head::{FormatFloor, InstallRefusal};
 pub(crate) mod db_log;
+pub use db_log::Epoch;
 mod multi;
 mod replay;
 mod signed_time;

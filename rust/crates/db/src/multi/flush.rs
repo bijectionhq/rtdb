@@ -500,7 +500,7 @@ impl MultiDatabase {
         let digest = rtdb_logkeeper::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.stream.seat().ok_or_else(no_writer)?;
         let checkpoint = seat.log.checkpoint(&seat.segment, through, digest, last_masking)
-            .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error, tenure.epoch)))?;
+            .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?;
         super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root, checkpoint).await
     }
 

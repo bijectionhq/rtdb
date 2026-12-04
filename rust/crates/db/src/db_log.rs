@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::FoldMetaEffect;
-use rtdb_logkeeper::{
-    Epoch, DbLogError, Lsn, Page, Record as DbLogRecord, Result as DbLogResult, StreamId,
-};
+use rtdb_logkeeper::{DbLogError, Lsn, Page, Record as DbLogRecord, Result as DbLogResult};
 use rtdb_tx::transact::{Effect, TransactionRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -26,10 +24,13 @@ pub(crate) fn retained_charge(payload_len: usize) -> u64 {
     payload_len.max(1) as u64
 }
 
+/// A writer's epoch: the head version its own seal installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Epoch(pub u64);
+
 #[derive(Clone)]
-pub(crate) struct Stream {
+pub(crate) struct DbLog {
     pub(crate) database: Uuid,
-    pub(crate) id: StreamId,
     tail: Arc<TailPoll>,
     /// The segment this residence writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
@@ -100,9 +101,14 @@ pub(crate) struct Entry {
     pub(crate) witnessed: Vec<crate::FoldedWitness>,
 }
 
-impl Stream {
-    pub(crate) fn new(database: Uuid, id: StreamId) -> Self {
-        Self { database, id, tail: Arc::default(), seat: None }
+impl DbLog {
+    pub(crate) fn new(database: Uuid) -> Self {
+        Self { database, tail: Arc::default(), seat: None }
+    }
+
+    /// The number this log is traced and acknowledged under: its database id.
+    pub(crate) fn number(&self) -> u128 {
+        self.database.as_u128()
     }
 
     /// This stream with its appends going to `seat`'s segment.
@@ -159,7 +165,7 @@ impl Stream {
         let seat = self.seated_on()?;
         match self.fresh_head().await? {
             FreshHead::Held { head, .. } => Ok(head),
-            FreshHead::Fenced => Err(log_error(rtdb_logkeeper::log::LogError::Fenced, seat.epoch)),
+            FreshHead::Fenced => Err(log_error(rtdb_logkeeper::log::LogError::Fenced)),
         }
     }
 
@@ -182,7 +188,7 @@ impl Stream {
                 Ok(query) if query.fenced => Ok(FreshHead::Fenced),
                 Ok(_) | Err(_) => Err(DbLogError::Unavailable),
             },
-            Err(error) => Err(log_error(error, seat.epoch)),
+            Err(error) => Err(log_error(error)),
         }
     }
 
@@ -216,7 +222,7 @@ impl Stream {
                 }
                 // Trimmed under a covering checkpoint: the keepers retain the segment from `base`.
                 Err(rtdb_logkeeper::log::LogError::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
-                Err(error) => return Err(log_error(error, seat.epoch)),
+                Err(error) => return Err(log_error(error)),
             };
             let records = page.records.into_iter().map(|(at, record)| (at, record.bytes)).collect();
             return Ok(Page { floor, head: page.committed, ended: false, records });
@@ -275,7 +281,7 @@ impl Stream {
             }
             match seat.log.drop_segment(segment, coverage).await {
                 Err(rtdb_logkeeper::log::LogError::Needed { .. }) => break,
-                dropped => dropped.map_err(|error| log_error(error, epoch))?,
+                dropped => dropped.map_err(log_error)?,
             }
         }
         Ok(())
@@ -341,7 +347,7 @@ impl Stream {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            let appended = seat.log.append(&seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?;
+            let appended = seat.log.append(&seat.segment, at, group).await.map_err(log_error)?;
             seat.witnessed.committed(at, appended.end);
             seat.witnessed.witnessed(appended.end, appended.witnessed.clone());
             witnessed = Some(match witnessed.take() {
@@ -364,10 +370,10 @@ impl Stream {
 
 /// A seated append's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`, and an
 /// expired one, which accepted nothing, reads the same, since its writer self-seals either way.
-pub(crate) fn log_error(error: rtdb_logkeeper::log::LogError, epoch: Epoch) -> DbLogError {
+pub(crate) fn log_error(error: rtdb_logkeeper::log::LogError) -> DbLogError {
     use rtdb_logkeeper::log::LogError;
     match error {
-        LogError::Fenced | LogError::Expired => DbLogError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_logkeeper::Tenure::Writer },
+        LogError::Fenced | LogError::Expired => DbLogError::Fenced,
         LogError::Gap { accepted } => DbLogError::Conflict { head: accepted },
         LogError::NotWriter | LogError::NotInScope => DbLogError::Unauthorized,
         LogError::Ended => DbLogError::Ended { size: Lsn(0) },
@@ -602,7 +608,7 @@ pub(crate) fn log_record_regressed(at: Lsn) -> Anomaly {
 
 pub(crate) fn db_log_error(error: DbLogError) -> Anomaly {
     let (category, code) = match error {
-        DbLogError::Fenced { .. } | DbLogError::Unauthorized => {
+        DbLogError::Fenced | DbLogError::Unauthorized => {
             (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
         }
         DbLogError::Ended { .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),

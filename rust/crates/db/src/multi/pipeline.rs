@@ -6,7 +6,8 @@ use std::{
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use rtdb_logkeeper::{Epoch, DbLogError, Lsn};
+use rtdb_logkeeper::{DbLogError, Lsn};
+use crate::db_log::Epoch;
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
@@ -37,7 +38,7 @@ use crate::db_log::retained_charge;
 use super::flush::UploadedCut;
 use super::{
     Entry, LogAppend, LogBudget, Tenure, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
-    StoreVersionHoldRequest, Stream, Uuid, Writer, missing_receipt, next, no_writer,
+    StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next, no_writer,
     store_hold::{StoreReadPoint, StoreWatchDrain},
 };
 
@@ -431,7 +432,7 @@ pub(super) struct Append {
 
 pub(super) struct Authority {
     store: Arc<dyn rtdb_storage::ObjectStore>,
-    stream: Stream,
+    stream: DbLog,
     pub(super) tenure: Tenure,
     next: Lsn,
     budget: LogBudget,
@@ -529,7 +530,7 @@ impl Authority {
                 let before = request.store_append()?.window.before?;
                 Some(serde_json::json!({
                     "stage": stage, "key_sha256": dst_trace::digest(&request.key),
-                    "stream_id": format!("{:032x}", self.stream.id.0), "epoch": self.tenure.epoch.0,
+                    "stream_id": format!("{:032x}", self.stream.number()), "epoch": self.tenure.epoch.0,
                     "position": position.0, "payload_sha256": dst_trace::digest(&record.bytes),
                     "before_micros": before.0,
                 }))
@@ -538,13 +539,13 @@ impl Authority {
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
         let (head, witnessed) = self.stream.append_witnessed(self.tenure.epoch, records).await.map_err(AttemptError::DbLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
-        let cut = acknowledged::Cut { stream: self.stream.id.0, epoch: self.tenure.epoch.0, through: expected.0 };
+        let cut = acknowledged::Cut { stream: self.stream.number(), epoch: self.tenure.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
             .ok_or_else(|| AttemptError::Local(order_error("The log acknowledged a different group head")))?;
         if let Some(trace) = trace {
             for (at, payload_sha256, (event, mut fields)) in trace {
                 dst_trace::record(event, || {
-                    fields["stream_id"] = serde_json::json!(format!("{:032x}", self.stream.id.0));
+                    fields["stream_id"] = serde_json::json!(format!("{:032x}", self.stream.number()));
                     fields["epoch"] = serde_json::json!(self.tenure.epoch.0);
                     fields["position"] = serde_json::json!(at.0);
                     fields["payload_sha256"] = serde_json::json!(payload_sha256);
@@ -1137,7 +1138,7 @@ fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Re
     let position = receipt.basis.position();
     dst_trace::record("store_receipt", || serde_json::json!({
         "key_sha256": dst_trace::digest(&receipt.key),
-        "stream_id": format!("{:032x}", database.log_stream().0),
+        "stream_id": format!("{:032x}", database.log_number()),
         "epoch": epoch.0,
         "position": position,
         "log_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
@@ -1550,7 +1551,7 @@ impl MultiDatabase {
         accepted: Acknowledged<Append>,
     ) -> Result<Vec<Receipt>> {
         let (cut, writes, charges, tail) = accepted.into_parts();
-        if !acknowledged::belongs_to(&cut, self.stream.id.0, tenure.epoch.0) {
+        if !acknowledged::belongs_to(&cut, self.stream.number(), tenure.epoch.0) {
             return Err(order_error("The acknowledged group belongs to a different stream or writer epoch"));
         }
         let through = Lsn(cut.through);
@@ -1620,7 +1621,7 @@ impl MultiDatabase {
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         let anomaly = match error {
             AttemptError::DbLog(
-                error @ (DbLogError::Fenced { .. } | DbLogError::Unauthorized | DbLogError::Ended { .. }),
+                error @ (DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }),
             ) => self.mutation_failed(error),
             AttemptError::DbLog(error) => super::db_log_error(error),
             AttemptError::Local(error) => error,

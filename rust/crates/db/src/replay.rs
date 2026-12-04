@@ -11,13 +11,14 @@ use rtdb_index::{
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_store::ObjectStore;
-use rtdb_logkeeper::{Epoch, DbLogError, Lsn};
+use rtdb_logkeeper::{DbLogError, Lsn};
+use crate::db_log::Epoch;
 use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::db_log::{Entry, Stream, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
+use crate::db_log::{Entry, DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
@@ -220,7 +221,7 @@ impl Committed {
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
-    pub(crate) async fn verify_unchanged_head(&self, stream: &Stream) -> Result<bool> {
+    pub(crate) async fn verify_unchanged_head(&self, stream: &DbLog) -> Result<bool> {
         if !self.retained_bytes_complete || self.tail.is_none() {
             return Ok(false);
         }
@@ -343,7 +344,7 @@ impl Committed {
     }
 
     pub(crate) async fn read_through(
-        stream: &Stream,
+        stream: &DbLog,
         catalogs: &Catalogs,
         end: Lsn,
         previous: Option<Self>,
@@ -352,7 +353,7 @@ impl Committed {
     }
 
     pub(crate) async fn read_head(
-        stream: &Stream, catalogs: &Catalogs, previous: Option<Self>,
+        stream: &DbLog, catalogs: &Catalogs, previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
         let end = match stream.head().await {
             Ok(end) => end,
@@ -363,7 +364,7 @@ impl Committed {
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
     async fn read_prefix(
-        stream: &Stream,
+        stream: &DbLog,
         catalogs: &Catalogs,
         end: Lsn,
         mut previous: Option<Self>,
@@ -453,7 +454,7 @@ impl Committed {
 
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
-    async fn open(stream: &Stream, catalogs: &Catalogs, end: Lsn) -> std::result::Result<Self, ReplayError> {
+    async fn open(stream: &DbLog, catalogs: &Catalogs, end: Lsn) -> std::result::Result<Self, ReplayError> {
         let mut from = Lsn(1);
         let mut floor = None;
         let mut decoded: Vec<Decoded> = Vec::new();
@@ -591,7 +592,7 @@ impl Committed {
 
     /// Validate a materialized Store reply against the current log, without applying its suffix.
     pub(crate) async fn require_retained_store_delivery(
-        &self, stream: &Stream, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
+        &self, stream: &DbLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
     ) -> Result<()> {
         let head = self.transactions.head();
         let floor = self.store_purge_floor.max(head.meta.store_history_floor());
@@ -648,7 +649,7 @@ impl Committed {
     }
 
     /// Whether `bytes` at `lsn`, the head, are the record this state applied there.
-    async fn replayed(&self, stream: &Stream, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
+    async fn replayed(&self, stream: &DbLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
         if let Some(tail) = self.tail {
             return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
         }

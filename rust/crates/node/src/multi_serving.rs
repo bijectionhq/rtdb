@@ -706,7 +706,7 @@ impl MultiServing {
     /// The log stream number of this database when this node is its writer.
     pub async fn written_stream(&self) -> Option<u128> {
         let database = self.database.lock().await;
-        matches!(database.role(), Role::Writer(_)).then(|| database.log_stream().0)
+        matches!(database.role(), Role::Writer(_)).then(|| database.log_number())
     }
 
     pub async fn local_writer_epoch(&self) -> Option<u64> {

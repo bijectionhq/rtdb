@@ -10,25 +10,10 @@ use signed_logkeeper::stream::transport;
 
 pub use logkeeper_contract::{BoxFuture, CellId, KeyDigest, Lsn, NodeId, PoolId, Record};
 
-/// A database's log stream, as RTDB numbers it: Logkeeper addresses a log by its
-/// `DbRef` alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StreamId(pub u128);
-
 /// An application log a timed Store append is checked against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LogId(pub u128);
 
-/// A writer's tenure over a database's history: the head version its own seal installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Epoch(pub u64);
-
-/// The role of the session that holds an epoch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Tenure {
-    Writer,
-    Custody,
-}
 pub use db_log::{DbLogError, Page, Result};
 pub use log::{SignedWitness, TimeWitness, Witnessed};
 

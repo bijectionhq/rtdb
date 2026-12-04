@@ -4,7 +4,7 @@ use std::fmt;
 
 use bytes::Bytes;
 
-use crate::{Epoch, Lsn, Tenure};
+use crate::Lsn;
 
 /// A committed slice of a database's history.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,8 +19,8 @@ pub struct Page {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DbLogError {
-    /// A newer epoch writes the history.
-    Fenced { current: Epoch, tenure: Tenure },
+    /// A successor writes the history.
+    Fenced,
     Conflict { head: Lsn },
     /// Below what the log retains: the first readable position is `base`.
     Trimmed { base: Lsn },

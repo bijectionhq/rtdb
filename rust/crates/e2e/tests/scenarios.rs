@@ -400,7 +400,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.le
 // Must NOT happen: D written in P1 after the End; D' adopted at any version but End's + 1; a second adoption of D's End
 //    (the create-only CAS refuses it); A serving D after step 2.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on db park (rtdb-db multi/park.rs): a move out of a Hot head parks first (CellLifecycle::move_db_out -> park_locked), and park still refuses rtdb/writer-fenced (Fenced { current: Epoch(3), tenure: Writer }), as in a_parked_database_wakes_on_another_node_with_every_write"]
+#[ignore = "waits on db park (rtdb-db multi/park.rs): a move out of a Hot head parks first (CellLifecycle::move_db_out -> park_locked), and park still refuses rtdb/writer-fenced (Fenced), as in a_parked_database_wakes_on_another_node_with_every_write"]
 async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_it_with_continuous_versions() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
