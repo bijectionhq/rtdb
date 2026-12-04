@@ -9,7 +9,7 @@ use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_storage::input::read_page;
+use rtdb_index::input::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
 

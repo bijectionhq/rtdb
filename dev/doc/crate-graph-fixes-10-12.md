@@ -236,7 +236,7 @@ The Kafka log backend follows the same line: it frames bytes for the log, and it
 Into the fold:
 - `storage::cow_pages` (`ObjectPageStore`, `FreshPages`) → `rtdb-index::cow_pages`; its consumers `query` and `search` already depend on `rtdb-index` (landed)
 - `AllocatedPages` writes through the erasure band's `AllocationWriter` under its `Edges`, so it went to `storage::reclaim::pages` beside that writer over any `PageStore`, and leaves the store with fix 3; in the fold it would need `index → reclaim`, an upward edge
-- `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index::input`, beside the artefact lane contract fix 6 put there
+- `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index::input`, beside the artefact lane contract fix 6 put there (landed)
 - `storage::pack` (`encode_pack`, `PackIndex`, `PackWriter`, `pack::extent`) → `rtdb-format::pack`, a pure codec read by `index::derived`
 - the page projections of `ObjectStore` → a passive `PageReader` in `rtdb-index` over `get(key, range)` and `UnitStore::open`, as the read half of the five-primitive cut
 

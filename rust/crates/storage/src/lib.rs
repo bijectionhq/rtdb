@@ -2,7 +2,6 @@ pub mod allocation;
 pub mod cache;
 pub mod catalog_authority;
 pub mod disk_cache;
-pub mod input;
 pub mod cache_metrics;
 pub mod error;
 mod io_lane;

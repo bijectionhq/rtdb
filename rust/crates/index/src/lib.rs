@@ -5,6 +5,7 @@ pub mod derived;
 pub mod erase_inflight;
 mod event_revision;
 pub mod fold_meta;
+pub mod input;
 pub mod footprint;
 pub mod head;
 pub mod lineage_erasures;
