@@ -410,8 +410,7 @@ pub(super) struct Append {
     pub(super) entry: Entry,
     pub(super) admit_before: Option<Timestamp>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
-    #[expect(dead_code, reason = "held only for its drop, which releases the reservation")]
-    pub(super) admission: Option<Admission>,
+    pub(super) _admission: Option<Admission>,
     /// What a `Settle` takes hold of, which its record doesn't name; `None` for every other record.
     pub(super) settled: Option<Vec<Effect>>,
 }
@@ -1178,7 +1177,7 @@ pub(super) enum Planned {
 impl Planned {
     pub(super) fn holding(self, admission: Admission) -> Self {
         match self {
-            Self::Append(write) => Self::Append(Append { admission: Some(admission), ..write }),
+            Self::Append(write) => Self::Append(Append { _admission: Some(admission), ..write }),
             answer @ Self::Answer(_) => answer,
         }
     }
@@ -1514,7 +1513,7 @@ impl MultiDatabase {
             Append {
                 at,
                 admit_before: None,
-                admission: None,
+                _admission: None,
                 settled: Some(settled),
                 entry: Entry {
                     epoch: tenure.epoch,
@@ -1801,7 +1800,7 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, coordinates: LogCoordinat
         Decision::Append { position, record } => Planned::Append(Append {
             at: coordinates.lsn(position)?,
             admit_before: None,
-            admission: None,
+            _admission: None,
             settled: None,
             entry: Entry {
                 epoch: tenure.epoch,

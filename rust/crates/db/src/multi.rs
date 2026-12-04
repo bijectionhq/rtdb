@@ -948,14 +948,7 @@ impl MultiDatabase {
         self.committed.as_ref().map(|state| state.floor)
     }
 
-    async fn append(&mut self, tenure: Tenure, record: Record) -> Result<Option<Receipt>> {
-        self.require_authority(tenure)?;
-        let receipt = self.append_under(tenure, record).await?;
-        self.require_authority(tenure)?;
-        Ok(receipt)
-    }
-
-    /// [`Self::append`] without its check that `tenure`'s writer is installed.
+    /// Appends `record` under `tenure`, without checking that `tenure`'s writer is installed.
     async fn append_under(&mut self, tenure: Tenure, record: Record) -> Result<Option<Receipt>> {
         let at = next(self.state().head)?;
         let mut entry = Entry {
@@ -1044,7 +1037,7 @@ impl MultiDatabase {
         Ok(Append {
             at,
             admit_before: None,
-            admission: None,
+            _admission: None,
             settled: None,
             entry: Entry {
                 epoch: tenure.epoch,
