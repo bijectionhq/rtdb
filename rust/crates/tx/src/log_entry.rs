@@ -3,10 +3,11 @@
 
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::FoldMetaEffect;
-use rtdb_log::db_log::{DbLog, Entry, retained_charge, unframe};
+use rtdb_log::db_log::{DbLog, Entry, Epoch, retained_charge, unframe};
 use logkeeper_contract::{Lsn, Record as DbLogRecord};
 use crate::transact::{Effect, TransactionRecord};
 use rtdb_types::{Anomaly, Result};
+use sha2::{Digest, Sha256};
 
 /// A database log read and written in the writer's records.
 pub trait RecordLog {
@@ -35,6 +36,26 @@ impl RecordLog for DbLog {
     fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
         let framed = unframe(bytes)?;
         Ok(Entry { epoch: framed.epoch, record: Record::decode(&framed.record)?, witnessed: framed.witnessed })
+    }
+}
+
+/// The applied record and its byte digest, when the caller read the log bytes at the head.
+pub struct AppliedLogHead<'a> {
+    pub at: Lsn,
+    pub epoch: Epoch,
+    pub record: Option<&'a Record>,
+    pub digest: Option<[u8; 32]>,
+}
+
+impl AppliedLogHead<'_> {
+    pub fn matches(&self, db_log: &DbLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
+        if let Some(tail) = self.digest {
+            return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
+        }
+        // A state that applied its head without the log bytes compares the record decoded.
+        let entry = db_log.decode(lsn, bytes)?;
+        Ok(entry.epoch == self.epoch
+            && self.record == Some(&entry.record))
     }
 }
 

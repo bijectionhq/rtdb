@@ -3,23 +3,21 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_index::head::HeadState;
-use rtdb_index_store::{KeyRange, StoreView, closure_fence::ClosureMarkerReads, closure_fence::check_unapplied_closures, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check};
-use rtdb_index_meta::store_rows::store_table;
-use rtdb_index_catalog::{Limits, UnpublishedBudget};
+use rtdb_index_store::KeyRange;
 use rtdb_index_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
-use rtdb_index::read_set::{ReadKey, prefetch};
 use rtdb_cache::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::DbLogError;
 use rtdb_log::db_log::Epoch;
-use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
+use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_index::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::db_log::{Entry, Retained};
-use rtdb_tx::log_entry::RecordLog;
+use rtdb_tx::log_entry::{AppliedLogHead, RecordLog};
+use rtdb_tx::store_delivery::store_delivery_expired;
 use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use rtdb_index_store::holds::StoreHolds;
 
@@ -507,51 +505,9 @@ impl Committed {
     ) -> Result<()> {
         let head = self.transactions.head();
         let floor = self.store_purge_floor.max(head.meta.store().history_floor());
-        if oldest.position() < floor {
-            return Err(store_delivery_expired());
-        }
-        require_store_closure_ready(head, buffers, ranges, served).await?;
-        let check_closures = ranges.iter().any(needs_closure_check);
-        let end = db_log.head().await.map_err(db_log_error)?;
-        if end < self.head {
-            return Err(log_head_regressed(end, self.head));
-        }
-        let verify_seed = !self.records.is_empty();
-        if end == self.head && !verify_seed {
-            return Ok(());
-        }
-        let from = if verify_seed { self.head } else { next(self.head)? };
-        let page = db_log.read(from).await.map_err(db_log_error)?;
-        let mut expected = from;
-        for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
-            if lsn != expected {
-                return Err(db_log_error(DbLogError::Unavailable));
-            }
-            if verify_seed && lsn == self.head {
-                if !self.replayed(db_log, lsn, &bytes).await? {
-                    return Err(log_record_regressed(self.head));
-                }
-            } else {
-                // This scan admits no transaction effects. Timed transaction
-                // sidecars are verified by replay when it applies the prefix.
-                match db_log.decode(lsn, &bytes)?.record {
-                    Record::Tx { payload, .. } if check_closures => {
-                        if let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? {
-                            check_unapplied_closures(tx.effects().iter().filter_map(Effect::store_key), ranges)?;
-                        }
-                    }
-                    Record::StorePurgeFloor { keep_from, .. } | Record::StorePurgeReclaim { keep_from, .. }
-                        if oldest.position() < keep_from => return Err(store_delivery_expired()),
-                    _ => {},
-                }
-            }
-            if lsn == end {
-                return Ok(());
-            }
-            expected = next(lsn)?;
-        }
-        Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb/follower-unavailable",
-            "The assigned follower must catch up before it can confirm the Store floor"))
+        rtdb_tx::store_delivery::require_retained_store_delivery(
+            db_log, head, buffers, self.applied_log_head(), floor, oldest, served, ranges,
+        ).await
     }
 
     /// Records the digest of the log bytes of the record just applied at the head.
@@ -561,13 +517,11 @@ impl Committed {
 
     /// Whether `bytes` at `lsn`, the head, are the record this state applied there.
     async fn replayed(&self, db_log: &DbLog, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
-        if let Some(tail) = self.tail {
-            return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
-        }
-        // A state that applied its head without the log bytes compares the record decoded.
-        let entry = db_log.decode(lsn, bytes)?;
-        Ok(entry.epoch == self.epoch
-            && self.records.last() == Some(&entry.record))
+        self.applied_log_head().matches(db_log, lsn, bytes)
+    }
+
+    fn applied_log_head(&self) -> AppliedLogHead<'_> {
+        AppliedLogHead { at: self.head, epoch: self.epoch, record: self.records.last(), digest: self.tail }
     }
 
     /// Whether a transaction or control record at `lsn` is already folded into the opened root.
@@ -917,26 +871,6 @@ fn require_floor_before_writes<'a>(records: impl IntoIterator<Item = &'a Record>
         }
     }
     Ok(())
-}
-
-/// The bytes the closure-marker ranges of one Store delivery may prefetch.
-const CLOSURE_MARKER_READ_BYTES: u64 = 8 << 20;
-
-/// Refuses while a store closure over `ranges` is still building at `served`, reading the closure markers at `head`.
-async fn require_store_closure_ready(head: &HeadState, buffers: &Arc<BufferPool>, ranges: &[KeyRange], served: Basis) -> Result<()> {
-    let markers = closure_marker_ranges(ranges, served);
-    let keys = markers.iter().map(|marker| ReadKey::Range {
-        table: store_table(), lo: marker.start.clone(), hi: marker.end.clone().unwrap_or_default(),
-    }).collect();
-    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: CLOSURE_MARKER_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
-    let reads = prefetch(head, buffers, &keys, head.cut(), &mut admission).await?;
-    StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, head.cut(), head.snapshot.lineage_keys())
-        .require_store_closure_ready_at(ranges, served)
-}
-
-fn store_delivery_expired() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb/cursor-expired",
-        "The requested basis precedes the retained store history")
 }
 
 fn invalid(message: &str) -> Anomaly {

@@ -1185,7 +1185,7 @@ class ShellTests(unittest.TestCase):
         law = "overlap identity matches the recorded digest or the same epoch and decoded record"
         for comparison in ("<[u8; 32]>::from(Sha256::digest(bytes)) == tail",
                            "entry.epoch == self.epoch",
-                           "self.records.last() == Some(&entry.record)"):
+                           "self.record == Some(&entry.record)"):
             self.check_rejected_replacements(shell, law, comparison, ("true",))
 
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):

@@ -8,12 +8,20 @@
         "a trimmed prefix needs a published root or a fork basis at its floor": "(?s)let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map.*?Record::RootPublish\\(root_publish\\).*?let forked = match decoded\\.first\\(\\).*?Record::Forked \\{.*?if first == floor(?: && [^\\n]*?)? =>.*?if root\\.is_none\\(\\) && forked\\.is_none\\(\\) && floor != Lsn\\(1\\) \\{\\s*return Err",
         "replay refuses until the applied position reaches the selected end": "(?s)for Retained \\{ at, entry: \\(entry, charge\\), digest \\} in decoded \\{.*?state\\.apply\\(at, entry, charge\\).*?if state\\.head < end \\{\\s*return Err",
         "resuming rechecks the applied record before extending the prefix": "match\\s+state\\.replayed\\(db_log,\\s+lsn,\\s+\\&bytes\\)\\.await\\s+\\{\\s+Ok\\(true\\)\\s+=>\\s+state\\.tail\\s+=\\s+Some\\(Sha256::digest\\(\\&bytes\\)\\.into\\(\\)\\),\\s+Ok\\(false\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(ReplayError::failed\\(error,\\s+Some\\(state\\)\\)\\),\\s+\\}",
-        "overlap identity matches the recorded digest or the same epoch and decoded record": "if\\s+let\\s+Some\\(tail\\)\\s+=\\s+self\\.tail\\s+\\{\\s+return\\s+Ok\\(<\\[u8;\\s+32\\]>::from\\(Sha256::digest\\(bytes\\)\\)\\s+==\\s+tail\\);\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*let\\s+entry\\s+=\\s+db_log\\.decode\\(lsn,\\s+bytes\\)\\?;\\s+Ok\\(entry\\.epoch\\s+==\\s+self\\.epoch\\s+\\&\\&\\s+self\\.records\\.last\\(\\)\\s+==\\s+Some\\(\\&entry\\.record\\)\\)",
+        "replay uses the applied-record comparison": "async fn replayed\\(&self, db_log: &DbLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<bool> \\{\\s*self\\.applied_log_head\\(\\)\\.matches\\(db_log, lsn, bytes\\)\\s*\\}",
         "continued replay checks its next position before decoding": "if\\s+!replay_order::following\\(state\\.head\\.0\\)\\.is_some_and\\(\\|expected\\|\\s+\\{\\s+replay_order::admits_page_position\\(page\\.floor\\.0,\\s+page\\.head\\.0,\\s+end\\.0,\\s+expected,\\s+lsn\\.0\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::failed\\(invalid\\(\"The\\s+log\\s+page\\s+does\\s+not\\s+supply\\s+the\\s+next\\s+record\"\\),\\s+Some\\(state\\)\\)\\);\\s+\\}\\s+let\\s+\\(entry,\\s+charge\\)\\s+=\\s+match\\s+db_log\\.decode_charged\\(lsn,\\s+\\&bytes\\)\\s+\\{",
         "open chooses a root only after reading the bounded retained frames": "let \\(floor, decoded\\) = db_log\\.read_retained\\(end, \\|lsn, bytes\\| db_log\\.decode_charged\\(lsn, bytes\\)\\)\\.await\\s*\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s*let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map"
       },
       "forbid": {
         "the retired branch index and whole-state checkpoint records": "\\b(?:BranchIndex|Record::Checkpoint|Record::RankedCatalog)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "overlap identity matches the recorded digest or the same epoch and decoded record": "if\\s+let\\s+Some\\(tail\\)\\s+=\\s+self\\.digest\\s+\\{\\s+return\\s+Ok\\(<\\[u8;\\s+32\\]>::from\\(Sha256::digest\\(bytes\\)\\)\\s+==\\s+tail\\);\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*let\\s+entry\\s+=\\s+db_log\\.decode\\(lsn,\\s+bytes\\)\\?;\\s+Ok\\(entry\\.epoch\\s+==\\s+self\\.epoch\\s+\\&\\&\\s+self\\.record\\s+==\\s+Some\\(\\&entry\\.record\\)\\)"
       }
     },
     {
