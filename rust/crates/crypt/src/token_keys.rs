@@ -1,3 +1,5 @@
+use rtdb_storage::ObservedRead;
+use rtdb_storage::ObjectRead;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
@@ -80,7 +82,7 @@ impl TokenKeys for StoredTokenKeys {
     }
 
     async fn get(&self, number: u64) -> Result<Option<TokenKey>> {
-        match self.store.get_fresh(&self.path(number)?).await {
+        match self.store.read_object(&self.path(number)?, ObjectRead::Fresh).await {
             Ok(bytes) => self.decode(number, &bytes).map(Some),
             Err(Error::MissingObject(_)) => Ok(None),
             Err(error) => Err(error.into()),
@@ -93,7 +95,7 @@ async fn read_versioned_bytes(
 ) -> Result<(Bytes, PhysicalObjectVersion)> {
     let size = usize::try_from(store.head_fresh(key).await?.size).ok().filter(|size| *size <= limit)
         .ok_or_else(|| Anomaly::unsupported("rtdb.store/file-size", "The encrypted object exceeds the read budget"))?;
-    let ObjectObservation { value, version } = store.observe_fresh_exact(key, size).await?;
+    let ObjectObservation { value, version } = store.observe_object(key, ObservedRead::Exact(size)).await?;
     let version = version.ok_or_else(|| Anomaly::unsupported(
         "rtdb.store/backup-object-version", "The provider did not identify an immutable version of the backup object",
     ))?;

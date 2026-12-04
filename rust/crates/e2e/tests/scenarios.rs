@@ -1,6 +1,7 @@
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
+use rtdb_storage::ObjectRead;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -472,7 +473,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let mut units = Vec::new();
     for object in raw.list(None).await.unwrap() {
         if rtdb_storage::sealing::unit_store::is_unit(&object.key) {
-            backup.put(&object.key, raw.get(&object.key).await.unwrap()).await.unwrap();
+            backup.put(&object.key, raw.read_object(&object.key, ObjectRead::Whole).await.unwrap()).await.unwrap();
             units.push(object.key);
         }
     }
@@ -496,7 +497,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let copies = rtdb_storage::sealing::unit_store::UnitStore::new(backup, Arc::clone(node.keyrings()));
     let mut unreadable = 0;
     for key in &units {
-        if let Err(error) = copies.get(key).await {
+        if let Err(error) = copies.read_object(key, ObjectRead::Whole).await {
             assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-unreadable");
             unreadable += 1;
         }
@@ -635,7 +636,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let mut stray = Vec::new();
     let mut units = 0;
     for object in raw.list(None).await.unwrap() {
-        let bytes = raw.get(&object.key).await.unwrap();
+        let bytes = raw.read_object(&object.key, ObjectRead::Whole).await.unwrap();
         assert!(!contains(&bytes, b"zebracorn"), "{} holds a written value in plaintext", object.key);
         assert!(!raw_secret(object.key.as_str(), &bytes), "{} holds a raw secret", object.key);
         let sealed = rtdb_storage::sealing::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)

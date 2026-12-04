@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -30,9 +31,9 @@ async fn native_disk_cache_serves_kept_objects_without_the_provider_within_its_c
     let cache = DiskCache::open(directory.path(), 64 << 10, MemoryBudget::new(4 << 20)).unwrap();
     let cached = cache.scope(ObjectKey::new("db").unwrap(), store).unwrap();
     let mut bodies = Vec::new();
-    for key in &keys { bodies.push(cached.get(key).await.unwrap()); }
+    for key in &keys { bodies.push(cached.read_object(key, ObjectRead::Whole).await.unwrap()); }
     let cold_misses = cache.traffic().misses;
-    for key in &keys { cached.get(key).await.unwrap(); }
+    for key in &keys { cached.read_object(key, ObjectRead::Whole).await.unwrap(); }
     let warm_misses = cache.traffic().misses - cold_misses;
     cache.wait_for_writes().await;
     let stats = cache.stats();

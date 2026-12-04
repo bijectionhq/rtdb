@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -116,7 +117,7 @@ impl StagingUploads {
     pub async fn read_reserved_archive(&self, version: &PhysicalObjectVersion, bytes: usize) -> Result<bytes::Bytes> {
         self.provider.observed_path(&self.reserved_archive, version)?;
         let store = self.provider.pinned_read_store(std::slice::from_ref(version))?;
-        Ok(store.get_fresh_exact(&self.reserved_archive, bytes).await?)
+        Ok(store.read_object(&self.reserved_archive, ObjectRead::FreshExact(bytes)).await?)
     }
 
     pub fn replay_base_key(&self) -> &ObjectKey {
@@ -159,7 +160,7 @@ impl StagingUploads {
     pub async fn read_replay_base(&self, version: &PhysicalObjectVersion, bytes: usize) -> Result<bytes::Bytes> {
         self.provider.observed_path(&self.replay_base, version)?;
         let store = self.provider.pinned_read_store(std::slice::from_ref(version))?;
-        Ok(store.get_fresh_exact(&self.replay_base, bytes).await?)
+        Ok(store.read_object(&self.replay_base, ObjectRead::FreshExact(bytes)).await?)
     }
 
     pub async fn retire_source_archive(&self) -> Result<()> {

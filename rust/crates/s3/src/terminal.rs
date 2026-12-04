@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use object_store::path::Path;
@@ -68,7 +69,7 @@ async fn read_enrollment(store: &RemoteStore) -> Result<Option<Bytes>> {
         Err(Error::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    Ok(Some(store.get_fresh_exact(&key, length).await?))
+    Ok(Some(store.read_object(&key, ObjectRead::FreshExact(length)).await?))
 }
 
 pub(crate) async fn require_enrollment(store: &RemoteStore, root: &ObjectKey, scope: &TerminalS3Scope) -> Result<()> {
@@ -76,7 +77,7 @@ pub(crate) async fn require_enrollment(store: &RemoteStore, root: &ObjectKey, sc
     let evidence = read_enrollment(store).await?.ok_or_else(|| unavailable("The terminal allocation has no enrollment evidence"))?;
     authenticate(&evidence, namespace, root, scope)?;
     let marker = ObjectKey::new(CELL_STORAGE_NAMESPACE_MARKER)?;
-    if store.get_fresh_exact(&marker, 16).await?.as_ref() != scope.allocation.as_bytes() {
+    if store.read_object(&marker, ObjectRead::FreshExact(16)).await?.as_ref() != scope.allocation.as_bytes() {
         return Err(invalid("The cell namespace marker does not match its terminal allocation"));
     }
     Ok(())
@@ -235,7 +236,7 @@ mod tests {
                 let allocation = config.terminal_scope.as_ref().unwrap().allocation;
                 assert_eq!(enrolled.unwrap(), allocation, "{case}");
                 let store = config.open_cell(&root, &remotes, IoRegion::new()).await.unwrap();
-                assert_eq!(store.get(&marker).await.unwrap().as_ref(), allocation.as_bytes());
+                assert_eq!(store.read_object(&marker, ObjectRead::Whole).await.unwrap().as_ref(), allocation.as_bytes());
                 let Some(rtdb_types::PhysicalObjectPublication::Terminal(publication)) =
                     store.write(&object, Bytes::from_static(b"after enrollment"), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap()
                 else { panic!("the terminal provider returned no publication identity"); };
@@ -251,7 +252,7 @@ mod tests {
                 assert!(inventory.terminal_release_targets(&object, &release, &stale).await.unwrap().is_none());
             } else {
                 assert!(enrolled.is_err(), "{case}");
-                assert!(matches!(raw.get(&marker).await, Err(Error::MissingObject(_))));
+                assert!(matches!(raw.read_object(&marker, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
             }
         }
     }

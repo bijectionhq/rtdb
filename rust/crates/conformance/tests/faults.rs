@@ -33,7 +33,7 @@ async fn ordered_fault_completions_preserve_already_applied_effects() {
 
     schedule.wait_for_rule(0).await.unwrap();
     schedule.wait_for_rule(1).await.unwrap();
-    assert_eq!(objects.get(&key).await.unwrap(), Bytes::from_static(b"manifest"));
+    assert_eq!(objects.read_object(&key, ObjectRead::Whole).await.unwrap(), Bytes::from_static(b"manifest"));
     let retained = db_log.read_range(LogOffset(0), LogOffset(1)).await.unwrap();
     assert_eq!(retained[0].payload, Bytes::from_static(b"commit"));
 
@@ -91,7 +91,7 @@ async fn cancelling_a_pending_provider_records_abandonment_and_drops_the_provide
     let provider = Arc::new(PendingRead::default());
     let store = FaultStore::new(provider.clone(), "database".into(), schedule.clone());
     let key = ObjectKey::new("tables/t/data/page.arrow").unwrap();
-    let mut read = Box::pin(store.get(&key));
+    let mut read = Box::pin(store.read_object(&key, ObjectRead::Whole));
     poll_fn(|context| { assert!(read.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
     assert!(provider.started.load(Ordering::SeqCst));
     assert!(schedule.assert_exhausted().is_err());
@@ -114,7 +114,7 @@ async fn trace_capacity_exhausted_by_provider_abandonment_cannot_establish_a_sce
     let provider = Arc::new(PendingRead::default());
     let store = FaultStore::new(provider.clone(), "database".into(), schedule.clone());
     let key = ObjectKey::new("tables/t/data/page.arrow").unwrap();
-    let mut read = Box::pin(store.get(&key));
+    let mut read = Box::pin(store.read_object(&key, ObjectRead::Whole));
     poll_fn(|context| { assert!(read.as_mut().poll(context).is_pending()); Poll::Ready(()) }).await;
     drop(read);
     assert!(provider.dropped.load(Ordering::SeqCst));
@@ -130,9 +130,9 @@ async fn publication_failure_after_put_keeps_identical_retry_bytes() {
     let key = ObjectKey::new("tables/t/meta/trie.arrow").unwrap();
     let payload = Bytes::from_static(b"immutable metadata");
     assert!(store.put(&key, payload.clone()).await.is_err());
-    assert_eq!(inner.get(&key).await.unwrap(), payload);
+    assert_eq!(inner.read_object(&key, ObjectRead::Whole).await.unwrap(), payload);
     store.put(&key, payload.clone()).await.unwrap();
-    assert_eq!(store.get(&key).await.unwrap(), payload);
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), payload);
     assert!(store.put(&key, Bytes::from_static(b"different retry")).await.is_err());
     schedule.assert_exhausted().unwrap();
     assert!(schedule.events().iter().any(|event| event.kind == EventKind::InjectedFailure));

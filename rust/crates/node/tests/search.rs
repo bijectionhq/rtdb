@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
 use async_trait::async_trait;
@@ -352,13 +353,13 @@ async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
     let artefacts: Vec<_> = store.list(None).await.unwrap().into_iter().filter(|object| object.key.as_str().contains("/search/")).collect();
     assert!(!artefacts.is_empty());
     let key = artefacts[0].key.clone();
-    let original = store.get(&key).await.unwrap();
+    let original = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     store.delete(&key).await.unwrap();
     store.put(&key, b"not a search file".to_vec().into()).await.unwrap();
     let query = "SELECT _id FROM docs WHERE MATCH(body, 'overdue')";
     assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), [0, 2, 4, 6, 8], "an unreadable search file costs time, not rows");
     placed.compact_all("xtdb").await;
-    assert_eq!(store.get(&key).await.unwrap(), original, "the lane rebuilt the file it was told about, to the same bytes");
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), original, "the lane rebuilt the file it was told about, to the same bytes");
     assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), [0, 2, 4, 6, 8]);
     drop(session);
     placed.stop().await;
@@ -727,7 +728,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     }).unwrap();
     let key = rtdb_storage::ObjectKey::new(slug.recorded_artefact_key(&trie.key, record).unwrap()).unwrap();
     let store = placed.cell.buffers.object_store();
-    let original = store.get(&key).await.unwrap();
+    let original = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     let trailer = original.len() - 10;
     let footer_len = arrow_ipc::reader::read_footer_length(original[trailer..].try_into().unwrap()).unwrap();
     let footer = arrow_ipc::root_as_footer(&original[trailer - footer_len..trailer]).unwrap();
@@ -742,7 +743,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     assert_eq!(runtime.repairs().suspects("xtdb").len(), 1);
     placed.compact_all("xtdb").await;
     assert!(runtime.repairs().suspects("xtdb").is_empty());
-    assert_eq!(store.get(&key).await.unwrap(), original);
+    assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), original);
     drop(session);
     placed.stop().await;
 }
@@ -1224,7 +1225,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
             let plain_entry = plain_snapshot.table_entry(&plain).unwrap();
             let primary_meta = rtdb_storage::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();
             let store = placed.cell.buffers.object_store();
-            let metadata = store.get(&primary_meta).await.unwrap();
+            let metadata = store.read_object(&primary_meta, ObjectRead::Whole).await.unwrap();
             placed.cell.buffers.invalidate(&primary_meta).await.unwrap();
             store.delete(&primary_meta).await.unwrap();
             assert_eq!(rows(session.query_sql("SELECT body FROM plain_docs WHERE _id = 7", vec![]).await.unwrap()).await,

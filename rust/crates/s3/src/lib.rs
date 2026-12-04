@@ -392,6 +392,7 @@ fn reserved_terminal_root() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObservedRead;
     use super::*;
 
     #[test]
@@ -445,12 +446,12 @@ mod tests {
             let head = store.observe_head(&file).await.unwrap();
             assert_eq!(head.value.size, 8);
             assert_eq!(head.version.unwrap().version, "before");
-            let read = store.observe_range(&file, 2..5).await.unwrap();
+            let read = store.observe_object(&file, ObservedRead::Range(2..5)).await.unwrap();
             assert_eq!(read.value.as_ref(), b"cde");
             let version = read.version.unwrap();
             assert_eq!(version.key, "root/pack");
             assert_eq!(version.version, "observed");
-            let whole = store.observe_fresh_exact(&file, 8).await.unwrap();
+            let whole = store.observe_object(&file, ObservedRead::Exact(8)).await.unwrap();
             assert_eq!(whole.value.as_ref(), b"abcdefgh");
             assert_eq!(whole.version.as_ref().map(|version| (version.key.as_str(), version.version.as_str())),
                 Some(("root/pack", "whole")), "the exact body must carry its provider response version");

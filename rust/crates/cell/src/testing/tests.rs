@@ -4,6 +4,7 @@
 //! silent writer's segment and fails it over, a self-seal after `Fenced`, a planned move's takeover, and an adapter
 //! handoff's successor seal (won, lost to a concurrent seal, and abandoned before its seal).
 
+use rtdb_storage::ObjectRead;
 use super::*;
 
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
@@ -746,7 +747,7 @@ async fn lineage_manifest(objects: &rtdb_storage::MemoryStore, db: Db) -> serde_
     let prefix = rtdb_storage::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
     let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))
         .expect("a lineage manifest");
-    serde_json::from_slice(&objects.get_fresh(&newest).await.unwrap()[1..]).expect("a lineage manifest body")
+    serde_json::from_slice(&objects.read_object(&newest, ObjectRead::Fresh).await.unwrap()[1..]).expect("a lineage manifest body")
 }
 
 /// `db`, awake on `x` and never flushed, whose segment's keepers the operator terminated: declared lost from `o`.

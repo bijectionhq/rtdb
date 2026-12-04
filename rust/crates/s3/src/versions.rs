@@ -876,6 +876,7 @@ fn unavailable(message: impl Into<String>) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObjectRead;
     use std::collections::BTreeMap;
 
     use aws_sdk_s3::primitives::ByteStream;
@@ -1124,9 +1125,9 @@ mod tests {
         assert!(!staging.choose_replay_base(retry.clone()).await.unwrap());
         let io = IoRegion::new();
         let store = config.open(&root, &remotes, Arc::clone(&io)).await.unwrap();
-        assert_eq!(store.get_fresh_exact(source, old.len()).await.unwrap(), old);
+        assert_eq!(store.read_object(source, ObjectRead::FreshExact(old.len())).await.unwrap(), old);
         assert_eq!(inventory.data_versions(source).await.unwrap().len(), 1);
-        assert_eq!(store.get_fresh_exact(base, old.len()).await.unwrap(), old);
+        assert_eq!(store.read_object(base, ObjectRead::FreshExact(old.len())).await.unwrap(), old);
         staging.retire_source_archive().await.unwrap();
         staging.retire_source_archive().await.unwrap();
         assert!(!staging.choose_source_archive(retry.clone()).await.unwrap());
@@ -1228,7 +1229,7 @@ mod tests {
         assert_ne!(initial.version_id(), latest.version_id());
         inventory.retire_observed_version(&observed_key, &observed).await.unwrap();
         inventory.retire_observed_version(&observed_key, &observed).await.unwrap();
-        assert_eq!(cell.get(&observed_key).await.unwrap().as_ref(), b"new version");
+        assert_eq!(cell.read_object(&observed_key, ObjectRead::Whole).await.unwrap().as_ref(), b"new version");
         inventory.purge(&ObjectKey::new("observed").unwrap()).await.unwrap();
         cell.close_and_wait().await;
 
