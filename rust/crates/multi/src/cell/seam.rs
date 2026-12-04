@@ -157,6 +157,9 @@ pub trait Writer: Send + Sync {
     fn restore_points(&self) -> Fut<'_, RestorePoints>;
     /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
     fn owed(&self) -> Fut<'_, Vec<Owed>>;
+    /// One reclaim pass (storage's `MultiDatabase::reclaim_keys`): destroys the key of each custody group the fold has
+    /// revoked and this database created. Repeatable; fails while a key it owes is still not destroyed.
+    fn reclaim(&self) -> Fut<'_, ()>;
     /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
     fn unflushed_bytes(&self) -> u64;
     /// Whether the keeper witness of the writer's newest append has waited `beta` with no append to fold it into

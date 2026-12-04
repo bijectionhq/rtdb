@@ -118,7 +118,7 @@ impl TimerSink {
             let at = obligation.at.0.div_euclid(1_000);
             match obligation.reason {
                 rtdb_db::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
-                // A sweep reaches the writer, and a writer's start destroys every revoked key still readable.
+                // A sweep runs a reclaim pass on the writer, which destroys every revoked key still readable.
                 rtdb_db::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
                 rtdb_db::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
             }
@@ -157,6 +157,8 @@ pub trait Requests: Send + Sync {
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
+    /// `sweep`: a reclaim pass on this node's writer of `db` ([`super::seam::Writer::reclaim`]).
+    fn reclaim(&self, db: Db) -> Fut<'_, ()>;
     /// Whether this node is `writer` and writes `db` now: its own live segment, which a segment timer must not fence
     /// (a writer's own fence always passes, S1).
     fn writes(&self, _db: Db, _writer: WriterKey) -> bool { false }
@@ -178,6 +180,14 @@ impl Requests for LocalRequests {
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> { self.storage.dispose(db) }
 
     fn collect(&self, db: Db) -> Fut<'_, ()> { self.storage.collect(db) }
+
+    fn reclaim(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move {
+            let writer = self.lifecycle.writer(db).ok_or_else(|| rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable,
+                "rtdb.multi/sweep-unwritten", format!("This node no longer writes {db}; the sweep fires again")))?;
+            writer.reclaim().await
+        })
+    }
 
     fn writes(&self, db: Db, writer: WriterKey) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
 
@@ -327,12 +337,16 @@ impl Runner {
             // An expired pin is inert: collection treats it as absent once keeper-witnessed time is past its expiry.
             // The timer judges that from a fresh witness, never the node's clock, and never wakes or writes.
             DueKind::PinExpiry => self.fire_pin_expiry(marker, subject()?, now).await?,
-            // A sweep reaches the writer: waking a parked database runs what is owed at its open.
+            // A sweep reaches the writer and runs a reclaim pass there, so the marker settles only once it passed.
             DueKind::Sweep => match self.head(subject()?).await? {
-                // Wake it, or reach its writer: the open re-folds what is owed and runs it.
-                Some(Head::Hot { .. } | Head::Cold { .. }) => {
-                    self.requests.wake(subject()?, false).await?;
-                }
+                Some(Head::Hot { .. } | Head::Cold { .. }) => match self.requests.wake(subject()?, false).await? {
+                    Outcome::Writing { db } => self.requests.reclaim(db).await?,
+                    // Another node writes it, and only its writer destroys a revoked key: the marker stays until a
+                    // pass reaches the writer, here or wherever it moves.
+                    Outcome::Redirect { writer } => return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable,
+                        "rtdb.multi/sweep-elsewhere", format!("{} is written by {writer:?}; the sweep fires again", marker.key()))),
+                    _ => {}
+                },
                 // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.
                 head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },
