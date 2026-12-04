@@ -85,9 +85,9 @@ struct FileDescriptors {
 }
 
 impl FileDescriptors {
-    fn admit(&mut self, count: usize, file_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
+    fn admit(&mut self, count: usize, descriptor_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         if self._reservation.is_some() { return Ok(()); }
-        let bytes = file_bytes.checked_add(std::mem::size_of::<Box<dyn RangeFile>>()).and_then(|bytes| count.checked_mul(bytes))
+        let bytes = count.checked_mul(descriptor_bytes)
             .and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(|| invalid("scan-file-size", "Scan file descriptor capacity exceeds addressable memory"))?;
         let reservation = memory.reserve(bytes)?;
@@ -1934,7 +1934,7 @@ impl PartitionScan {
             let source = self.read.execution.context.catalog.database(&self.read.scan.table.name.database)?.source_for(&self.read.storage);
             let memory = &self.read.execution.context.memory;
             let OpenedRange { metadata, file: reader } = source.open_range(slug, trie, memory,
-                &mut |file_bytes| files.admit(file_count, file_bytes, memory)).await?;
+                &mut |descriptor_bytes| files.admit(file_count, descriptor_bytes, memory)).await?;
             let file = files.entries.len();
             files.entries.push(reader);
             let metadata = &metadata.file;
@@ -3154,7 +3154,7 @@ mod tests {
         let cursor_open = memory.used_bytes();
         let candidate_extent = if files_used == 0 { 0 } else { std::mem::size_of::<&CatalogTrie>() + 256 };
         let selected_extent = if files_used == 0 { 0 } else { std::mem::size_of::<usize>() + 256 };
-        let file_extent = if files_used == 0 { 0 } else { std::mem::size_of::<Box<dyn RangeFile>>() + std::mem::size_of::<PageReader>() + 256 };
+        let file_extent = if files_used == 0 { 0 } else { std::mem::size_of::<(PageReader, (ObjectKey, rtdb_storage::cache::View))>() + 256 };
         let stack_extent = if files_used == 0 { 0 } else { 4 * std::mem::size_of::<MetadataVisit>() + 256 };
         if files_used != 0 {
             let pressure = memory.reserve(memory.limit_bytes() - cursor_open - (candidate_extent - 1)).unwrap();

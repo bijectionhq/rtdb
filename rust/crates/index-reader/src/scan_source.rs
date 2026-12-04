@@ -193,7 +193,8 @@ impl ScanSource for IndexScanSource {
         admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
     ) -> Result<OpenedRange> {
         let metadata = read_metadata(&self.storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Scan, memory).await?;
-        admit(std::mem::size_of::<PageReader>())?;
+        // The scan admits the full file descriptor, including its cache identity.
+        admit(std::mem::size_of::<(PageReader, (ObjectKey, View))>())?;
         let file = PageReader::for_trie(&self.storage, slug, trie)?
             .with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
         Ok(OpenedRange { metadata: metadata.into_range_metadata(), file: Box::new(file) })
