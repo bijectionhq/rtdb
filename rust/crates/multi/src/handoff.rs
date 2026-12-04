@@ -117,7 +117,7 @@ mod tests {
         advertise(&registers, &successor, addr).await;
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
+        tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
         let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers).unwrap());

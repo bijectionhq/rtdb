@@ -40,10 +40,10 @@ pub async fn sample_store_clock(
     skew_micros: i64,
 ) -> rtdb_types::Timestamp {
     use std::time::Duration;
-    use tokio::time::{Instant, sleep};
+    use tokio::time::sleep;
 
     let Some(floor) = floor else { return clock(); };
-    let started = Instant::now();
+    let started = tokio::time::Instant::now();
     let skew = Duration::from_micros(skew_micros.max(0) as u64);
     let mut fault_reported = false;
     loop {

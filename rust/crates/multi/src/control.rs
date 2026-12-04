@@ -409,7 +409,7 @@ pub async fn run_control(
     lifecycle.armed_by = identity.node().to_string();
     let api = LifecycleApi::new(registers, cell, Arc::clone(&plane) as Arc<dyn Acts>, lifecycle);
     tokio::spawn(Arc::clone(&api).run_expiry(lifecycle_api::EXPIRE_EVERY, cancellation.clone()));
-    peer::serve(listener, identity, Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await
+    peer::serve(listener, identity, Arc::new(rtdb_identity::SystemClock), Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await
 }
 
 /// A pool move stays inside one storage domain: the destination's nodes open the database's objects and keys in the

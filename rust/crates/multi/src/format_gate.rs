@@ -10,7 +10,7 @@
 //! raised refuses the install, which redirects and never poisons.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::{NodeId, Pool, Registers, now_ms, records_format_gate};
@@ -29,7 +29,7 @@ pub struct PoolFormatGate {
     workers: Arc<MemberWorkers>,
     every: Duration,
     /// The last read's answer and when it was taken.
-    read: Mutex<Option<(Instant, Option<u32>)>>,
+    read: Mutex<Option<(tokio::time::Instant, Option<u32>)>>,
 }
 
 impl PoolFormatGate {
@@ -62,7 +62,7 @@ impl rtdb_db::FormatGate for PoolFormatGate {
                 return Ok(reads);
             }
             let reads = self.neighbourhood_reads().await?;
-            *self.read.lock() = Some((Instant::now(), reads));
+            *self.read.lock() = Some((tokio::time::Instant::now(), reads));
             Ok(reads)
         })
     }
@@ -101,6 +101,21 @@ mod tests {
         registers.advertise_member(&pool, &b, &record(2)).await.unwrap();
         assert_eq!(cached.pool_reads().await.unwrap(), Some(3), "the writers' path does not read the ring again");
         assert_eq!(fresh.pool_reads().await.unwrap(), Some(2), "a read that is due sees the new neighbour");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cached_read_falls_due_on_the_runtime_clock() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("p");
+        let (a, b) = (NodeId::new("a"), NodeId::new("b"));
+        registers.advertise_member(&pool, &a, &record(3)).await.unwrap();
+        let cached = gate(&registers, &pool, &a, GATE_EVERY);
+        assert_eq!(cached.pool_reads().await.unwrap(), Some(3));
+        registers.advertise_member(&pool, &b, &record(2)).await.unwrap();
+        tokio::time::advance(GATE_EVERY / 2).await;
+        assert_eq!(cached.pool_reads().await.unwrap(), Some(3), "within GATE_EVERY the last read answers");
+        tokio::time::advance(GATE_EVERY).await;
+        assert_eq!(cached.pool_reads().await.unwrap(), Some(2), "past it the gate reads the neighbourhood again");
     }
 
     #[tokio::test]

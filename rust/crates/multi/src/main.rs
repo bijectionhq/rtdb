@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
+use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemClock, Trust};
 use rtdb_logkeeper::LogId;
 use rtdb_logkeeper::log::LogLimits;
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
@@ -369,33 +369,34 @@ fn print(answer: &impl serde::Serialize) -> Result<()> {
 
 /// The process identity, its renewal standing, and the renewal task that must live as long as the process.
 async fn identity(arguments: &Arguments) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let trust = Trust::from_pem(&std::fs::read(arguments.required("trust")?).map_err(io)?)?;
     if let Some(url) = arguments.optional("identity-url") {
-        return issued(url, trust).await;
+        return issued(url, trust, clock).await;
     }
     let certificate = Certificate::from_pem(&std::fs::read(arguments.required("certificate")?).map_err(io)?)?;
     let key = NodeKey::from_pkcs8(&std::fs::read(arguments.required("private-key")?).map_err(io)?)?;
-    let identity = NodeIdentity::new(key, certificate, trust, SystemTime::now())?;
-    Ok((identity.clone(), static_standing(identity), None))
+    let identity = NodeIdentity::new(key, certificate, trust, clock.now())?;
+    Ok((identity.clone(), static_standing(identity, clock), None))
 }
 
 #[cfg(feature = "aws")]
-async fn issued(url: &str, trust: Trust) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
-    use rtdb_identity::{IdentityPort, Policy, Renewal, SystemClock};
+async fn issued(url: &str, trust: Trust, clock: Arc<dyn Clock>) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+    use rtdb_identity::{IdentityPort, Policy, Renewal};
     let port = rtdb_identity::aws::FunctionUrlPort::from_environment(url, trust.clone()).await?;
-    let identity = NodeIdentity::obtain(port.as_ref(), trust, SystemTime::now()).await?;
-    let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), Arc::new(SystemClock));
+    let identity = NodeIdentity::obtain(port.as_ref(), trust, clock.now()).await?;
+    let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), clock);
     Ok((identity, renewal.standing(), Some(renewal)))
 }
 
 #[cfg(not(feature = "aws"))]
-async fn issued(_: &str, _: Trust) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+async fn issued(_: &str, _: Trust, _: Arc<dyn Clock>) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
     Err(Anomaly::unsupported("rtdb.multi/identity", "This binary was built without the aws feature"))
 }
 
 /// A certificate that is never renewed still hands off before it expires: `Expiring` one lead before `not_after`, then
 /// `Expired`.
-fn static_standing(identity: NodeIdentity) -> watch::Receiver<Standing> {
+fn static_standing(identity: NodeIdentity, clock: Arc<dyn Clock>) -> watch::Receiver<Standing> {
     let not_after = identity.not_after();
     let lead = rtdb_identity::Policy::default().expiry_lead;
     let expiring_at = not_after.checked_sub(lead).unwrap_or(identity.not_before()).max(identity.not_before());
@@ -404,13 +405,13 @@ fn static_standing(identity: NodeIdentity) -> watch::Receiver<Standing> {
         else if now >= expiring_at { Standing::Expiring { not_after } }
         else { Standing::Serving { not_after } }
     };
-    let (sender, receiver) = watch::channel(standing(SystemTime::now()));
+    let (sender, receiver) = watch::channel(standing(clock.now()));
     tokio::spawn(async move {
         loop {
-            let now = SystemTime::now();
+            let now = clock.now();
             let next = if now < expiring_at { expiring_at } else if now < not_after { not_after } else { return };
             tokio::time::sleep(next.duration_since(now).unwrap_or_default().min(Duration::from_secs(60))).await;
-            let current = standing(SystemTime::now());
+            let current = standing(clock.now());
             sender.send_if_modified(|value| { let changed = *value != current; *value = current; changed });
             if sender.is_closed() { return; }
         }

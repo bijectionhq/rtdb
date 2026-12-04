@@ -148,7 +148,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, registers: settings.registers.clone(), tls: settings.client_tls, listeners });
     tasks.spawn(crate::front::serve(client, front, cancellation.clone()));
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, registers: settings.registers });
-    tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
+    tasks.spawn(crate::peer::serve(peer, settings.identity, Arc::new(rtdb_identity::SystemClock), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, client_address, cancellation, tasks })
 }
 

@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rtdb_directory::{MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_storage::peer_cache::{NodeId, ZonePeers};
@@ -78,7 +78,7 @@ pub struct RosterPeers {
 
 #[derive(Default)]
 struct Snapshot {
-    read_at: Option<Instant>,
+    read_at: Option<tokio::time::Instant>,
     peers: Vec<(NodeId, SocketAddr, Millis)>,
 }
 
@@ -92,10 +92,10 @@ impl RosterPeers {
     /// Reads the roster now. A failed read keeps the previous list until the next refresh.
     pub async fn refresh(&self) {
         match self.read().await {
-            Ok(peers) => *self.snapshot.lock() = Snapshot { read_at: Some(Instant::now()), peers },
+            Ok(peers) => *self.snapshot.lock() = Snapshot { read_at: Some(tokio::time::Instant::now()), peers },
             Err(error) => {
                 tracing::debug!(code = %error.code, "Could not read the zone's peer caches; keeping the previous list");
-                self.snapshot.lock().read_at = Some(Instant::now());
+                self.snapshot.lock().read_at = Some(tokio::time::Instant::now());
             }
         }
     }

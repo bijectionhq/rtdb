@@ -9,12 +9,13 @@
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_storage::ObjectStore;
 use rtdb_types::OverloadCause;
 use tokio::sync::Notify;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 /// Which share of the activations a request draws on.
@@ -235,7 +236,7 @@ impl Drop for Admitted<'_> {
 
 impl Admission {
     pub fn new(options: AdmissionOptions) -> Self {
-        let now = Instant::now();
+        let now = tokio::time::Instant::now();
         Self {
             state: Mutex::new(State {
                 activations: 0, queued: 0,
@@ -270,7 +271,7 @@ impl Admission {
     pub async fn admit(&self, activation: Activation, lineage: Lineage, prefix: u8, load: impl Fn() -> Load)
         -> std::result::Result<Admitted<'_>, OverloadCause>
     {
-        let deadline = Instant::now() + self.options.queue_within;
+        let deadline = tokio::time::Instant::now() + self.options.queue_within;
         let mut queued = false;
         loop {
             let changed = self.changed.notified();
@@ -280,7 +281,7 @@ impl Admission {
                 Decision::Refuse(cause) => return Err(cause),
                 Decision::Queue(_) => {}
             }
-            let now = Instant::now();
+            let now = tokio::time::Instant::now();
             if now >= deadline {
                 self.dequeue(&mut queued);
                 return Err(OverloadCause::WakesInFlight);
@@ -304,7 +305,7 @@ impl Admission {
     /// One decision under the lock, and its effect on the state.
     fn step(&self, activation: Activation, lineage: Lineage, prefix: u8, load: Load, queued: &mut bool) -> Decision {
         let options = &self.options;
-        let now = Instant::now();
+        let now = tokio::time::Instant::now();
         let mut state = self.state.lock();
         let state = &mut *state;
         let unwrap = match state.unwrapped.get(&lineage) {
@@ -431,6 +432,16 @@ mod tests {
         let other = tokio::time::timeout(Duration::from_millis(20),
             admission.admit(Activation::Failover, Lineage(Uuid::from_u128(2)), 2, load)).await;
         assert!(other.is_err(), "another lineage waits for the unwrap pace to refill");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spent_unwrap_pace_refills_on_the_runtime_clock() {
+        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() });
+        drop(admission.admit(Activation::Failover, Lineage(Uuid::from_u128(1)), 0, load).await.unwrap());
+        let started = tokio::time::Instant::now();
+        drop(admission.admit(Activation::Failover, Lineage(Uuid::from_u128(2)), 1, load).await.unwrap());
+        assert!(started.elapsed() >= Duration::from_millis(900), "the second lineage waited for the pace on the paused clock");
+        assert!(started.elapsed() < Duration::from_secs(2), "and no longer than one refill");
     }
 
     #[tokio::test]

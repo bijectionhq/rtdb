@@ -966,7 +966,7 @@ const MAPPED_OBJECT_LIMIT: usize = 512;
 struct MappedObjects {
     entries: HashMap<PathBuf, MappedObject>,
     clock: u64,
-    swept: Option<std::time::Instant>,
+    swept: Option<tokio::time::Instant>,
 }
 
 /// The least time between two checks of every mapped object's file.
@@ -1050,7 +1050,7 @@ fn sweep_mappings(mapped: &parking_lot::Mutex<MappedObjects>) {
     let held: Vec<(PathBuf, FileIdentity)> = {
         let mut objects = mapped.lock();
         let due = objects.swept.is_none_or(|swept| swept.elapsed() >= MAPPED_OBJECT_SWEEP);
-        if due { objects.swept = Some(std::time::Instant::now()); }
+        if due { objects.swept = Some(tokio::time::Instant::now()); }
         if due { objects.entries.iter().map(|(path, entry)| (path.clone(), entry.identity)).collect() } else { Vec::new() }
     };
     if held.is_empty() { return; }

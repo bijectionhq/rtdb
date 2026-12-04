@@ -13,7 +13,7 @@ use std::{
     collections::HashMap,
     io,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use bytes::Bytes;
@@ -167,7 +167,7 @@ pub struct LogkeeperLog {
 #[derive(Default)]
 struct Installed {
     segments: HashMap<DbId, SegmentId>,
-    at: HashMap<SegmentId, Instant>,
+    at: HashMap<SegmentId, tokio::time::Instant>,
 }
 
 impl Installed {
@@ -177,7 +177,7 @@ impl Installed {
         }
         if let Head::Hot { segment, .. } = head {
             self.segments.insert(db, *segment);
-            self.at.insert(*segment, Instant::now());
+            self.at.insert(*segment, tokio::time::Instant::now());
         }
     }
 }

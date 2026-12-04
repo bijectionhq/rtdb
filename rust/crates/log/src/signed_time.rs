@@ -36,7 +36,7 @@ struct Unfolded {
     folded: FoldedWitness,
     /// The lowest position an entry carrying it was sealed at.
     carried_at: Option<Lsn>,
-    since: std::time::Instant,
+    since: tokio::time::Instant,
 }
 
 impl WitnessedTime {
@@ -46,7 +46,7 @@ impl WitnessedTime {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let lo = state.latest.as_ref().map_or(witness.lo, |latest| latest.lo.max(witness.lo));
         state.latest = Some(TimeWitness { lo, ..witness.clone() });
-        state.unfolded.push(Unfolded { folded: FoldedWitness { through, witness }, carried_at: None, since: std::time::Instant::now() });
+        state.unfolded.push(Unfolded { folded: FoldedWitness { through, witness }, carried_at: None, since: tokio::time::Instant::now() });
     }
 
     /// Whether a witness has waited at least `beta` unfolded, so the writer appends a `Beacon` to fold it.

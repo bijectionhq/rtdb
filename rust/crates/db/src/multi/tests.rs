@@ -2587,6 +2587,29 @@ async fn a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_go
 }
 
 #[tokio::test]
+async fn a_skewed_node_clock_cannot_delete_what_a_disposed_parents_live_fork_child_reads() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    child.park().await.unwrap();
+    drop(parent);
+    cell.storage.dispose(DATABASE).await.unwrap();
+
+    cell.time.store(i64::MAX / 2, Ordering::SeqCst);
+    for _ in 0..3 {
+        cell.storage.collect_disposed(DATABASE).await.unwrap();
+        cell.storage.collect_db(CHILD).await.unwrap();
+    }
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "the child reads what it inherited and its own row");
+}
+
+#[tokio::test]
 async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_created_again() {
     use rtdb_types::{LineageSecret as _, LineageSecrets as _};
     let cell = Cell::new();

@@ -147,7 +147,7 @@ pub struct MemberWorkers {
 }
 
 /// The pool's worker records and when they were read.
-type WorkersRead = (std::time::Instant, Vec<(rtdb_directory::MemberKey, MemberRecord)>);
+type WorkersRead = (tokio::time::Instant, Vec<(rtdb_directory::MemberKey, MemberRecord)>);
 
 impl MemberWorkers {
     pub fn new(registers: Registers, pool: Pool) -> Arc<Self> {
@@ -165,7 +165,7 @@ impl MemberWorkers {
             .into_iter()
             .filter(|(_, record)| record.role == MemberRole::Worker)
             .collect();
-        *self.cache.lock() = Some((std::time::Instant::now(), workers.clone()));
+        *self.cache.lock() = Some((tokio::time::Instant::now(), workers.clone()));
         Ok(workers)
     }
 }

@@ -19,7 +19,7 @@ mod watch;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
@@ -31,6 +31,7 @@ use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecess
 use rtdb_node::{ApplicationPlacement, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch::Receiver;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
@@ -120,7 +121,7 @@ impl Drop for InUse {
         let serving = match agent.holdings.lock().get_mut(&self.db_id).filter(|tenancy| tenancy.version == self.version) {
             Some(tenancy) => {
                 tenancy.in_use -= 1;
-                tenancy.last_used = Instant::now();
+                tenancy.last_used = tokio::time::Instant::now();
                 Arc::clone(&tenancy.serving)
             }
             None => return,
@@ -274,7 +275,7 @@ impl Agent {
         let tenancy = holdings.get_mut(&db_id)?;
         if handed_off(&tenancy.serving) { return None; }
         tenancy.in_use += 1;
-        tenancy.last_used = Instant::now();
+        tenancy.last_used = tokio::time::Instant::now();
         Some((InUse { agent: self.me.clone(), db_id, version: tenancy.version }, tenancy.version))
     }
 
@@ -325,7 +326,7 @@ impl Agent {
         let (epoch, serving) = {
             let mut holdings = self.holdings.lock();
             let tenancy = holdings.get_mut(&db_id)?;
-            tenancy.last_used = Instant::now();
+            tenancy.last_used = tokio::time::Instant::now();
             (tenancy.version, Arc::clone(&tenancy.serving))
         };
         if !handed_off(&serving) { return Some(Ok(Verdict::Accept { epoch })); }
@@ -510,7 +511,7 @@ impl Agent {
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(db_id, &serving).await;
         self.holdings.lock().insert(db_id, Tenancy {
-            version: version.0, serving: Arc::clone(&serving), last_used: Instant::now(), in_use: 0,
+            version: version.0, serving: Arc::clone(&serving), last_used: tokio::time::Instant::now(), in_use: 0,
         });
         if rolled && let Some(agent) = self.me.upgrade() {
             let serving = Arc::clone(&serving);

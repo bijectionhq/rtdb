@@ -39,6 +39,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(auth,node): the session types live in rtdb-auth, and node depends on auth` (cgmove): not built; run `cargo check --locked -p rtdb-auth -p rtdb-node -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-server -p rtdb-multi --tests` and `cargo test --locked -p rtdb-auth`.
 - `refactor(db): the log band owns Catalogs and ForkPin` (w2-db): run `cargo check --locked -p rtdb-db --tests` and `cargo test --locked -p rtdb-db head::tests`; nothing was compiled.
 - `refactor(db,log): one database's log moves into rtdb-log` (w2-db): run `cargo check --locked -p rtdb-log -p rtdb-db -p rtdb-multi --tests`, `cargo check --locked -p rtdb-node --features multi --tests`, `cargo test --locked -p rtdb-log`, and `cargo test --locked -p rtdb-db quorum_head`; nothing was compiled.
+- `refactor(multi,db,storage,logkeeper,tx): pacing reads the runtime clock and certificates an injected one` (w5-clock): run `cargo check --locked -p rtdb-multi -p rtdb-db -p rtdb-log -p rtdb-storage -p rtdb-logkeeper -p rtdb-tx --tests`, `cargo check --locked -p rtdb-multi --features aws --bins`, `cargo test --locked -p rtdb-multi on_the_runtime_clock` and `cargo test --locked -p rtdb-db a_skewed_node_clock_cannot_delete`; nothing was compiled.
 
 ## Regressions
 
@@ -53,7 +54,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Disposal pacing and the node clock: checked, no violation found.
   `options.clock` in `db/src/domain/collection.rs` only sets when a Dispose marker fires again (`next_disposal_pass`).
   Pin expiry and condemned-past-deadline are judged by the keeper witness (`witnessed_lower`, collection.rs:446 and :928), and reachability judges every other deletion.
-  Not yet tested: a skewed node clock cannot delete early; the final pass may add an e2e case beside `a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_reads` (d521f1580b).
+  Tested, unrun: `a_skewed_node_clock_cannot_delete_what_a_disposed_parents_live_fork_child_reads` (`db/src/multi/tests.rs`, clock audit).
 - `refactor(db,multi): a lineage position is a cut or a cap, never a basis` (phase3): checked only; run `cargo test --locked -p rtdb-db fork` and `cargo test --locked -p rtdb-multi cell::tests` for the renamed tests.
 - `fix(node,multi): a session reads on across a roll on its node`: the e2e scenarios ×5, judged on `no longer holds` and `rtdb/request-cancelled`; the fresh-snapshot-basis retry and the idle-roll key assertion never ran, and the across-roll and park/wake scenarios ran only before the rebase.
 - `tidy(config): drop the Classic S3 key preflight` (classic-b): check `cargo check --locked -p rtdb-config --features s3 --tests` and `cargo check --locked -p rtdb-s3 --tests`, then run `cargo test --locked -p rtdb-config --test qualification`; nothing was compiled.

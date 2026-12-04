@@ -13,9 +13,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use std::time::SystemTime;
 
-use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, Scope, Usage, admit_cell};
+use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, Scope, SystemClock, Usage, admit_cell};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -198,6 +197,7 @@ pub struct Dialer {
     connector: TlsConnector,
     identity: NodeIdentity,
     timeout: Duration,
+    clock: Arc<dyn Clock>,
 }
 
 pub type PeerStream = tokio_rustls::client::TlsStream<TcpStream>;
@@ -206,8 +206,11 @@ impl Dialer {
     /// Peers outside this process's cell fail the handshake.
     pub fn new(identity: NodeIdentity, timeout: Duration) -> Result<Self> {
         let config = identity.client_config(admit_cell(identity.scope().cell))?;
-        Ok(Self { connector: TlsConnector::from(config), identity, timeout })
+        Ok(Self { connector: TlsConnector::from(config), identity, timeout, clock: Arc::new(SystemClock) })
     }
+
+    /// Judges the certificates of the peers it dials by `clock`.
+    pub fn with_clock(self, clock: Arc<dyn Clock>) -> Self { Self { clock, ..self } }
 
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
 
@@ -219,7 +222,7 @@ impl Dialer {
             let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
             let stream = self.connector.connect(name, tcp).await.map_err(io)?;
             let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
-            let peer = self.identity.peer(&chain, SystemTime::now(), Usage::Server)?;
+            let peer = self.identity.peer(&chain, self.clock.now(), Usage::Server)?;
             if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }
             Ok((stream, peer))
         }).await.map_err(|_| unreachable(addr))?
@@ -242,7 +245,9 @@ pub trait Handler: Send + Sync + 'static {
 }
 
 /// Accepts peers until cancelled. Every connection is mutually authenticated and checked against the cell.
-pub async fn serve(listener: TcpListener, identity: NodeIdentity, handler: Arc<dyn Handler>, cancellation: CancellationToken) -> Result<()> {
+pub async fn serve(
+    listener: TcpListener, identity: NodeIdentity, clock: Arc<dyn Clock>, handler: Arc<dyn Handler>, cancellation: CancellationToken,
+) -> Result<()> {
     let acceptor = TlsAcceptor::from(identity.server_config(admit_cell(identity.scope().cell))?);
     let tasks = TaskTracker::new();
     loop {
@@ -254,13 +259,14 @@ pub async fn serve(listener: TcpListener, identity: NodeIdentity, handler: Arc<d
         let _ = tcp.set_nodelay(true);
         let acceptor = acceptor.clone();
         let identity = identity.clone();
+        let clock = Arc::clone(&clock);
         let handler = Arc::clone(&handler);
         let cancellation = cancellation.child_token();
         tasks.spawn(async move {
             let accepted = async {
                 let mut stream = tokio::time::timeout(REQUEST_WITHIN, acceptor.accept(tcp)).await.map_err(|_| unauthenticated())?.map_err(io)?;
                 let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
-                let peer = identity.peer(&chain, SystemTime::now(), Usage::Client)?;
+                let peer = identity.peer(&chain, clock.now(), Usage::Client)?;
                 if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }
                 let request: Request = tokio::time::timeout(REQUEST_WITHIN, read_frame(&mut stream)).await.map_err(|_| unauthenticated())??;
                 if !admits(&identity.scope(), &peer, &request) {
@@ -300,7 +306,7 @@ mod tests {
         Certified {
             node: NodeId(uuid::Uuid::from_u128(1)),
             scope: Scope::new("cell-a", pool).unwrap(),
-            not_after: SystemTime::UNIX_EPOCH,
+            not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],
         }
     }

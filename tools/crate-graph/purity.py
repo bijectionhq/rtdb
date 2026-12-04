@@ -6,7 +6,9 @@ purity  In the PURE crates (the base, value and compatibility primitives, column
         expr, sql, xtql, query and the side indexes), production code may not reach the runtime, the file system,
         the network, the clock, a sleep, a thread, the environment or ambient randomness (EFFECTS).
 clock   In every kernel crate (log, store, keys, fold, writer, erasure, cell), production code may not read the node's
-        clock: deadlines and holds take witnessed time, and drift_micros is an ordering hint only.
+        clock: deadlines and holds take witnessed time, and drift_micros is an ordering hint only. Pacing reads the
+        runtime's clock, written out as `tokio::time::Instant::now`, which tests and the simulator pause and advance;
+        it is not counted, and dev/doc/clock-audit.md lists what each such read paces.
 Test code and the test-only features are skipped. `purity.allow` holds today's counts, one `check<TAB>file<TAB>kind<TAB>
 count` per line; `--check` fails when a file has more of a kind than it lists, and reports the counts that fell, which
 `--write` records. After moving files, `--write-moves` re-records the allowlist only if no crate's total of any kind
@@ -28,7 +30,7 @@ PURE = ['rtdb-types', 'rtdb-text', 'rtdb-affinity', 'rtdb-temporal', 'rtdb-linea
 # clock for retries and backoff, and are not here.
 KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-store', 'rtdb-crypt', 'rtdb-index',
           'rtdb-maintenance', 'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-log', 'rtdb-reclaim', 'rtdb-multi']
-CLOCK = re.compile(r'\b(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
+CLOCK = re.compile(r'\b(?<!tokio::time::)(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
 EFFECTS = {
     'runtime': re.compile(r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'),
     'fs': re.compile(r'\bstd\s*::\s*fs\b|\buse\s+std\s*::\s*\{[^}]*\bfs\b|\bFile\s*::\s*(?:open|create)\b'),

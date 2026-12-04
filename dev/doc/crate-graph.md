@@ -539,6 +539,8 @@ An effect is the async runtime, the file system, the network, a clock, a sleep, 
 Separately, across the kernel crates the pure list does not already cover (`logkeeper`, `directory`, `storage`, `store`, `crypt`, `index`, `maintenance`, `tx`, `replication`, `db`, `reclaim` and `multi`), it flags each read of the node's clock (`SystemTime::now`, `Instant::now`, `Utc::now`), because deadlines and holds take witnessed time and `drift_micros` is an ordering hint only.
 Test code and the `dst` and `testing` features are skipped.
 At this commit the pure crates hold 122 effects (53 runtime, 40 file system, 23 clock, 5 environment, 1 randomness), most in `query` (47) and `search` (33), and those kernel crates read the node's clock 56 times: `storage` 28, `multi` 19, `db` 4, `replication` 2, and one each in `directory`, `logkeeper` and `tx`.
+Pacing reads the runtime's clock, written out as `tokio::time::Instant::now`, which tests and the simulator pause and advance, and `purity.py` does not count it.
+[clock-audit.md](clock-audit.md) classifies each read as pacing, metrics, lease or decision, with its file and line; after it the kernel crates read the node's clock 28 times: `storage` 23, `db` 2, `replication` 2 and `directory` 1.
 The backend leaves (`s3`, `gcs`, `azure`, `kafka`, `pg-source`) are not checked, because they may read the node's clock for retries and backoff.
 `purity.allow` holds those counts per file and kind; `purity.py --check` fails when a file gains one, and reports the counts that fell.
 After a move, `purity.py --write-moves` re-records the counts only if no crate's total of any kind rose, so a move cannot launder a new effect.
