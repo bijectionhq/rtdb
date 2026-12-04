@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::{CustodyIndex, PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::pages::{BoundedCatalog, TableTries};
 use rtdb_index::meta::FoldMeta;
 use rtdb_store::ExpectedObject;

@@ -45,7 +45,6 @@ zeroize = "1"
 [dev-dependencies]
 rtdb-metrics.workspace = true
 rtdb-erasure.workspace = true
-rtdb-index-inventory.workspace = true
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true

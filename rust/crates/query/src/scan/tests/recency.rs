@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{data::{StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_testkit::memory_store::MemoryStore;

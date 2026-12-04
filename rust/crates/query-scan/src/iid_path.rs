@@ -1,4 +1,4 @@
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_types::{Anomaly, Iid, Result};
 
 use crate::source::invalid;

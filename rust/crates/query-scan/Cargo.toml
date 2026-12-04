@@ -16,7 +16,6 @@ arrow-ipc.workspace = true
 bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-rtdb-index-inventory.workspace = true
 parking_lot.workspace = true
 futures.workspace = true
 async-trait.workspace = true

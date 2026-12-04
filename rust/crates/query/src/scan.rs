@@ -30,7 +30,7 @@ use rtdb_format::{data::{EventBatch, PutText}, metadata::MetadataNode};
 use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
-use rtdb_index_inventory::{CatalogTrie, TrieState};
+use rtdb_fold::inventory::{CatalogTrie, TrieState};
 use rtdb_index::snapshot::Snapshot;
 use rtdb_fold::live::{LiveTable, LocatedRows};
 use rtdb_fold::live::{IndexBatch, RowSource};

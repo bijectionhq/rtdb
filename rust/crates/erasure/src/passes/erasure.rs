@@ -21,7 +21,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::{TableSlug, published_object_key};
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::pages::Successors;
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_keys::storage::ObjectStore;
@@ -256,7 +256,7 @@ impl Successors for LineageSuccessors {
                 let view = PageView::new(key, overlay)?;
                 let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
                 let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
-                sealed.overlay = Some(rtdb_index_inventory::page_overlay(&view));
+                sealed.overlay = Some(rtdb_fold::inventory::page_overlay(&view));
             }
         }
         Ok(followed.map_or_else(|| Arc::clone(file), Arc::new))

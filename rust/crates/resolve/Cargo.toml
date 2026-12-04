@@ -33,7 +33,6 @@ tokio-util.workspace = true
 [dev-dependencies]
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
-rtdb-index-inventory.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-testkit.workspace = true
 rtdb-java-date.workspace = true

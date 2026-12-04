@@ -437,7 +437,7 @@ The read fold applies those masks, while the erasure band writes and reads the l
 Its pooled and fresh page adapters are passive objects.
 Artefact builders also use its passive file input adapters to open Arrow input, download objects and account for their reads.
 
-`rtdb-index-inventory` owns the passive resident trie inventory, including recovery naming, search manifests and page overlays.
+`rtdb-fold::inventory` owns the passive resident trie inventory, including recovery naming, search manifests and page overlays.
 The derived-file I/O adapter projects the borrowed inventory through the publication port.
 
 `rtdb-index::pages` owns the passive paged catalog, including the root image and publication steps.

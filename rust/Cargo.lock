@@ -5189,7 +5189,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-log",
@@ -5367,6 +5366,7 @@ dependencies = [
  "parking_lot",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-store",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-types",
@@ -5584,7 +5584,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-format",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-log",
@@ -5603,16 +5602,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-index-inventory"
-version = "0.1.0"
-dependencies = [
- "imbl",
- "rtdb-format",
- "rtdb-store",
- "rtdb-types",
-]
-
-[[package]]
 name = "rtdb-index-reader"
 version = "0.1.0"
 dependencies = [
@@ -5625,7 +5614,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-keys",
  "rtdb-metrics",
  "rtdb-query-scan",
@@ -5818,7 +5806,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-keys",
  "rtdb-metrics",
  "rtdb-store",
@@ -5933,7 +5920,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-java-date",
  "rtdb-keys",
@@ -5998,7 +5984,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-observe",
@@ -6147,7 +6132,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-java-date",
  "rtdb-keys",
@@ -6274,7 +6258,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-format",
- "rtdb-index-inventory",
  "rtdb-keys",
  "rtdb-observe",
  "rtdb-plan",
@@ -6359,7 +6342,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-java-date",
  "rtdb-keys",
@@ -6429,7 +6411,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-metrics",
@@ -6842,7 +6823,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-plan",
@@ -6877,7 +6857,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-index-inventory",
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-log",

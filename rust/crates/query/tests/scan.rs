@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_format::{data::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
+use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
 use rtdb_index::{PartitionState, PartitionValue};
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_index::snapshot::Snapshot;

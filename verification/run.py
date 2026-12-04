@@ -1319,7 +1319,7 @@ def main():
         "rust/crates/expr/src/evaluate.rs",
         "rust/crates/query/src/accelerate.rs",
         "rust/crates/types/src/object_keys.rs",
-        "rust/crates/fold/src/trie_catalog.rs",
+        "rust/crates/fold/src/inventory/trie_catalog.rs",
         "rust/crates/index/tests/catalogs.rs",
         "rust/crates/maintenance/src/gc.rs",
         "rust/crates/format/src/reset_retirement_step.rs",

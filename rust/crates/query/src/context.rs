@@ -1373,7 +1373,7 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 #[tokio::test]
 async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custody() -> Result<()> {
     use rtdb_fold::live::TransactionBuffer;
-    use rtdb_index_inventory::TrieCatalog;
+    use rtdb_fold::inventory::TrieCatalog;
     use rtdb_fold::live::LiveIndex;
     use rtdb_fold::table_catalog::TableCatalog;
     use rtdb_types::{Interval, StructFields, TransactionKey, TxId, Value};
@@ -1432,7 +1432,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
 #[cfg(test)]
 mod accelerator_tests {
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
+    use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
     use rtdb_index::PartitionState;
     use rtdb_types::{Iid, kernel::Pos};
 

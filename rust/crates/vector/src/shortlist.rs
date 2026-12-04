@@ -8,7 +8,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventBatch}, ipc::{ArrowFile, inspect_file_reserved}};
-use rtdb_index_inventory::{CatalogTrie, TrieState};
+use rtdb_fold::inventory::{CatalogTrie, TrieState};
 use rtdb_index::snapshot::Snapshot;
 use rtdb_index::meta::RankedIndexDeclaration;
 use rtdb_query::{QueryContext};

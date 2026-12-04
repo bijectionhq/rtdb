@@ -85,9 +85,8 @@ rust/crates/fold/src/store/**	r-w9-retire-docs
 rust/crates/index-meta/src/fold_meta/custody*	r-w7-erase
 rust/crates/fold/src/visibility*	r-w4-query
 rust/crates/index-live/src/transaction*	r-w4-query
-rust/crates/index-inventory/**	r-w5-compaction
-rust/crates/index-inventory/src/trie_catalog/edges.rs	r-w3-storage
-rust/crates/index-inventory/src/trie_catalog/naming.rs	r-w3-storage
+rust/crates/fold/src/inventory/trie_catalog/edges.rs	r-w3-storage
+rust/crates/fold/src/inventory/trie_catalog/naming.rs	r-w3-storage
 rust/crates/index/src/trie_catalog/restore.rs	r-w2-replication
 rust/crates/types/build.rs	r-w2-replication
 rust/crates/types/data/tzdb/**	r-w2-replication
@@ -1257,10 +1256,10 @@ verification/verus/trie_leaf_merge/**	r-w5-compaction
 rust/crates/fold/src/catalog/publish_step.rs	r-w5-compaction
 rust/crates/fold/src/visibility/**	r-w4-query
 rust/crates/index/src/meta/store_rows/effect_key.rs	r-w9-retire-docs
-rust/crates/fold/src/trie_catalog.rs	r-w5-compaction
-rust/crates/fold/src/trie_membership.rs	r-w5-compaction
-rust/crates/fold/src/replayed_reset_epochs.rs	r-w5-compaction
-rust/crates/fold/src/tiered_publication.rs	r-w5-compaction
+rust/crates/fold/src/inventory/trie_catalog.rs	r-w5-compaction
+rust/crates/fold/src/inventory/trie_catalog/membership.rs	r-w5-compaction
+rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs	r-w5-compaction
+rust/crates/fold/src/inventory/tiered_publication.rs	r-w5-compaction
 rust/crates/index/src/snapshot/snapshot.rs	r-w4-query
 rust/crates/keys/src/storage/root_registry.rs	r-w3-storage
 rust/crates/keys/src/storage/disposal.rs	r-w3-storage

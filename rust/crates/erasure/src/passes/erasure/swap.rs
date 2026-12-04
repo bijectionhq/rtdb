@@ -3,7 +3,7 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::pages::NoSuccessors;
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};

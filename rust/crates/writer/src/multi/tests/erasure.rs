@@ -992,7 +992,7 @@ async fn followed_file(reader: &MultiDatabase) -> (Arc<rtdb_format::log::proto::
     let tries = catalog.tries(&table()).await.unwrap();
     let [descriptor] = tries.descriptors() else { panic!("one file") };
     let slug = catalog.table_catalog().entry(&table()).unwrap().slug.clone();
-    let key = rtdb_index_inventory::CatalogTrie::published(descriptor).unwrap().data_key(&slug).unwrap();
+    let key = rtdb_fold::inventory::CatalogTrie::published(descriptor).unwrap().data_key(&slug).unwrap();
     (Arc::clone(descriptor), key)
 }
 

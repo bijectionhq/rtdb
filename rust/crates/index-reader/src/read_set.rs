@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::snapshot::Snapshot;
 use crate::{StoredEvent, StoredOperation};
 use rtdb_index::snapshot::{ReadBasis, hides_stored_event};

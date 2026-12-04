@@ -230,7 +230,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
             let job = ArtefactJob { definition: definition.clone(), owner: suspect.owner.clone() };
             let catalog = snapshot.trie_catalog();
             let recorded = job.tries().iter().filter_map(|key| catalog.trie(&suspect.table, key))
-                .filter(|trie| trie.state == rtdb_index_inventory::TrieState::Live)
+                .filter(|trie| trie.state == rtdb_fold::inventory::TrieState::Live)
                 .any(|trie| trie.artefact(KIND, &suspect.artefact_id, suspect.version).is_some_and(|record| {
                     rtdb_format::artefact_keys::artefact_owner(&trie.key, record).is_ok_and(|owner| owner == suspect.owner)
                 }));

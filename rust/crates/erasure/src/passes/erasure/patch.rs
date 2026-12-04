@@ -7,7 +7,7 @@ use rtdb_format::log::proto::publication;
 use super::page_values::{blooming_blocks, patch_block, patch_metadata};
 use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_fold::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;

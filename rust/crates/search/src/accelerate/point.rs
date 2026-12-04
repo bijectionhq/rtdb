@@ -5,7 +5,7 @@ use futures::{FutureExt, TryStreamExt};
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_types::store::ObjectKey;
-use rtdb_index_inventory::TrieState;
+use rtdb_fold::inventory::TrieState;
 use rtdb_fold::live::RowSource;
 use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};

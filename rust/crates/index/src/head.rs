@@ -4,7 +4,7 @@ use rtdb_keys::storage::ObjectStore;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 
-use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
+use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_fold::live::LiveIndex;
@@ -519,8 +519,8 @@ mod tests {
     /// Whether `head`'s view names a file of `docs` as published, past its successor.
     fn reads_unfollowed(head: &HeadState) -> bool {
         head.snapshot.trie_entries(&docs()).iter().any(|trie| match &trie.objects {
-            rtdb_index_inventory::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
-            rtdb_index_inventory::TrieObjects::Keyed => true,
+            rtdb_fold::inventory::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
+            rtdb_fold::inventory::TrieObjects::Keyed => true,
         })
     }
 

@@ -8,12 +8,9 @@ use rtdb_types::store::ObjectKey;
 use rtdb_types::kernel::ObjectName;
 use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
 
-#[path = "../../index-inventory/src/trie_catalog/edges.rs"]
 mod edges;
-#[path = "../../index-inventory/src/trie_catalog/naming.rs"]
 mod naming;
 
-#[path = "trie_membership.rs"]
 mod membership;
 
 pub type TrieState = membership::TrieState<Timestamp>;
@@ -73,7 +70,7 @@ impl PublishedObject {
         let key = object_key(published_object_key(name)?)?;
         match object.sealed.as_ref().and_then(|sealed| sealed.overlay.as_ref()) {
             Some(overlay) => {
-                let view = crate::page_view::page_view(key, overlay)
+                let view = crate::inventory::page_view::page_view(key, overlay)
                     .and_then(|view| view.key())
                     .map_err(|error| invalid(format!("A published file's {what} overlay is malformed: {error}")))?;
                 Ok(Self { name, key: view, expected: None })
@@ -274,7 +271,7 @@ impl ShardValue {
 struct TableTries {
     shards: BTreeMap<Shard, ShardValue>,
     l1h_recencies: BTreeMap<Pos, BTreeSet<CivilDate>>,
-    search: std::sync::Arc<crate::search_manifest::SearchManifest>,
+    search: std::sync::Arc<crate::inventory::search_manifest::SearchManifest>,
     /// When the table's relation was retired: every trie it holds or later receives is garbage from then on.
     retired: Option<Timestamp>,
     /// How many of the files [`TrieCatalog::with_live_tries`] installed are read under a fork's cap.
@@ -285,7 +282,7 @@ impl TableTries {
     /// Moves `trie`'s search-run records into the table's manifests, keeping its other artefacts.
     /// A published trie's search runs carry the object names its descriptor holds them under, and every one is active:
     /// the bounded catalog has already retired the runs a merge replaced.
-    /// Their term directories go to `directories`, for [`crate::search_manifest::SearchManifest::install_published_directories`] once every trie is in.
+    /// Their term directories go to `directories`, for [`crate::inventory::search_manifest::SearchManifest::install_published_directories`] once every trie is in.
     fn install_derived(&mut self, trie: &mut CatalogTrie, directories: &mut Vec<log_pb::TermDirectoryRoot>, as_of: Timestamp) -> Result<()> {
         if let TrieObjects::Published { derived, .. } = &trie.objects {
             let runs = derived.iter().filter(|(record, _)| record.kind() == rtdb_format::search_manifest::RECORD_KIND)
@@ -397,7 +394,7 @@ impl TableTries {
                     let usable = matches!(member.state, TrieState::Nascent | TrieState::Live);
                     Some((member.key.through().0 as i64, usable))
                 });
-                if crate::tiered_publication::can_publish(members, block.0 as i64) {
+                if crate::inventory::tiered_publication::can_publish(members, block.0 as i64) {
                     for sibling in siblings {
                         if let Some(value) = self.shards.get_mut(&sibling) { value.promote(block); }
                     }

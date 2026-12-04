@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::TableSlug;
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::pages::NoSuccessors;
 use rtdb_index::io::SearchAudit;
 use rtdb_fold::erase_mask::ErasedSubjects;

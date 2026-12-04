@@ -13,7 +13,7 @@ use rtdb_keys::storage::ReadPriority;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_query_scan::{path_range, point_cancelled};
 use rtdb_fold::live::IndexBatch;
 

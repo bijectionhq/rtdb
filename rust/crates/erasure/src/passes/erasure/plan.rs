@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_keys::storage::crypt::lineage::lineage;
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
-use rtdb_index_inventory::CatalogTrie;
+use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::pages::BoundedCatalog;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};

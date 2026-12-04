@@ -14,7 +14,6 @@ arrow-array.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
-rtdb-index-inventory.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true

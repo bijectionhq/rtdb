@@ -1055,7 +1055,7 @@ async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_
     let docs = TableRef::new("public", "docs");
     let catalog = placed.trie_catalog("xtdb").await;
     let tries = catalog.current_tries(&docs);
-    let recorded = |trie: &&rtdb_index_inventory::CatalogTrie| trie.artefacts.iter().any(|record| record.kind() == "search");
+    let recorded = |trie: &&rtdb_fold::inventory::CatalogTrie| trie.artefacts.iter().any(|record| record.kind() == "search");
     assert!(tries.iter().any(|trie| trie.key.recency().is_some()), "compaction wrote history to test against");
     assert!(tries.iter().filter(|trie| trie.key.recency().is_some()).all(|trie| !recorded(trie)), "no historical trie has a search file");
     assert!(tries.iter().any(|trie| trie.key.recency().is_none() && recorded(trie)), "the current side has search files");
@@ -1304,7 +1304,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     let entry = snapshot.table_entry(&table).unwrap();
     let removed = snapshot.trie_catalog().l0_source(&table, Pos(0), Pos(u64::MAX))
         .map(|trie| {
-            assert!(matches!(trie.state, rtdb_index_inventory::TrieState::Garbage { .. }));
+            assert!(matches!(trie.state, rtdb_fold::inventory::TrieState::Garbage { .. }));
             trie.key.clone()
         }).collect::<Vec<_>>();
     assert!(!removed.is_empty());

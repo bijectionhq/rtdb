@@ -258,7 +258,7 @@ async fn returned_join_page_survives_cursor_drop_and_cancelled_next_pull() {
 #[test]
 fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts() {
     use rtdb_index::snapshot::Snapshot;
-    use rtdb_index_inventory::TrieCatalog;
+    use rtdb_fold::inventory::TrieCatalog;
     use rtdb_fold::live::LiveIndex;
     use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
     use rtdb_plan::{QualifiedTable,Scan,TableBinding,TemporalFilter};

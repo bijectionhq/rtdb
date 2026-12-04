@@ -12,7 +12,7 @@ use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder};
 use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey};
-use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_fold::inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_index::PartitionValue;
 use rtdb_index::snapshot::Snapshot;
 use rtdb_fold::table_catalog::Decision;

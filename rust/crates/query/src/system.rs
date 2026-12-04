@@ -8,7 +8,7 @@ use futures::{StreamExt, stream::BoxStream};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::TrieKey;
-use rtdb_index_inventory::{CatalogTrie, TrieState};
+use rtdb_fold::inventory::{CatalogTrie, TrieState};
 use rtdb_index::snapshot::Snapshot;
 use rtdb_plan::{CatalogUser, Scan, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogRows};

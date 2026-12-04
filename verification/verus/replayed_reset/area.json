@@ -8,8 +8,8 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::next_compaction_epoch": "rust/crates/fold/src/replayed_reset_epochs.rs",
-    "proof::production::recovery_file_epoch": "rust/crates/fold/src/replayed_reset_epochs.rs",
+    "proof::production::next_compaction_epoch": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
+    "proof::production::recovery_file_epoch": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
     "proof::laws::recovered_pairs_never_use_a_compactor_output_epoch": "verification/verus/replayed_reset/laws.rs",
     "proof::laws::different_installation_blocks_do_not_share_recovery_names": "verification/verus/replayed_reset/laws.rs",
     "proof::laws::replay_pair_names_fit_the_persisted_signed_epoch": "verification/verus/replayed_reset/laws.rs"
@@ -18,14 +18,14 @@
     "reuse_compaction_names": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/replayed_reset_epochs.rs",
+          "file": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
           "find": "{ Some(RECOVERY_BASE + block as u64) }",
           "replace": "{ Some(block as u64) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/replayed_reset_epochs.rs",
+          "file": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
           "function": "recovery_file_epoch",
           "category": "postcondition not satisfied"
         }
@@ -34,12 +34,12 @@
     "reuse_compaction_names_with_weakened_contract": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/replayed_reset_epochs.rs",
+          "file": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
           "find": "{ Some(RECOVERY_BASE + block as u64) }",
           "replace": "{ Some(block as u64) }"
         },
         {
-          "file": "rust/crates/fold/src/replayed_reset_epochs.rs",
+          "file": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
           "find": "out.unwrap() as int == RECOVERY_BASE as int + block as int",
           "replace": "out.unwrap() as int == block as int"
         }
@@ -55,12 +55,12 @@
     "merge_activation_blocks": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/replayed_reset_epochs.rs",
+          "file": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
           "find": "{ Some(RECOVERY_BASE + block as u64) }",
           "replace": "{ Some(RECOVERY_BASE) }"
         },
         {
-          "file": "rust/crates/fold/src/replayed_reset_epochs.rs",
+          "file": "rust/crates/fold/src/inventory/trie_catalog/naming/reset_epochs.rs",
           "find": "out.unwrap() as int == RECOVERY_BASE as int + block as int",
           "replace": "out.unwrap() as int == RECOVERY_BASE as int"
         }

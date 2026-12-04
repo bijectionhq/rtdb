@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
-rtdb-index-inventory.workspace = true
 rtdb-fold.workspace = true
 rtdb-types.workspace = true
 parking_lot.workspace = true

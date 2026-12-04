@@ -13,7 +13,7 @@ use crate::artefact_contracts::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use rtdb_fold::table_catalog::Decision;
 use crate::artefact_contracts::DerivedPublisher;
-use rtdb_index_inventory::{TrieCatalog, TrieObjects};
+use rtdb_fold::inventory::{TrieCatalog, TrieObjects};
 
 pub struct TriePublication<'a>(pub &'a TrieCatalog);
 
@@ -125,7 +125,7 @@ mod tests {
 
     use super::*;
     use rtdb_keys::storage::ReservedReads;
-    use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
+    use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
 
     #[derive(Default)]
     struct Recording(Mutex<Vec<PublishRecord>>);

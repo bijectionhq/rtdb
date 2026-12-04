@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
-use rtdb_index_inventory::TrieCatalog;
+use rtdb_fold::inventory::TrieCatalog;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Result, kernel::ObjectName};

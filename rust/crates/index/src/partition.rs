@@ -9,7 +9,7 @@ use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Resul
 use crate::{CatalogCut, head::HeadState};
 use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::pages::BoundedCatalog;
-use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_fold::inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_fold::search::ServingSearch;
 use rtdb_fold::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::meta::FoldMeta;
@@ -606,7 +606,7 @@ mod tests {
 #[test]
 fn column_types_are_joined_again_under_another_table_catalog() {
     use rtdb_fold::table_catalog::TableCatalog;
-    use rtdb_index_inventory::TrieCatalog;
+    use rtdb_fold::inventory::TrieCatalog;
     use rtdb_types::StructFields;
 
     let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();

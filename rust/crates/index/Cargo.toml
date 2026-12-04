@@ -15,7 +15,6 @@ rtdb-fold.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 tracing.workspace = true
-rtdb-index-inventory.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
 rtdb-types.workspace = true
