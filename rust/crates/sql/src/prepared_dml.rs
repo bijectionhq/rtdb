@@ -108,7 +108,7 @@ impl StaticSubmission<'_> {
         let Some(plan) = crate::prepare_static_in(sql, &SubmissionCatalog(self.database), &prepare, bind_memory)? else {
             return Ok(None);
         };
-        if needs_resolver(&plan.input) || plan.valid_time().expressions().iter().any(resolve_only) {
+        if needs_resolver(&plan.input) || plan.valid_time().expressions().into_iter().any(resolve_only) {
             return Ok(None);
         }
         let expanded = expand(&plan)?;
@@ -125,7 +125,7 @@ fn resolve_only(expr: &rtdb_plan::Expr) -> bool {
 }
 
 fn needs_resolver(input: &Relation) -> bool {
-    input.expressions().iter().any(resolve_only) || input.children().iter().any(|input| needs_resolver(input))
+    input.expressions().into_iter().any(resolve_only) || input.children().iter().any(|input| needs_resolver(input))
 }
 
 fn static_plan_bytes(options: &PrepareOptions, mutation: &StaticMutation) -> Result<usize> {
