@@ -1,9 +1,21 @@
 use rtdb_logkeeper::{Lsn, log::{DbId, Log, TimeWitness}};
 use rtdb_types::{Anomaly, Result, Timestamp};
 
-/// The time interval a timed or funded write is decided on; the decision clock and timed admission share the one
-/// implementation.
-pub use rtdb_tx::{ChallengeWitnesses as WitnessSource, WitnessedInterval as SignedTime};
+/// A time interval the keepers signed over `challenge`: the true time of the witness lies within `[lower, upper]`.
+/// A timed or funded write is decided on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignedTime {
+    pub challenge: [u8; 32],
+    pub lower: Timestamp,
+    pub upper: Timestamp,
+}
+
+/// The keepers' signed time, each witness over the challenge its caller names; the decision clock and timed admission
+/// share the one implementation.
+#[async_trait::async_trait]
+pub trait WitnessSource: Send + Sync {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime>;
+}
 
 /// The interval the keepers witnessed at one database's newest append: the least and greatest of its acking quorum's
 /// clocks. It answers no challenge: a fresh judgement asks a [`KeeperWitness`].

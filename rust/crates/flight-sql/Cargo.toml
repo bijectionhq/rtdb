@@ -25,6 +25,7 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-expr.workspace = true
 rtdb-sql.workspace = true
+rtdb-log.workspace = true
 rtdb-node.workspace = true
 rtdb-logkeeper = { path = "../logkeeper", features = ["dst"], optional = true }
 rtdb-maintenance = { workspace = true, optional = true }

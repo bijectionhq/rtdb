@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use rtdb_crypt::tokens::VerifiedClaims;
 use rtdb_replication::NativeServingHandle;
+use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_tx::{
-    ChallengeWitnesses, WitnessedInterval,
     transact::{Cell, DECISION_CLOCK_OFFER, FundingInput, LATE_DURABILITY, Op, Outcome, Receipt, Row, Transact, Window},
 };
 use rtdb_types::{EntityId, Result, StructFields, Timestamp, Value, rtdb_v1::Basis};
@@ -19,11 +19,11 @@ impl Witnesses {
     fn sign(&self, intervals: &[(i64, i64)]) { *self.0.lock().unwrap() = intervals.to_vec(); }
 }
 #[async_trait::async_trait]
-impl ChallengeWitnesses for Witnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<WitnessedInterval> {
+impl WitnessSource for Witnesses {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
         let mut intervals = self.0.lock().unwrap();
         let (lower, upper) = if intervals.len() > 1 { intervals.remove(0) } else { intervals[0] };
-        Ok(WitnessedInterval { challenge, lower: Timestamp(lower), upper: Timestamp(upper) })
+        Ok(SignedTime { challenge, lower: Timestamp(lower), upper: Timestamp(upper) })
     }
 }
 

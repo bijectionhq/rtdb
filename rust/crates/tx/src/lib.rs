@@ -1,7 +1,7 @@
 mod decision_clock;
 pub mod transact;
 pub mod adapter;
-pub use decision_clock::{ChallengeWitnesses, DecisionClock, DecisionObservation, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock, WitnessedInterval};
+pub use decision_clock::{DecisionClock, DecisionObservation, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock};
 
 mod values;
 mod ipc;

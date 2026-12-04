@@ -42,6 +42,7 @@ tracing.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
+rtdb-log.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-maintenance.workspace = true
 

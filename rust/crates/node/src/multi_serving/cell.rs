@@ -11,7 +11,9 @@ use rtdb_logkeeper::{LogId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 
-use crate::{FixedWitnesses, WitnessSource};
+use rtdb_log::WitnessSource;
+
+use crate::FixedWitnesses;
 
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.

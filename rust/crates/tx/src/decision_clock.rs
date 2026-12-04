@@ -1,4 +1,5 @@
 //! The live receiver's independently ordered clock, separate from history time and source append time.
+use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp, TxId, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
@@ -121,37 +122,23 @@ pub struct FundedCutoff {
     pub db_log: TimedLogCutoff,
 }
 
-/// A time interval the keepers signed over `challenge`: the true time of the witness lies within `[lower, upper]`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WitnessedInterval {
-    pub challenge: [u8; 32],
-    pub lower: Timestamp,
-    pub upper: Timestamp,
-}
-
-/// The keepers' signed time, each witness over the challenge its caller names.
-#[async_trait::async_trait]
-pub trait ChallengeWitnesses: Send + Sync {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<WitnessedInterval>;
-}
-
 /// The decision clock of one database id, backed by keeper-signed witnesses.
 /// An observation is the lower bound of a witness over a fresh challenge; a funded decision's certificate is the challenge
 /// that binds it to its predecessor and receiver observation, and an offer is admitted only while a witness over that
 /// challenge signs an upper bound before the decision closes.
 pub struct WitnessDecisionClock {
-    time_witnesses: std::sync::Arc<dyn ChallengeWitnesses>,
+    time_witnesses: std::sync::Arc<dyn WitnessSource>,
     domain: [u8; 16],
     requests: std::sync::atomic::AtomicU64,
     last: std::sync::Mutex<(u64, Timestamp)>,
 }
 
 impl WitnessDecisionClock {
-    pub fn new(time_witnesses: std::sync::Arc<dyn ChallengeWitnesses>, domain: [u8; 16]) -> Self {
+    pub fn new(time_witnesses: std::sync::Arc<dyn WitnessSource>, domain: [u8; 16]) -> Self {
         Self { time_witnesses, domain, requests: std::sync::atomic::AtomicU64::new(0), last: std::sync::Mutex::new((0, Timestamp::MIN)) }
     }
 
-    async fn signed(&self, challenge: [u8; 32]) -> Result<WitnessedInterval> {
+    async fn signed(&self, challenge: [u8; 32]) -> Result<SignedTime> {
         let time_witness = self.time_witnesses.time_witness(challenge).await?;
         if time_witness.challenge != challenge || time_witness.lower > time_witness.upper {
             return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The keepers' witness does not answer the drawn challenge"));
@@ -228,18 +215,18 @@ mod tests {
     struct Fixed(i64, i64);
 
     #[async_trait::async_trait]
-    impl ChallengeWitnesses for Fixed {
-        async fn time_witness(&self, challenge: [u8; 32]) -> Result<WitnessedInterval> {
-            Ok(WitnessedInterval { challenge, lower: Timestamp(self.0), upper: Timestamp(self.1) })
+    impl WitnessSource for Fixed {
+        async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+            Ok(SignedTime { challenge, lower: Timestamp(self.0), upper: Timestamp(self.1) })
         }
     }
 
     struct Foreign;
 
     #[async_trait::async_trait]
-    impl ChallengeWitnesses for Foreign {
-        async fn time_witness(&self, _challenge: [u8; 32]) -> Result<WitnessedInterval> {
-            Ok(WitnessedInterval { challenge: [1; 32], lower: Timestamp(0), upper: Timestamp(1) })
+    impl WitnessSource for Foreign {
+        async fn time_witness(&self, _challenge: [u8; 32]) -> Result<SignedTime> {
+            Ok(SignedTime { challenge: [1; 32], lower: Timestamp(0), upper: Timestamp(1) })
         }
     }
 

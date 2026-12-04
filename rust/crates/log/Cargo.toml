@@ -10,7 +10,6 @@ publish.workspace = true
 async-trait.workspace = true
 ring = "0.17"
 rtdb-logkeeper = { path = "../logkeeper" }
-rtdb-tx.workspace = true
 rtdb-types.workspace = true
 tokio.workspace = true
 uuid.workspace = true

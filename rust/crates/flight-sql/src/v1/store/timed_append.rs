@@ -5,8 +5,9 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_node::{
     CertifiedDecisionClock, Database, DatabaseAccess, SessionIdentity,
-    SignedTime, serving::{LogId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt},
+    serving::{LogId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt},
 };
+use rtdb_log::SignedTime;
 use rtdb_types::{Anomaly, AnomalyCategory, TimedLogCutoff, Timestamp};
 use tokio::sync::oneshot;
 use tonic::{Response, Status, Streaming, metadata::MetadataMap};

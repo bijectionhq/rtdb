@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use rtdb_tx::transact::funding_unsupported;
 use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp};
 
-pub use rtdb_tx::{ChallengeWitnesses as WitnessSource, WitnessedInterval as SignedTime};
+use rtdb_log::{SignedTime, WitnessSource};
 
 /// A witness source that signs the same interval over whatever challenge it is given.
 #[derive(Clone, Copy, Debug)]

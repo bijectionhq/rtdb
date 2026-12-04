@@ -11,7 +11,6 @@ rtdb-kafka rtdb-expr  # band: log -> fold
 rtdb-kafka rtdb-fold  # band: log -> fold
 rtdb-kafka rtdb-format  # band: log -> fold
 rtdb-kafka rtdb-storage  # band: log -> store
-rtdb-log rtdb-tx  # band: log -> writer; signed_time names the decision clock's witness port
 rtdb-s3 rtdb-format  # band: store -> fold
 rtdb-search rtdb-maintenance  # band: fold -> writer
 rtdb-spatial rtdb-maintenance  # band: fold -> writer
