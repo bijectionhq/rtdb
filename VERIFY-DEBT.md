@@ -1191,3 +1191,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(scan): preserve persisted file descriptor admission` (codex-split-query2): Run `cargo test --locked -p rtdb-query --lib persisted_page_descriptors_admit_growth_before_opening_the_data_file`.
 
 - `dev(crate-graph): check batch sort for query effects` (codex-split-query2): Run `cargo test --locked -p rtdb-query-sort --lib`.
+
+- Rebind the custody and envelope primitives under storage: run `python3 verification/rtdb/check_verus_bindings.py && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py envelope key_state && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/link/run.py --area key_state`.

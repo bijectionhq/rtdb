@@ -27,9 +27,9 @@ dev/tla/RTDBRecoveryPartialSync.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel la
 dev/tla/RTDBRecoveryRepeatedRestart.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryWitness.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 rust/crates/auth/src/store_scope/prefix.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/crypt/src/aad.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
+rust/crates/keys/src/storage/crypt/aad.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
-rust/crates/crypt/src/key_state.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
+rust/crates/keys/src/storage/crypt/key_state.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
 rust/crates/writer/src/acknowledged.rs	retained_watch_ack	verus	merge	eg-multi-holder	fold	design	active
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_multikey_replay	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired

@@ -717,7 +717,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Rebind the custody and envelope primitives under storage
 
-- status: done
+- status: written
+- claimed: codex-rtdb 2026-12-04T20:13:38+0100
+- proof: The mounted sources, Verus mutation controls and the key-state link now follow the keys crate.
 - Move `rust/crates/crypt/src/aad.rs` and `rust/crates/crypt/src/key_state.rs` into `rust/crates/keys/src/storage/crypt/` with their harness bindings.
 - In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/keys/src/storage/crypt/aad.rs`.
 - In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/keys/src/storage/crypt/key_state.rs`.

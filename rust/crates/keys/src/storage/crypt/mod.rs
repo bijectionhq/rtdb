@@ -6,7 +6,6 @@ mod custody;
 pub mod custody_provider;
 pub mod database_keys;
 mod envelope;
-#[path = "../../../../crypt/src/key_state.rs"]
 pub mod key_state;
 mod service;
 pub mod store_watch_drain;
@@ -96,7 +95,6 @@ pub enum Context {
     },
 }
 
-#[path = "../../../../crypt/src/aad.rs"]
 mod aad;
 
 impl Context {

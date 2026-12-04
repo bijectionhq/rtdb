@@ -2,66 +2,66 @@
   "summary": "The generation envelope binds the database, generation, context tag and every byte of its record coordinate.",
   "flags": ["--no-external-by-default", "--crate-type=lib"],
   "required_functions": {
-    "proof::production::encode": "rust/crates/crypt/src/aad.rs",
-    "proof::production::prefix": "rust/crates/crypt/src/aad.rs",
-    "proof::production::bind_log": "rust/crates/crypt/src/aad.rs",
-    "proof::production::bind_position": "rust/crates/crypt/src/aad.rs",
-    "proof::production::bind_coordinate": "rust/crates/crypt/src/aad.rs",
-    "proof::production::bind_identity": "rust/crates/crypt/src/aad.rs",
-    "proof::production::bind_name": "rust/crates/crypt/src/aad.rs",
+    "proof::production::encode": "rust/crates/keys/src/storage/crypt/aad.rs",
+    "proof::production::prefix": "rust/crates/keys/src/storage/crypt/aad.rs",
+    "proof::production::bind_log": "rust/crates/keys/src/storage/crypt/aad.rs",
+    "proof::production::bind_position": "rust/crates/keys/src/storage/crypt/aad.rs",
+    "proof::production::bind_coordinate": "rust/crates/keys/src/storage/crypt/aad.rs",
+    "proof::production::bind_identity": "rust/crates/keys/src/storage/crypt/aad.rs",
+    "proof::production::bind_name": "rust/crates/keys/src/storage/crypt/aad.rs",
     "proof::word_bytes_injective": "verification/verus/envelope/proof.rs",
     "proof::identical_bindings_have_identical_coordinates": "verification/verus/envelope/proof.rs",
     "proof::source_aad_authenticates_the_position": "verification/verus/envelope/proof.rs",
     "proof::kafka_aad_authenticates_term_and_sequence": "verification/verus/envelope/proof.rs",
     "proof::crash_aad_authenticates_the_complete_object_digest": "verification/verus/envelope/proof.rs",
-    "proof::production::service_prefix": "rust/crates/crypt/src/aad.rs",
+    "proof::production::service_prefix": "rust/crates/keys/src/storage/crypt/aad.rs",
     "proof::identical_service_prefixes_have_identical_domains_and_generations": "verification/verus/envelope/proof.rs"
   },
   "controls": {
     "drop_the_second_coordinate_word": {
       "mutate": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "find": "    bytes.extend_from_slice(&encode(second));",
         "replace": "    bytes.extend_from_slice(&encode(0));"
       }],
       "expect": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "function": "bind_coordinate",
         "category": "postcondition not satisfied"
       }]
     },
     "drop_the_source_position": {
       "mutate": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "find": "    bytes.extend_from_slice(&encode(position));",
         "replace": "    bytes.extend_from_slice(&encode(0));"
       }],
       "expect": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "function": "bind_position",
         "category": "postcondition not satisfied"
       }]
     },
     "truncate_the_service_incarnation": {
       "mutate": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "find": "    bytes.extend_from_slice(domain);",
         "replace": "    bytes.extend_from_slice(&domain[16..]);"
       }],
       "expect": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "function": "service_prefix",
         "category": "postcondition not satisfied"
       }]
     },
     "replace_the_object_identity": {
       "mutate": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "find": "    bytes.extend_from_slice(identity);",
         "replace": "    bytes.extend_from_slice(&[0u8; 32]);"
       }],
       "expect": [{
-        "file": "rust/crates/crypt/src/aad.rs",
+        "file": "rust/crates/keys/src/storage/crypt/aad.rs",
         "function": "bind_identity",
         "category": "postcondition not satisfied"
       }]

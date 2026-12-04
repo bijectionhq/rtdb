@@ -1,4 +1,4 @@
-#[path = "../../../rust/crates/crypt/src/key_state.rs"]
+#[path = "../../../rust/crates/keys/src/storage/crypt/key_state.rs"]
 mod production;
 
 use production::{CreateKey, DestroyKey, KeyState};
