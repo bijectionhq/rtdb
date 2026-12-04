@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, ForkCap, Map, SourceBinding};
+use super::{FoldMeta, ForkCap, Map, SourceBinding, custody::Custody};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -103,9 +103,7 @@ impl FoldMeta {
             edge,
             store,
             definitions,
-            custody,
-            latest_custody_revocation,
-            used_custody_placements,
+            custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements },
             scoped_holds,
             attached,
             format_floor,
@@ -156,9 +154,7 @@ impl FoldMeta {
             edge,
             store,
             definitions,
-            custody,
-            latest_custody_revocation,
-            used_custody_placements,
+            custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements },
             scoped_holds,
             attached,
             format_floor,

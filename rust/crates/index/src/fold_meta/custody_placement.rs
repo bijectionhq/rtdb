@@ -222,8 +222,8 @@ impl FoldMeta {
             || reservation.link_sha256 == [0; 32]
             || record.original.as_ref().map(|original| original.commitment(group)) != Some(reservation.original)
             || record.occurrence(group, reservation.source).is_none()
-            || self.used_custody_placements.contains(&reservation.destination)
-            || self.used_custody_placements.contains(&reservation.link)
+            || self.custody.used_placements.contains(&reservation.destination)
+            || self.custody.used_placements.contains(&reservation.link)
         {
             return Err(placement_conflict());
         }
@@ -234,7 +234,7 @@ impl FoldMeta {
         let record = self.live_custody(group)?;
         match occurrence.reservation {
             None if record.original.is_none() && occurrence.link_sha256.is_none()
-                && !self.used_custody_placements.contains(&occurrence.placement_id) => Ok(()),
+                && !self.custody.used_placements.contains(&occurrence.placement_id) => Ok(()),
             Some(commitment) => {
                 let pending = record.reservations.get(&occurrence.placement_id).ok_or_else(placement_conflict)?;
                 let reservation = &pending.reservation;
@@ -323,9 +323,9 @@ impl FoldMeta {
     }
 
     fn record_custody_reservation(&mut self, group: CustodyGroupId, reservation: CustodyReservation, occurrence: Option<CustodyOccurrence>) {
-        self.used_custody_placements.insert(reservation.destination);
-        self.used_custody_placements.insert(reservation.link);
-        let record = Arc::make_mut(self.custody.get_mut(&group).expect("checked custody group"));
+        self.custody.used_placements.insert(reservation.destination);
+        self.custody.used_placements.insert(reservation.link);
+        let record = Arc::make_mut(self.custody.groups.get_mut(&group).expect("checked custody group"));
         record.reservations.insert(reservation.destination, ReservedPlacement { at: self.head.basis, reservation, occurrence });
     }
 
@@ -381,12 +381,12 @@ impl FoldMeta {
             return Ok(());
         }
         self.check_custody_occurrence(group, &occurrence)?;
-        let record = Arc::make_mut(self.custody.get_mut(&group).expect("checked custody group"));
+        let record = Arc::make_mut(self.custody.groups.get_mut(&group).expect("checked custody group"));
         if occurrence.reservation.is_some() {
             let reservation = record.reservations.get_mut(&occurrence.placement_id).expect("checked custody reservation");
             reservation.occurrence = Some(occurrence);
         } else {
-            self.used_custody_placements.insert(occurrence.placement_id);
+            self.custody.used_placements.insert(occurrence.placement_id);
             record.original = Some(occurrence);
         }
         Ok(())

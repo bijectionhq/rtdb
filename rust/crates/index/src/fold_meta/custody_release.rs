@@ -167,6 +167,7 @@ impl FoldMeta {
     ) -> Result<()> {
         let group = self
             .custody
+            .groups
             .get(&registration.group)
             .ok_or_else(release_conflict)?;
         let authority = registration.authority;
@@ -202,7 +203,7 @@ impl FoldMeta {
         &self, registration: CustodyReleaseRegistration, receipt: Basis, key: &[u8],
     ) -> Result<()> {
         self.check_custody_release_input(registration)?;
-        let occurrence = self.custody[&registration.group].occurrence(registration.group, registration.occurrence);
+        let occurrence = self.custody.groups[&registration.group].occurrence(registration.group, registration.occurrence);
         if !occurrence.is_some_and(|occurrence| {
             occurrence.written == receipt && (occurrence.receipt_key.is_empty() || occurrence.receipt_key == key)
         }) {
@@ -216,7 +217,7 @@ impl FoldMeta {
         registration: CustodyReleaseRegistration,
     ) -> Result<Option<CustodyReleasePhase>> {
         self.check_custody_release_input(registration)?;
-        let record = &self.custody[&registration.group];
+        let record = &self.custody.groups[&registration.group];
         match record.releases.get(&registration.attempt()) {
             Some(prior) if prior.registration == registration => Ok(Some(prior.phase)),
             Some(_) => Err(release_conflict()),
@@ -234,7 +235,7 @@ impl FoldMeta {
             release.registration.require_live_time(now)?;
         }
         match (prior, release.phase) {
-            (None, Private) if self.custody[&group].live_releases < MAX_LIVE_RELEASES => Ok(true),
+            (None, Private) if self.custody.groups[&group].live_releases < MAX_LIVE_RELEASES => Ok(true),
             (Some(Private), Promoted) | (None | Some(Private), Cancelled) => Ok(true),
             (None | Some(Private | Promoted), Disposed { evidence_sha256 })
                 if evidence_sha256 != [0; 32] =>
@@ -251,7 +252,7 @@ impl FoldMeta {
     }
 
     pub fn custody_releases_drained(&self, group: CustodyGroupId) -> bool {
-        self.custody
+        self.custody.groups
             .get(&group)
             .is_some_and(|group| group.revoked.is_some() && group.live_releases == 0)
     }
@@ -264,7 +265,7 @@ impl FoldMeta {
             ));
         }
         let group = Arc::make_mut(
-            self.custody
+            self.custody.groups
                 .get_mut(&release.registration.group)
                 .expect("checked custody group"),
         );

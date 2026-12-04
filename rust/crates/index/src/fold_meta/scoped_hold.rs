@@ -151,7 +151,7 @@ impl FoldMeta {
     }
 
     fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>) -> Result<()> {
-        if self.latest_custody_revocation.is_some_and(|revoked| revoked > hold.basis) {
+        if self.custody.latest_revocation.is_some_and(|revoked| revoked > hold.basis) {
             return Err(unavailable());
         }
         let row = publication.filter(|row| row.iid == hold.publication.iid).ok_or_else(unavailable)?;

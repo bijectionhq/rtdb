@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
 
-use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence};
+use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence, custody::Custody};
 
 impl FoldMeta {
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
@@ -33,9 +33,11 @@ impl FoldMeta {
                 holds: _, // (2)
             },
             definitions, // (1)
-            custody, // (1)
-            latest_custody_revocation: _, // (2)
-            used_custody_placements, // (1)
+            custody: Custody {
+                groups: custody, // (1)
+                latest_revocation: _, // (2)
+                used_placements: used_custody_placements, // (1)
+            },
             scoped_holds: _, // (2)
             attached: _, // (2)
             format_floor, // (1)
@@ -94,8 +96,7 @@ impl FoldMeta {
             lineage: *lineage,
             store: StoreFence { history_floor: *store_history_floor, last_reading: *last_store_reading, ..StoreFence::default() },
             definitions,
-            custody,
-            used_custody_placements: used_custody_placements.clone(),
+            custody: Custody { groups: custody, used_placements: used_custody_placements.clone(), ..Custody::default() },
             format_floor: fresh.format_floor.max(*format_floor),
             history_window_micros: *history_window_micros,
             fork_depth,
