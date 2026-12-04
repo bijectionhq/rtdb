@@ -31,7 +31,6 @@ rtdb-sql.workspace = true
 rtdb-log = { workspace = true, optional = true }
 rtdb-node.workspace = true
 rtdb-keys.workspace = true
-rtdb-auth.workspace = true
 rtdb-tx.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

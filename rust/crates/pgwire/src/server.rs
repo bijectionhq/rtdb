@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
-use rtdb_auth::Authenticator;
+use rtdb_session::auth::Authenticator;
 use rtdb_node::Node;
 use rtdb_types::{Anomaly, Result};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

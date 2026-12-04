@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_auth::VerifiedWorkloadGrant;
+use rtdb_session::auth::VerifiedWorkloadGrant;
 use rtdb_node::Database;
 use rtdb_tx::transact::workload::{
     self, Applied, Authority, Evidence, Family, Fence, Writer, Operation, Placement, Predecessor,

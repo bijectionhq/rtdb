@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
-use rtdb_auth::Principal;
+use rtdb_session::auth::Principal;
 use rtdb_columnar::MemoryReservation;
 use rtdb_node::{Database, NativeSessionService, Node};
 use rtdb_session::NativeSession;

@@ -11,7 +11,7 @@ use rtdb_native_api::{error, transact};
 
 
 pub(super) fn is_managed(call: &Call) -> bool {
-    call.session.caller.principal.workload_grant().is_some_and(rtdb_auth::VerifiedWorkloadGrant::is_funded_appointment)
+    call.session.caller.principal.workload_grant().is_some_and(rtdb_session::auth::VerifiedWorkloadGrant::is_funded_appointment)
 }
 
 pub(super) fn denied() -> Status { error::anomaly(workload::denied()) }

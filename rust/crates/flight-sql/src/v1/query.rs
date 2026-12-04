@@ -21,8 +21,8 @@ use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_keys::storage::crypt::tokens::{PageToken, TokenIssuer};
 use rtdb_index_meta::erase_inflight::InflightBasis;
-use rtdb_node::{Database, SessionIdentity, serving::{CustodyScan, QueryView, ScopedLabels, ServingDriver, ServingScope, ranked_ivf}};
-use rtdb_session::{PreparedSql, ResultSignaturePolicy, cut::{QuerySource, Reads}};
+use rtdb_node::{Database, serving::{CustodyScan, QueryView, ScopedLabels, ServingDriver, ServingScope, ranked_ivf}};
+use rtdb_session::{PreparedSql, ResultSignaturePolicy, auth::SessionIdentity, cut::{QuerySource, Reads}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_keys::storage::cache::BufferPool;
@@ -426,7 +426,7 @@ impl Service {
             return Err(error::unsupported("query.exact-read"));
         }
         call.session.caller.principal
-            .authorize_database(&call.database, rtdb_node::DatabaseAccess::Read)
+            .authorize_database(&call.database, rtdb_session::auth::DatabaseAccess::Read)
             .map_err(error::anomaly)?;
         let replica = self.exact_replica(call)?;
         let authority = if request.page.is_some() {
@@ -562,7 +562,7 @@ impl Service {
         ) {
             return Err(error::unsupported("managed-workload.read-root"));
         }
-        if workload.is_some_and(rtdb_auth::VerifiedWorkloadGrant::is_custody_reader)
+        if workload.is_some_and(rtdb_session::auth::VerifiedWorkloadGrant::is_custody_reader)
             && (!matches!(selection, Some(Selection::Exactly(_))) || request.track || request.page.is_some()
                 || request.observe_receiver_clock || request.observe_applied_position)
         {

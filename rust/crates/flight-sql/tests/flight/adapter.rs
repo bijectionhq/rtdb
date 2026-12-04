@@ -13,7 +13,7 @@ use rtdb_adapter_server::protocol::{DatabaseId, Outcome, Rows, SubmitResult, Wri
 use rtdb_adapter_server::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterServer, AdapterSubmitRoute};
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_node::SessionIdentity;
+use rtdb_session::auth::SessionIdentity;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;
 
@@ -384,7 +384,7 @@ struct BoundLifecycle {
 }
 
 impl AdapterLifecycleRoute for RecordedLifecycle {
-    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_adapter_server::protocol::LifecycleBackend>> {
+    fn bind(&self, principal: &rtdb_session::auth::Principal) -> Option<Box<dyn rtdb_adapter_server::protocol::LifecycleBackend>> {
         Some(Box::new(BoundLifecycle { principal: principal.user_id()?.to_owned(), creates: Arc::clone(&self.creates) }))
     }
 }
@@ -408,8 +408,8 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
 #[derive(Debug)]
 struct Administrators;
 
-impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
-    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal> for Administrators {
+    fn authorize(&self, principal: &rtdb_session::auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
         assert_eq!(principal.user_id(), Some("xtdb"));
         assert!(matches!(action,
             rtdb_native_api::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_native_api::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));

@@ -8,7 +8,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde_json::Value;
 use url::Url;
 
-use crate::Secret;
+use crate::auth::Secret;
 
 pub enum HttpRequest {
     Get { url: Url, bearer: Option<Secret> },

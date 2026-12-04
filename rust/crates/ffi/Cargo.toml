@@ -18,7 +18,6 @@ rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-node.workspace = true
-rtdb-auth.workspace = true
 rtdb-query.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-columnar.workspace = true

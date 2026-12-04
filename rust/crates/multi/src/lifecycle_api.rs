@@ -1158,7 +1158,7 @@ impl std::fmt::Debug for LifecycleRelay {
 
 /// The node's Flight route for the lifecycle verbs: each call is relayed under the authenticated principal's user id.
 impl rtdb_adapter_server::AdapterLifecycleRoute for LifecycleRelay {
-    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
+    fn bind(&self, principal: &rtdb_session::auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
         let user = principal.user_id().filter(|user| !user.is_empty())?;
         Some(Box::new(LifecycleRelay::bind(self, user)))
     }

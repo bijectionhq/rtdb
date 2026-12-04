@@ -10,7 +10,7 @@
 //! retry returns the first one.
 //!
 //! A store grant's caller (a placement fence or a provisioning grant,
-//! `rtdb_auth::StoreScope`) is confined to its scope: every read range,
+//! `rtdb_session::auth::StoreScope`) is confined to its scope: every read range,
 //! append guard, watch range and ranked scan lies inside one read prefix,
 //! every written key and bounded counter under one write prefix, and its appends carry no
 //! derives, whose keys the scope cannot bound. Anything else refuses with
@@ -25,8 +25,9 @@ use prost::Message;
 use rtdb_index_store::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter, closure_fence::needs_closure_check};
 use rtdb_index_store::StoreChanges;
 use rtdb_session::StoreWatch;
-use rtdb_node::{DatabaseAccess, SessionIdentity, serving::StoreSurface};
-use rtdb_auth::StoreScope;
+use rtdb_node::serving::StoreSurface;
+use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_session::auth::StoreScope;
 use rtdb_metrics::dst_trace;
 use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;

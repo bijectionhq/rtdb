@@ -9,6 +9,7 @@
 //! `u16` length, then that many bytes), so a scope names exact partitions.
 use serde::{Deserialize, Serialize};
 
+#[path = "../../../auth/src/store_scope/prefix.rs"]
 pub(crate) mod prefix;
 
 /// A grant's prefixes, each a byte array in UserInfo.

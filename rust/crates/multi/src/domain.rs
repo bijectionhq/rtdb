@@ -60,7 +60,7 @@ mod storage {
         let keys = crate::resources::domain_key_service(settings).await?;
         let keyrings = crate::resources::domain_keyrings(settings).await?;
         let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
-        let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || rtdb_node::Clock::now(&runtime_clock));
+        let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || rtdb_session::auth::Clock::now(&runtime_clock));
         let options = DomainOptions {
             runtime_clock,
             drift_micros: CLOCK_DRIFT_MICROS,

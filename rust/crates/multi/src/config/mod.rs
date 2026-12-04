@@ -10,7 +10,7 @@ mod domain_storage;
 pub(crate) mod properties;
 
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
-use rtdb_auth::{AuthConfig, Secret};
+use rtdb_session::auth::{AuthConfig, Secret};
 use rtdb_format::{config::{Yaml, YamlFields, default_database_config, decode_database_value, decode_log, decode_storage, parse_yaml, resolve_env_vars, scalar_string}, database::proto::DatabaseConfig};
 use rtdb_types::{Anomaly, Result, SourcePosition};
 
@@ -101,7 +101,7 @@ pub struct NodeConfiguration {
     pub server: Option<PgwireSettings>,
     pub flight_sql: Option<FlightSettings>,
     #[cfg(feature = "multi")]
-    pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>,
+    pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal>>>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<dyn rtdb_adapter_server::AdapterLifecycleRoute>>,
     #[cfg(feature = "multi")]
@@ -152,7 +152,7 @@ impl std::fmt::Debug for NodeConfiguration {
 impl NodeConfiguration {
     /// Mounts the host's deployment authority on the ordinary Flight listener.
     #[cfg(feature = "multi")]
-    pub fn with_deployment_admin(mut self, authority: std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>) -> Self {
+    pub fn with_deployment_admin(mut self, authority: std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal>>) -> Self {
         self.deployment_admin = Some(authority);
         self
     }

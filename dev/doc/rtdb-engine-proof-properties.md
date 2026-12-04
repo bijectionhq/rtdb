@@ -268,7 +268,7 @@ Sources include the [PostgreSQL source specification](pgsrc.allium), [external d
 
 ## 15. Authorization, protocols, and foreign interfaces
 
-Sources include the [authentication crate](../../rust/crates/auth/README.adoc), [multi client and storage access](../../allium/rtdb-multi.allium), [pgwire](../../rust/crates/pgwire/README.adoc), [Flight SQL](../../rust/crates/flight-sql/README.adoc), and [native ABI](../../rust/crates/ffi/README.adoc).
+Sources include the [authentication crate](../../rust/crates/session/README.adoc), [multi client and storage access](../../allium/rtdb-multi.allium), [pgwire](../../rust/crates/pgwire/README.adoc), [Flight SQL](../../rust/crates/flight-sql/README.adoc), and [native ABI](../../rust/crates/ffi/README.adoc).
 
 - **API01 · Authentication binding.** Each admitted request is bound to the authenticated identity and its actual session or connection.
 - **API02 · Authorization coverage.** Query, DML, catalogs, metadata, administrative actions, and external adapter paths enforce the permissions specified for their identities and targets.

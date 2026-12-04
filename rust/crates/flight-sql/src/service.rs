@@ -5,9 +5,10 @@ use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{A
 use bytes::Bytes;
 use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
-use rtdb_auth::Authenticator;
+use rtdb_session::auth::Authenticator;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_node::{Clock, DatabaseAccess, Node, SessionIdentity};
+use rtdb_node::Node;
+use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -271,9 +272,9 @@ struct AdapterExchangeCall {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_node::Database, rtdb_auth::Principal> for AdapterExchangeCall {
+impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_node::Database, rtdb_session::auth::Principal> for AdapterExchangeCall {
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
-    fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
+    fn principal(&self) -> &Arc<rtdb_session::auth::Principal> { &self.call.session.caller.principal }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
     fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.call.runtime_clock() }
@@ -423,7 +424,7 @@ impl Service {
             (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::follower)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::follower)?))
         } else { (requested_database, follower_attachment) };
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
-        let admit_workload = |principal: &rtdb_auth::Principal, fresh_replica| {
+        let admit_workload = |principal: &rtdb_session::auth::Principal, fresh_replica| {
             if let Some(grant) = principal.workload_grant() {
                 let allowed = if grant.is_placement_fence() {
                     matches!(kind, CallKind::Handshake | CallKind::StoreWriter)

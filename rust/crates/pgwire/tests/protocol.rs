@@ -3,7 +3,7 @@ mod support;
 use std::sync::{Arc, atomic::Ordering};
 use std::time::Duration;
 use async_trait::async_trait;
-use rtdb_auth::AuthConfig;
+use rtdb_session::auth::AuthConfig;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::NodeServices;
 use rtdb_pgwire::{ServerConfig, ServerHandle};
@@ -2056,7 +2056,7 @@ async fn start_as(server: &ServerHandle, user: &str) -> std::result::Result<Clie
 #[tokio::test]
 async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     use std::collections::BTreeMap;
-    use rtdb_auth::{GrantedAccess, Method, MethodRule};
+    use rtdb_session::auth::{GrantedAccess, Method, MethodRule};
     let grants = BTreeMap::from([
         ("reader".to_owned(), BTreeMap::from([("xtdb".to_owned(), GrantedAccess::Read)])),
         ("outsider".to_owned(), BTreeMap::from([

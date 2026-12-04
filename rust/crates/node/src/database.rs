@@ -9,7 +9,8 @@ use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::{Clock, NodeOptions, PlacementToken, serving::ServingDriver};
+use crate::{NodeOptions, PlacementToken, serving::ServingDriver};
+use rtdb_session::auth::Clock;
 
 /// Cell routing coordinates. The directory epoch identifies the placement
 /// session while the application series acquires its own log writer epoch.

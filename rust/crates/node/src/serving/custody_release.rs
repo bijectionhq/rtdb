@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
 use super::{Custody, ServingDriver};
-use crate::Clock;
+use rtdb_session::auth::Clock;
 
 mod derivative_retirement;
 mod epoch_retirement;

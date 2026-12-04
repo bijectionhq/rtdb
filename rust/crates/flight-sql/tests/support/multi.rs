@@ -10,11 +10,12 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
+use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_columnar::MemoryBudget;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
-use rtdb_node::{ApplicationPlacement, Clock, MultiServing, Node, NodeOptions, NodeServices, serving::ServingDriver};
+use rtdb_node::{ApplicationPlacement, MultiServing, Node, NodeOptions, NodeServices, serving::ServingDriver};
+use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result, TableIids, TableRef, Timestamp};

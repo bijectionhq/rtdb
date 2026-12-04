@@ -14,7 +14,8 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_node::serving::{ROW_VISIBILITY, RowVisibility, ServingDriver, ServingScope, TransactionWriter, Workload};
 use rtdb_session::{Feed, Writer};
-use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
+use rtdb_node::Database;
+use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
@@ -86,7 +87,7 @@ impl Service {
                 let database = self.require_workload_root_read(&call).await?;
                 let driver = database.serving_driver();
                 let custody_reader = call.session.caller.principal.workload_grant()
-                    .is_some_and(rtdb_auth::VerifiedWorkloadGrant::is_custody_reader);
+                    .is_some_and(rtdb_session::auth::VerifiedWorkloadGrant::is_custody_reader);
                 let mut features = if custody_reader {
                     vec!["managed-workload.read-custody", "query", rtdb_tx::transact::ROW_CUSTODY]
                 } else {

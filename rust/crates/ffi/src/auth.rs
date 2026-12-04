@@ -1,5 +1,5 @@
 use parking_lot::Mutex;
-use rtdb_auth::{DeviceAuthorization, Principal, Secret};
+use rtdb_session::auth::{DeviceAuthorization, Principal, Secret};
 use rtdb_columnar::MemoryBudget;
 use rtdb_tx::RetainedBytes;
 use rtdb_types::Result;

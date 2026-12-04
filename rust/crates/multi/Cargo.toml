@@ -63,7 +63,7 @@ rtdb-search = { workspace = true, optional = true }
 tempfile.workspace = true
 ring = "0.17"
 rtdb-tx.workspace = true
-rtdb-auth.workspace = true
+rtdb-session.workspace = true
 rtdb-pgwire.workspace = true
 rtdb-types.workspace = true
 rtdb-tls.workspace = true

@@ -1,4 +1,4 @@
-use rtdb_auth::StoreScope;
+use rtdb_session::auth::StoreScope;
 use rtdb_index_store::{StoreBound, StoreWrite, check_bounds, check_derives, check_placeholders};
 use rtdb_native_api::{error, transact::check_key};
 use rtdb_tx::transact::{

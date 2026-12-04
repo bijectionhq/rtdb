@@ -1,7 +1,7 @@
 use rtdb_store_api::action::STORAGE_SIZES;
 use rtdb_native_api::error;
 use prost::Message;
-use rtdb_node::{DatabaseAccess, SessionIdentity};
+use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use tonic::Status;
 
 use rtdb_store_api::within;

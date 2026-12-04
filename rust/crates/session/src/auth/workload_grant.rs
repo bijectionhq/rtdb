@@ -4,7 +4,7 @@ use rtdb_tx::transact::workload::{Authority, FundedAppointmentScope, ManagedAppo
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Method, MethodRule, StoreScope, forbidden};
+use crate::auth::{Method, MethodRule, StoreScope, forbidden};
 
 pub(super) const CLAIM: &str = "rtdb_workload_grant";
 pub(super) const MAX_LIFETIME_MICROS: i64 = 300_000_000;

@@ -15,11 +15,10 @@ use crate::protocol::{
 };
 use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
-use rtdb_auth::Principal;
+use rtdb_session::auth::Principal;
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
-use rtdb_node::serving::{Adapter, Lifecycle};
-use rtdb_session::{AdapterRow, AdapterWork};
+use rtdb_node::{Database, serving::{Adapter, Lifecycle}};
+use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdentity}};
 use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;

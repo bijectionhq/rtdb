@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use rtdb_auth::{Authenticator, Method};
+use rtdb_session::auth::{Authenticator, Method};
 use rtdb_columnar::MemoryReservation;
-use rtdb_node::{DatabaseAccess, NativeSessionService, Node, SessionIdentity};
+use rtdb_node::{NativeSessionService, Node};
+use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_types::{Anomaly, AnomalyCategory, PgType, Result};
 use tokio::io::{AsyncRead, AsyncWrite};

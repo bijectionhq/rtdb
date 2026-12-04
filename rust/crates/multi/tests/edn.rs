@@ -1,4 +1,4 @@
-use rtdb_auth::{AuthConfig, Method};
+use rtdb_session::auth::{AuthConfig, Method};
 use rtdb_format::database::proto::database_config;
 use rtdb_host::config::NodeConfiguration;
 

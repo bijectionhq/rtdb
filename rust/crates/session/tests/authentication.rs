@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_auth::*;
+use rtdb_session::auth::*;
 use rtdb_columnar::MemoryBudget;
-use rtdb_auth::{SessionIdentity, SystemClock};
+use rtdb_session::auth::{SessionIdentity, SystemClock};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, Result, Timestamp};
 

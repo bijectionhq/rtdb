@@ -18,15 +18,13 @@ use anyhow::{Context as _, Result, ensure};
 use async_trait::async_trait;
 use bytes::Bytes;
 use hyper_util::rt::TokioIo;
-use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
+use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_types::object_keys::ObjectId;
 use logkeeper_contract::{Lsn, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 use rtdb_simulation::scheduler::{Effect, Io, Owner};
-use rtdb_node::{
-    ApplicationPlacement, Clock, MultiServing, Node, NodeOptions,
-    NodeServices,
-};
+use rtdb_node::{ApplicationPlacement, MultiServing, Node, NodeOptions, NodeServices};
+use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -79,7 +77,7 @@ pub struct Fixture {
     db_writer: Writer,
     mount: Option<Mount>,
     connections: Arc<AtomicU64>,
-    deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>>,
+    deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_session::auth::Principal>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -95,11 +93,11 @@ impl Fixture {
     }
 
     /// Like `start`, with each mount's Flight listener serving `rtdb.admin.v1` under `deployment_admin`.
-    pub async fn start_administered(seed: u64, io: Io, deployment_admin: Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>) -> Result<Self> {
+    pub async fn start_administered(seed: u64, io: Io, deployment_admin: Arc<dyn DeploymentAdminAuthority<rtdb_session::auth::Principal>>) -> Result<Self> {
         Self::start_with(seed, io, Some(deployment_admin)).await
     }
 
-    async fn start_with(seed: u64, io: Io, deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>>) -> Result<Self> {
+    async fn start_with(seed: u64, io: Io, deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_session::auth::Principal>>>) -> Result<Self> {
         let clock = Arc::new(VirtualClock(Instant::now()));
         let objects = Arc::new(ScheduledObjects {
             io: io.clone(),
@@ -269,7 +267,7 @@ impl Mount {
         db_writer: Writer,
         log: Arc<FaultLog<MemoryLog>>,
         multi: Arc<MultiServing>,
-        deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>>,
+        deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_session::auth::Principal>>>,
         clock: Arc<VirtualClock>,
         io: Io,
     ) -> Result<Self> {

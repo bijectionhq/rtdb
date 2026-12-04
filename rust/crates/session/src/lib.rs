@@ -10,6 +10,7 @@ pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, 
 mod feed;
 pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, append_change_rows};
 
+pub mod auth;
 mod open_write;
 pub use open_write::{OpenWrite, OpenWriteBackend};
 

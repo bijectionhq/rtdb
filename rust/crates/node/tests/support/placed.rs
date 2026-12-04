@@ -21,10 +21,8 @@ use rtdb_index_inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
-use rtdb_node::{
-    ApplicationPlacement, Clock, Database, MultiServing, Node, NodeOptions, NodeServices,
-    SearchFileFormat, default_artefact_kinds,
-};
+use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node, NodeOptions, NodeServices, SearchFileFormat, default_artefact_kinds};
+use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};

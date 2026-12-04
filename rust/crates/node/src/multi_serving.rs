@@ -1369,7 +1369,7 @@ impl Custody for MultiServing {
                 let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
                 for &group in groups { vault.check_readable(group).await?; }
-                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&self.clock), cancellation).await
+                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, rtdb_session::auth::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

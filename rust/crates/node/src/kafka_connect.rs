@@ -10,7 +10,7 @@ use rtdb_kafka::KafkaClusterConfig;
 use rtdb_kafka_connect::{DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
 use rtdb_types::{Anomaly, Result, TableRef};
 use tokio_util::sync::CancellationToken;
-use crate::Clock;
+use rtdb_session::auth::Clock;
 
 pub trait KafkaIndexerFactory: Send + Sync {
     fn validate(&self, configuration: &Any) -> Result<()>;
@@ -187,7 +187,7 @@ mod tests {
     fn factory(memory: &Arc<MemoryBudget>, opens: &Arc<AtomicUsize>) -> KafkaConnectSourceFactory {
         let cluster = KafkaCredential { bootstrap_servers: "unused.invalid".into(), properties: BTreeMap::new(), schema_registry_url: None };
         let credentials = Credentials(BTreeMap::from([("kafka".into(), cluster.secret().unwrap().expose().to_vec())]));
-        KafkaConnectSourceFactory::new(Arc::new(credentials), Arc::clone(memory), Arc::new(crate::SystemClock))
+        KafkaConnectSourceFactory::new(Arc::new(credentials), Arc::clone(memory), Arc::new(rtdb_session::auth::SystemClock))
             .with_indexer("fixture".into(), Arc::new(Factory { opens: Arc::clone(opens) })).unwrap()
     }
     fn binding(credential: &str) -> SourceBinding {

@@ -14,7 +14,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Refusal, SegmentGenesis, SegmentRef, Versioned};
 use rtdb_adapter_server::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_auth::{DatabaseAccess, Principal, SessionIdentity};
+use rtdb_session::auth::{DatabaseAccess, Principal, SessionIdentity};
 use rtdb_cell::Logs;
 use rtdb_cell::seam::Fut;
 use rtdb_log::WriterSeal;

@@ -8,6 +8,12 @@ publish.workspace = true
 
 [dependencies]
 rtdb-index-reader.workspace = true
+url.workspace = true
+reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "form", "json"] }
+bcrypt = "=0.19.3"
+argon2 = "=0.5.3"
+subtle = "2.6.1"
+chrono.workspace = true
 rtdb-fold.workspace = true
 rtdb-java-date.workspace = true
 rtdb-query-functions.workspace = true

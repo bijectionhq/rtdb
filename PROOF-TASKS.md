@@ -720,3 +720,10 @@ No prover runs until the final pass: a written task names its checker command in
 - In `verification/verus/reclaim_kernel/proof.rs`, find `../../../rust/crates/storage/src/remote_version_step.rs` and replace it with `../../../rust/crates/keys/src/storage/remote_version_step.rs`.
 - In `verification/verus/reclaim_kernel/area.json`, replace every `rust/crates/storage/src/remote_version_step.rs` with `rust/crates/keys/src/storage/remote_version_step.rs`.
 - Move the mounted source with those replacements and remove the explicit module path and workspace exclusion.
+
+## Rebind the Store scope prefix under session
+
+- status: todo
+- Move `rust/crates/auth/src/store_scope/prefix.rs` into `rust/crates/session/src/auth/store_scope/prefix.rs` alongside its bindings.
+- In `verification/verus/store_append_application/proof.rs` and `verification/verus/store_append_application/area.json`, replace `rust/crates/auth/src/store_scope/prefix.rs` with `rust/crates/session/src/auth/store_scope/prefix.rs`.
+- Remove the explicit path attribute in `rust/crates/session/src/auth/store_scope.rs` and delete the empty worktree directory exclusion.

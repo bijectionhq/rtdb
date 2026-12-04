@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_auth::{AddressBlock, AuthConfig, GrantedAccess, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
+use rtdb_session::auth::{AddressBlock, AuthConfig, GrantedAccess, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
 use rtdb_format::config::{Yaml, YamlFields, scalar_string};
 use rtdb_tx::transact::workload::Point;
 use rtdb_types::{Anomaly, Result, Timestamp};
@@ -21,7 +21,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 let hash = if tagged.tag == "Argon2id" { PasswordHash::Argon2id(encoded) } else if tagged.tag == "BCrypt" { PasswordHash::BCrypt(encoded) } else { return Err(invalid("Password hashes require !Argon2id or !BCrypt tags")); };
                 users.insert(name, hash);
             }
-            let mut grants = rtdb_auth::Grants::new();
+            let mut grants = rtdb_session::auth::Grants::new();
             if let Some(value) = fields.take("grants") {
                 for (user, databases) in YamlFields::new(value, "grants")?.into_entries() {
                     let mut granted = BTreeMap::new();
@@ -146,9 +146,9 @@ struct DeploymentAdministrators {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for DeploymentAdministrators {
+impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal> for DeploymentAdministrators {
     fn authorize(
-        &self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>,
+        &self, principal: &rtdb_session::auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>,
     ) -> Result<()> {
         if principal.user_id().is_some_and(|user| {
             self.administrators.contains(user)
@@ -169,11 +169,11 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
 pub(super) fn deployment_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
-) -> Result<Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>> {
+) -> Result<Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal>>>> {
     let administrators = deployment_principal_names("deploymentAdminPrincipals", administrators)?;
     let creators = deployment_principal_names("deploymentCreatePrincipals", creators)?;
     Ok((!administrators.is_empty() || !creators.is_empty()).then(|| {
-        std::sync::Arc::new(DeploymentAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>
+        std::sync::Arc::new(DeploymentAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal>>
     }))
 }
 

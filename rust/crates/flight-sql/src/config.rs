@@ -151,9 +151,9 @@ pub struct FlightConfig {
     pub exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
     /// Installed by the trusted deployment host for checkpoint administration.
     #[cfg(feature = "multi")]
-    pub deployment_admin: Option<Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>,
+    pub deployment_admin: Option<Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal>>>,
     #[cfg(feature = "multi")]
-    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_auth::Principal>>>,
+    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_session::auth::Principal>>>,
     #[cfg(feature = "multi")]
     pub deployment_lifecycle: Option<Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle>>,
     #[cfg(all(test, feature = "multi"))]

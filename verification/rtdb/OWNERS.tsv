@@ -45,7 +45,8 @@ rust/Cargo.lock	r-w0-infra
 rust/Cargo.toml	r-w0-infra
 rust/crates/access/**	eg-w8-access
 rust/crates/adapter-server/**	r-w11-adapter
-rust/crates/auth/**	r-w2-replication
+rust/crates/session/src/auth/**	r-w2-replication
+rust/crates/auth/src/store_scope/prefix.rs	r-w2-replication
 rust/crates/azure/**	r-w2-replication
 rust/crates/binder/**	eg-w8-access
 rust/crates/columnar/**	r-w5-compaction

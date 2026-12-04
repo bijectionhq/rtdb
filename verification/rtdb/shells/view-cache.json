@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/node/src/multi_serving/view_cache.rs"],
+      "paths": [
+        "rust/crates/node/src/multi_serving/view_cache.rs"
+      ],
       "require": {
         "a waiting round leaves the monitor before its refresh result is published": "(?s)state\\.waiting\\.take\\(\\).*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.tx\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
       },
@@ -10,7 +12,9 @@
       }
     },
     {
-      "paths": ["rust/crates/node/src/multi_serving.rs"],
+      "paths": [
+        "rust/crates/node/src/multi_serving.rs"
+      ],
       "require": {
         "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(database: MultiDatabase, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let clock = database\\.runtime_clock\\(\\);\\s*let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*database,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\s*\\}",
@@ -26,39 +30,51 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/domain.rs"],
+      "paths": [
+        "rust/crates/writer/src/domain.rs"
+      ],
       "require": {
         "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<MultiDatabase> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_types::kernel::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let db_log = DbLog::new\\(db_id\\);\\s*MultiDatabase::open\\(options, db_log, Arc::clone\\(&self\\.options\\.clock\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi.rs"],
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
       "require": {
         "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,\\s*db_log: DbLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_keys::storage::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi/pipeline.rs"],
+      "paths": [
+        "rust/crates/writer/src/multi/pipeline.rs"
+      ],
       "require": {
         "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<'_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\),"
       }
     },
     {
-      "paths": ["rust/crates/session/src/cut.rs"],
+      "paths": [
+        "rust/crates/session/src/cut.rs"
+      ],
       "require": {
         "serving passes the captured head and cut to the index read": "(?s)pub async fn read\\(head: &HeadState, cut: Cut, reads: &Reads\\) -> Result<Read> \\{\\s*rtdb_index::read::read\\(&head\\.make_resident\\(&reads\\.tables\\(head\\)\\?\\)\\.await\\?, None, cut\\)",
-        "statement residency retains a typed read at the captured cut": "(?s)pub async fn resident\\(read: &QueryHead, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*let resident = self::read\\(&read\\.head, read\\.cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| read\\.cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
-        "the statement gives its typed read to Query": "(?s)impl rtdb_query::StatementResidency for HeadResidency \\{\\s*async fn resident\\(&self, database: &str, tables: &\\[TableRef\\]\\) -> Result<Option<Vec<Read>>> \\{(?:(?!\\n    \\}).)*?Ok\\(Some\\(vec!\\[resident\\(&self\\.read, tables\\)\\.await\\?\\]\\)\\)\\s*\\}"
+        "statement residency retains a typed read at the captured cut": "(?s)pub async fn resident\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*let resident = self::read\\(head, cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
+        "the statement gives its typed read to Query": "(?s)impl<R: HeldQueryRead> rtdb_query::StatementResidency for HeadResidency<R> \\{\\s*async fn resident\\(&self, database: &str, tables: &\\[TableRef\\]\\) -> Result<Option<Vec<Read>>> \\{(?:(?!\\n    \\}).)*?Ok\\(Some\\(vec!\\[self\\.read\\.resident\\(tables\\)\\.await\\?\\]\\)\\)\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/index/src/read.rs"],
+      "paths": [
+        "rust/crates/index/src/read.rs"
+      ],
       "require": {
         "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: Cut\\) -> Result<Read> \\{\\s*let floor = root\\.catalog\\.fold\\(\\)\\.read_floor\\(\\);\\s*within_floor\\(cut, floor\\)\\?;\\s*let snapshot = root\\.snapshot\\.clone\\(\\)\\.with_read_floor\\(floor\\);"
       }
     },
     {
-      "paths": ["rust/crates/flight-sql/src/v1/query.rs"],
+      "paths": [
+        "rust/crates/flight-sql/src/v1/query.rs"
+      ],
       "require": {
         "Flight finishes opening its first batch before constructing the response stream": "(?s)async fn v1_query\\b(?:(?!\\n    \\}).)*?let \\(opened, first\\) = self\\.open_first_batch\\(&call, request\\)\\.await(?:(?!\\n    \\}).)*?let stream: Output<FlightData> = Box::pin",
         "each first-batch attempt opens its own view and reads from that view": "(?s)async fn open_first_batch\\b(?:(?!\\n    \\}).)*?loop \\{\\s*let attempt = async \\{\\s*let mut opened = self\\.open_v1_query\\(call, request\\.clone\\(\\)\\)\\.await\\?;\\s*let first = opened\\.cursor\\.next_batch\\(\\)\\.await",
@@ -70,7 +86,9 @@
       }
     },
     {
-      "paths": ["rust/crates/node/src/multi_serving.rs"],
+      "paths": [
+        "rust/crates/node/src/multi_serving.rs"
+      ],
       "require": {
         "the Multi driver provides its writer role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn writer\\(&self\\) -> Option<&dyn Writer> \\{ Some\\(self\\) \\}",
         "the Multi driver provides its feed role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn feed\\(&self\\) -> Option<&dyn Feed> \\{ Some\\(self\\) \\}",
@@ -86,14 +104,18 @@
       }
     },
     {
-      "paths": ["rust/crates/node/src/serving.rs"],
+      "paths": [
+        "rust/crates/node/src/serving.rs"
+      ],
       "require": {
         "custody role lookup refuses an absent custody catalog": "pub fn custody\\(driver: &dyn ServingDriver\\) -> Result<&dyn Custody> \\{\\s*driver\\.custody\\(\\)\\.ok_or_else\\(\\|\\| Anomaly::unsupported\\(\"rtdb/custody-release\",",
         "the default protected delivery denies nonempty custody groups": "async fn check_custody_delivery\\(&self, groups: &BTreeSet<CustodyGroupId>, _cancellation: &CancellationToken\\) -> Result<\\(\\)> \\{\\s*if groups\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(rtdb_types::Anomaly::unsupported\\(\"rtdb/row-custody\","
       }
     },
     {
-      "paths": ["rust/crates/flight-sql/src/v1.rs"],
+      "paths": [
+        "rust/crates/flight-sql/src/v1.rs"
+      ],
       "require": {
         "Flight role lookup refuses unsupported writer verbs": "pub\\(crate\\) fn writer[^\\n]*\\{\\s*driver\\.writer\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(verb\\)\\)",
         "Flight sends unscoped writes through the writer role": "let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?, \"transact\"\\)\\?;(?s:.*?)fn transaction_writer<'a>\\([^)]*\\) -> Result<TransactionWriter<'a>, Status> \\{\\s*match scope \\{\\s*Some\\(scope\\) => Ok\\(TransactionWriter::Scoped \\{[^}]*\\}\\),\\s*None => Ok\\(TransactionWriter::Unscoped\\(writer\\(driver, verb\\)\\?\\)\\),",
@@ -102,16 +124,28 @@
       }
     },
     {
-      "paths": ["rust/crates/flight-sql/src/v1/store.rs"],
+      "paths": [
+        "rust/crates/flight-sql/src/v1/store.rs"
+      ],
       "require": {
         "Flight refuses ordered store requests without the store role": "fn store_surface[^\\n]*\\{\\s*database\\.serving_driver\\(\\)\\.store\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(\"rtdb\\.store\\.v1\"\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/adapter.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/adapter.rs"
+      ],
       "require": {
         "adapter erase requires the lifecycle role before calling it": "let erased = call\\.lifecycle\\(\"rtdb/erase\", \"This attachment has no erase entry point\"\\)\\?\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",
         "an adapter call refuses an absent lifecycle capability": "fn lifecycle\\(&self, feature: &'static str, message: &'static str\\) -> Outcome<&dyn Lifecycle> \\{\\s*self\\.database\\.serving_driver\\(\\)\\.lifecycle\\(\\)\\s*\\.ok_or_else\\(\\|\\| refusal_of\\(&Anomaly::unsupported\\(feature, message\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/session.rs"
+      ],
+      "require": {
+        "the held query delegates residency against its captured head and cut": "(?s)impl HeldQueryRead for QueryHead \\{.*?async fn resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*cut::resident\\(&self\\.head, self\\.cut, tables\\)\\.await\\s*\\}"
       }
     }
   ]
