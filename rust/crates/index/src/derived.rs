@@ -27,6 +27,14 @@ pub struct StagedDerived<'a> {
     pub record: ArtefactRecord,
 }
 
+impl<'a> StagedDerived<'a> {
+    pub fn inspect(file: &'a Path, record: ArtefactRecord, length_error: impl FnOnce(std::io::Error) -> Anomaly) -> Result<Self> {
+        let sha256 = staged_file_sha256(file)?;
+        let length = file.metadata().map_err(length_error)?.len();
+        Ok(Self { file, sha256, length, record })
+    }
+}
+
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
 /// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition
 /// version: a rebuild replaces the file it rebuilds.
@@ -145,7 +153,8 @@ mod tests {
         let store = MemoryStore::default();
         let publisher = Recording::default();
         let record = ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
-        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+        let staged = StagedDerived::inspect(&file, record.clone(), |error| panic!("Could not read the staged file length: {error}")).unwrap();
+        assert_eq!(staged.length, 8);
 
         assert_eq!(publish_derived_file(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
