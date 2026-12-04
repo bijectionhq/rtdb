@@ -6,10 +6,10 @@ use std::sync::{Arc, OnceLock};
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{
-    MemoryBudget, MemoryReservation, OwnedBatch, copy_event_cells,
+    BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch, copy_event_cells,
     estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column,
 };
-use rtdb_format::data::{EventRef, StoredEvent, StoredOperation};
+use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
 use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, IidReader, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
@@ -1123,6 +1123,12 @@ fn identical_type(left: &LogicalType, right: &LogicalType) -> bool {
         (LogicalType::Struct(_) | LogicalType::Union(_) | LogicalType::List { .. } | LogicalType::Maybe(_) | LogicalType::RunEndEncoded { .. }, _) => false,
         (LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_), _) => left == right,
     }
+}
+
+pub fn document_type_bytes(name: &str, ty: &LogicalType, previous: Option<&LogicalType>) -> Result<usize> {
+    ty.retained_bytes()?.checked_add(previous.map_or(Ok(0), LogicalType::retained_bytes)?)
+        .and_then(|bytes| bytes.checked_add(name.len())).and_then(|bytes| bytes.checked_add(512))
+        .and_then(|bytes| bytes.checked_mul(8)).ok_or_else(|| invalid("Declared schema size overflow"))
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-live-index", message.to_string()) }

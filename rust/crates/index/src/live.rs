@@ -15,7 +15,7 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
 use crate::Snapshot;
-use rtdb_index_live::{IndexBatch, LiveIndex, LiveTable, StagedWrite, TableWrite, identical_types};
+use rtdb_index_live::{IndexBatch, LiveIndex, LiveTable, StagedWrite, TableWrite, document_type_bytes, identical_types};
 use rtdb_types::{declare_column_types, merge_column_types};
 
 #[derive(Default)]
@@ -465,12 +465,6 @@ impl TransactionBuffer {
         }).collect::<Result<_>>()?;
         StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)
     }
-}
-
-fn document_type_bytes(name: &str, ty: &LogicalType, previous: Option<&LogicalType>) -> Result<usize> {
-    ty.retained_bytes()?.checked_add(previous.map_or(Ok(0), LogicalType::retained_bytes)?)
-        .and_then(|bytes| bytes.checked_add(name.len())).and_then(|bytes| bytes.checked_add(512))
-        .and_then(|bytes| bytes.checked_mul(8)).ok_or_else(|| invalid("Declared schema size overflow"))
 }
 
 #[cfg(test)]
