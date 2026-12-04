@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, RunArray, types::Int32Type};
 use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, IidView, MemoryBudget, OwnedBatch, Selection, build_array, build_iids, from_field, leg_name, read_value, to_field};
-use rtdb_types::{DecimalValue, Iid, IntervalUnit, Keyword, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit, Value};
+use rtdb_types::{DecimalValue, Iid, IidReader, IntervalUnit, Keyword, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit, Value};
 
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
 
@@ -253,7 +253,9 @@ fn run_end_slices_and_every_width_read_logical_rows() {
         let view = IidView::new(slice.as_ref()).unwrap();
         assert_eq!(view.len(), 4);
         assert_eq!((0..view.len()).map(|row| view.get(row).unwrap()).collect::<Vec<_>>(), iids[1..5]);
+        assert_eq!((0..4).map(|row| view.iid(row).unwrap()).collect::<Vec<_>>(), iids[1..5]);
         assert!(view.get(4).is_err());
+        assert!(view.iid(4).is_err());
     }
 }
 

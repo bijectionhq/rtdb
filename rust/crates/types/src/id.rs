@@ -29,6 +29,21 @@ impl Iid {
     }
 }
 
+/// Indexed rows must keep the same IID for every operation sharing those rows.
+pub trait IidReader {
+    fn iid(&self, row: u32) -> Result<Iid>;
+}
+
+impl IidReader for [Iid] {
+    fn iid(&self, row: u32) -> Result<Iid> {
+        self.get(row as usize).copied().ok_or_else(|| Anomaly::incorrect("rtdb/trie-row", "Trie row exceeds IID vector length"))
+    }
+}
+
+impl IidReader for Vec<Iid> {
+    fn iid(&self, row: u32) -> Result<Iid> { self.as_slice().iid(row) }
+}
+
 impl fmt::Display for Iid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for byte in self.0 { write!(f, "{byte:02x}")?; }

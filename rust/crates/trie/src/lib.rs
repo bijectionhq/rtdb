@@ -12,7 +12,7 @@ mod summary_step;
 
 pub use bucketer::{Bucketer, Path};
 pub use partition_step::base4_bucket;
-pub use memory::{IidReader, Leaf, MemoryHashTrie, PersistedNode, PersistedTrie, TrieConfig, TrieNode};
+pub use memory::{Leaf, MemoryHashTrie, PersistedNode, PersistedTrie, TrieConfig, TrieNode};
 pub use event_row::EventRow;
 pub use bloom::Bloom;
 pub use metadata::{

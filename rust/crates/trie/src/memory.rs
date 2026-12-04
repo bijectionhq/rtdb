@@ -1,8 +1,7 @@
 use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
-use rtdb_columnar::IidView;
-use rtdb_types::{Anomaly, Iid, MemoryBudget, MemoryReservation, Result};
+use rtdb_types::{Anomaly, Iid, IidReader, MemoryBudget, MemoryReservation, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::bucketer::invalid_bucket_depth;
@@ -11,19 +10,6 @@ use crate::leaf_sort_step::{merge_overflow_rows, merge_pending_rows};
 use crate::leaf_split_step::{split_subtree, SplitContents};
 use crate::partition_step::group_base4_rows;
 use crate::{Bucketer, Path};
-
-/// Indexed rows must keep the same IID for every operation on a retained trie.
-pub trait IidReader {
-    fn iid(&self, row: u32) -> Result<Iid>;
-}
-
-impl IidReader for [Iid] {
-    fn iid(&self, row: u32) -> Result<Iid> {
-        self.get(row as usize).copied().ok_or_else(|| Anomaly::incorrect("rtdb/trie-row", "Trie row exceeds IID vector length"))
-    }
-}
-impl IidReader for Vec<Iid> { fn iid(&self, row: u32) -> Result<Iid> { self.as_slice().iid(row) } }
-impl IidReader for IidView<'_> { fn iid(&self, row: u32) -> Result<Iid> { self.get(row as usize) } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrieConfig { log_limit: usize, page_limit: usize }

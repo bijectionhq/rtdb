@@ -7,7 +7,6 @@ publish = false
 
 [dependencies]
 rtdb-types.workspace = true
-rtdb-columnar.workspace = true
 serde.workspace = true
 
 [lints]

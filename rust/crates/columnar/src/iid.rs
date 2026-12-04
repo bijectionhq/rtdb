@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int16Array, Int32Array, Int64Array, RunArray, builder::FixedSizeBinaryBuilder, make_array, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::DataType;
-use rtdb_types::{Anomaly, Iid, LogicalType, Result, RunEndWidth, ScalarType};
+use rtdb_types::{Anomaly, Iid, IidReader, LogicalType, Result, RunEndWidth, ScalarType};
 
 pub enum IidView<'a> {
     Plain(&'a FixedSizeBinaryArray),
@@ -60,6 +60,10 @@ impl<'a> IidView<'a> {
         iid.copy_from_slice(bytes);
         Ok(Iid(iid))
     }
+}
+
+impl IidReader for IidView<'_> {
+    fn iid(&self, row: u32) -> Result<Iid> { self.get(row as usize) }
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> {
