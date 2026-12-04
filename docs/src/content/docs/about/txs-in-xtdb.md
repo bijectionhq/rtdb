@@ -10,7 +10,7 @@ Being a 'log-centric database', it differs from traditional RDBMSs in a couple o
 
    When you submit a transaction containing [DML](https://en.wikipedia.org/wiki/Data_manipulation_language) statements to XTDB, internally, it wraps up the transaction operations and sends them as an atomic message on a shared log.
    
-   Within a transaction, your operations can still read the current state of the database (e.g. `UPDATE table SET version = version + 1 WHERE _id = ?`) - but you can't mix query statements (e.g. `SELECT`) which return results and DML statements (e.g. `INSERT`/`UPDATE`/`DELETE`/`ERASE`) in the same transaction.
+   Within a transaction, your operations can still read the current state of the database (e.g. `UPDATE table SET version = version + 1 WHERE _id = ?`), and queries (e.g. `SELECT`) see the transaction's own earlier writes.
    
    (Where you need to check invariants before committing a DML transaction, see [`ASSERT`](/reference/main/sql/txs#assert))
 
@@ -30,21 +30,22 @@ In more detail, XTDB is heavily inspired by the 'Epochal Time Model', as outline
 A transaction may be explicitly specified as either `READ ONLY` (a "read-only transaction") or `READ WRITE` (a "DML transaction").
 If not specified, this distinction is inferred from the first statement in the transaction after a `BEGIN`.
 
-A DML transaction may contain only DML statements and ASSERT statements.
-Transactions are not interactive, and they describe changes atomically.
+A DML transaction may contain DML statements, ASSERT statements and queries, and it describes its changes atomically.
 
-Within a DML transaction, statements are evaluated sequentially, so later statements see the effects of earlier ones.
-Any attempt to (e.g.) SELECT within such a transaction will result in an error.
+Within a DML transaction, statements are evaluated sequentially, so later statements, queries included, see the effects of earlier ones.
 
 DML transactions in XTDB are serialized via a totally-ordered log - these are then indexed in order, one at a time, on each of the nodes.
 As a result, they are trivially consistent to the highest isolation level - 'serializable'.
 
 On an RTDB Multi deployment, a database's writer decides every DML transaction.
-The node evaluates the transaction's statements against one up-to-date snapshot of the database, and the writer applies the result only if nothing in the database changed since that snapshot.
-If something did, the node evaluates the transaction again against a fresh snapshot, up to 16 times, and otherwise fails it with SQLSTATE `40001` (`rtdb/serialization-failure`); retry it as a whole.
-The isolation level stays 'serializable', and a transaction never silently overwrites a concurrent one.
+A DML transaction reads one up-to-date snapshot of the database, taken by its first statement, and each of its statements sees that snapshot with the transaction's own earlier writes.
+Nothing is held open in the writer while the transaction runs: at `COMMIT`, the writer applies the transaction's writes only if nothing in the database changed since its snapshot.
+If something did and the transaction ran no query, the node evaluates its statements again against a fresh snapshot, up to 16 times, and otherwise fails it with SQLSTATE `40001` (`rtdb/serialization-failure`).
+If the transaction ran a query, its client saw the old snapshot, so `COMMIT` fails with SQLSTATE `40001` at once; retry the transaction as a whole.
+The isolation level is 'serializable', and a transaction never silently overwrites a concurrent one.
+A query inside a DML transaction is held to the same erasure deadline as any other query: a result delivered too long after a concurrent `ERASE` fails with `rtdb/erased-since-basis`.
 A transaction carrying an `idempotency_key` in its metadata applies at most once: resending the same statements under the same key returns the original outcome, and different statements under it fail with `rtdb/idempotency-conflict`.
-There, a DML transaction cannot set `SYSTEM_TIME`, write owned relations or partition a vector index, and a `SELECT` inside one is an error, as above.
+There, a DML transaction cannot set `SYSTEM_TIME`, write owned relations or partition a vector index.
 
 On the read-side, within a connection, queries are guaranteed to at least see the results of every transaction submitted through that connection.
 Therefore, if you're looking to reliably write-then-read, the easiest way to do this is to re-use the same connection for your write and subsequent read.

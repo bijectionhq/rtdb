@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
+use rtdb_index::{StagedWrite, TransactionBuffer, read::Read};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, TxId};
 
 use super::{OpenTransaction, ResolveContext};
@@ -9,9 +9,10 @@ use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_
 use crate::{ScheduledOperation, SubmitOptions, TxOp};
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
-/// Each operation reads the read with the writes of the operations before it.
+/// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.
 /// Its system time stands in for the writer's: [`crate::transact::session_ops`] makes a valid-time bound at it relative.
 pub struct WriterBatch {
+    base: Read,
     /// Taken while an operation applies, and left empty by one that fails.
     buffer: Option<TransactionBuffer>,
     options: SubmitOptions,
@@ -19,16 +20,29 @@ pub struct WriterBatch {
 }
 
 impl WriterBatch {
-    pub fn open(base: Snapshot, clock: Timestamp, options: SubmitOptions, context: Arc<ResolveContext>) -> Result<Self> {
+    pub fn open(base: Read, clock: Timestamp, options: SubmitOptions, context: Arc<ResolveContext>) -> Result<Self> {
         if options.system_time.is_some() {
             return Err(Anomaly::unsupported("rtdb.multi/system-time", "A database's writer assigns every transaction's system time"));
         }
-        let predecessor = base.tx_basis();
+        let predecessor = base.snapshot().tx_basis();
         let id = super::interactive::next_provisional_id(predecessor)?;
         let system_time = assign(Some(DEFAULT_SYSTEM_TIME_LEAD_MICROS), predecessor.map(|key| key.system_time.0), TimeReq::Observed(clock.0))
             .map(Timestamp).map_err(time_refusal)?;
-        let buffer = TransactionBuffer::new(base, TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&context.memory))?;
-        Ok(Self { buffer: Some(buffer), options, context })
+        let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&context.memory))?;
+        Ok(Self { base, buffer: Some(buffer), options, context })
+    }
+
+    /// The read the batch resolves against.
+    pub fn base(&self) -> &Read { &self.base }
+
+    /// The read with the batch's writes so far: what its next operation reads.
+    pub fn read(&self) -> Result<Read> {
+        rtdb_index::read::with_own_writes(&self.base, self.buffer.as_ref().ok_or_else(failed)?)
+    }
+
+    /// The system time standing in for the writer's, which its reads take as their clock.
+    pub fn system_time(&self) -> Result<Timestamp> {
+        self.buffer.as_ref().map(|buffer| buffer.tx_key().system_time).ok_or_else(failed)
     }
 
     pub async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> {

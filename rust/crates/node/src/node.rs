@@ -604,6 +604,11 @@ impl Node {
         {
             return Err(lost_placement(database));
         }
+        if let Some(crate::QueryCapture::Transaction(capture)) = &basis.capture
+            && !held.as_ref().is_some_and(|database| std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database)))
+        {
+            return Err(lost_placement(database));
+        }
         if let Some(capture) = replica_capture {
             let same_attachment = held.as_ref().is_some_and(|database| {
                 std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database))
@@ -742,21 +747,38 @@ impl Node {
         rtdb_storage::IoRegion::leased(lease, rtdb_query::evaluate_fragment_retained(context, fragment)).await
     }
 
-    /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it ([`crate::sql_write`]).
-    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
+    /// ([`crate::sql_write`]).
+    #[allow(clippy::too_many_arguments)]
+    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, open: Option<crate::OpenWrite>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         if !self.factory.options.owned_relations
             && operations.iter().any(|operation| operation.operation().is_owned())
         {
             return Err(owned_relations_disabled());
         }
+        let database = self.writable_database(database, placement)?;
+        options.user = identity.user().map(str::to_owned);
+        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
+        let result = crate::sql_write::submit(&database, operations, options, open, || self.now(), cancellation).await?;
+        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
+    }
+
+    /// Opens a read-write transaction on `database` at a tracked read of it ([`crate::OpenWrite`]).
+    async fn open_write(&self, database: &str, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<crate::OpenWrite> {
+        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+        self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
+        let database = self.writable_database(database, placement)?;
+        options.user = identity.user().map(str::to_owned);
+        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
+        crate::OpenWrite::open(&database, options, self.now(), cancellation).await
+    }
+
+    fn writable_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
         let database = self.attached_database(database, placement)?;
         database.require_writable()?;
         if database.external_source() { return Err(Anomaly::incorrect("xtdb/submit-tx-to-external-source-db", "Cannot submit transactions to an external-source database").with_context("db-name", database.name().into())); }
-        options.user = identity.user().map(str::to_owned);
-        options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
-        let result = crate::sql_write::submit(&database, operations, options, || self.now(), cancellation).await?;
-        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
+        Ok(database)
     }
 
     fn outcome_query(&self, query: OutcomeQuery, context: &Arc<QueryContext>, arguments: &[Value]) -> Result<PreparedQuery> {
@@ -3585,6 +3607,20 @@ impl NativeSessionService {
         let context = self.node.query_context_in_placement(
             database, basis, self.identity.as_ref(), self.placement().as_ref(), cut, cancellation,
         ).await?;
+        if let Some(crate::QueryCapture::Transaction(capture)) = &basis.capture {
+            // The cap is the transaction's own system time, so that its writes are read with the snapshot below them.
+            #[cfg_attr(not(feature = "multi"), allow(unused_mut))]
+            let mut context = context.with_wire_snapshot_store(capture.read.clone(), None, capture.current_time, basis.current_time)?;
+            #[cfg(feature = "multi")]
+            {
+                let token = capture.attachment.upgrade().and_then(|attachment| attachment.placement_token().cloned());
+                context = context.with_delivery_guard(Arc::new(crate::multi_serving::MultiSqlDelivery {
+                    catalog: Arc::clone(self.node.catalog()), name: database.to_owned(), attachment: capture.attachment.clone(),
+                    token, groups: capture.groups.clone(), inflight: Some(capture.inflight.clone()),
+                }));
+            }
+            return Ok(context);
+        }
         #[cfg(feature = "multi")]
         {
             use rtdb_types::rtdb_v1::At;
@@ -3782,10 +3818,16 @@ impl SessionService for NativeSessionService {
 
     async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, permit: Option<crate::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         if permit.is_some() { return Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay")); }
-        self.node.submit(database, operations, options, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        self.node.submit(database, operations, options, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
     }
     async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+        self.node.submit(database, operations, options, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
+    }
+    async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<Option<crate::OpenWrite>> {
+        self.node.open_write(database, options, self.identity.as_ref(), self.placement().as_ref(), cancellation).await.map(Some)
+    }
+    async fn commit_transaction(&self, database: &str, open: crate::OpenWrite, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), self.placement().as_ref(), cancellation).await
     }
     async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult> { self.node.await_transaction_result(database, tx_id, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await }
     async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {

@@ -416,6 +416,59 @@ async fn virtual_endpoint_retains_timestamp_description_and_emits_null() {
 }
 
 #[tokio::test]
+async fn a_read_write_transaction_reads_its_own_writes_at_its_snapshot_and_commits_them() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10)").await), b"CZ");
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (2, 20)").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT v FROM docs ORDER BY _id").await), vec![vec![Some(b"10".to_vec())], vec![Some(b"20".to_vec())]],
+        "a read sees the snapshot and the transaction's own write");
+    assert_eq!(tags(&client.query("UPDATE docs SET v = v + 1 WHERE _id = 2").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 2").await), vec![vec![Some(b"21".to_vec())]]);
+    assert_eq!(rows(&other.query("SELECT v FROM docs ORDER BY _id").await), vec![vec![Some(b"10".to_vec())]], "no other session sees them before commit");
+    let committed = client.query("COMMIT").await;
+    assert_eq!(tags(&committed), b"CZ");
+    assert_eq!(committed.last().unwrap().1, b"I");
+    assert_eq!(rows(&other.query("SELECT v FROM docs ORDER BY _id").await), vec![vec![Some(b"10".to_vec())], vec![Some(b"21".to_vec())]]);
+    drop((client, other)); running.stop().await;
+}
+
+#[tokio::test]
+async fn a_transaction_that_read_is_refused_40001_at_commit_when_the_database_changed_after_its_read() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10)").await), b"CZ");
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"10".to_vec())]]);
+    assert_eq!(tags(&other.query("UPDATE docs SET v = 100 WHERE _id = 1").await), b"CZ");
+    assert_eq!(tags(&client.query("UPDATE docs SET v = 11 WHERE _id = 1").await), b"CZ");
+    let commit = client.query("COMMIT").await;
+    assert_eq!(tags(&commit), b"EZ");
+    let (state, _, detail) = error_fields(&commit[0].1);
+    assert_eq!(state, "40001");
+    assert_eq!(detail["code"], "rtdb/serialization-failure");
+    assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"100".to_vec())]], "the transaction wrote nothing over the change it did not see");
+    drop((client, other)); running.stop().await;
+}
+
+#[tokio::test]
+async fn a_transaction_that_never_read_is_resolved_again_over_a_concurrent_write() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10)").await), b"CZ");
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(tags(&client.query("UPDATE docs SET v = v + 1 WHERE _id = 1").await), b"CZ");
+    assert_eq!(tags(&other.query("UPDATE docs SET v = v + 100 WHERE _id = 1").await), b"CZ");
+    assert_eq!(tags(&client.query("COMMIT").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"111".to_vec())]], "both increments apply, serially");
+    drop((client, other)); running.stop().await;
+}
+
+#[tokio::test]
 async fn simple_queries_password_authentication_and_transaction_visibility() {
     let running = Running::start(ServerConfig::default(), Some("correct")).await;
     let mut client = Client::connect(&running.server, Some("correct")).await;
@@ -867,19 +920,18 @@ async fn classic_xt_txs_wildcard_exclude_keeps_native_columns_selectable() {
 }
 
 #[tokio::test]
-async fn dml_missing_sql_arguments_reach_commit_after_successful_bind_and_execute() {
+async fn dml_missing_sql_arguments_fail_their_statement_in_a_read_write_transaction() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     assert_eq!(tags(&client.query("INSERT INTO docs (_id,v) VALUES (1,10)").await), b"CZ");
     assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
     client.parse("missing", "UPDATE docs SET v=$1", &[]).await;
     client.bind("missing", "missing").await; client.execute("missing", 0).await; client.send(b'S', &[]).await;
-    let buffered = client.through(b'Z').await;
-    assert_eq!(tags(&buffered), b"12CZ");
-    assert_eq!(buffered.last().unwrap().1, b"T");
-    let commit = client.query("COMMIT").await;
-    assert_eq!(tags(&commit), b"EZ");
-    assert!(String::from_utf8_lossy(&commit[0].1).contains("Arguments list was expected but not provided"));
+    let failed = client.through(b'Z').await;
+    assert_eq!(tags(&failed), b"12EZ");
+    assert!(String::from_utf8_lossy(&failed[2].1).contains("Arguments list was expected but not provided"));
+    assert_eq!(failed.last().unwrap().1, b"E");
+    assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
     assert_eq!(rows(&client.query("SELECT v FROM docs").await), vec![vec![Some(b"10".to_vec())]]);
     drop(client); running.stop().await;
 }

@@ -12,6 +12,7 @@ use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis,
 use tokio_util::sync::CancellationToken;
 
 use crate::placed_receipts::is_placed_token;
+pub use crate::sql_write::OpenWrite;
 
 #[async_trait]
 pub trait SessionService: Send + Sync {
@@ -35,6 +36,15 @@ pub trait SessionService: Send + Sync {
     }
     async fn check_submission_basis(&self, _database: &str, _token: Option<&str>, _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
     async fn submit(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx>;
+    /// Opens a read-write transaction whose statements resolve as they run, against the snapshot its first statement
+    /// reads; `None` where its writes resolve only when it commits, and nothing can be read inside it.
+    async fn open_transaction(&self, _database: &str, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<Option<OpenWrite>> {
+        Ok(None)
+    }
+    /// Commits a transaction [`Self::open_transaction`] opened, whose statements were `operations`.
+    async fn commit_transaction(&self, _database: &str, _open: OpenWrite, _operations: Vec<ScheduledOperation>, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        Err(Anomaly::fault("rtdb.node/open-transaction", "This session service opens no transaction"))
+    }
     async fn submit_replay(&self, _database: &str, _operations: Vec<TxOp>, _options: SubmitOptions, _permit: ReplaySubmissionPermit, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
         Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay"))
     }
@@ -119,11 +129,29 @@ impl rtdb_query::StatementResidency for CaptureResidency {
     }
 }
 
+/// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far.
+pub struct TransactionCapture {
+    pub(crate) attachment: std::sync::Weak<crate::Database>,
+    pub(crate) read: rtdb_index::read::Read,
+    /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
+    pub(crate) inflight: rtdb_index::erase_inflight::InflightBasis,
+    pub(crate) groups: std::collections::BTreeSet<rtdb_tx::transact::CustodyGroupId>,
+    /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
+    pub(crate) current_time: Timestamp,
+}
+
+impl std::fmt::Debug for TransactionCapture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TransactionCapture").field("cut", &self.read.cut()).finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum QueryCapture {
     Replica(ReplicaQueryCapture),
     #[cfg(feature = "multi")]
     DbLog(Arc<LogQueryCapture>),
+    Transaction(Arc<TransactionCapture>),
 }
 
 impl PartialEq for QueryCapture {
@@ -132,7 +160,7 @@ impl PartialEq for QueryCapture {
             (Self::Replica(left), Self::Replica(right)) => left == right,
             #[cfg(feature = "multi")]
             (Self::DbLog(left), Self::DbLog(right)) => Arc::ptr_eq(left, right),
-            #[cfg(feature = "multi")]
+            (Self::Transaction(left), Self::Transaction(right)) => Arc::ptr_eq(left, right),
             _ => false,
         }
     }
@@ -317,7 +345,8 @@ impl DmlBuffer {
 enum Phase {
     Pending(Option<ReadOptions>),
     Reading { basis: RetainedBasis, await_token: Option<RetainedText> },
-    Writing { buffer: DmlBuffer, options: WriteOptions },
+    /// `open` holds the statements' resolution where the service resolves them as they run.
+    Writing { buffer: DmlBuffer, options: WriteOptions, open: Option<OpenWrite> },
 }
 
 struct Transaction {
@@ -336,7 +365,7 @@ impl Transaction {
         }
     }
     fn can_shape(&self) -> bool {
-        matches!(&self.phase, Phase::Pending(_)) || matches!(&self.phase, Phase::Writing { buffer, .. } if buffer.is_empty())
+        matches!(&self.phase, Phase::Pending(_)) || matches!(&self.phase, Phase::Writing { buffer, open: None, .. } if buffer.is_empty())
     }
 }
 
@@ -559,7 +588,7 @@ impl Session {
         self.check_begin()?;
         let phase = match (self.parameter("bijection.at").is_some(), self.default_access_mode) {
             (true, _) | (_, Some(AccessMode::ReadOnly)) => Phase::Pending(Some(ReadOptions::default())),
-            (_, Some(AccessMode::ReadWrite)) => Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default() },
+            (_, Some(AccessMode::ReadWrite)) => Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None },
             (_, None) => Phase::Pending(None),
         };
         self.lifecycle = Lifecycle::Open(Some(Transaction::new(phase, &self.timezone)));
@@ -600,7 +629,7 @@ impl Session {
                 Some(Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions {
                     system_time: settings.system_time.apply(&old.system_time), user_metadata: settings.user_metadata.apply(&old.user_metadata),
                     asynchronous: settings.asynchronous.apply(&Some(old.asynchronous)).unwrap_or(false),
-                } })
+                }, open: None })
             }
         };
         if let Some(phase) = next { tx.phase = phase; }
@@ -613,7 +642,7 @@ impl Session {
         let timezone = rtdb_expr::normalize_timezone(&timezone.into())?;
         let timezone = RetainedText::new(timezone, self.service.memory())?;
         if let Some(tx) = self.transaction_mut() {
-            if matches!(&tx.phase, Phase::Writing { buffer, .. } if !buffer.is_empty()) {
+            if matches!(&tx.phase, Phase::Writing { buffer, open, .. } if !buffer.is_empty() || open.is_some()) {
                 return Err(Anomaly::incorrect("xtdb/set-tz-in-write-tx", "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
             }
             tx.timezone = timezone.clone(); tx.session_timezone = timezone;
@@ -686,11 +715,11 @@ impl Session {
     pub async fn read_basis(&mut self) -> Result<QueryBasis> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
+        if self.is_read_write() { return self.read_in_transaction().await; }
         if let Some(tx) = self.transaction() {
             match &tx.phase {
-                Phase::Writing { .. } => return Err(Anomaly::incorrect("xtdb/queries-in-read-write-tx", "This read cannot be captured in a write transaction")),
+                Phase::Writing { .. } | Phase::Pending(_) => (),
                 Phase::Reading { basis, .. } => { let mut basis = basis.basis.clone(); basis.timezone = tx.timezone.to_string(); return Ok(basis); }
-                Phase::Pending(_) => (),
             }
         }
         let options = match self.transaction().map(|tx| &tx.phase) { Some(Phase::Pending(Some(options))) => options.clone(), _ => ReadOptions::default() };
@@ -712,6 +741,7 @@ impl Session {
         self.require_usable_transaction()?;
         let options = match self.transaction().map(|tx| &tx.phase) {
             Some(Phase::Pending(Some(options))) => options.clone(),
+            Some(Phase::Writing { open: Some(open), .. }) => return Ok(transaction_basis(open.capture()?, self.effective_timezone().to_owned())),
             Some(Phase::Reading { basis, await_token }) => {
                 self.service.await_client_token(await_token.as_deref().or(self.await_token.as_deref()), Duration::from_secs(60), &self.cancellation).await?;
                 let mut basis = basis.basis.clone();
@@ -757,7 +787,7 @@ impl Session {
         self.require_open_world()?;
         if self.auto_commit && self.transaction().is_none() {
             let options = SubmitOptions { default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
-            let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, Submission::Ordinary).await?;
+            let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, Submission::Ordinary, None).await?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::fault("rtdb.node/commit-mode", "Synchronous submission returned no transaction result")); };
             if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
@@ -765,14 +795,50 @@ impl Session {
         if self.transaction().is_none() { self.lifecycle = Lifecycle::Open(Some(Transaction::new(Phase::Pending(None), &self.timezone))); }
         let memory = Arc::clone(self.service.memory());
         let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "Buffered operation has no open transaction"))?;
-        if matches!(&tx.phase, Phase::Pending(None)) { tx.phase = Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default() }; }
-        match &mut tx.phase {
-            Phase::Writing { buffer, .. } => buffer.append(operation, &memory)?,
-            _ => return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write in a read-only transaction")),
+        if matches!(&tx.phase, Phase::Pending(None)) { tx.phase = Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None }; }
+        if !matches!(&tx.phase, Phase::Writing { .. }) {
+            return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write in a read-only transaction"));
         }
+        self.open_writing().await?;
+        let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "Buffered operation has no open transaction"))?;
+        let Phase::Writing { buffer, open, .. } = &mut tx.phase else {
+            return Err(Anomaly::fault("rtdb.node/transaction-state", "A write transaction stopped writing"));
+        };
+        if let Some(open) = open
+            && let Err(error) = open.apply(ScheduledOperation::from(operation.operation().clone())).await
+        {
+            tx.failed = true;
+            return Err(error);
+        }
+        buffer.append(operation, &memory)?;
         Ok(None)
     }
-    async fn submit_to(&mut self, database: String, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, mode: CommitMode, submission: Submission) -> Result<CommitResult> {
+    /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
+    /// run.
+    async fn open_writing(&mut self) -> Result<()> {
+        let options = match self.transaction() {
+            Some(Transaction { phase: Phase::Writing { buffer, options, open: None }, timezone, .. }) if buffer.is_empty() => SubmitOptions {
+                default_tz: timezone.to_string(), system_time: options.system_time, user: self.service.user().map(str::to_owned), user_metadata: None,
+            },
+            _ => return Ok(()),
+        };
+        self.require_open_world()?;
+        self.service.check_submission_basis(&self.database, self.await_token.as_deref(), &self.cancellation).await?;
+        let opened = self.service.open_transaction(&self.database, options, &self.cancellation).await?;
+        if let Some(Transaction { phase: Phase::Writing { open, .. }, .. }) = self.transaction_mut() { *open = opened; }
+        Ok(())
+    }
+    /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
+    async fn read_in_transaction(&mut self) -> Result<QueryBasis> {
+        self.open_writing().await?;
+        let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "A transaction read has no open transaction"))?;
+        let timezone = tx.timezone.to_string();
+        let Phase::Writing { open: Some(open), .. } = &mut tx.phase else {
+            return Err(Anomaly::incorrect("xtdb/queries-in-read-write-tx", "This read cannot be captured in a write transaction"));
+        };
+        Ok(transaction_basis(open.read()?, timezone))
+    }
+    async fn submit_to(&mut self, database: String, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, mode: CommitMode, submission: Submission, open: Option<OpenWrite>) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
@@ -798,9 +864,10 @@ impl Session {
             Submission::Replay(permit) => Some(permit),
             Submission::Ordinary | Submission::PresentReservation => None,
         };
-        let submitted = match mode {
-            CommitMode::Async => self.service.submit_scheduled_async(&database, operations, options, &self.cancellation).await,
-            CommitMode::Sync => self.service.submit_scheduled(&database, operations, options, permit, &self.cancellation).await,
+        let submitted = match (open, mode) {
+            (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, &self.cancellation).await,
+            (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, &self.cancellation).await,
+            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, permit, &self.cancellation).await,
         }.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
@@ -845,7 +912,7 @@ impl Session {
         let database = options.database.unwrap_or_else(|| self.database.to_string());
         let operations = operations.into_iter().map(ScheduledOperation::from).collect();
         rtdb_types::boxed_with(self, |this| this.submit_to(database, operations,
-            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, Submission::Ordinary)).await
+            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, Submission::Ordinary, None)).await
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         match self.autonomous(operations, options, CommitMode::Async).await? {
@@ -873,7 +940,7 @@ impl Session {
         )?;
         let options = SubmitOptions { user_metadata: Some(metadata), default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
         let result = self.submit_to(
-            self.database.to_string(), Vec::new(), options, CommitMode::Sync, Submission::PresentReservation,
+            self.database.to_string(), Vec::new(), options, CommitMode::Sync, Submission::PresentReservation, None,
         ).await?;
         match result {
             CommitResult::Executed(TransactionResult::Committed { tx_key }) => Ok(tx_key),
@@ -901,16 +968,16 @@ impl Session {
             return if replay.is_some() { Err(replay_operation_count()) } else { Ok(CommitResult::NoTransaction) };
         };
         self.replace_timezone(tx.session_timezone);
-        let Phase::Writing { buffer, options } = tx.phase else {
+        let Phase::Writing { buffer, options, open } = tx.phase else {
             return if replay.is_some() { Err(replay_operation_count()) } else { Ok(CommitResult::NoTransaction) };
         };
-        if replay.is_some() && buffer.operations.len() != 1 { return Err(replay_operation_count()); }
+        if replay.is_some() && (buffer.operations.len() != 1 || open.is_some()) { return Err(replay_operation_count()); }
         let mode = mode.unwrap_or(if options.asynchronous { CommitMode::Async } else { CommitMode::Sync });
         let (operations, reservations): (Vec<_>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
         let result = self.submit_to(self.database.to_string(), operations, SubmitOptions {
             default_tz: tx.timezone.to_string(), system_time: options.system_time,
             user: None, user_metadata: options.user_metadata,
-        }, mode, replay.map_or(Submission::Ordinary, Submission::Replay)).await;
+        }, mode, replay.map_or(Submission::Ordinary, Submission::Replay), open).await;
         drop(reservations);
         result
     }
@@ -929,6 +996,12 @@ fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory
     match update {
         OptionUpdate::Unchanged => Ok(old.clone()), OptionUpdate::Clear => Ok(None),
         OptionUpdate::Set(value) => { let reservation = memory.reserve(value.len().checked_add(128).ok_or_else(allocation_overflow)?)?; Ok(Some(RetainedText { value: Arc::new(value.clone()), _reservation: reservation })) }
+    }
+}
+fn transaction_basis(capture: TransactionCapture, timezone: String) -> QueryBasis {
+    QueryBasis {
+        snapshot: TimeBasis::default(), current_time: capture.current_time.into(), capture: Some(QueryCapture::Transaction(Arc::new(capture))),
+        resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
     }
 }
 fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb.node/session-allocation", "Session allocation size exceeds usize") }

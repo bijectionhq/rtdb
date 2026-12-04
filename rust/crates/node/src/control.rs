@@ -354,7 +354,7 @@ impl NativeSession {
     }
 
     async fn show_transaction_isolation_level(&mut self, cancellation: &CancellationToken) -> Result<QueryCursor> {
-        let isolation = "read committed";
+        let isolation = if self.state.is_read_write() { "serializable" } else { "read committed" };
         let context = self.query_context_with(cancellation, true).await?;
         let reservation = context.memory.reserve(8192)?;
         let mut binder = Binder::default();

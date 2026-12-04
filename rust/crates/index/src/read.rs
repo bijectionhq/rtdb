@@ -23,7 +23,7 @@ use parking_lot::Mutex;
 use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
 
 use crate::{
-    HeadState, LineageErasures, MissingPage, RevokedVersion, Snapshot, StagedWrite, TableCatalog,
+    HeadState, LineageErasures, MissingPage, RevokedVersion, Snapshot, StagedWrite, TableCatalog, TransactionBuffer,
     fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut,
 };
 
@@ -61,6 +61,13 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
     let masks = meta.read_masks.masks(snapshot.lineage_erasures(), &meta, snapshot.shared_table_catalog());
     let snapshot = snapshot.with_lineage_erasures(masks);
     Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&root.catalog), meta }, cut })
+}
+
+/// `base` with the writes `buffer` holds over it, for the transaction buffering them to read its own writes.
+/// `buffer` must have been opened on `base`'s snapshot, so that every filter `base` applied still applies.
+pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer) -> Result<Read> {
+    let snapshot = buffer.snapshot()?;
+    Ok(Read { head: HeadState { snapshot, catalog: Arc::clone(&base.head.catalog), meta: Arc::clone(&base.head.meta) }, cut: base.cut })
 }
 
 /// The masks of filters 4 and 5 a read of `root` applies at any cut: its lineage erasures with every custody revocation

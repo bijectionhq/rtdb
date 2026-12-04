@@ -2534,6 +2534,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_the_snapshot_it_opened_at() {
+        let witnessed = Arc::new(AtomicI64::new(0));
+        let cell = TestCell::over(
+            Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
+        );
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let cancellation = CancellationToken::new();
+        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
+        let opened = writer.query(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
+        let predecessor = opened.snapshot().tx_basis().unwrap();
+        let own = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
+        let buffer = rtdb_index::TransactionBuffer::new(opened.snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
+        let basis = InflightBasis::of(&rtdb_index::read::with_own_writes(&opened, &buffer).unwrap());
+
+        let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
+        let deadline = rtdb_index::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        witnessed.store(deadline.0, Ordering::Relaxed);
+        writer.check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
+        witnessed.store(deadline.0 + 1, Ordering::Relaxed);
+        let refused = writer.check_erased_since(&basis, &cancellation).await.unwrap_err();
+        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+    }
+
+    #[tokio::test]
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
         use rtdb_index::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
         let witnessed = Arc::new(AtomicI64::new(0));

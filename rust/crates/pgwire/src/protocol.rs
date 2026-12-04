@@ -814,7 +814,9 @@ impl ProtocolSession {
                 let context = match read.take() {
                     Some(context) => context,
                     None => {
-                        let checked = opened == Opened::CopyOut || !self.session.state().is_read_write();
+                        // A type probe reads the catalog, not the transaction: it leaves a read-write transaction unread.
+                        let probe = matches!(&portal.prepared.body, PreparedBody::Ordinary { source, .. } if is_type_probe(source));
+                        let checked = opened == Opened::CopyOut || !self.session.state().is_read_write() || !probe;
                         self.session.query_context_with(&token, checked).await?
                     }
                 };
@@ -861,9 +863,6 @@ impl ProtocolSession {
             (PreparedKind::Query(_), _) | (PreparedKind::Control(_), Some(ControlStatement::Show { .. }
                 | ControlStatement::ShowTransactionIsolationLevel | ControlStatement::ShowSessionParameter { .. })) => {
                 if let PreparedKind::Query(_) = kind {
-                    if self.session.state().is_read_write() && !is_type_probe(source) {
-                        return Err(Anomaly::incorrect("xtdb/queries-in-read-write-tx", "Queries are unsupported in a DML transaction").with_context("query", source.into()));
-                    }
                     self.begin_implicit(Some(true))?;
                 } else if control.is_some_and(ControlStatement::requires_read_transaction) {
                     self.begin_implicit(Some(true))?;
