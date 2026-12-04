@@ -25,8 +25,6 @@ rtdb-types = { path = "../types", default-features = false }
 
 [dev-dependencies]
 rtdb-keys = { workspace = true, features = ["remote"] }
-rtdb-metrics.workspace = true
-rtdb-store-fs.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true
 object_store.workspace = true

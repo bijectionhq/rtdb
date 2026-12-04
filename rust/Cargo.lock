@@ -6197,7 +6197,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-metrics",
  "rtdb-store",
- "rtdb-store-fs",
  "rtdb-testkit",
  "rtdb-types",
  "serde",

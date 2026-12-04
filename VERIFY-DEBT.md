@@ -1490,3 +1490,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(search): share filesystem test fixtures` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-search --lib a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory`, `cargo test --locked -p rtdb-search --lib logical_search_staging_retains_local_and_volatile_writers` and `cargo check --locked -p rtdb-search --test fanout`.
 - `refactor(store-api): lower append requests through cell admission` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-store-api --lib close_decode_tests`, `cargo test --locked -p rtdb-flight-sql --lib timed_append`, and the store_append_application Verus area.
+
+- `refactor(reclaim): share filesystem and diagnostic fixtures` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-reclaim --lib ledger_native_trace_captures_session_coverage_expiry_and_drain` and `cargo test --locked -p rtdb-reclaim --lib io_region_classifies_a_missing_object_using_the_current_session_coverage`.

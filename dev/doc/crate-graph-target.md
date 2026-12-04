@@ -247,8 +247,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 
 | Kind | From | To | Fixing lane | Reason |
 | --- | --- | --- | --- | --- |
-| dev | `rtdb-reclaim` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |
-| dev | `rtdb-reclaim` | `rtdb-store-fs` | `cut-wiring` | The test opens the filesystem provider directly. Supply a store from a shared test fixture. |
 | normal | `rtdb-conformance` | `rtdb-testkit` | `cut-wiring` | Move fixture reuse behind a dev-dependency. |
 | normal | `rtdb-flight-sql` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and results behind the cell-issued handle. |

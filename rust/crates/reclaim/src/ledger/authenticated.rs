@@ -1061,7 +1061,6 @@ mod tests {
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
-    use rtdb_store_fs::LocalStore;
     use crate::ledger::{
         allocate::{AllocationWriter, CompletedFile},
         deletion::ReclamationDeleter,
@@ -1311,7 +1310,7 @@ mod tests {
     #[tokio::test]
     async fn io_region_classifies_a_missing_object_using_the_current_session_coverage() {
         let directory = tempfile::tempdir().unwrap();
-        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
+        let local = rtdb_testkit::filesystem::open(directory.path()).unwrap();
         let (ledger, roots) = acknowledged_session_at(rtdb_keys::storage::retirement::of(&local).ledger().unwrap()).await;
         let root = roots.admit(2, 0).unwrap();
         let view = HeldView::rooted(Arc::new(()), root.clone());
@@ -1360,7 +1359,7 @@ mod tests {
     async fn ledger_native_trace_captures_session_coverage_expiry_and_drain() {
         capture_native_trace();
         let directory = tempfile::tempdir().unwrap();
-        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
+        let local = rtdb_testkit::filesystem::open(directory.path()).unwrap();
         let ledger = Arc::new(ReclamationLedger::new(
             rtdb_keys::storage::retirement::of(&local).ledger().unwrap(),
             DatabaseId([11; 32]),
@@ -1674,7 +1673,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let stores: Vec<Arc<dyn ObjectStore>> = vec![
             Arc::new(MemoryStore::default()),
-            Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap()),
+            Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap()),
         ];
         #[cfg(feature = "remote")]
         let stores = {
@@ -1711,7 +1710,7 @@ mod tests {
 
     fn capture_native_trace() {
         if std::env::var_os("RTDB_CAPTURE_RECLAMATION_TRACE").is_some() {
-            rtdb_metrics::dst_trace::enable();
+            rtdb_testkit::node::enable_diagnostic_recording();
         }
     }
 
@@ -1719,7 +1718,7 @@ mod tests {
     async fn delete_granted_retires_late_bytes_without_deleting_an_equal_allocation() {
         capture_native_trace();
         let directory = tempfile::tempdir().unwrap();
-        let local = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
+        let local = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
             rtdb_keys::storage::retirement::of(local.as_ref()).ledger().unwrap(),
             DatabaseId([4; 32]),
@@ -2589,9 +2588,9 @@ mod tests {
         let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
         let directory = tempfile::tempdir().unwrap();
         let memory: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let local: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
+        let local: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         let local_reopened: Arc<dyn ObjectStore> =
-            Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
+            Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         for (original, reopened) in [(Arc::clone(&memory), memory), (local, local_reopened)] {
             let first = ReclamationLedger::new(rtdb_keys::storage::retirement::of(original.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
             let second = ReclamationLedger::new(rtdb_keys::storage::retirement::of(reopened.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
@@ -2768,7 +2767,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let cipher = Arc::new(Cipher::new(&[5; 32]).unwrap());
         let open = || {
-            let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
+            let store = rtdb_testkit::filesystem::open(directory.path()).unwrap();
             ReclamationLedger::new(rtdb_keys::storage::retirement::of(&store).ledger().unwrap(), database, Arc::clone(&cipher))
         };
         let first = open();

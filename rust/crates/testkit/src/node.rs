@@ -65,3 +65,7 @@ pub fn trace_recording(
 ) -> Result<(Arc<rtdb_metrics::TraceRecorder>, rtdb_metrics::TraceReceiver)> {
     rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction)
 }
+
+pub fn enable_diagnostic_recording() {
+    rtdb_metrics::dst_trace::enable();
+}
