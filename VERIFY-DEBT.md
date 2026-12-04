@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(vector): remove the unreachable ranked IVF adapter` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-vector --lib nearest` and `cargo check --locked -p rtdb-node --features search`.
+
 - `refactor(query-scan): own the ranking cutoff source` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-scan --lib rank_cutoff` and `cargo test --locked -p rtdb-search --lib rank`.
 - `refactor(keys): own local artefact I/O` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-keys --lib staging_keeps_its_file, cargo test --locked -p rtdb-maintenance --lib merge, cargo test --locked -p rtdb-index --lib io::derived.
 - `refactor(session): use the session capture directly` (codex-nodeslim): Run `cargo test --locked -p rtdb-session --lib capture_tests`, `cargo test --locked -p rtdb-node --test session`, and `cargo test --locked -p rtdb-node --test native capture`.
