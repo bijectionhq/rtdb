@@ -108,6 +108,9 @@ pub struct Acted {
     /// For a restore that changed the database, its marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restored: Option<RestoreMark>,
+    /// For a fork at a position, the system time of the parent's cut there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_time_micros: Option<i64>,
 }
 
 impl From<Outcome> for Answered {
@@ -158,17 +161,22 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 
 /// Runs one act on this node's lifecycle.
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
-    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None, restored: None };
+    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None };
     Ok(match act {
         Act::Create { name, window_secs, db } => plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), db).await?),
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
         Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {
             let from = at_position.map_or_else(|| ForkAt::as_of(as_of_micros), ForkAt::Position);
-            plain(lifecycle.fork_windowed_as(&parent, &child, from, window_secs.map(Duration::from_secs), db).await?)
+            let outcome = lifecycle.fork_windowed_as(&parent, &child, from, window_secs.map(Duration::from_secs), db).await?;
+            let cut_time_micros = match (&outcome, at_position) {
+                (Outcome::Created { .. }, Some(position)) => lifecycle.cut_time(&parent, position).await?,
+                _ => None,
+            };
+            Acted { cut_time_micros, ..plain(outcome) }
         }
         Act::Restore { name, as_of_micros, keep_as, kept } => {
             let (outcome, kept, restored) = lifecycle.restore_as(&name, as_of_micros, keep_as.as_deref(), kept).await?;
-            Acted { outcome: outcome.into(), kept, points: None, restored }
+            Acted { outcome: outcome.into(), kept, points: None, restored, cut_time_micros: None }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
         Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
@@ -180,7 +188,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::SetHistoryWindow { name, window_secs } => plain(lifecycle.set_history_window(&name, Duration::from_secs(window_secs)).await?),
         Act::RestorePoints { name } => {
             let (outcome, points) = lifecycle.restore_points(&name).await?;
-            Acted { outcome: outcome.into(), kept: None, points, restored: None }
+            Acted { outcome: outcome.into(), kept: None, points, restored: None, cut_time_micros: None }
         }
     })
 }

@@ -891,6 +891,26 @@ impl CellLifecycle {
         self.fork_as(parent, child, from, ChildWindow { asked: window, cap: tier.max_history_window() }, planned).await
     }
 
+    /// The system time of `parent`'s cut at `position`, which a fork there read: its last batch at or below `position`,
+    /// `None` at position zero. A batch at or below a fork's position stays, so a retry re-driven after the parent moved
+    /// on reads the same time.
+    pub async fn cut_time(&self, parent: &str, position: u64) -> Result<Option<i64>> {
+        if position == 0 { return Ok(None); }
+        let unreadable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cut-time", format!("{parent}'s cut at {position} is not readable here; retry"));
+        let Ok((db, _)) = self.bound(parent).await? else { return Err(unreadable()) };
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        let Some(current) = self.head(db).await? else { return Err(unknown(parent)) };
+        match current.head {
+            Head::Hot { writer, .. } if writer == self.options.me => {
+                if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
+                self.writer(db).ok_or_else(unreadable)?.cut_time(position).await
+            }
+            Head::Cold { .. } => self.storage.cold_cut_time(db, position).await,
+            Head::Hot { .. } | Head::End { .. } => Err(unreadable()),
+        }
+    }
+
     /// The writer tick's beacons: each database this node writes whose keeper witness has waited `beta` with no append
     /// appends a `Beacon` that folds it. Errors are logged, never returned: a fenced segment's beacon fails, and the
     /// tick's reseal check takes it from there. Answers how many beaconed.

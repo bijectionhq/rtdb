@@ -123,6 +123,9 @@ async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
     head(&node.log, db).await.head.checkpoint().cloned().expect("a park from Hot carries a checkpoint")
 }
 
+/// The system time the fakes record for a cut at `position`.
+pub(crate) fn cut_time_at(position: u64) -> Option<i64> { (position > 0).then(|| position as i64 * 100) }
+
 /// The root bytes the fakes cut through `through`: a park's and a flush's alike, so a checkpoint's root is known from
 /// its position.
 fn root_at(through: Lsn) -> Bytes { Bytes::from(format!("root@{}", through.0)) }
@@ -225,6 +228,7 @@ impl Writer for FakeWriter {
             born_child(&self.objects, &self.born, Db(self.db.0), child, parent, window, from).await
         })
     }
+    fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
         *self.window.lock() = window;
         ok(())
@@ -398,6 +402,8 @@ impl Storage for FakeStorage {
             born_child(&self.objects, &self.born, parent, child, parent_window, window, from.checkpoint).await
         })
     }
+
+    fn cold_cut_time(&self, _db: Db, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
 
     /// The newest checkpoint, else the birth basis and birth root, as storage's `durable_point` reads them.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>> {

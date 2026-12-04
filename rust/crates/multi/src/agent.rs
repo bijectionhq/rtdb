@@ -766,6 +766,13 @@ impl Storage for NodeStorage {
         })
     }
 
+    fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>> {
+        Box::pin(async move {
+            let database = self.agent()?.residences.scratch(LineageDbId(db.0)).await?;
+            Ok(database.restore_cap_time(position).await?.map(|time| time.0))
+        })
+    }
+
     fn durable(&self, db: Db) -> Fut<'_, Option<crate::cell::seam::Durable>> {
         Box::pin(async move {
             let agent = self.agent()?;
@@ -897,6 +904,13 @@ impl Writer for NodeWriter {
             let buffers = self.agent()?.residences.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
+        })
+    }
+
+    fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> {
+        Box::pin(async move {
+            let database = self.serving.database().lock().await;
+            Ok(database.restore_cap_time(position).await?.map(|time| time.0))
         })
     }
 

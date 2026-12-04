@@ -148,6 +148,9 @@ pub trait Writer: Send + Sync {
     /// limit of 8, and `rtdb/fork-unchecked` when the inherited root is a cold re-root's. The child is born keeping
     /// `window` resolved over the parent's.
     fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
+    /// The system time of the last batch at or below `position` (storage's `restore_cap_time`): the time of the cut a
+    /// fork at that position reads. `None` at position zero.
+    fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>>;
     /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a logged record).
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
@@ -208,6 +211,8 @@ pub trait Storage: Send + Sync {
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root is a cold re-root's. The child is
     /// born keeping `window` resolved over the parent's.
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
+    /// [`Writer::cut_time`] of a parked database, read over its newest root.
+    fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>>;

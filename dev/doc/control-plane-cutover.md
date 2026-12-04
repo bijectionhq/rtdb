@@ -544,12 +544,14 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
 | --- | --- | --- | --- |
 | `create{name, window_micros?}` | route `name → --lifecycle-pool, --lifecycle-tier` | `Create{window_secs, db}` | `Created{db}`, after `named/<db>` |
 | `drop{database_id}` | resolve the id | `Drop` | `Dropped` |
-| `fork{database_id, child_name, at}` | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, Cut{parent, at}}`, after `named/<child>` |
+| `fork{database_id, child_name, at}` | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, Cut{parent, at, time}}`, after `named/<child>` |
 | `restore{database_id, to_micros, keep_undone?}` | resolve the id; route the kept name at the tier | `Restore{keep_as, kept}` | `RestoreDone{ChangesRestored?, kept}`, after `named/<kept>` |
 
 - **Tier and window at birth.** A create is born at `--lifecycle-tier` (default `standard`) with the request's
   window (whole seconds), else the tier's default; a fork and a kept fork take the parent's tier and window, capped by
   it. There is no second window step. Without `--lifecycle-pool` a create is refused `Unsupported{create.pool}`.
+- **The fork's cut time.** After the fork, the node reads the parent's last batch at or below `at` (`CellLifecycle::cut_time`) and the act answers it beside the outcome; at position zero there is none.
+  A batch at or below a fork's position stays, so a re-driven retry answers the same time.
 - **Ids to names.** `named/<cell>/<db> = {name, lost_successor?}` is a reverse index of `name/`: a hint, never
   authority. The control process writes it only after `name/<pool>/<name>` binds the database (an adapter or admin
   create, fork, kept fork, or declared-loss successor), and `name_database` writes nothing when the name does not bind

@@ -13,7 +13,7 @@ use rtdb_directory::{Cell, Db, NameRecord, NamedRecord, Pool, Registers, RetryId
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{Log, WriterKey};
 
-use super::{FakeStorage, Node, RESTORED, key, node, pool, registers};
+use super::{FakeStorage, Node, RESTORED, cut_time_at, key, node, pool, registers};
 use crate::cell::edge::Control;
 use crate::cell::seam::Fut;
 use crate::cell::wire::{self, Act, Acted, Answered};
@@ -48,7 +48,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -99,7 +99,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
         database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "orders-copy".into(), at: 5,
     }).await.expect("fork");
     let child = db_of(&forked.database_id);
-    assert_eq!(forked.at, Some(proto::Cut { database_id: created.database_id.clone(), position: 5, time_micros: None }));
+    assert_eq!(forked.at, Some(proto::Cut { database_id: created.database_id.clone(), position: 5, time_micros: cut_time_at(5) }));
     assert_eq!(registers.name(&pool("p"), "orders-copy").await.unwrap().unwrap().value.serving(), Some(child));
 
     let restored = backend.restore(proto::RestoreRequest {
@@ -169,6 +169,27 @@ async fn an_unfinished_request_is_re_driven_with_its_planned_database() {
     let bound = registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving().expect("bound");
     let retried = api.bind("alice").create(create("orders", 1)).await.expect("re-driven");
     assert_eq!(db_of(&retried.database_id), bound, "the retry finished its own attempt, not another database");
+}
+
+#[tokio::test]
+async fn a_fork_receipt_carries_the_parent_cut_time_on_every_retry() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    super::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    let fork = |key: u8, name: &str| proto::ForkRequest {
+        database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7,
+    };
+    let parent_cut = Some(proto::Cut { database_id: created.database_id.clone(), position: 7, time_micros: cut_time_at(7) });
+
+    let first = api.bind("alice").fork(fork(2, "copy")).await.expect("fork");
+    assert_eq!(first.at, parent_cut);
+    assert_eq!(api.bind("alice").fork(fork(2, "copy")).await, Ok(first), "the recorded receipt");
+
+    local.fail_after_acting.store(1, Ordering::SeqCst);
+    assert_eq!(api.bind("alice").fork(fork(3, "other")).await, Err(Reason::Unavailable(Empty {})));
+    let redriven = api.bind("alice").fork(fork(3, "other")).await.expect("re-driven");
+    assert_eq!(redriven.at, parent_cut, "a re-driven fork reads the same cut");
 }
 
 #[tokio::test]

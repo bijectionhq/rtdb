@@ -14,7 +14,7 @@
 //! | --- | --- | --- | --- |
 //! | create | route `name → pool, tier` | `Create{window_secs, db}` | `Created{db}`, after `named/<db>` |
 //! | drop | resolve the id | `Drop` | `Dropped` |
-//! | fork | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, cut at}`, after `named/<child>` |
+//! | fork | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, cut at}` with the cut's system time, after `named/<child>` |
 //! | restore | resolve the id; with `keep_undone`, route it | `Restore{keep_as, kept}` | `RestoreDone{marker?, kept}`, after `named/<kept>` |
 //!
 //! `named/<cell>/<db>` is a reverse index of `name/`: a hint, never authority. It is written only once
@@ -482,7 +482,7 @@ impl LifecycleApi {
                 name_database(self.registers(), self.cell(), &parent.pool, child, &request.child_name).await?;
                 Ok(Done::Forked(proto::Forked {
                     database_id: wire(child),
-                    at: Some(proto::Cut { database_id: request.database_id.clone(), position: request.at, time_micros: None }),
+                    at: Some(proto::Cut { database_id: request.database_id.clone(), position: request.at, time_micros: acted.cut_time_micros }),
                 }))
             }
             Ok(None) => Err(unavailable()),
