@@ -115,6 +115,18 @@ impl MultiDatabase {
         Ok(receipt)
     }
 
+    /// Restarts this writer's reads over the files' successors: an erase pass punctured a file its view still names,
+    /// which a reader whose view follows its successors from now on reads through the replacement.
+    pub(super) async fn follow_successors(&mut self) -> Result<()> {
+        let head = self.catalogs.following(self.state().transactions.head().clone());
+        let resident: Vec<_> = head.catalog.tables().filter(|table| head.catalog.is_resident(table)).cloned().collect();
+        let followed = head.make_resident(&resident).await?;
+        self.committed.as_mut().ok_or_else(super::no_writer)?.transactions.rebase(followed)?;
+        let pipeline = self.new_pipeline()?;
+        self.writer.as_mut().ok_or_else(super::no_writer)?.pipeline = pipeline;
+        Ok(())
+    }
+
     /// Refuses a write while an erase's receipt waits for its ledger entry.
     pub(super) fn require_armed_erasure(&self) -> Result<()> {
         if self.state().transactions.pending_erasure().is_some() {

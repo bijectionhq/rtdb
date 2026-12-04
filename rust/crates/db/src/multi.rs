@@ -589,7 +589,14 @@ impl MultiDatabase {
             .tokens
             .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
             .await;
-        let write = match self.decide_one(request, scope, &claims).await? {
+        let planned = match self.decide_one(request, scope, &claims).await {
+            Err(error) if error.code == rtdb_index::fold_meta::UNIT_UNREADABLE => {
+                self.follow_successors().await?;
+                self.decide_one(request, scope, &claims).await?
+            }
+            planned => planned?,
+        };
+        let write = match planned {
             Planned::Answer(receipt) => return self.complete_erase_receipt(receipt, scope).await,
             Planned::Append(write) => write,
         };

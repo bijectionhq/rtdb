@@ -78,6 +78,16 @@ async fn a_successor_serves_the_rows_its_file_kept() {
 }
 
 #[tokio::test]
+async fn a_live_writer_transacts_through_the_successor_of_a_file_an_erase_pass_punctured_in_its_view() {
+    let (cell, mut parent, _child) = erased_in_a_family().await;
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.punctured > 0, "the pass punctured a file the writer's view names: {outcome:?}");
+    cell.at(5_000);
+    parent.transact(&put(7, 2, "overwrites the kept row")).await.expect("the writer reads row 2 through the successor");
+    assert_eq!(visible_docs(&parent).await, 1, "row 2 is read once, through its successor, and the erased row not at all");
+}
+
+#[tokio::test]
 async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
