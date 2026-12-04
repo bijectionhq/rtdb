@@ -3,7 +3,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
-use rtdb_tx::CertifiedDecisionClock;
+use rtdb_cell::timed_store::clock::CertifiedDecisionClock;
 use rtdb_session::QueryFiles;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
