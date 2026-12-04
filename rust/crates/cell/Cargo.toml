@@ -15,11 +15,9 @@ logkeeper-net.workspace = true
 logkeeper-proto.workspace = true
 rtdb-affinity.workspace = true
 rtdb-writer.workspace = true
-rtdb-tx.workspace = true
 rtdb-directory.workspace = true
 rtdb-identity.workspace = true
 rtdb-lineage.workspace = true
-rtdb-index.workspace = true
 rtdb-log.workspace = true
 rtdb-logkeeper = { path = "../logkeeper" }
 rtdb-storage.workspace = true

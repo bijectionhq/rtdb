@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 default = ["search"]
 checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-storage/checkpoint-bench"]
-search = ["dep:rtdb-search"]
+search = ["dep:rtdb-index-catalog", "dep:rtdb-search"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 pg-source = ["dep:rtdb-pg-source"]
@@ -19,7 +19,7 @@ rtdb-index-live.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-writer.workspace = true
-rtdb-index-catalog.workspace = true
+rtdb-index-catalog = { workspace = true, optional = true }
 rtdb-index-mask.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
@@ -76,6 +76,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-index-catalog.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-query-accelerate.workspace = true
 rtdb-search.workspace = true

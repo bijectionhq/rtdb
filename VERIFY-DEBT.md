@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(crate-graph): align dependency declarations with their uses` (codex-edges-zero): built: no. Run `cargo check --locked -p rtdb-adapter -p rtdb-auth -p rtdb-cell -p rtdb-flight-sql -p rtdb-index -p rtdb-kafka-connect -p rtdb-maintenance -p rtdb-multi -p rtdb-node -p rtdb-pg-source -p rtdb-s3 -p rtdb-search -p rtdb-server --all-features --tests` and `cargo check --locked -p rtdb-flight-sql -p rtdb-kafka-connect -p rtdb-node -p rtdb-pg-source -p rtdb-s3 -p rtdb-server --no-default-features --lib`.
+
 - `build(rust): disambiguate session hmac in the lockfile` (codex-cg-inversions): built: no. `cargo metadata --locked --offline --format-version 1` verified the lockfile.
 - `refactor(log): place end witnesses with their evidence` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-log --lib lost_end`, `cargo test --locked -p rtdb-directory --lib log_ended` and `cargo check --locked -p rtdb-writer -p rtdb-cell -p rtdb-erasure -p rtdb-multi -p rtdb-e2e -p rtdb-testkit --tests`.
 

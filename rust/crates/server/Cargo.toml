@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 default = []
 checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
-multi = ["dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
+multi = ["dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka = ["dep:rtdb-kafka"]
 kafka-connect = ["multi", "kafka", "rtdb-node/kafka-connect", "dep:rtdb-kafka-connect"]
@@ -25,7 +25,7 @@ all-backends = ["kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source", "cl
 [dependencies]
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
-rtdb-index-meta.workspace = true
+rtdb-index-meta = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 dhat = { version = "=0.3.3", optional = true }
 mimalloc = { version = "=0.1.52", default-features = false }

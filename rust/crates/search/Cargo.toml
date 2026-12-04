@@ -12,7 +12,6 @@ experiments = []
 [dependencies]
 rtdb-index-live.workspace = true
 rtdb-index-artefact.workspace = true
-rtdb-index-meta.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-index-mask.workspace = true
 rtdb-query-accelerate.workspace = true
@@ -49,6 +48,7 @@ tempfile.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-index-meta.workspace = true
 rtdb-metrics.workspace = true
 rtdb-vector.workspace = true
 rtdb-testkit.workspace = true

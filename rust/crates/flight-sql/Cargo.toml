@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-multi = ["tonic/tls-ring", "tonic/tls-native-roots"]
+multi = ["dep:rtdb-log", "tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-index-meta.workspace = true
@@ -17,7 +17,6 @@ rtdb-store-api.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
-rtdb-observe.workspace = true
 anyhow = "1"
 store.workspace = true
 async-trait.workspace = true
@@ -30,7 +29,7 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-expr.workspace = true
 rtdb-sql.workspace = true
-rtdb-log.workspace = true
+rtdb-log = { workspace = true, optional = true }
 rtdb-node.workspace = true
 rtdb-storage.workspace = true
 rtdb-auth.workspace = true
@@ -61,6 +60,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-observe.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-adapter.workspace = true
 rtdb-adapter-server.workspace = true
