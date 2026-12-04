@@ -14,7 +14,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{fold_meta::{FeedRestore, RestoreCoverage}, head::HeadState, store::StoreReads};
+use rtdb_index::{EraseMark, fold_meta::{FeedRestore, RestoreCoverage}, head::HeadState, store::StoreReads};
 use rtdb_query::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
@@ -154,13 +154,16 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
             latest_erasures.insert(key.as_slice(), latest_erasure);
             // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
             // the scope could read.
-            let mut erased_from = None::<Timestamp>;
+            let mut erased_from = None::<EraseMark>;
             let mut changes = Vec::new();
             for event in events {
-                if let StoredOperation::Erase = event.operation { erased_from = erased_from.max(Some(event.system_from)); }
+                if let StoredOperation::Erase = event.operation {
+                    erased_from = erased_from.max(Some(EraseMark { time: event.system_from, ordinal: event.header().ordinal() }));
+                }
                 if event.system_from <= after_time || event.system_from > through_time { continue; }
                 let hidden = |event: &StoredEvent| {
-                    erasures.hides_event(table, event) || erased_from.is_some_and(|t_e| event.system_from <= t_e)
+                    erasures.hides_event(table, event)
+                        || erased_from.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
                 };
                 let (stamped, change) = match &event.operation {
                     StoredOperation::Put(_) if hidden(event) => continue,

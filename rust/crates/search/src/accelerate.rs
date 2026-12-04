@@ -325,7 +325,8 @@ impl<'a> Cutter<'a> {
 
     fn judge(&self, own: usize, doc: crate::DocMatch) -> Result<Judged> {
         let own = &self.files[own];
-        let erased = |rectangle: &[i64; 4]| self.erased.is_some_and(|erased| erased.erases(Iid(doc.iid), Timestamp(rectangle[2])));
+        // A rectangle carries no event ordinal, so it is masked as the first event of its system time.
+        let erased = |rectangle: &[i64; 4]| self.erased.is_some_and(|erased| erased.erases(Iid(doc.iid), Timestamp(rectangle[2]), 0));
         let mut rectangles = RectangleScratch::new(self.memory, own.file.rectangles(doc.doc).filter(|rectangle| !erased(rectangle)))?;
         let mut tied = false;
         for other in self.files {

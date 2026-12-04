@@ -2719,7 +2719,7 @@ impl ScanVerifier<'_> {
     /// the entity absent at this cut, since every version older than it is erased too.
     fn erased(&self, row: &crate::ResolvedSearchRow) -> bool {
         self.partition.lineage_erasures().table(&self.scan.table.name.table)
-            .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from))
+            .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from, row.version.ordinal()))
     }
 
     /// Whether a revoked custody group may have placed `row`'s version. A revocation hides that version alone, so the
@@ -3734,7 +3734,7 @@ impl PartitionScan {
             }
             // An erase of this database or of its lineage hides every version at or below its `t_e`, the database's own
             // later versions and unflushed rows included.
-            if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from, head.header.valid_time) {
+            if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from, head.header.ordinal(), head.header.valid_time) {
                 continue;
             }
             let mut header = head.header;

@@ -336,9 +336,9 @@ mod tests {
         let read = read(&root, None, root.cut())?;
         let masks = read.lineage_erasures();
         let placed = Interval::from_micros(0, 1000)?;
-        assert!(masks.hides(&docs(), iid, Timestamp(100), placed), "the version the revoked group placed");
-        assert!(!masks.hides(&docs(), iid, Timestamp(200), placed), "a later version written outside the group");
-        assert!(!masks.hides(&docs(), iid, Timestamp(50), placed), "an earlier version written outside the group");
+        assert!(masks.hides(&docs(), iid, Timestamp(100), 0, placed), "the version the revoked group placed");
+        assert!(!masks.hides(&docs(), iid, Timestamp(200), 0, placed), "a later version written outside the group");
+        assert!(!masks.hides(&docs(), iid, Timestamp(50), 0, placed), "an earlier version written outside the group");
         assert!(masks.by_t_e(&docs()).is_empty(), "a revocation erases nothing");
         Ok(())
     }

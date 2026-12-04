@@ -149,6 +149,9 @@ impl EventHeader {
         (self.system_from, order)
     }
 
+    /// Its order among the events of its system time.
+    pub fn ordinal(self) -> u64 { self.version().ordinal() }
+
     pub fn version(self) -> RowVersion {
         RowVersion { iid: self.iid, system_from: self.system_from, position: self.position, commit_position: self.commit_position }
     }
@@ -170,6 +173,14 @@ pub struct RowVersion {
     pub system_from: Timestamp,
     pub position: Option<EventPosition>,
     pub commit_position: u32,
+}
+
+impl RowVersion {
+    /// Its order among the events of its system time: the position's ordinal, or the commit position of an event
+    /// written with none.
+    pub fn ordinal(self) -> u64 {
+        self.position.map_or_else(|| u64::from(self.commit_position), |position| position.ordinal)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]

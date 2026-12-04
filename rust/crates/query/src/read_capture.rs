@@ -1,6 +1,6 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
-use rtdb_index::{footprint::ErasedSubjects, read::Read};
+use rtdb_index::{EraseMark, read::Read};
 use rtdb_temporal::basis::Basis;
 use rtdb_types::{
     Iid, Result, TableRef,
@@ -15,6 +15,8 @@ pub struct ErasureWitness {
     pub iid: Iid,
     pub at: Pos,
     pub time: Time,
+    /// The erase's event ordinal at `time`: a put of `iid` later in the same system time re-inserts it.
+    pub ordinal: u64,
 }
 
 /// The projected history used to admit a database read.
@@ -101,19 +103,13 @@ impl ReadAdmission {
         }
     }
 
-    /// The erases this read admits, each of which masks its iids at every cut.
-    fn admitted_erasures(&self) -> Vec<ErasedSubjects> {
-        let mut by_time = BTreeMap::<Time, ErasedSubjects>::new();
-        for erase in self.erasures.iter().filter(|erase| erase.at <= self.seen) {
-            by_time
-                .entry(erase.time)
-                .or_insert_with(|| ErasedSubjects { t_e: erase.time, tables: BTreeMap::new() })
-                .tables
-                .entry(erase.table.clone())
-                .or_default()
-                .insert(erase.iid);
-        }
-        by_time.into_values().collect()
+    /// The erases this read admits, each of which masks its iid at every cut through its `(time, ordinal)`.
+    fn admitted_erasures(&self) -> Vec<(TableRef, Iid, EraseMark)> {
+        self.erasures
+            .iter()
+            .filter(|erase| erase.at <= self.seen)
+            .map(|erase| (erase.table.clone(), erase.iid, EraseMark { time: erase.time, ordinal: erase.ordinal }))
+            .collect()
     }
 }
 

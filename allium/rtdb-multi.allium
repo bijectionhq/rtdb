@@ -139,6 +139,7 @@ contract DomainCollection {
 
     @invariant EraseCoversTheIssuerAndItsDescendants
         -- An erase admitted at system time t_e covers every version with system time at or below t_e, in the database that issues it and in every one of its fork descendants, a descendant's own versions included, and no other database.
+        -- Versions are ordered by (system time, ordinal), compared lexicographically: a put of the same entity later in t_e's own system time is a re-insert and stays visible, and an erase whose ordinal is not recorded covers all of t_e.
         -- A version written after t_e, in any of them, is new data.
         -- The issuer's erase job does all the work, on the issuer's pool nodes from its Erasure timer, and touches only the domain's objects and keyrings: never a head, a name, a seal or a wake, and no database wakes.
         -- A declared loss's successor counts as a descendant of the lost database, and the forks the lost database took before its loss count as the successor's.

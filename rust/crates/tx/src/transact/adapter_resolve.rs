@@ -169,8 +169,9 @@ fn value(view: &View<'_>, key: &adapter::Key) -> Result<Option<adapter::Value>> 
     let id = entity_id(&key.bytes);
     let iid = view.head.snapshot.lineage_keys().table(&key.table).of(&id);
     let erasures = view.head.snapshot.lineage_erasures();
+    // A ledger erase covers its whole system time, so the version's ordinal does not decide.
     let history = current_generation(view.meta(), &key.table, view.reads.history(&key.table, &id)?).into_iter()
-        .filter(|version| !erasures.hides(&key.table, iid, version.system_from, version.valid))
+        .filter(|version| !erasures.hides(&key.table, iid, version.system_from, 0, version.valid))
         .collect::<Vec<_>>();
     let Some(cells) = visible(&history, view.cut.system_time).and_then(|version: &Version| version.cells.as_ref()) else {
         return Ok(None);

@@ -3,10 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_index::{LineageErasures, Snapshot, footprint::ErasedSubjects, read::Read};
+use rtdb_index::{EraseMark, LineageErasures, Snapshot, read::Read};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_storage::{cache::{BufferPool, CatalogAdmission}, sealing::{PlaintextDelivery, PlaintextView}};
-use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, TableRef, TransactionKey, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, TransactionKey, Value};
 #[cfg(test)]
 use rtdb_types::Timestamp;
 use tokio::time::Instant;
@@ -57,12 +57,12 @@ impl DatabaseSnapshot {
         self.partitions = reads.into_iter().map(Read::into_snapshot).collect();
     }
 
-    /// The same database with each of `erasures` masking its iids in every partition.
-    pub(crate) fn mask(&mut self, erasures: &[ErasedSubjects]) {
+    /// The same database with each of `erasures` masking its iid through its mark in every partition.
+    pub(crate) fn mask(&mut self, erasures: &[(TableRef, Iid, EraseMark)]) {
         if erasures.is_empty() { return; }
         for partition in &mut self.partitions {
             let mut masks = LineageErasures::clone(partition.lineage_erasures());
-            for erasure in erasures { masks.add(erasure); }
+            for (table, iid, mark) in erasures { masks.erase_through(table, *iid, *mark); }
             *partition = partition.clone().with_lineage_erasures(Arc::new(masks));
         }
     }

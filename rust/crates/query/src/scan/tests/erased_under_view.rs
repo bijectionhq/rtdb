@@ -85,6 +85,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         iid: keys[1],
         at: Pos(2),
         time: Timestamp(110),
+        ordinal: 0,
     };
     let database = |seen, seen_time, erasures| -> Result<_> {
         Ok(AdmittedDatabase::from_capture(
@@ -192,6 +193,36 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     Ok(())
 }
 
+#[tokio::test]
+async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keeps_one_ordered_after() -> Result<()> {
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?;
+    let table = TableRef::new("public", "docs");
+    let iids = rtdb_types::LineageKeys::for_tests().table(&table);
+    let keys = [iids.of(&EntityId::Integer(1)), iids.of(&EntityId::Integer(2))];
+    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
+    let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory)?;
+    for value in [Value::I64(1), Value::I64(2)] {
+        write.put(table.clone(), StructFields::from([("_id".into(), value.clone()), ("v".into(), value)]), Interval::ALL)?;
+    }
+    state.apply(&write.stage()?)?;
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let (scan, _, memory) = descriptor_scan(state.value().snapshot(), table.clone(), Arc::clone(&storage));
+    let cut = Cut { database_id: DatabaseId([3; 32]), through: Pos(1) };
+    let erase = |iid, ordinal| ErasureWitness { table: table.clone(), iid, at: Pos(1), time: Timestamp(100), ordinal };
+    let erasures = Arc::from([erase(keys[0], 1), erase(keys[1], 0)]);
+    let database = AdmittedDatabase::from_capture(
+        DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage },
+        ReadAdmission::from_capture(cut, Some(Timestamp(100)), Pos(1), Some(Timestamp(100)), erasures)?,
+    );
+    let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
+    let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new())?;
+    let query = PreparedQuery::new(Arc::new(Relation::scan(scan)?))?;
+    assert_eq!(first_column(query.execute(context, Vec::new()).await?).await?, vec![Value::I64(2)],
+        "the put at ordinal 0 is masked by the erase at ordinal 1, and the put at ordinal 1 re-inserts after the erase at ordinal 0");
+    Ok(())
+}
+
 async fn first_column(mut rows: crate::QueryCursor) -> Result<Vec<Value>> {
     let mut values = Vec::new();
     while let Some(batch) = rows.next_batch().await? {
@@ -214,6 +245,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         iid: events[1].iid,
         at: Pos(2),
         time: Timestamp(110),
+        ordinal: 0,
     };
     let mut write = TransactionBuffer::new(
         before,

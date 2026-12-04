@@ -106,6 +106,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
         iid: rtdb_types::LineageKeys::for_tests().table(&table).of(&EntityId::Integer(1)),
         at: Pos(3),
         time: system.next()?,
+        ordinal: 0,
     };
     let context = |observed: bool| -> Result<_> {
         let (seen, seen_time) = if observed {
@@ -185,6 +186,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
         iid: rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(1)),
         at: Pos(3),
         time: SYSTEM,
+        ordinal: 0,
     };
     let sql = "SELECT _id FROM docs WHERE MATCH(body, 'report')";
     let run = |erasures: Arc<[ErasureWitness]>| {

@@ -182,7 +182,7 @@ impl<C> CalculatorState<C> {
             same_entity = header.iid == entity.iid;
             let ordered = if self.basis.is_some() {
                 order_step::precedes(
-                    header.system_from.0, event_ordinal(header), entity.last_system_from.0, entity.last_ordinal,
+                    header.system_from.0, header.ordinal(), entity.last_system_from.0, entity.last_ordinal,
                 )
             } else {
                 header.system_from <= entity.last_system_from
@@ -214,20 +214,13 @@ impl<C> CalculatorState<C> {
         if !step.same_entity { self.entity = None; }
         let entity = self.entity.get_or_insert_with(|| EntityState {
             iid: header.iid, last_system_from: header.system_from,
-            last_ordinal: event_ordinal(header), erased: false, ceiling: None,
+            last_ordinal: header.ordinal(), erased: false, ceiling: None,
         });
         entity.last_system_from = header.system_from;
-        entity.last_ordinal = event_ordinal(header);
+        entity.last_ordinal = header.ordinal();
         entity.erased |= step.applies && header.op == EventOp::Erase;
         entity
     }
-}
-
-fn event_ordinal(header: &EventHeader) -> u64 {
-    header.position.map_or_else(
-        || u64::from(header.commit_position),
-        |position| position.ordinal,
-    )
 }
 
 fn validate_basis_cap(bounds: TemporalBounds, basis: Basis) -> Result<()> {
