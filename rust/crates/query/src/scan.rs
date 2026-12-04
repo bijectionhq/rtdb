@@ -983,7 +983,9 @@ pub async fn erased_pages_of(
         let events = EventBatch::new(batch)?;
         let page_iids = events.iids()?;
         for row in 0..events.len() {
-            if iids.contains(&page_iids.get(row)?) && events.header(row)?.system_from <= t_e {
+            let header = events.header(row)?;
+            // The erase that masks a version is the marker every reader masks by, and carries no value of it.
+            if header.op != EventOp::Erase && iids.contains(&page_iids.get(row)?) && header.system_from <= t_e {
                 let range = file.open(memory).await?.layout.decoder.page_range(page)?;
                 found.holding.insert(page, range);
                 break;

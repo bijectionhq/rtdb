@@ -403,6 +403,13 @@ impl<'a> ContentAudit<'a> {
         Ok(Read::Clean)
     }
 
+    /// Forgets what the pass read before its keyring swap, the pages it cached included: a page that held a subject
+    /// then may be punctured now. What it read clean stays clean, since an object never changes.
+    fn after_swap(&mut self, buffers: Arc<BufferPool>) {
+        self.buffers = buffers;
+        self.held.clear();
+    }
+
     fn known(&self, name: &str) -> Option<Read> {
         if self.clean.contains(name) { return Some(Read::Clean) }
         self.held.contains(name).then_some(Read::Holds)
@@ -608,6 +615,7 @@ impl DomainStorage {
                 incidents.push(incident);
             }
             if !outcome.reached.is_empty() {
+                content.after_swap(self.unshared_buffers(self.options.buffer_bytes));
                 let audit = self.audit_erased_content(&erased, &family, &mut content).await?;
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
