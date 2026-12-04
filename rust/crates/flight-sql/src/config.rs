@@ -81,7 +81,7 @@ impl TimedStoreClocks for Arc<CertifiedDecisionClock> {
     }
 }
 
-#[cfg(all(feature = "multi", any(test, feature = "testing")))]
+#[cfg(all(test, feature = "multi"))]
 #[derive(Debug, Default)]
 pub struct StoreReplyPollGate {
     entered: tokio::sync::Notify,
@@ -90,7 +90,7 @@ pub struct StoreReplyPollGate {
     waiting: std::sync::atomic::AtomicBool,
 }
 
-#[cfg(all(feature = "multi", any(test, feature = "testing")))]
+#[cfg(all(test, feature = "multi"))]
 impl StoreReplyPollGate {
     /// Pause the next retained Store response stream once, before its final guard poll.
     pub fn arm_once(&self) {
@@ -176,7 +176,7 @@ pub struct FlightConfig {
     /// `rtdb.adapter.v1.heads`, served with no database route; the node's own route reads every database's head register.
     #[cfg(feature = "multi")]
     pub adapter_heads: Option<Arc<dyn crate::AdapterHeadsRoute>>,
-    #[cfg(all(feature = "multi", any(test, feature = "testing")))]
+    #[cfg(all(test, feature = "multi"))]
     pub store_reply_poll_gate: Option<Arc<StoreReplyPollGate>>,
 }
 impl Default for FlightConfig {
@@ -202,7 +202,7 @@ impl Default for FlightConfig {
             adapter_lifecycle: None,
             #[cfg(feature = "multi")]
             adapter_heads: None,
-            #[cfg(all(feature = "multi", any(test, feature = "testing")))]
+            #[cfg(all(test, feature = "multi"))]
             store_reply_poll_gate: None,
         }
     }

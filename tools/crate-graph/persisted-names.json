@@ -954,6 +954,7 @@
    "rtdb/invalid-basis",
    "rtdb/invalid-bounded-retry",
    "rtdb/invalid-claim",
+   "rtdb/invalid-clock-drift",
    "rtdb/invalid-constraint",
    "rtdb/invalid-custody-group",
    "rtdb/invalid-custody-read",

@@ -32,7 +32,7 @@ mod follower;
 pub use follower::NativeFollowerAssignment;
 
 pub use config::{EXACT_FAILOVER_PRINCIPAL_HEADER, ExactReplicaAttachment, ExactReplicaResolver, FORWARDED_PEER_HEADER, FlightConfig, FlightPeerVerifier, WitnessedClocks, TimedStoreClocks, TimedStoreWriter};
-#[cfg(all(feature = "multi", any(test, feature = "testing")))]
+#[cfg(all(test, feature = "multi"))]
 pub use config::StoreReplyPollGate;
 pub use server::{FlightEgress, FlightEgressIo, ServerDriver, ServerHandle, ServerStatus};
 pub use service::store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};

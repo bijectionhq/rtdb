@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(flight-sql): keep the Store poll gate in unit tests` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-flight-sql --features multi --tests` and `cargo test --locked -p rtdb-flight-sql --features multi --lib v1::store::tests`.
+
 - `test(flight-sql): keep the scheduled listener in unit tests` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-flight-sql --features multi --tests`, `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`, and `cargo test --locked -p rtdb-flight-sql --test flight adapter::erase`.
 
 - `test(e2e): compile the process fixture with its scenarios` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-e2e --test scenarios` and `cargo test --locked -p rtdb-e2e --test scenarios`.

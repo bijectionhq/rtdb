@@ -7,7 +7,6 @@ publish.workspace = true
 
 [features]
 multi = ["dep:rtdb-adapter", "tonic/tls-ring", "tonic/tls-native-roots"]
-testing = []
 
 [dependencies]
 rtdb-session.workspace = true

@@ -367,7 +367,7 @@ impl Service {
         }
         let service = self.clone();
         let stream: crate::service::Output<_> = Box::pin(async_stream::try_stream! {
-            #[cfg(all(feature = "multi", any(test, feature = "testing")))]
+            #[cfg(all(test, feature = "multi"))]
             if let Some(gate) = service.0.config.store_reply_poll_gate.as_ref() {
                 gate.pause_if_armed().await;
             }

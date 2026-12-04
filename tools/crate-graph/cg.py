@@ -106,13 +106,13 @@ def match_close(code, i, open_ch='{', close_ch='}'):
 
 
 def item_end(code, i):
-    """End offset of the item that starts at i: its matching `}` or its terminating `;`."""
+    """End offset of the item at i, bounded by its enclosing block for cfg on fields."""
     depth = 0
     for j in range(i, len(code)):
         ch = code[j]
         if ch in '([': depth += 1
         elif ch in ')]': depth -= 1
-        elif depth <= 0 and ch == ';': return j
+        elif depth <= 0 and ch in ';}': return j
         elif depth <= 0 and ch == '{': return match_close(code, j)
     return len(code) - 1
 
