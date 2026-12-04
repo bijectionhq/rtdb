@@ -8,9 +8,10 @@ mod replay;
 mod terminal;
 
 pub use domain::{
-    ChildBirth, Collection, Collector, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, KeyHomeSourceCredentials,
+    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, KeyHomeSourceCredentials,
     WorkerDirectory, child_birth, lineage_of,
 };
+pub use domain::collector::Collector;
 pub use domain::collection::{Audit, ByReachability, Collected, DisposalProgress, LOSS_SUCCESSOR_UNROOTED, Reclamation};
 pub use domain::erasure::{DISPOSAL_AWAITS_DESTROY, DISPOSAL_AWAITS_RESOLUTION};
 pub use log_ended::{EndWitness, LogEnded, LostEnd, NOT_ENDED, NOT_LOST};

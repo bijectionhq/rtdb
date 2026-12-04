@@ -21,7 +21,7 @@ use crate::{MultiDatabase, MultiOptions, head::FollowedSuccessors};
 use rtdb_index::catalog::Successors;
 
 pub(crate) mod collection;
-mod collector;
+pub(crate) mod collector;
 pub(crate) mod custody_due;
 mod dispatch;
 pub(crate) mod erase_ledger;
@@ -39,7 +39,6 @@ pub(crate) mod tags;
 pub(crate) use tags::WriterUploadTag;
 mod versioned;
 
-pub use collector::Collector;
 pub use lineage::{ChildBirth, MAX_FORK_FANOUT, child_birth};
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
 pub use source_credentials::KeyHomeSourceCredentials;
