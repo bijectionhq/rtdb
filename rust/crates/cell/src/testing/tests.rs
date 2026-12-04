@@ -446,6 +446,23 @@ async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
     assert!(markers(&registers, &a, db, DueKind::Dispose).await.is_empty());
 }
 
+/// A database moved while it owes a sweep and a pin expiry in `A` owes both in `B` from the adopt, at the times they were
+/// due; a wake-cover timer stays behind.
+#[tokio::test]
+async fn a_pool_move_owes_the_databases_pending_sweeps_in_the_successor_pool() {
+    let (registers, _, db, _, y, _, _) = moved_out_and_forged(|head| head).await;
+    let (a, b) = (pool("a"), pool("b"));
+    for kind in [DueKind::Sweep, DueKind::PinExpiry, DueKind::Awake] {
+        registers.arm(&DueMarker::of_db(a.clone(), 1_000, kind, db), "x").await.expect("arm in A");
+    }
+    assert_eq!(y.lifecycle.adopt_moved("n", &a, db).await.expect("adopt"), Outcome::Done);
+    for kind in [DueKind::Sweep, DueKind::PinExpiry] {
+        let owed = markers(&registers, &b, db, kind).await;
+        assert_eq!(owed.iter().map(|marker| marker.at).collect::<Vec<_>>(), [1_000], "{kind:?} is owed in B");
+    }
+    assert!(markers(&registers, &b, db, DueKind::Awake).await.is_empty());
+}
+
 /// A create abandoned before its name bound: the `unbound` timer ends the head and arms its disposal marker, and the
 /// database is disposed. If that marker is lost, a sweep reading the `End` arms it again.
 #[tokio::test]

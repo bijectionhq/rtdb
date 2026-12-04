@@ -56,6 +56,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(storage): observed scan ranges are scan ranges` (w5-iface): run `cargo check --locked -p rtdb-storage -p rtdb-node --tests` and `cargo test --locked -p rtdb-storage --test disk_cache`; nothing was compiled.
 - `fix(adapter): an erase retry never commits twice, and an expired cursor's floor is a cut` (w5-bij36): run `cargo check --locked -p rtdb-adapter -p rtdb-db -p rtdb-flight-sql --tests`, `cargo check --locked -p rtdb-node --features multi --tests`, `cargo test --locked -p rtdb-db adapter_erase`, `cargo test --locked -p rtdb-db an_erase_attempt`, `cargo test --locked -p rtdb-adapter feed`, `cargo test --locked -p rtdb-flight-sql --lib an_expired_cursor`, `cargo test --locked -p rtdb-node --features multi --lib adapter_changes` and `cargo test --locked -p rtdb-log the_unit_envelope_format`; nothing was compiled.
 - `tidy(storage): drop seven ObjectStore methods nothing calls` (w5-iface): run `cargo clippy --locked -p rtdb-storage --tests -- -D warnings`; nothing was compiled.
+- `fix(cell): a pool move owes the database's pending sweeps in the successor pool` (w5-custody, D2): not built; run `cargo check --locked -p rtdb-cell --tests` and `cargo test --locked -p rtdb-cell a_pool_move_owes_the_databases_pending_sweeps`.
 
 ## Regressions
 

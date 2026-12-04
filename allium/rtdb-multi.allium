@@ -1160,7 +1160,8 @@ rule PoolMoveStaysInsideOneDomain {
     -- A pool is bound to one storage domain by the first of its nodes to start, in a create-only `domain/<pool>/domain` register, and a node serving another domain exits rather than join it.
     -- The control plane's pool move compares the two pools' bound domains before it acts, refusing `rtdb.multi/move-domain` when they differ and `rtdb.multi/pool-domain-unknown` while either is unbound.
     -- Leaving a domain is the planned cross-domain move (BoundedPreparedCutover), never a pool move.
-    -- See: directory/src/registers.rs (bind_pool_domain), multi/src/agent/member.rs, multi/src/control.rs (same_domain)
+    -- The successor pool's adopt arms there, before it adopts the head, every sweep, pin expiry, erasure and collect timer the database still has in the old pool, at the time each was due, since the old pool's runners settle a sweep or a pin expiry on the moved `End` without acting.
+    -- See: directory/src/registers.rs (bind_pool_domain), multi/src/agent/member.rs, multi/src/control.rs (same_domain), cell/src/lifecycle.rs (adopt_moved)
     when: PoolMoveRequested(database, from, to)
 
     requires: BoundDomain(from) = BoundDomain(to)

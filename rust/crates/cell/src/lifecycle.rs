@@ -717,6 +717,13 @@ impl CellLifecycle {
         if pool_of(&pool) != self.options.pool || successor != db_id(db) {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {}", self.options.pool)));
         }
+        // Timers before the decision: what the database owes was armed in `A`, whose runners settle a sweep or pin
+        // expiry on its `End` without acting, so it is owed here, at the time it was due.
+        for marker in self.registers.markers_of(from, &db.to_string()).await? {
+            if !matches!(marker.kind, DueKind::Sweep | DueKind::PinExpiry | DueKind::Erasure | DueKind::Collect) { continue; }
+            let name = self.registers.marker_name(&marker).await?;
+            self.arm(&DueMarker { pool: self.options.pool.clone(), ..marker }, name.as_deref()).await?;
+        }
         match self.own.adopt(db_id(db), root, end, chain, basis, last_masking, old.version).await {
             Ok(_) | Err(LogError::Exists) => {}
             Err(error) => return Err(log_error(error)),
