@@ -1890,9 +1890,9 @@ fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
 }
 
 /// An explicit `SourceCursor` as the fold holds it.
-fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_fold::meta::SourceCursor> {
+fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_types::source::SourceCursor> {
     use proto::source_cursor::Position;
-    use rtdb_fold::meta::{PgPosition, SourceCursor};
+    use rtdb_types::source::{PgPosition, SourceCursor};
     Ok(match cursor.position.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names a position"))? {
         Position::PgSnapshot(at) => SourceCursor::Pg(PgPosition::Snapshot { lsn: at.lsn, batch_seq: at.batch_seq }),
         Position::PgStream(at) => SourceCursor::Pg(PgPosition::Stream { lsn: at.lsn }),

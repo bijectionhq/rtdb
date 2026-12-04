@@ -102,7 +102,8 @@ The driver stamps each row with the change's upstream position, so the position,
 
 ### Objects and roles
 
-- `SourceCursor`, `SourceBinding`: passive values inside `FoldMeta`.
+- `SourceCursor`, `SourceBinding`: passive values defined in `rtdb-types` and held by the fold.
+  Source adapters exchange those values through the `rtdb-tx` ingest contract.
 - `IngestPort`: passive, implemented by the writer's `WritePipeline`: `ingest(batch) -> Ingested`, which answers with the cursor upstream may be acknowledged through, and `restart(bound_at, snapshot_until) -> SourceStart`, which binds the running source again from upstream's start.
 - `SourceIngest`: Active Object, one per bound database, started and stopped by the writer's serving with its job loop, and inside its region.
 - `SourceFactory` and `SourceDriver`, in the writer band (`rtdb-tx`), replace `node/src/config.rs`'s `ExternalSourceFactory`, `ExternalSource` and `ExternalSourceDriver`: a driver's `run` takes a `SourceStart` and an `IngestPort` instead of a `TermHandle`.

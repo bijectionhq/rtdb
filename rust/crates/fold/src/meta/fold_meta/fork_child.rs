@@ -184,9 +184,9 @@ mod tests {
 
     #[test]
     fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
-        let binding = crate::meta::fold_meta::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
+        let binding = rtdb_types::source::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
             credential: rtdb_types::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
-        let cursor = crate::meta::fold_meta::SourceCursor::Partitions([(0, 7)].into_iter().collect());
+        let cursor = rtdb_types::source::SourceCursor::Partitions([(0, 7)].into_iter().collect());
         let parent = parent()?.apply(FoldMetaEffect::BindSource { binding, cursor: Some(cursor.clone()) })?;
         assert!(parent.running_source().is_some());
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;

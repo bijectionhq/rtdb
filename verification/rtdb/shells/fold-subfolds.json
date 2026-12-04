@@ -53,7 +53,14 @@
       ],
       "require": {
         "only the non-rewound binding owner runs the source": "self\\.binding\\.as_ref\\(\\)\\.filter\\(\\|binding\\|\\s+binding\\.owner\\s+==\\s+own\\s+\\&\\&\\s+!binding\\.rewound\\)",
-        "source advances only for the owning current binding": "let\\s+Some\\(binding\\)\\s+=\\s+self\\.running\\(own\\)\\s+else\\s+\\{\\s+return\\s+Err\\(not_owner\\(\\)\\);\\s+\\};\\s+if\\s+binding\\.bound_at\\s+!=\\s+bound_at\\s+\\{\\s+return\\s+Err\\(rebound\\(\\)\\);\\s+\\}\\s+for\\s+Reinstated\\s+\\{\\s+table,\\s+iid,\\s+erases\\s+\\}\\s+in\\s+reinstated\\s+\\{",
+        "source advances only for the owning current binding": "let\\s+Some\\(binding\\)\\s+=\\s+self\\.running\\(own\\)\\s+else\\s+\\{\\s+return\\s+Err\\(not_owner\\(\\)\\);\\s+\\};\\s+if\\s+binding\\.bound_at\\s+!=\\s+bound_at\\s+\\{\\s+return\\s+Err\\(rebound\\(\\)\\);\\s+\\}\\s+for\\s+Reinstated\\s+\\{\\s+table,\\s+iid,\\s+erases\\s+\\}\\s+in\\s+reinstated\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/types/src/source.rs"
+      ],
+      "require": {
         "source cursor advances each component without regressing": "\\(Self::Pg\\(next\\),\\s+Self::Pg\\(end\\)\\)\\s+=>\\s+Ok\\(Self::Pg\\(\\(\\*next\\)\\.max\\(\\*end\\)\\)\\),\\s+\\(Self::Partitions\\(next\\),\\s+Self::Partitions\\(end\\)\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+merged\\s+=\\s+next\\.clone\\(\\);\\s+for\\s+\\(partition,\\s+offset\\)\\s+in\\s+end\\s+\\{\\s+let\\s+slot\\s+=\\s+merged\\.entry\\(\\*partition\\)\\.or_insert\\(\\*offset\\);\\s+\\*slot\\s+=\\s+\\(\\*slot\\)\\.max\\(\\*offset\\);"
       }
     },

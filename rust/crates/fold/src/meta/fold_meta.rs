@@ -9,7 +9,7 @@ use rtdb_types::{
     kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
     rtdb_v1::Basis,
 };
-use rtdb_types::lineage::Ancestor;
+use rtdb_types::{lineage::Ancestor, source::{SourceBinding, SourceCursor}};
 use serde::{Deserialize, Serialize};
 
 mod addresses;
@@ -55,7 +55,7 @@ pub use custody_placement::{
 };
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use source::{
-    EraseRef, PgPosition, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, rebound as source_rebound,
+    EraseRef, Reinstated, SourcePhase, rebound as source_rebound,
 };
 pub use scoped_hold::scoped_publication_version;
 use rtdb_types::scoped_hold::ScopedHoldCommand;

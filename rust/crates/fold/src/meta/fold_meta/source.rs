@@ -1,8 +1,9 @@
 //! An external source's binding and cursor, folded with the database (`dev/doc/multi-external-sources.md`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, source::CredentialRef};
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};
+use rtdb_types::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
 use serde::{Deserialize, Serialize};
 
 use super::{Cut, FoldMeta, Map};
@@ -13,76 +14,6 @@ use super::{Cut, FoldMeta, Map};
 pub enum SourcePhase {
     Snapshot,
     Stream,
-}
-
-/// A Postgres source's place: a snapshot batch, numbered in reading order under the snapshot's consistent LSN, or the
-/// change stream from an LSN. Every snapshot position sorts before the stream at the same LSN.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PgPosition {
-    Snapshot { lsn: u64, batch_seq: u64 },
-    Stream { lsn: u64 },
-}
-
-impl PgPosition {
-    fn key(self) -> (u64, bool, u64) {
-        match self {
-            Self::Snapshot { lsn, batch_seq } => (lsn, false, batch_seq),
-            Self::Stream { lsn } => (lsn, true, 0),
-        }
-    }
-}
-
-impl PartialOrd for PgPosition {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
-}
-
-impl Ord for PgPosition {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.key().cmp(&other.key()) }
-}
-
-/// How far an external source has been ingested: the next upstream position past every row a committed record holds.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SourceCursor {
-    /// A Postgres source's next position, in its snapshot or its stream.
-    Pg(PgPosition),
-    /// A partitioned log: each partition's next offset to consume. A partition absent from the map is unread.
-    Partitions(BTreeMap<i32, i64>),
-}
-
-/// Where one upstream row sits, in the cursor's terms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourcePosition {
-    Pg(PgPosition),
-    Offset { partition: i32, offset: i64 },
-}
-
-impl SourceCursor {
-    /// Whether the row at `position` is not yet ingested, so a redelivered batch keeps it.
-    pub fn admits(&self, position: SourcePosition) -> Result<bool> {
-        match (self, position) {
-            (Self::Pg(next), SourcePosition::Pg(at)) => Ok(at >= *next),
-            (Self::Partitions(next), SourcePosition::Offset { partition, offset }) =>
-                Ok(next.get(&partition).is_none_or(|next| offset >= *next)),
-            _ => Err(cursor_kind()),
-        }
-    }
-
-    /// This cursor advanced by a batch that ends at `end`: per partition, or by position, never backwards, so a batch
-    /// wholly below the cursor leaves it where it is.
-    pub fn advanced_by(&self, end: &SourceCursor) -> Result<SourceCursor> {
-        match (self, end) {
-            (Self::Pg(next), Self::Pg(end)) => Ok(Self::Pg((*next).max(*end))),
-            (Self::Partitions(next), Self::Partitions(end)) => {
-                let mut merged = next.clone();
-                for (partition, offset) in end {
-                    let slot = merged.entry(*partition).or_insert(*offset);
-                    *slot = (*slot).max(*offset);
-                }
-                Ok(Self::Partitions(merged))
-            }
-            _ => Err(cursor_kind()),
-        }
-    }
 }
 
 /// One erase of the lineage chain: its issuer and the position of its record in the issuer's log.
@@ -99,27 +30,6 @@ pub struct Reinstated {
     pub table: TableRef,
     pub iid: Iid,
     pub erases: Vec<EraseRef>,
-}
-
-/// The declaration of a database's external source. Only the database `owner` runs it, so a fork child, which inherits
-/// the binding with its parent as owner, runs none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SourceBinding {
-    pub owner: [u8; 16],
-    /// The source configuration's type, as the source factories register it.
-    pub kind: String,
-    /// The source's connection settings, encoded by its kind, with no secret in them.
-    pub settings: Vec<u8>,
-    pub credential: CredentialRef,
-    /// Set by a restore whose cap is below the root it restores: the fold's cursor is the root's, not the cap's, so
-    /// ingest stays stopped until the source is bound again at an explicit cursor.
-    pub rewound: bool,
-    /// The position of the record that bound it, set by the fold: a batch names the binding it was read under, so one
-    /// prepared before a rebind is refused rather than ingested against the new cursor.
-    pub bound_at: u64,
-    /// Upstream's high-water mark when the binding was made, for a binding that re-reads a partitioned log from its
-    /// start: a row below it is a snapshot-phase read of old state.
-    pub snapshot_until: Option<SourceCursor>,
 }
 
 /// The external source this database declared, or inherited from a fork parent, which then owns it, and what its
@@ -222,10 +132,6 @@ impl Source {
     }
 }
 
-fn cursor_kind() -> Anomaly {
-    Anomaly::incorrect("rtdb/source-cursor-kind", "The source position is of a different kind from the database's cursor")
-}
-
 /// A batch read under a binding that a later bind replaced.
 pub fn rebound() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/source-rebound", "The source was bound again after the batch was read")
@@ -242,7 +148,7 @@ mod tests {
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
     use rtdb_types::applied_cut::Cut;
-    use rtdb_types::{Iid, TableRef};
+    use rtdb_types::{Iid, TableRef, source::CredentialRef};
 
     const ID: [u8; 16] = [7; 16];
 
@@ -255,41 +161,6 @@ mod tests {
 
     fn meta() -> FoldMeta {
         FoldMeta::new(ID).advance(Cut { basis: Basis::new(ID, 1), system_time: Timestamp(1) }).unwrap()
-    }
-
-    #[test]
-    fn a_redelivered_batch_keeps_only_the_rows_above_the_cursor_per_partition() {
-        let cursor = partitions(&[(0, 10), (1, 3)]);
-        assert!(!cursor.admits(SourcePosition::Offset { partition: 0, offset: 9 }).unwrap());
-        assert!(cursor.admits(SourcePosition::Offset { partition: 0, offset: 10 }).unwrap());
-        assert!(!cursor.admits(SourcePosition::Offset { partition: 1, offset: 2 }).unwrap());
-        assert!(cursor.admits(SourcePosition::Offset { partition: 2, offset: 0 }).unwrap(), "an unread partition admits everything");
-        let lsn = SourceCursor::Pg(PgPosition::Stream { lsn: 100 });
-        assert!(!lsn.admits(SourcePosition::Pg(PgPosition::Stream { lsn: 99 })).unwrap());
-        assert!(lsn.admits(SourcePosition::Pg(PgPosition::Stream { lsn: 100 })).unwrap());
-        assert!(!lsn.admits(SourcePosition::Pg(PgPosition::Snapshot { lsn: 100, batch_seq: 9 })).unwrap(),
-            "a snapshot batch sorts before the stream at its LSN");
-        let snapshot = SourceCursor::Pg(PgPosition::Snapshot { lsn: 100, batch_seq: 3 });
-        assert!(!snapshot.admits(SourcePosition::Pg(PgPosition::Snapshot { lsn: 100, batch_seq: 2 })).unwrap());
-        assert!(snapshot.admits(SourcePosition::Pg(PgPosition::Snapshot { lsn: 100, batch_seq: 3 })).unwrap(),
-            "a resumed snapshot starts at the next batch");
-        assert!(snapshot.admits(SourcePosition::Pg(PgPosition::Stream { lsn: 100 })).unwrap());
-    }
-
-    #[test]
-    fn a_batch_wholly_below_the_cursor_leaves_it_where_it_is() {
-        let cursor = partitions(&[(0, 10), (1, 3)]);
-        assert_eq!(cursor.advanced_by(&partitions(&[(0, 4)])).unwrap(), cursor);
-        assert_eq!(cursor.advanced_by(&partitions(&[(0, 12), (2, 1)])).unwrap(), partitions(&[(0, 12), (1, 3), (2, 1)]));
-        let lsn = SourceCursor::Pg(PgPosition::Stream { lsn: 100 });
-        assert_eq!(lsn.advanced_by(&SourceCursor::Pg(PgPosition::Snapshot { lsn: 100, batch_seq: 7 })).unwrap(), lsn);
-    }
-
-    #[test]
-    fn a_cursor_of_another_kind_is_refused() {
-        let lsn = SourceCursor::Pg(PgPosition::Stream { lsn: 1 });
-        assert_eq!(lsn.admits(SourcePosition::Offset { partition: 0, offset: 0 }).unwrap_err().code, "rtdb/source-cursor-kind");
-        assert_eq!(lsn.advanced_by(&partitions(&[(0, 1)])).unwrap_err().code, "rtdb/source-cursor-kind");
     }
 
     #[test]

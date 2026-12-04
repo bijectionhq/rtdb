@@ -447,7 +447,7 @@ async fn bind_source_and_unbind_source_reach_the_databases_writer() {
     };
     let bound = backend.bind_source(bind.clone()).await.expect("bind");
     assert_eq!(bound.database_id, created.database_id);
-    let at = rtdb_fold::meta::SourceCursor::Pg(rtdb_fold::meta::PgPosition::Stream { lsn: 7 });
+    let at = rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 7 });
     assert_eq!(storage.source_fold.lock().bound.get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: Some(at) }));
     assert_eq!(backend.bind_source(bind).await, Ok(bound), "a retried bind answers its recorded outcome");
 

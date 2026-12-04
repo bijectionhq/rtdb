@@ -4,7 +4,7 @@
 use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_fold::meta::{PgPosition, SourceCursor, SourcePosition};
+use rtdb_types::source::{PgPosition, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use tokio::sync::watch;

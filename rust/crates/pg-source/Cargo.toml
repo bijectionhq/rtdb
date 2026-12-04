@@ -7,10 +7,9 @@ publish.workspace = true
 
 [features]
 default = ["ingest"]
-ingest = ["dep:rtdb-fold", "dep:rtdb-tx", "dep:rtdb-keys", "dep:serde"]
+ingest = ["dep:rtdb-tx", "dep:rtdb-keys", "dep:serde"]
 
 [dependencies]
-rtdb-fold = { workspace = true, optional = true }
 rtdb-keys = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true

@@ -3,7 +3,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold::meta::{FoldMeta, SourceBinding, SourceCursor, SourcePosition};
+use rtdb_fold::meta::FoldMeta;
+use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -97,5 +98,42 @@ impl SourceStart {
         let binding = meta.running_source()?.clone();
         let start = SourceStart { bound_at: binding.bound_at, cursor: meta.source().cursor().cloned() };
         Some((binding, start))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold::meta::FoldMetaEffect;
+    use rtdb_types::{applied_cut::Cut, rtdb_v1::Basis, source::CredentialRef};
+
+    use super::*;
+
+    #[test]
+    fn source_start_carries_the_folded_binding_and_cursor() -> Result<()> {
+        let owner = [7; 16];
+        let meta = FoldMeta::new(owner).advance(Cut {
+            basis: Basis::new(owner, 5),
+            system_time: Timestamp(10),
+        })?;
+        let cursor = SourceCursor::Partitions(BTreeMap::from([(0, 20)]));
+        let binding = SourceBinding {
+            owner,
+            kind: "kafka".into(),
+            settings: vec![],
+            credential: CredentialRef::new("source")?,
+            rewound: false,
+            bound_at: 0,
+            snapshot_until: None,
+        };
+        let bound = meta.apply(FoldMetaEffect::BindSource {
+            binding,
+            cursor: Some(cursor.clone()),
+        })?;
+
+        let (binding, start) = SourceStart::running(&bound).unwrap();
+        assert_eq!(binding.owner, owner);
+        assert_eq!(binding.bound_at, 5);
+        assert_eq!(start, SourceStart { bound_at: 5, cursor: Some(cursor) });
+        Ok(())
     }
 }

@@ -2,11 +2,18 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/source.rs"
+        "rust/crates/types/src/source.rs"
       ],
       "require": {
         "cursor admission includes the next unread position": "\\(Self::Pg\\(next\\), SourcePosition::Pg\\(at\\)\\) => Ok\\(at >= \\*next\\),\\s*\\(Self::Partitions\\(next\\), SourcePosition::Offset \\{ partition, offset \\}\\) =>\\s*Ok\\(next\\.get\\(&partition\\)\\.is_none_or\\(\\|next\\| offset >= \\*next\\)\\),",
-        "advancing takes the greatest coordinate per partition or source": "(?s)pub fn advanced_by\\(&self, end: &SourceCursor\\) -> Result<SourceCursor> \\{\\s*match \\(self, end\\) \\{\\s*\\(Self::Pg\\(next\\), Self::Pg\\(end\\)\\) => Ok\\(Self::Pg\\(\\(\\*next\\)\\.max\\(\\*end\\)\\)\\),\\s*\\(Self::Partitions\\(next\\), Self::Partitions\\(end\\)\\) => \\{\\s*let mut merged = next\\.clone\\(\\);\\s*for \\(partition, offset\\) in end \\{\\s*let slot = merged\\.entry\\(\\*partition\\)\\.or_insert\\(\\*offset\\);\\s*\\*slot = \\(\\*slot\\)\\.max\\(\\*offset\\);",
+        "advancing takes the greatest coordinate per partition or source": "(?s)pub fn advanced_by\\(&self, end: &SourceCursor\\) -> Result<SourceCursor> \\{\\s*match \\(self, end\\) \\{\\s*\\(Self::Pg\\(next\\), Self::Pg\\(end\\)\\) => Ok\\(Self::Pg\\(\\(\\*next\\)\\.max\\(\\*end\\)\\)\\),\\s*\\(Self::Partitions\\(next\\), Self::Partitions\\(end\\)\\) => \\{\\s*let mut merged = next\\.clone\\(\\);\\s*for \\(partition, offset\\) in end \\{\\s*let slot = merged\\.entry\\(\\*partition\\)\\.or_insert\\(\\*offset\\);\\s*\\*slot = \\(\\*slot\\)\\.max\\(\\*offset\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold/src/meta/fold_meta/source.rs"
+      ],
+      "require": {
         "a running source is its binding owner's and has not been rewound": "self\\.binding\\.as_ref\\(\\)\\.filter\\(\\|binding\\| binding\\.owner == own && !binding\\.rewound\\)",
         "advance requires the current binding position": "let Some\\(binding\\) = self\\.running\\(own\\) else \\{ return Err\\(not_owner\\(\\)\\); \\};\\s*if binding\\.bound_at != bound_at \\{\\s*return Err\\(rebound\\(\\)\\);\\s*\\}",
         "an explicit start does not reset the retired cursor": "self\\.retire_cursor\\(\\)\\?;\\s*self\\.binding = Some\\(SourceBinding \\{ rewound: false, bound_at: head\\.basis\\.position\\(\\), \\.\\.binding \\}\\);\\s*self\\.cursor = cursor;",

@@ -16,7 +16,7 @@ use rtdb_keys::UnitName;
 use rtdb_keys::keyrings::{L_KEY, LeaseClock};
 use rtdb_columnar::page_layout::ObjectForm;
 use crate::meta::erase_inflight::EraseInflight;
-use crate::meta::SourceCursor;
+use rtdb_types::source::SourceCursor;
 use crate::erase_mask::{LineageErasures, ErasedSubjects};
 use crate::erase_mask::LedgerMark;
 use rtdb_types::store::ObjectKey;

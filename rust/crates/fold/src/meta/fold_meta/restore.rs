@@ -13,7 +13,9 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{Definitions, FoldMeta, ForkCap, Head, Map, SourceBinding, custody::Custody, lineage::Lineage, source::Source};
+use rtdb_types::source::SourceBinding;
+
+use super::{Definitions, FoldMeta, ForkCap, Head, Map, custody::Custody, lineage::Lineage, source::Source};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -278,13 +280,13 @@ mod tests {
     fn a_restore_stops_the_source_until_it_is_bound_again() -> Result<()> {
         let binding = SourceBinding { owner: [1; 16], kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: Vec::new(),
             credential: rtdb_types::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
-        let cursor = super::super::SourceCursor::Pg(super::super::PgPosition::Stream { lsn: 40 });
+        let cursor = rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 40 });
         let bound = at(9, 900).apply(super::super::FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
         let restored = bound.restored(restore(300))?;
         assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
         assert_eq!(restored.source().cursor(), Some(&cursor));
         let rebound = restored.apply(super::super::FoldMetaEffect::BindSource {
-            binding, cursor: Some(super::super::SourceCursor::Pg(super::super::PgPosition::Stream { lsn: 12 })) })?;
+            binding, cursor: Some(rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 12 })) })?;
         assert!(rebound.running_source().is_some());
         Ok(())
     }

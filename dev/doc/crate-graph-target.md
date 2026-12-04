@@ -127,6 +127,7 @@ Only Roots name the Kafka transport and the Kafka Connect and PostgreSQL source 
 
 **Allowed dependencies.** Foundation for all four crates.
 The source adapters may use non-leaf Storage and log crates for storage admission, credentials and transport support, and `rtdb-tx` for the ingest port.
+The ingest port uses the external source binding, position and cursor values from `rtdb-types`.
 Roots supply the concrete source transports.
 `rtdb-kafka` may use `rtdb-tls` for broker TLS material.
 `rtdb-pg-source` may use `rtdb-pg-codec` for PostgreSQL values.
@@ -258,11 +259,9 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-edge` | `rtdb-store` | `cut-wiring` | Resolve routes and membership through the cell port. |
 | normal | `rtdb-flight-sql` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and results behind the cell-issued handle. |
-| normal | `rtdb-kafka-connect` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
 | normal | `rtdb-kafka-connect` | `rtdb-kafka` | `cut-wiring` | Inject Kafka transport into the source adapter at the root. |
 | normal | `rtdb-native-api` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts access to index and catalog state behind the cell-issued handle. |
 | normal | `rtdb-native-api` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction operations behind the cell-issued handle. |
-| normal | `rtdb-pg-source` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
 | normal | `rtdb-pgwire` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-query` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-query-operators` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |

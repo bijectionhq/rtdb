@@ -124,7 +124,7 @@ pub struct SuspendedReads {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoundSource {
     pub source: SourceDeclaration,
-    pub cursor: Option<rtdb_fold::meta::SourceCursor>,
+    pub cursor: Option<rtdb_types::source::SourceCursor>,
 }
 
 /// What the databases' folds hold of their sources, as the writer double appends source commands: each database's
@@ -363,7 +363,7 @@ impl Writer for FakeWriter {
         *self.window.lock() = window;
         ok(())
     }
-    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_fold::meta::SourceCursor>) -> Fut<'_, u64> {
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_types::source::SourceCursor>) -> Fut<'_, u64> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
             if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_tx::external_source::unknown_source_kind(&source.kind)); }

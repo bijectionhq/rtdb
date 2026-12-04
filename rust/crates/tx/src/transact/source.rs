@@ -1,6 +1,8 @@
 //! The writer's own source commands: binding a database's external source, and ingesting a batch of it
 //! (`dev/doc/multi-external-sources.md`). Neither decodes from a request, so only the writer issues them.
 
+use rtdb_types::source::PgPosition;
+
 use super::*;
 
 pub(super) fn receipt_namespace() -> [u8; 32] {

@@ -1,5 +1,5 @@
 use rtdb_types::source::CredentialRef;
-use rtdb_fold::meta::{SourceBinding, SourceCursor, SourcePosition};
+use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
 use rtdb_tx::{external_source::{IngestBatch, IngestRow, SourceStart, SourceWrite}, transact::Outcome};
 use super::*;
 
