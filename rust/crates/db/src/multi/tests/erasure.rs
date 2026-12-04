@@ -951,7 +951,6 @@ async fn an_erase_receipt_its_retry_and_its_status_are_armed_under_the_erases_de
 }
 
 #[tokio::test]
-#[ignore = "regression lane: the log envelope's Kind oneof lists no tag above 29, so a follower decodes no EraseRecorded"]
 async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
     let cell = Cell::new();
     let (_writer, receipt) = armed_erase(&cell).await;
