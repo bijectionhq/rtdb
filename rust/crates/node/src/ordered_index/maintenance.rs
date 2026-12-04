@@ -443,7 +443,7 @@ async fn flushed_changes(
         )
     };
     let store = tree.storage.object_store().as_ref();
-    if cuts.is_some() && store.supports_observed_scan_ranges(&source.object) {
+    if cuts.is_some() && store.supports_scan_ranges(&source.object) {
         let mut changes = Changes::default();
         match read_replay_ranges(store, &tree.memory, source, &columns, cancellation, |batch| add(&mut changes, batch)).await {
             Ok(Some(rows)) => return Ok((rows, changes)),

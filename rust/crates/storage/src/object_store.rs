@@ -525,8 +525,6 @@ pub trait ObjectStore: Send + Sync {
     fn scan_column_nullness(&self, _key: &ObjectKey, _page: usize, _column: &str) -> Option<(usize, ColumnNullness<'_>)> { None }
     fn scan_projection(&self, _key: &ObjectKey, _columns: &[String]) -> Option<ScanProjection> { None }
     fn point_projection(&self, _key: &ObjectKey, _columns: &[String]) -> Option<PointProjection> { None }
-    /// Whether a codec can read bounded, format-aligned ranges through `observe_range`.
-    fn supports_observed_scan_ranges(&self, key: &ObjectKey) -> bool { self.supports_scan_ranges(key) }
     /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.
     /// A reader of such an object can read it in windows rather than spilling it to a file of its own.
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { false }

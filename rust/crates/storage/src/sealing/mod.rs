@@ -774,7 +774,7 @@ impl ObjectStore for EncryptingStore {
         })
     }
     fn supports_scan_ranges(&self, key: &ObjectKey) -> bool {
-        object::framed(key) && self.inner.supports_observed_scan_ranges(key)
+        object::framed(key) && self.inner.supports_scan_ranges(key)
     }
     fn authenticated_scan_alignment(&self, key: &ObjectKey) -> Option<u64> {
         self.supports_scan_ranges(key).then_some(object::FRAME_BYTES as u64)
