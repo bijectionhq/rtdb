@@ -37,8 +37,8 @@ The store takes the bucket layout, `keys` takes the unit of encryption, and ever
 
 Into the store (`rtdb-storage`):
 - `format::keys::{StorageRoot, storage_root, require_readable_version, CURRENT_STORAGE_VERSION}` → `storage::layout`
-- the `Kms` port, out of `crypt::service`'s calls to the KMS → `storage::kms`
-- `KeyHome` (new) → `storage::key_home`
+- the shared `keyhome::Kms` port, implemented by the KMS leaves
+- the shared `keyhome::KeyHome`, a typed handle the process opens separately from the data store
 
 Into keys (`rtdb-crypt`):
 - `store::keys` (`DatabaseKeys`) → `crypt::database_keys`
@@ -110,9 +110,10 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
 5. Landed (2026-12-04): `storage::layout` owns the bucket layout, and local catalog and batch callers supply the terminal-name check.
    The process already constructs provider options directly.
    Classic config deletion left the provider protobuf conversions with test-only callers, so the conversions are retired.
-6. `refactor(storage,crypt)`: introduce `KeyHome` and the `Kms` port, and move the key-home and KMS reads and writes of `crypt` onto them.
-   This lands with SEAL-ALL commit 6, which splits `RawStore` from `UnitStore`, so the key home is never reachable as a `RawStore`.
-   The slice that moves keys into `rtdb-crypt` asserts that exactly one lease cache reads through a `KeyHome`, as a crate-graph check that fails on a second.
+6. Revised (2026-12-04): the process opens the shared `keyhome::KeyHome` and supplies `keyhome::Kms` to the lineage and segment key services.
+   Key buckets implement the key-home-specific port and the S3 wiring verifies that each bucket has never been versioned.
+   Keep those shared types as the key-home boundary.
+   Moving the RTDB lease owners into `rtdb-crypt` and checking that boundary still wait for the SEAL-ALL split of `RawStore` from `UnitStore`.
 
 ### Risks
 
