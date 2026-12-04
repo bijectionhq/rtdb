@@ -16,7 +16,7 @@ Laws are **ER-n** (§6); they replace the ER-n of the previous version of this f
 | Key | Home | Read by | Deleted when | Code |
 | --- | --- | --- | --- | --- |
 | Pool KEK | `keys/<domain>/kek/<pool>`, wrapped by KMS | segment-key client, cached per node | never by erasure | `keyhome/src/segment.rs` (`SegmentKeys`) |
-| `K_S`, one per log segment | `keys/<domain>/seg/<segment>`, create-only, under the pool KEK | log client (`read`, `feed`, recovery), cached ≤ `L_KEY` | the segment is dropped under a covering checkpoint | `keyhome/src/segment.rs`, `logkeeper/src/log.rs` (`LogApi::drop_segment`) |
+| `K_S`, one per log segment | `keys/<domain>/db/<db>/seg/<segment>`, create-only, under the pool KEK, recording the head version its genesis CAS expected | log client (`read`, `feed`, recovery), cached ≤ `L_KEY` | the segment is dropped under a covering checkpoint | `keyhome/src/segment.rs`, `logkeeper/src/log.rs` (`LogApi::drop_segment`, and Logkeeper's own orphan collection over the database's prefix) |
 | Lineage key, one per fork family | key home, wrapped by KMS, named by the family's founder | `LineageSecrets`, cached ≤ `L_KEY` | the family's last member is disposed | `keyhome/src/lineage.rs`, `db/src/domain/lineage_secrets.rs` |
 | Lineage secret | derived from the lineage key, never stored | `LineageKeys` | with the lineage key | `keyhome/src/lineage.rs` (`lineage_secret`), `types/src/id.rs` (`LineageKeys`) |
 | Keyring, one per publication | key home, under the family's lineage, sealed by the lineage key | `UnitKeyrings`, leased ≤ `L_KEY` | retired once every object it names is gone | `keyhome/src/keyring.rs`, `storage/src/sealing/keyrings.rs` |
@@ -28,11 +28,12 @@ It bounds only when a deletion or puncture is final on every node; no read's cor
 
 ### 1.1 Segment keys
 
-At genesis the sealer writes a fresh `K_S` create-only, wrapped under the pool KEK with AAD binding `(pool, segment)`, so no KMS call is made per segment (`keyhome/src/segment.rs`).
+At genesis the sealer writes a fresh `K_S` create-only, wrapped under the pool KEK with AAD binding `(pool, db, segment, expected)` (envelope v2), so no KMS call is made per segment (`keyhome/src/segment.rs`).
 RTDB hands the log plaintext records and never holds a log key; the log client seals each payload under `K_S` (`logkeeper/src/log.rs`, module doc).
 The writer rolls to a new segment within `D_SEG` (24 h) of its genesis and before `MAX_SEGMENT_RECORDS` (2^30) records (`contract/src/segment_keys.rs`; `LogApi::needs_reseal` in `logkeeper/src/log.rs`).
 `drop_segment` deletes `K_S`, then asks the keepers to drop the bytes; it is refused unless the segment is fenced, the head does not name it, and the coverage checkpoint's `through` reaches the segment's end (`check_drop`, error `Needed`).
 Deletion tombstones the key in both key-home buckets (`SegmentKeys::delete_segment_key`); a later read of the segment refuses `LogError::Punctured`.
+A `K_S` whose genesis attempt lost its CAS is an orphan; Logkeeper deletes it after a winning CAS by listing that database's prefix alone (SCALE-v1 S4, KS-ORPHAN-v1), and RTDB never calls that collection.
 After a roll the writer cuts a root if no checkpoint covers the rolled segment (`db/src/multi/flush.rs`, `cover_rolled`), then drops every covered segment (`drop_covered_segments`, `db/src/db_log.rs` `drop_covered`).
 So a log copy of an erased entity is unreadable within `D_SEG` + flush + drop + `L_KEY`, with no further write and no park.
 Keepers store ciphertext only, so bytes a keeper missed the drop for are noise once `K_S` is gone.

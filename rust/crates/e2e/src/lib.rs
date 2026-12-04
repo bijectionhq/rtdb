@@ -27,7 +27,7 @@ use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, 
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_logkeeper::LogTier;
 use logkeeper_contract::HeadRecord;
-use logkeeper_contract::{Key32, SegmentKeyError, SegmentKeys};
+use logkeeper_contract::{DbRef, Key32, ListedSegmentKey, SegmentKeyError, SegmentKeys};
 use logkeeper_contract::SegmentKey as ContractSegmentKey;
 use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
 use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
@@ -57,8 +57,8 @@ use tokio_util::sync::CancellationToken;
 // M4 plan: harness hooks the planned scenarios in `tests/scenarios.rs` need.
 // Built:
 // - Head with version: `Node::head_version(db)`, `log.head(db)` through the node's Logkeeper log handle.
-// - Key home: `Cell::segment_key(pool, segment)`, K_S read through keyhome's `SegmentKeys` client (absent, present
-//   with the key, or retired by a tombstone), and `Cell::segment_keys()` listing every `keys/e2e/seg/` object.
+// - Key home: `Cell::segment_key(pool, db, segment)`, K_S read through keyhome's `SegmentKeys` client (absent, present
+//   with the key, or retired by a tombstone), and `Cell::segment_keys()` listing every `keys/e2e/db/<db>/seg/` object.
 // - Keeper bytes: `Cell::stored(pool, keeper, segment)`, the records one keeper holds, read raw at that keeper.
 // - Segment bounds: `NodeOptions::segment_lifetime` (D_SEG) and `NodeOptions::max_segment_records` (the per-K_S
 //   encryption bound), Logkeeper's `LogConfig` fields.
@@ -294,11 +294,11 @@ impl Cell {
         Ok(Node { identity, me, pool: options.pool, storage, keyrings, agent, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
-    /// K_S of `segment` in `pool`, read through the key home's segment-key client (`keyhome::SegmentKeys`, a fresh one
-    /// with nothing cached) from `keys/e2e/seg/<segment>`.
-    pub async fn segment_key(&self, pool: &str, segment: SegmentId) -> Result<SegmentKey> {
+    /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
+    /// (`keyhome::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/db/<db>/seg/<segment>`.
+    pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
         let (home, kms) = self.key_home().await?;
-        match keyhome::SegmentKeys::new(home, kms).segment_key(pool, segment.0).await {
+        match keyhome::SegmentKeys::new(home, kms).segment_key(pool, db.0.as_u128(), segment.0).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
             Err(keyhome::Error::Invalid(message)) if message.ends_with("does not exist") => Ok(SegmentKey::Absent),
@@ -326,23 +326,24 @@ impl Cell {
         Arc::new(HeadRegisters { store: Arc::clone(&self.register_store), cases: Arc::clone(&self.head_cases) })
     }
 
-    /// Every segment with an object under `keys/e2e/seg/` in the key home's primary bucket, tombstones included. The
-    /// bucket lists nothing, so this walks its directory.
-    pub fn segment_keys(&self) -> Result<Vec<SegmentId>> {
-        let directory = self.key_files.0.join("primary").join("keys").join(DOMAIN).join("seg");
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
-        };
-        let mut segments: Vec<SegmentId> = entries
-            .filter_map(|entry| {
-                let name = entry.ok()?.file_name();
-                u128::from_str_radix(name.to_str()?.strip_suffix(LEAF_SUFFIX)?, 16).ok().map(SegmentId)
-            })
-            .collect();
-        segments.sort();
-        Ok(segments)
+    /// Every database and segment with an object under `keys/e2e/db/<db>/seg/` in the key home's primary bucket,
+    /// tombstones included. This walks the bucket's directory rather than listing through the key home, which leaves
+    /// tombstones out.
+    pub fn segment_keys(&self) -> Result<Vec<(Db, SegmentId)>> {
+        let hex = |name: &str| u128::from_str_radix(name, 16).ok();
+        let databases = self.key_files.0.join("primary").join("keys").join(DOMAIN).join("db");
+        let mut keys = Vec::new();
+        for database in read_directory(&databases)? {
+            let Some(db) = database.file_name().to_str().and_then(hex) else { continue };
+            for file in read_directory(&database.path().join("seg"))? {
+                let name = file.file_name();
+                if let Some(segment) = name.to_str().and_then(|name| name.strip_suffix(LEAF_SUFFIX)).and_then(hex) {
+                    keys.push((Db(uuid::Uuid::from_u128(db)), SegmentId(segment)));
+                }
+            }
+        }
+        keys.sort();
+        Ok(keys)
     }
 
     /// The records `keeper` holds for `segment` of a database in `pool`, as it stores them, read at that keeper alone
@@ -512,16 +513,31 @@ struct CreatedKeys {
 }
 
 impl SegmentKeys for CreatedKeys {
-    fn create<'a>(&'a self, pool: &'a PoolId, segment: SegmentId, key: &'a Key32) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
+    fn create<'a>(&'a self, db: &'a DbRef, segment: SegmentId, expected: HeadVersion, key: &'a Key32) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         self.created.lock().unwrap().push((segment, *key.as_bytes()));
-        self.home.create(pool, segment, key)
+        self.home.create(db, segment, expected, key)
     }
 
-    fn get<'a>(&'a self, pool: &'a PoolId, segment: SegmentId) -> BoxFuture<'a, std::result::Result<ContractSegmentKey, SegmentKeyError>> {
-        self.home.get(pool, segment)
+    fn get<'a>(&'a self, db: &'a DbRef, segment: SegmentId) -> BoxFuture<'a, std::result::Result<ContractSegmentKey, SegmentKeyError>> {
+        self.home.get(db, segment)
     }
 
-    fn delete<'a>(&'a self, segment: SegmentId) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> { self.home.delete(segment) }
+    fn delete<'a>(&'a self, db: &'a DbRef, segment: SegmentId) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
+        self.home.delete(db, segment)
+    }
+
+    fn list<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
+        self.home.list(db)
+    }
+}
+
+/// The entries of `directory`, none if it does not exist.
+fn read_directory(directory: &std::path::Path) -> Result<Vec<std::fs::DirEntry>> {
+    match std::fs::read_dir(directory) {
+        Ok(entries) => entries.collect::<std::io::Result<Vec<_>>>().map_err(|error| Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
+    }
 }
 
 /// Head register CASes, as [`Cell::head_cases`] answers them.
