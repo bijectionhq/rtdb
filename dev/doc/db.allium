@@ -3181,6 +3181,7 @@ surface QueryAccess {
 -- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB writer runs the flush cut below instead.
 -- Log records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
 -- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
+-- Classic Local recovery installs the newest published catalog root and applies the retained replica log tail above its cut.
 -- See: db/src/multi/flush.rs, replication/src/flush.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
 
 value Bytes {

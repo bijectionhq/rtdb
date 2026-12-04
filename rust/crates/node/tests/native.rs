@@ -2319,64 +2319,135 @@ async fn classic_local_reopen_replays_acknowledged_writes_after_an_incomplete_re
 
 #[tokio::test]
 async fn classic_local_keeps_its_term_while_idle_and_replays_its_checkpoint_suffix() {
-    use rtdb_format::envelope::{ReplicaBody, ReplicaFrame};
-    use rtdb_storage::log::{Log, LogOffset, ReadOnlyLocalLog};
+    use rtdb_format::envelope::{ReplicaBody, ReplicaFrame, chained::{self, ChainedReplicaFrame}};
+    use rtdb_node::serving::{QuerySource, cut::Reads};
+    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
+    use rtdb_storage::log::{Log, LogOffset, ReadOnlyLocalLog, stored_frame_digest};
+    use rtdb_types::{SourcePosition, TermSequence, TransactionKey, rtdb_v1::At};
+    use sha2::{Digest, Sha256};
+
+    async fn write(node: &Node, database: &Database, session: &mut NativeSession, id: i64, value: i64) -> TransactionKey {
+        let submitted = session.state_mut().submit_tx(vec![put(node, id, value)], AutonomousTxOptions::default()).await.unwrap();
+        let source = SourcePosition(submitted.tx_id.0);
+        database.progress().await_source(source, &CancellationToken::new()).await.unwrap();
+        let applied = database.progress().current();
+        assert_eq!(applied.source_position, source);
+        let result = applied.latest_result.as_ref().unwrap().result();
+        assert!(result.committed(), "{:?}", result.error());
+        assert_eq!(applied.tx_key, Some(result.tx_key()));
+        result.tx_key()
+    }
 
     tokio::time::timeout(Duration::from_secs(30), async {
-        for segmented in [false, true] {
-            let directory = tempfile::tempdir().unwrap();
-            let log = directory.path().join("log");
-            let primary = DatabaseConfig {
-                log: Some(database_config::Log::LocalLog(LocalLog { path: Some(log.to_string_lossy().into_owned()), epoch: Some(0) })),
-                storage: Some(database_config::Storage::LocalStorage(LocalStorage {
-                    path: Some(directory.path().join("store").to_string_lossy().into_owned()), epoch: Some(0)
-                })),
-                ..Default::default()
-            };
-            let mut settings = options();
-            settings.membership = Membership::Durable { primary, skipped: BTreeSet::new() };
-            let runtime = services();
-            let open_services = || NodeServices {
-                resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))
-                    .with_local_log_clock(Arc::clone(&runtime.clock), false)
-                    .with_checkpoint_segments(segmented)),
-                ..runtime.clone()
-            };
-            let (node, driver) = running(settings.clone(), open_services()).await;
-            let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-            assert!(session.state_mut().execute_tx(vec![put(&node, 1, 42)], AutonomousTxOptions::default()).await.unwrap().committed());
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("log");
+        let replica_log = log.join("REPLICA_LOG");
+        let primary = DatabaseConfig {
+            log: Some(database_config::Log::LocalLog(LocalLog { path: Some(log.to_string_lossy().into_owned()), epoch: Some(0) })),
+            storage: Some(database_config::Storage::LocalStorage(LocalStorage {
+                path: Some(directory.path().join("store").to_string_lossy().into_owned()), epoch: Some(0)
+            })),
+            ..Default::default()
+        };
+        let mut settings = options();
+        settings.membership = Membership::Durable { primary, skipped: BTreeSet::new() };
+        settings.default_v1_serving = true;
+        let runtime = services();
+        let (node, driver) = running(settings.clone(), fresh_local_services(&runtime)).await;
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        let database = node.catalog().database("xtdb").unwrap();
+        let mut roots = Vec::new();
+        for (id, value) in [(1, 42), (2, 43)] {
+            let written = write(&node, &database, &mut session, id, value).await;
+            let through = u64::try_from(written.tx_id.0).unwrap();
             node.flush_all(Duration::from_secs(10)).await.unwrap();
-            let database = node.catalog().database("xtdb").unwrap();
-            let term = database.status().highest_term;
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            assert!(session.state_mut().execute_tx(vec![put(&node, 2, 43)], AutonomousTxOptions::default()).await.unwrap().committed());
-            assert_eq!(database.status().highest_term, term);
-            drop(database);
-            drop(session);
-            stop(&node, driver).await;
-            drop(node);
-
-            let db_log = ReadOnlyLocalLog::open(log.join("REPLICA_LOG"), Default::default()).unwrap();
-            let records = db_log.read_range(LogOffset(0), db_log.latest().unwrap()).await.unwrap();
-            let frames: Vec<_> = records.iter().map(|record| ReplicaFrame::decode(&record.payload).unwrap()).collect();
-            let boundary = frames.iter().find_map(|frame| match &frame.message {
-                Some(ReplicaBody::BlockBoundary(boundary)) => Some(boundary),
-                _ => None,
-            }).unwrap();
-            assert_eq!(boundary.deferred_checkpoint.unwrap_or(false), segmented);
-            let claims: Vec<_> = frames.iter().filter(|frame| matches!(frame.message, Some(ReplicaBody::NoOp(_))))
-                .map(|frame| (frame.term, frame.term_sequence)).collect();
-            assert_eq!(claims, vec![(term, Some(rtdb_types::TermSequence(0)))]);
-            drop(db_log);
-
-            let (node, driver) = running(settings, open_services()).await;
-            node.sync_all(Duration::from_secs(10), &CancellationToken::new()).await.unwrap();
-            let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-            assert_eq!(rows(session.query_sql("SELECT value FROM docs ORDER BY _id", vec![]).await.unwrap()).await,
-                vec![vec![Value::I64(42)], vec![Value::I64(43)]]);
-            drop(session);
-            stop(&node, driver).await;
+            let mut status = database.watch_status();
+            let published = status.wait_for(|status| {
+                status.root_published.as_ref().is_some_and(|root| root.root_publish.through.0 >= through)
+            }).await.unwrap().root_published.clone().unwrap();
+            roots.push(published);
         }
+        let newest = roots.pop().unwrap();
+        let older = roots.pop().unwrap();
+        assert!(newest.at > older.at && newest.root_publish.through > older.root_publish.through);
+        let term = database.status().highest_term;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        for (id, value) in [(3, 44), (4, 45)] {
+            write(&node, &database, &mut session, id, value).await;
+        }
+        assert_eq!(database.status().highest_term, term);
+        assert_eq!(database.status().root_published.as_ref(), Some(&newest));
+        let tail = database.snapshot().tx_basis().unwrap();
+        assert!(u64::try_from(tail.tx_id.0).unwrap() > newest.root_publish.through.0);
+        drop(database);
+        drop(session);
+        stop(&node, driver).await;
+        drop(node);
+
+        let db_log = ReadOnlyLocalLog::open(&replica_log, Default::default()).unwrap();
+        let before_restart = db_log.latest().unwrap();
+        drop(db_log);
+
+        let (node, driver) = Node::open(settings, fresh_local_services(&runtime)).await.unwrap();
+        let database = node.catalog().database("xtdb").unwrap();
+        let installed = database.status().root_published.unwrap();
+        assert_eq!(installed, newest);
+        assert_eq!(installed.term, term);
+        assert_eq!(u64::try_from(database.snapshot().tx_basis().unwrap().tx_id.0).unwrap(), newest.root_publish.through.0);
+        let cancellation = CancellationToken::new();
+        let source = QuerySource::new(At::Latest, Reads::Tables(vec![TableRef::new("public", "docs")]));
+        let view = database.serving_driver().unwrap().query(source, false, newest.root_publish.t_through, &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis.position(), newest.root_publish.through.0);
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([
+            ("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()))),
+        ]), false).unwrap();
+        let memory = node.memory();
+        let context = QueryContext::new(catalog, Arc::clone(memory), view.cut.system_time, "UTC", Default::default(), &cancellation).unwrap();
+        let prepared = rtdb_sql::prepare_in("SELECT value FROM docs ORDER BY _id", &context.catalog, &Default::default(), memory).unwrap();
+        let cursor = PreparedQuery::from_prepared(prepared, memory).unwrap().execute(context, Vec::new()).await.unwrap();
+        assert_eq!(rows(cursor).await, [vec![Value::I64(42)], vec![Value::I64(43)]]);
+
+        let driver = tokio::spawn(driver.run());
+        node.sync_all(Duration::from_secs(10), &cancellation).await.unwrap();
+        assert!(database.status().highest_term >= term);
+        assert_eq!(database.snapshot().tx_basis(), Some(tail));
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        let replayed = session.query_sql("SELECT value FROM docs WHERE _id >= 3 ORDER BY _id", vec![]).await.unwrap();
+        assert_eq!(rows(replayed).await, [vec![Value::I64(44)], vec![Value::I64(45)]]);
+        write(&node, &database, &mut session, 5, 46).await;
+        let restarted_term = database.status().highest_term;
+        assert_eq!(restarted_term.0, term.0 + 1);
+        drop(database);
+        drop(session);
+        stop(&node, driver).await;
+
+        let db_log = ReadOnlyLocalLog::open(&replica_log, Default::default()).unwrap();
+        let records = db_log.read_range(LogOffset(0), LogOffset(db_log.latest().unwrap().0 + 1)).await.unwrap();
+        let mut previous: Option<[u8; 32]> = None;
+        let mut claims = Vec::new();
+        let mut chained_after_restart = false;
+        for record in records {
+            if chained::decode_header(&record.payload).is_ok() {
+                let frame = ChainedReplicaFrame::decode(record.payload.clone()).unwrap();
+                if let Some(digest) = previous {
+                    assert_eq!(frame.header.prev, digest);
+                }
+                previous = Some(Sha256::new().chain_update(b"rtdb.fold.chain.link.v1")
+                    .chain_update(frame.header.prev).chain_update(stored_frame_digest(&record.payload)).finalize().into());
+                if record.metadata.offset > before_restart && !chained_after_restart {
+                    assert_eq!(frame.term, restarted_term);
+                    assert_eq!(frame.header.replay_from, Some(db_log.position_at_offset(LogOffset(newest.at.offset())).unwrap()));
+                    chained_after_restart = true;
+                }
+            } else {
+                let frame = ReplicaFrame::decode(&record.payload).unwrap();
+                if frame.term_sequence == Some(TermSequence(0)) && matches!(frame.message, Some(ReplicaBody::NoOp(_))) {
+                    claims.push(frame.term);
+                }
+            }
+        }
+        assert_eq!(claims, [term, restarted_term]);
+        assert!(chained_after_restart);
     }).await.unwrap();
 }
 
