@@ -611,7 +611,10 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     pub async fn execute_bound_dml(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,
-    ) -> Result<Option<TransactionResult>> {
+    ) -> Result<Option<TransactionResult>>
+    where
+        W: TransactionWrite<C, Operation = rtdb_tx::ScheduledOperation<rtdb_sql::PreparedDml>>,
+    {
         let arguments = arguments.map(crate::BoundSqlArguments::into_arguments);
         let operation = if reuse_plan {
             statement.schedule_dml(arguments)?
