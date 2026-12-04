@@ -137,12 +137,12 @@
       ],
       "require": {
         "adapter erase requires the lifecycle role before calling it": "let erased = call\\.lifecycle\\(\"rtdb/erase\", \"This attachment has no erase entry point\"\\)\\?\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",
-        "an adapter call refuses an absent lifecycle capability": "fn lifecycle\\(&self, feature: &'static str, message: &'static str\\) -> Outcome<&dyn Lifecycle> \\{\\s*self\\.database\\.serving_driver\\(\\)\\.lifecycle\\(\\)\\s*\\.ok_or_else\\(\\|\\| refusal_of\\(&Anomaly::unsupported\\(feature, message\\)\\)\\)"
+        "an adapter call refuses an absent lifecycle capability": "fn lifecycle\\(&self, feature: &'static str, message: &'static str\\) -> Outcome<&dyn AdapterLifecycle> \\{\\s*self\\.database\\.adapter_lifecycle\\(\\)\\s*\\.ok_or_else\\(\\|\\| refusal_of\\(&Anomaly::unsupported\\(feature, message\\)\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/node/src/session.rs"
+        "rust/crates/session/src/query_view.rs"
       ],
       "require": {
         "the held query delegates residency against its captured head and cut": "(?s)impl HeldQueryRead for QueryHead \\{.*?async fn resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*cut::resident\\(&self\\.head, self\\.cut, tables\\)\\.await\\s*\\}"

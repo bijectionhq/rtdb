@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(adapter-server): serve against the session attachment port` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-adapter-server -p rtdb-flight-sql -p rtdb-host --all-features --tests` and `cargo test --locked -p rtdb-flight-sql --test flight adapter`.
+- `fix(verification): follow session query and adapter bindings` (codex-split-query3): built: no. Run `python3 verification/rtdb/shell_gate.py view-cache`.
 
 - `refactor(session): session owns the adapter attachment ports` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-adapter-server --tests` and `cargo test --locked -p rtdb-flight-sql --test flight adapter`.
 
