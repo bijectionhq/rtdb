@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_store::directory::{Db, Millis, Pool, Registers};
-use rtdb_store::directory::registers::due::{DUE_PREFIXES, DueKind, DueMarker, SegmentSubject, SubjectMember};
+use rtdb_store::directory::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
 use rtdb_store::directory::registers::member::MemberKey;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
 use rtdb_log::{PoolLog, log_error, write_error};
@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, checked, millis};
-use super::rank::{self, K, Neighbourhood};
+use super::rank::{K, Neighbourhood};
 use super::seam::{Fut, Owed, SourcePoll};
 use rtdb_identity::Clock as _;
 
@@ -238,32 +238,83 @@ impl Runner {
         }
     }
 
-    /// One pass over the prefixes this node runs, those it is first for by `rank` over the bounded ring; returns how
-    /// many markers it fired. Which prefixes it runs is decided from its own neighbourhood on the ring, read once per
-    /// pass, so a pass reads O(k) member records and lists only the prefixes it owns.
     pub async fn pass(&self, now: Millis) -> Result<usize> {
         let around = Neighbourhood::of(&self.registers, &self.pool, &self.me, K).await?;
-        let mut fired = 0;
-        for prefix in 0..DUE_PREFIXES {
-            let prefix = prefix as u8;
-            if !around.ranks_first(&self.me, &rank::prefix_key(&self.pool, prefix), K, now) { continue; }
-            fired += self.pass_prefix(prefix, now).await?;
+        let timers = self.registers.timers();
+        if !timers.migration_complete(&self.pool).await? {
+            if !around.ranks_first(&self.me, &format!("due/{}/migration", self.pool), K, now) { return Ok(0); }
+            timers.migrate(&self.pool).await?;
         }
-        Ok(fired)
+        let owned: Vec<_> = timers.shards(&self.pool).await?.into_iter()
+            .filter(|(shard, _)| around.ranks_first(&self.me, &format!("due/{}/queue/{}", self.pool, shard.as_str()), K, now))
+            .collect();
+        let (a, b, c, d) = tokio::join!(
+            self.shard_lane(&owned, 0, now), self.shard_lane(&owned, 1, now),
+            self.shard_lane(&owned, 2, now), self.shard_lane(&owned, 3, now),
+        );
+        Ok(a + b + c + d)
     }
 
-    /// Fires every marker of one prefix due by `now`, regardless of who runs it: the runner choice is load only.
-    pub async fn pass_prefix(&self, prefix: u8, now: Millis) -> Result<usize> {
-        let due = self.registers.timers().due(&self.pool, prefix, now, self.batch).await?;
+    async fn shard_lane(&self, shards: &[(DueShard, bool)], lane: usize, now: Millis) -> usize {
         let mut fired = 0;
-        for marker in due {
-            match self.fire(&marker, now).await {
-                Ok(()) => fired += 1,
-                Err(error) => tracing::warn!(target: "rtdb_multi::timers", key = %marker.key(), code = %error.code,
-                    "A timer's act failed; it fires again next pass"),
+        for (shard, split) in shards.iter().skip(lane).step_by(4) {
+            match self.pass_shard(shard, *split, now).await {
+                Ok(count) => fired += count,
+                Err(error) => tracing::warn!(target: "rtdb_multi::timers", code = %error.code,
+                    shard = shard.as_str(), "A timer shard failed"),
             }
         }
-        Ok(fired)
+        fired
+    }
+
+    pub async fn pass_prefix(&self, shard: DueShard, now: Millis) -> Result<usize> {
+        self.pass_shard(&shard, false, now).await
+    }
+
+    async fn pass_shard(&self, shard: &DueShard, split: bool, now: Millis) -> Result<usize> {
+        let timers = self.registers.timers();
+        let batch = self.batch.max(1);
+        let work = timers.due(&self.pool, shard, Millis::MAX, batch.saturating_mul(2)).await?;
+        let split = split || (work.len() > batch && timers.split(&self.pool, shard).await?);
+        let work = if split { &work[..] } else { &work[..work.partition_point(|work| work.marker.at <= now)] };
+        let (a, b, c, d) = tokio::join!(
+            self.fire_lane(work, split, 0, now), self.fire_lane(work, split, 1, now),
+            self.fire_lane(work, split, 2, now), self.fire_lane(work, split, 3, now),
+        );
+        Ok(a + b + c + d)
+    }
+
+    async fn fire_lane(&self, work: &[DueWork], split: bool, lane: usize, now: Millis) -> usize {
+        let timers = self.registers.timers();
+        let mut fired = 0;
+        for work in work.iter().skip(lane).step_by(4) {
+            let result = async {
+                if split {
+                    timers.relocate(work).await?;
+                } else if timers.current(work).await? {
+                    match self.act(&work.marker, now).await {
+                        Ok(true) => {
+                            timers.settle(work).await?;
+                            return Ok::<_, rtdb_types::Anomaly>(true);
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
+                                "A timer's act failed; rescheduling");
+                            timers.rearm_failed(work, now.saturating_add(1_000)).await?;
+                        }
+                    }
+                }
+                Ok(false)
+            }.await;
+            match result {
+                Ok(true) => fired += 1,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
+                    "Could not settle timer work"),
+            }
+        }
+        fired
     }
 
     /// The head of the database a marker is about; `None` when it has none. Checked ([`checked`]) before the marker
@@ -286,6 +337,13 @@ impl Runner {
 
     /// Fires one marker, then deletes it. An act that fails leaves the marker to fire again.
     pub async fn fire(&self, marker: &DueMarker, now: Millis) -> Result<()> {
+        if self.act(marker, now).await? {
+            self.registers.timers().clear(marker).await?;
+        }
+        Ok(())
+    }
+
+    async fn act(&self, marker: &DueMarker, now: Millis) -> Result<bool> {
         let subject = || marker.db().ok_or_else(|| {
             rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no database", marker.key()))
         });
@@ -317,7 +375,8 @@ impl Runner {
                         rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
                             format!("The keepers' time witness for {db}'s fork expiry does not check ({error})"))
                     })?;
-                    if time.lo.div_euclid(1_000) < marker.at { return Ok(()); }
+                    let deadline = self.registers.timers().marker_deadline(marker).await?;
+                    if time.lo.div_euclid(1_000) < deadline { return Ok(false); }
                 }
                 self.requests.end_unbound(db, name).await?;
             }
@@ -381,7 +440,7 @@ impl Runner {
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
         }
-        self.registers.timers().clear(marker).await
+        Ok(true)
     }
 
     /// A pin expiry of `db`, judged on keeper-witnessed time alone (IDEAL §0): one write-free witness of the cell's
@@ -396,10 +455,10 @@ impl Runner {
             Some(Head::Hot { .. } | Head::Cold { .. }) => {}
             None => return Ok(()),
         }
-        let expires = match self.registers.timers().marker_name(marker).await? {
-            Some(name) => name.strip_prefix(PIN_EXPIRES).and_then(|at| at.parse().ok()).unwrap_or(marker.at),
-            None => marker.at,
-        };
+        let timers = self.registers.timers();
+        let deadline = timers.marker_deadline(marker).await?;
+        let expires = timers.marker_name(marker).await?
+            .and_then(|name| name.strip_prefix(PIN_EXPIRES)?.parse().ok()).unwrap_or(deadline);
         let nonce = fresh_nonce();
         let witnessed = self.log.clock.witness(&self.log.scope, nonce).await.map_err(log_error)?;
         let time = witnessed.check(&self.log.scope.cell, &nonce, self.log.verifier.as_ref()).map_err(|error| {

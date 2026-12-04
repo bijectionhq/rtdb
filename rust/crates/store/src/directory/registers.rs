@@ -10,7 +10,9 @@
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | overwrite its own key and delete on drain |
 //! | `alias/<pool>/<kind>/<id>` | `MemberAlias`, a pointer to a node's member key | that node | CAS and delete on drain |
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`](pool_domain::PoolDomainRecord): the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
-//! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`](due::DueMarker): a timer | a node of that pool | create only; delete once done |
+//! | `due/<pool>/queue/<shard>/<at>/<kind>/<id>/<generation>` | An invitation to fire a timer | a node of that pool | create only; delete once done |
+//! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS |
+//! | `due/<pool>/split/<shard>` | The shard has two children | a node of that pool | create only |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then CAS; retain an expired fork key |

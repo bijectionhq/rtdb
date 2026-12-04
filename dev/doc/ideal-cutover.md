@@ -165,3 +165,11 @@ Funded writes and timed Store appends refuse with `rtdb/cell-limits-unset` on a 
 A node whose keeper transport presents a key digest other than its certificate's refuses to start with `rtdb.multi/writer-key-mismatch`, since it would not recognise the heads it wins.
 
 The conformance tests in `log/logkeeper/tests.rs` run each lifecycle scenario against `MemoryLog` and against the adapter over Logkeeper's in-process keepers.
+
+## Pool due work
+
+Each database or segment has a register holding its exact pending markers.
+The pool queue orders invitations by time within a hash-prefix shard.
+A full shard splits by the next hash bit, and old invitations remain available until their replacements are durable.
+The ring ranks runners by shard, and each runner fires a bounded number of markers concurrently.
+A failed fire schedules a replacement at the backoff time and carries forward the original payload and deadline.

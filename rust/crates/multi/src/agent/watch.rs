@@ -357,30 +357,35 @@ use rtdb_identity::{Clock as _, SystemClock};
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
         let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
-        assert_eq!(runner.pass_prefix(prefix, due - 1).await.unwrap(), 0, "not before its time");
+        assert_eq!(runner.pass_prefix(prefix.clone(), due - 1).await.unwrap(), 0, "not before its time");
         assert!(requests.erased.lock().is_empty());
-        assert_eq!(runner.pass_prefix(prefix, due).await.unwrap(), 1, "at its time");
+        assert_eq!(runner.pass_prefix(prefix.clone(), due).await.unwrap(), 1, "at its time");
         assert_eq!(requests.erased.lock().iter().map(|(erased, _)| *erased).collect::<Vec<_>>(), vec![db]);
         let left = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
         assert!(left.iter().all(|marker| marker.kind != DueKind::Erasure), "a pass that landed settles its marker");
     }
 
-    /// A pass that fails leaves its marker, so the next timer pass retries it: a lost swap (`SUCCESSOR_MOVED`), an
-    /// unfinished audit and an incident near `erase_by` all fail the pass.
     #[tokio::test]
-    async fn a_failed_erase_pass_is_retried_by_the_next_timer_pass() {
-        #[derive(Default)]
-        struct FailsOnce { failed: std::sync::atomic::AtomicBool, inner: ErasesOnly }
+    async fn concurrent_fires_back_off_a_failure_and_settle_other_work_in_the_shard() {
+        struct FailsOnce {
+            failure: Db,
+            first: std::sync::atomic::AtomicBool,
+            rendezvous: tokio::sync::Barrier,
+            inner: ErasesOnly,
+        }
         impl Requests for FailsOnce {
             fn wake(&self, db: Db, failover: bool) -> Fut<'_, Outcome> { self.inner.wake(db, failover) }
             fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
             fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
             fn erase(&self, db: Db) -> Fut<'_, ()> {
-                if !self.failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    return Box::pin(async { Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
-                        "rtdb.storage/successor-moved", "a lost swap")) });
-                }
-                self.inner.erase(db)
+                Box::pin(async move {
+                    if db == self.failure && !self.first.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                        self.rendezvous.wait().await;
+                        return Err(rtdb_types::Anomaly::fault("rtdb.test/erase", "The first erase failed"));
+                    }
+                    if db != self.failure { self.rendezvous.wait().await; }
+                    self.inner.erase(db).await
+                })
             }
             fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }
             fn disposed(&self, db: Db) -> Fut<'_, bool> { self.inner.disposed(db) }
@@ -392,17 +397,32 @@ use rtdb_identity::{Clock as _, SystemClock};
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(8));
         let due = SystemClock.unix_millis();
-        let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
-        TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
-        let requests = Arc::new(FailsOnce::default());
+        let marker = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db);
+        let prefix = marker.prefix();
+        let other = (10..).map(|id| Db(uuid::Uuid::from_u128(id)))
+            .map(|db| DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db))
+            .find(|other| other.prefix() == prefix).unwrap();
+        let timers = registers.timers();
+        timers.arm(&marker, "writer").await.unwrap();
+        timers.arm(&other, "writer").await.unwrap();
+        let requests = Arc::new(FailsOnce {
+            failure: db, first: Default::default(), rendezvous: tokio::sync::Barrier::new(2), inner: Default::default(),
+        });
         let runner = Runner {
             registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
-        let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
-        assert_eq!(runner.pass_prefix(prefix, due).await.unwrap(), 0, "the failed pass fired nothing to completion");
-        assert_eq!(runner.pass_prefix(prefix, due + 5_000).await.unwrap(), 1, "the next timer pass retries it");
-        assert_eq!(requests.inner.erased.lock().len(), 1);
+        let fired = tokio::time::timeout(Duration::from_secs(2), runner.pass_prefix(prefix.clone(), due)).await.unwrap().unwrap();
+        assert_eq!(fired, 1);
+        assert!(timers.markers_of(&pool, &other.id).await.unwrap().is_empty());
+        assert!(!timers.armed(&marker).await.unwrap());
+        let retry = timers.markers_of(&pool, &marker.id).await.unwrap().pop().unwrap();
+        assert_eq!(retry.at, due + 1_000);
+        assert_eq!(timers.marker_deadline(&retry).await.unwrap(), due);
+        assert_eq!(runner.pass_prefix(prefix.clone(), retry.at - 1).await.unwrap(), 0);
+        assert_eq!(runner.pass_prefix(prefix, retry.at).await.unwrap(), 1);
+        assert_eq!(requests.inner.erased.lock().len(), 2);
+
     }
 
 
@@ -417,7 +437,7 @@ use rtdb_identity::{Clock as _, SystemClock};
 
     /// A pass within `DEADLINE_MARGIN` fails with its incident raised (rtdb-writer's
     /// `an_idle_writers_erase_pass_failing_within_the_margin_raises_its_incident_from_the_timers_act_and_appends_nothing`):
-    /// its marker stays armed and fires on each timer pass while it fails, with no wake and no append.
+    /// each failure re-arms the marker after its backoff, with no wake and no append.
     #[tokio::test]
     async fn an_erase_pass_failing_within_the_margin_keeps_its_marker_armed_and_fires_again() {
         #[derive(Default)]
@@ -450,7 +470,7 @@ use rtdb_identity::{Clock as _, SystemClock};
         };
         let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
         for (pass, now) in [due, due + 5_000, due + 10_000].into_iter().enumerate() {
-            assert_eq!(runner.pass_prefix(prefix, now).await.unwrap(), 0, "the failing pass settles nothing");
+            assert_eq!(runner.pass_prefix(prefix.clone(), now).await.unwrap(), 0, "the failing pass settles nothing");
             let armed = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
             assert!(armed.iter().any(|marker| marker.kind == DueKind::Erasure), "the marker stays armed after pass {pass}");
             assert_eq!(requests.inner.erased.lock().len(), pass + 1, "and fires again on each timer pass");
@@ -513,15 +533,15 @@ use rtdb_identity::{Clock as _, SystemClock};
         let prefix = armed[0].prefix();
 
         let first = SystemClock.unix_millis();
-        assert_eq!(runner.pass_prefix(prefix, first).await.unwrap(), 1, "the deferral settles the marker that fired");
+        assert_eq!(runner.pass_prefix(prefix.clone(), first).await.unwrap(), 1, "the deferral settles the marker that fired");
         let retry = dispose(&registers).await;
         assert_eq!(retry.len(), 1, "and arms the next one");
         assert!((first + crate::agent::DISPOSAL_RETRY_MS..=SystemClock.unix_millis() + crate::agent::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
-        assert_eq!(runner.pass_prefix(prefix, retry[0].at - 1).await.unwrap(), 0, "not before then");
+        assert_eq!(runner.pass_prefix(prefix.clone(), retry[0].at - 1).await.unwrap(), 0, "not before then");
 
         requests.discharged.store(true, Ordering::SeqCst);
-        assert_eq!(runner.pass_prefix(prefix, retry[0].at).await.unwrap(), 1, "it fires again then");
+        assert_eq!(runner.pass_prefix(prefix.clone(), retry[0].at).await.unwrap(), 1, "it fires again then");
         assert_eq!(*requests.disposed.lock(), vec![db], "and, the destroy discharged, the disposal goes ahead");
         assert!(dispose(&registers).await.is_empty(), "with no marker left");
     }

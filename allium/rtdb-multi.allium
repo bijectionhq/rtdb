@@ -1312,7 +1312,12 @@ rule RankReadsBoundedRecords {
     -- Routing, failover, redirects, activation, collector choice and the timer runner read O(k) member records, never the whole pool.
     -- A node writes, beside its member record, two aliases pointing at it, `alias/<pool>/writer/<key digest>` and `alias/<pool>/node/<node>`, so a lookup by writer key or node id is two reads.
     -- A stale alias, one whose member record names another key or node, finds nothing, which costs a redirect, never safety.
-    -- The timer runner reads its own ring neighbourhood once per pass, the k nodes counter-clockwise of it and the k − 1 clockwise, and decides from it alone which prefixes it ranks first for, exactly as rank would.
+    -- Each ready-work shard has a ring-ranked runner and a bounded number of concurrent fires.
+    -- A shard above its backlog bound splits by the next hash bit.
+    -- An invitation stays recoverable until its replacement is durable in the child shard.
+    -- A failed fire publishes a new marker at the retry time with its original deadline and payload before clearing the failed marker.
+    -- A database's exact pending marker keys come from its own timer register.
+    -- A park, loss settlement or pool move reads only that database's marker keys.
     -- The pool format gate is the one reader of every member, and one listing answers it on a node for a bounded interval.
     -- See: cell/src/rank.rs (Neighbourhood), directory/src/registers.rs (member_by_writer, member_by_node), cell/src/format_gate.rs
     when: MemberLookup(node, pool)

@@ -189,7 +189,7 @@ mod tests {
         assert!(registers.retries().due_retries(&cell, alice.prefix(), 49, 10).await.unwrap().is_empty(), "not due yet");
         let due = registers.retries().due_retries(&cell, alice.prefix(), 50, 10).await.unwrap();
         assert_eq!(due, vec![timer.clone()]);
-        assert!(registers.timers().due(&Pool::new("c"), alice.prefix(), i64::MAX, 10).await.unwrap().is_empty(), "a pool named like the cell lists none");
+        assert!(registers.timers().due(&Pool::new("c"), &super::super::due::DueShard::roots()[0], i64::MAX, 10).await.unwrap().is_empty(), "a pool named like the cell lists none");
         let observed = registers.retries().retry(&cell, &timer.id).await.unwrap();
         assert!(registers.retries().expire_retry(&timer, observed).await.unwrap());
         assert!(registers.retries().retry(&cell, &alice).await.unwrap().is_none());

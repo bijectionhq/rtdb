@@ -734,8 +734,9 @@ impl Node {
         let pool = self.pool();
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();
-        for prefix in 0..=u8::MAX {
-            for marker in registers.timers().due(&pool, prefix, Millis::MAX, usize::MAX).await? {
+        for (shard, _) in registers.timers().shards(&pool).await? {
+            for work in registers.timers().due(&pool, &shard, Millis::MAX, usize::MAX).await? {
+                let marker = work.marker;
                 if marker.kind != DueKind::PinExpiry { continue; }
                 let Some(db) = marker.db() else { continue };
                 runner.fire(&marker, now_millis()).await?;
@@ -754,8 +755,9 @@ impl Node {
         let pool = self.pool();
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();
-        for prefix in 0..=u8::MAX {
-            for marker in registers.timers().due(&pool, prefix, Millis::MAX, usize::MAX).await? {
+        for (shard, _) in registers.timers().shards(&pool).await? {
+            for work in registers.timers().due(&pool, &shard, Millis::MAX, usize::MAX).await? {
+                let marker = work.marker;
                 if marker.kind != DueKind::Dispose { continue; }
                 let Some(db) = marker.db() else { continue };
                 runner.fire(&marker, now_millis()).await?;

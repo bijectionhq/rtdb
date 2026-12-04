@@ -1,30 +1,46 @@
-//! Due timers are the pool-scoped markers for database and segment work.
-//!
-//! ## Timers
-//!
-//! A timer is a create-only marker. Its key is its whole meaning: the pool, the time it is due, the reason and the
-//! database or segment it is about. `<hh>` is two hex digits of the id's hash, so 256 prefixes spread the listing and
-//! S3's request rate per prefix; the runner of `hh` is `rank(hh, members)[0]` (SPEC r4 §5.5). `<at>` is zero-padded
-//! milliseconds, so a listing returns a prefix's markers earliest first and stops at the first not yet due. A pool node
-//! never lists, fires or deletes another pool's timers.
-//!
-//! A marker is never moved or overwritten, so two arms never race: arming the same `(db, kind, at)` twice is one
-//! marker, and arming another `at` is another marker. The P4 table needed a fold-position rank (`owed_rank`) because
-//! its due item was one mutable cell per `(db_id, reason)` that a newer fold and an older one could both overwrite; with
-//! create-only markers no write can displace another, so no rank is kept. What replaces it is the fire rule: a fired
-//! marker wakes or acts on its database, whose own folded obligations then decide what is owed, and only after that is
-//! the marker deleted. An obsolete marker therefore costs one wake, never a missed deadline.
+//! Pool-scoped due work. A subject register records its exact pending markers, and each shard has a deadline-ordered
+//! queue of invitations to fire them. The subject register owns each marker's payload and current queue location.
+
+use std::collections::BTreeMap;
 
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Db, FORMAT, component, list_all};
+use super::{Db, cas_at, component, encode_at, list_all, read_at};
 use crate::directory::{Millis, Pool};
 use crate::directory::store::{ConditionalStore, Expect, Put};
 
-/// The number of hashed timer prefixes: two hex digits.
-pub const DUE_PREFIXES: u16 = 256;
+
+const DUE_FORMAT: u32 = 2;
+const ROOT_BITS: usize = 4;
+const MAX_SHARD_BITS: usize = 32;
+
+/// A prefix of the timer's hash, written as one digit per bit.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DueShard(String);
+
+impl DueShard {
+    fn parse(prefix: &str) -> Option<Self> {
+        ((ROOT_BITS..=MAX_SHARD_BITS).contains(&prefix.len()) && prefix.bytes().all(|bit| matches!(bit, b'0' | b'1')))
+            .then(|| Self(prefix.into()))
+    }
+
+    fn children(&self) -> Option<[Self; 2]> {
+        (self.0.len() < MAX_SHARD_BITS).then(|| [Self(format!("{}0", self.0)), Self(format!("{}1", self.0))])
+    }
+
+    fn child(&self, marker: &DueMarker) -> Option<Self> {
+        let hash = marker.hash();
+        let depth = self.0.len();
+        self.children().map(|children| children[((hash >> (63 - depth)) & 1) as usize].clone())
+    }
+
+    pub fn roots() -> Vec<Self> { (0..1 << ROOT_BITS).map(|id| Self(format!("{id:04b}"))).collect() }
+
+    pub fn as_str(&self) -> &str { &self.0 }
+}
 
 /// Why a timer fires (SPEC r4 §5.5, and the storage lane's kinds).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -89,8 +105,7 @@ impl DueKind {
     pub fn is_segment(self) -> bool { matches!(self, Self::Orphan | Self::Fence) }
 }
 
-/// One timer: `due/<pool>/<hh>/<at>/<kind>/<id>`. The key is the whole marker; `id` is a database id (`Db`'s simple
-/// form) or, for `orphan` and `fence`, a segment id in hex.
+/// One timer's logical identity. The id names a database, or a segment for `orphan` and `fence`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DueMarker {
     pub pool: Pool,
@@ -121,25 +136,33 @@ impl DueMarker {
         uuid::Uuid::try_parse(&self.id).ok().filter(|_| self.id.len() == 32).map(Db)
     }
 
-    pub fn prefix(&self) -> u8 { due_prefix(&self.id) }
+    fn hash(&self) -> u64 {
+        let digest = Sha256::digest(self.id.as_bytes());
+        u64::from_be_bytes(digest[..8].try_into().expect("a SHA-256 digest has eight bytes"))
+    }
 
-    pub fn key(&self) -> String {
-        format!("due/{}/{:02x}/{:016}/{}/{}", self.pool, self.prefix(), self.at.max(0), self.kind.as_str(), self.id)
+    pub fn prefix(&self) -> DueShard { DueShard(format!("{:04b}", self.hash() >> (64 - ROOT_BITS))) }
+
+    fn index_key(&self) -> String { format!("{:020}/{}", self.at.max(0), self.kind.as_str()) }
+
+    pub fn key(&self) -> String { format!("due/{}/by-db/{}/{}", self.pool, self.id, self.index_key()) }
+
+    fn from_index(pool: &Pool, id: &str, key: &str) -> Option<Self> {
+        let (at, kind) = key.split_once('/')?;
+        Some(Self { pool: pool.clone(), at: at.parse().ok()?, kind: DueKind::parse(kind)?, id: id.into() })
     }
 
     pub fn parse(key: &str) -> Result<Self> {
-        let invalid = || Anomaly::incorrect("rtdb.directory/due-key", format!("Not a timer key: {key}"));
-        let parts: Vec<&str> = key.split('/').collect();
-        let ["due", pool, _, at, kind, id] = parts.as_slice() else { return Err(invalid()) };
-        let marker = Self {
-            pool: Pool::new(*pool),
-            at: at.parse().map_err(|_| invalid())?,
-            kind: DueKind::parse(kind).ok_or_else(invalid)?,
-            id: (*id).to_owned(),
-        };
-        if marker.key() != key { return Err(invalid()); }
-        Ok(marker)
+        let parts: Vec<_> = key.split('/').collect();
+        if let ["due", pool, "by-db", id, at, kind] = parts.as_slice()
+            && let Some(marker) = Self::from_index(&Pool::new(*pool), id, &format!("{at}/{kind}"))
+            && marker.key() == key
+        {
+            return Ok(marker);
+        }
+        Err(invalid_key(key))
     }
+
 }
 
 /// What a segment timer (`orphan`, `fence`) fences, written into its body when it is armed, before the CAS it covers.
@@ -180,108 +203,283 @@ impl From<SubjectMemberBody> for SubjectMember {
     }
 }
 
-/// The body of a timer object (SPEC r4 §5.1). Readers act on the key; the name and the segment subject are the only
-/// parts a fired timer reads.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MarkerBody {
-    format: u32,
-    kind: DueKind,
-    armed_by: String,
-    /// The name an `unbound` or `fork` timer checks the binding of.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    /// The segment an `orphan` or `fence` timer fences.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     segment: Option<SegmentSubject>,
+    deadline: Millis,
+    armed_by: String,
 }
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IndexedMarker {
+    generation: uuid::Uuid,
+    shard: DueShard,
+    body: MarkerBody,
+}
+
+type MarkerIndex = BTreeMap<String, IndexedMarker>;
+
+#[derive(Debug)]
+pub struct DueWork {
+    pub marker: DueMarker,
+    shard: DueShard,
+    generation: uuid::Uuid,
+}
+
+impl DueWork {
+    fn key(&self) -> String {
+        format!("{}{}/{}/{}", queue_prefix(&self.marker.pool, &self.shard), self.marker.index_key(),
+            self.marker.id, self.generation.simple())
+    }
+
+    fn parse(pool: &Pool, shard: &DueShard, key: &str) -> Result<Self> {
+        let prefix = queue_prefix(pool, shard);
+        let suffix = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(key))?;
+        let parts: Vec<_> = suffix.split('/').collect();
+        let [at, kind, id, generation] = parts.as_slice() else { return Err(invalid_key(key)) };
+        let marker = DueMarker::from_index(pool, id, &format!("{at}/{kind}")).ok_or_else(|| invalid_key(key))?;
+        let generation = uuid::Uuid::try_parse(generation).map_err(|_| invalid_key(key))?;
+        let work = Self { marker, shard: shard.clone(), generation };
+        if work.key() != key { return Err(invalid_key(key)); }
+        Ok(work)
+    }
+}
+
+fn invalid_key(key: &str) -> Anomaly {
+    Anomaly::incorrect("rtdb.directory/due-key", format!("Not a timer key: {key}"))
+}
+
+fn subject_key(pool: &Pool, id: &str) -> Result<String> {
+    component("pool", pool.as_str())?;
+    component("timer id", id)?;
+    Ok(format!("due/{pool}/by-db/{id}"))
+}
+
+fn queue_prefix(pool: &Pool, shard: &DueShard) -> String {
+    format!("due/{pool}/queue/{}/", shard.as_str())
+}
+
+fn split_prefix(pool: &Pool) -> String { format!("due/{pool}/split/") }
+fn split_key(pool: &Pool, shard: &DueShard) -> String { format!("{}{}", split_prefix(pool), shard.as_str()) }
 
 pub struct DueRegisters<'a> {
     pub(super) store: &'a dyn ConditionalStore,
 }
 
 impl DueRegisters<'_> {
-    /// Arms a timer: a create-only put, durable when this returns. Arming one that exists is success, so every arm
-    /// is idempotent and a retry after an unknown outcome is safe.
     pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
         self.arm_named(marker, armed_by, None).await
     }
 
-    /// [`DueRegisters::arm`] with the name an `unbound` or `fork` timer checks when it fires, or the parent database a
-    /// `fork_edge` timer closes the edge of.
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_body(marker, MarkerBody { format: FORMAT, kind: marker.kind, armed_by: armed_by.to_owned(), name: name.map(str::to_owned), segment: None }).await
+        self.arm_body(marker, MarkerBody { name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into() }).await
     }
 
-    /// [`DueRegisters::arm`] for a segment timer (`orphan`, `fence`), with the subject it fences. The subject is in the
-    /// marker's body from its create-only put, so a runner never finds the marker without it.
     pub async fn arm_segment(&self, marker: &DueMarker, armed_by: &str, subject: &SegmentSubject) -> Result<()> {
-        if !marker.kind.is_segment() {
-            return Err(Anomaly::incorrect("rtdb.directory/due-key", format!("{} is not a segment timer", marker.key())));
-        }
-        self.arm_body(marker, MarkerBody {
-            format: FORMAT, kind: marker.kind, armed_by: armed_by.to_owned(), name: None, segment: Some(subject.clone()),
-        }).await
+        if !marker.kind.is_segment() { return Err(invalid_key(&marker.key())); }
+        self.arm_body(marker, MarkerBody { name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into() }).await
     }
 
     async fn arm_body(&self, marker: &DueMarker, body: MarkerBody) -> Result<()> {
-        component("pool", marker.pool.as_str())?;
-        component("timer id", &marker.id)?;
-        let bytes = serde_json::to_vec(&body).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
-        match self.store.put(&marker.key(), bytes, Expect::Absent).await? {
-            Put::Applied(_) | Put::Conflict => Ok(()),
+        let key = subject_key(&marker.pool, &marker.id)?;
+        let item = marker.index_key();
+        loop {
+            let observed = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await?;
+            if let Some(entry) = observed.as_ref().and_then(|index| index.value.get(&item)) {
+                return self.enqueue(marker, entry).await;
+            }
+            let mut shard = marker.prefix();
+            while self.store.get(&split_key(&marker.pool, &shard)).await?.is_some() {
+                let Some(child) = shard.child(marker) else { break };
+                shard = child;
+            }
+            let entry = IndexedMarker { generation: uuid::Uuid::new_v4(), shard, body: body.clone() };
+            let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
+            index.insert(item.clone(), entry.clone());
+            if let Put::Applied(_) = cas_at(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
+                return self.enqueue(marker, &entry).await;
+            }
         }
     }
 
-    /// The name a marker was armed with, if it exists and carries one.
+    async fn enqueue(&self, marker: &DueMarker, entry: &IndexedMarker) -> Result<()> {
+        let normalized = DueMarker { at: marker.at.max(0), ..marker.clone() };
+        let key = DueWork { marker: normalized, shard: entry.shard.clone(), generation: entry.generation }.key();
+        self.store.put(&key, encode_at(DUE_FORMAT, &())?, Expect::Absent).await?;
+        Ok(())
+    }
+
+    async fn entry(&self, marker: &DueMarker) -> Result<Option<IndexedMarker>> {
+        let key = subject_key(&marker.pool, &marker.id)?;
+        let index = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await?;
+        Ok(index.and_then(|mut index| index.value.remove(&marker.index_key())))
+    }
+
     pub async fn marker_name(&self, marker: &DueMarker) -> Result<Option<String>> {
-        Ok(self.marker_body(marker).await?.and_then(|body| body.name))
+        Ok(self.entry(marker).await?.and_then(|entry| entry.body.name))
     }
 
-    /// The segment a segment timer was armed with, if it exists and carries one.
     pub async fn marker_segment(&self, marker: &DueMarker) -> Result<Option<SegmentSubject>> {
-        Ok(self.marker_body(marker).await?.and_then(|body| body.segment))
+        Ok(self.entry(marker).await?.and_then(|entry| entry.body.segment))
     }
 
-    async fn marker_body(&self, marker: &DueMarker) -> Result<Option<MarkerBody>> {
-        let Some((bytes, _)) = self.store.get(&marker.key()).await? else { return Ok(None) };
-        serde_json::from_slice(&bytes).map(Some).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
+    pub async fn marker_deadline(&self, marker: &DueMarker) -> Result<Millis> {
+        Ok(self.entry(marker).await?.map_or(marker.at, |entry| entry.body.deadline))
     }
 
-    /// Whether a marker exists.
     pub async fn armed(&self, marker: &DueMarker) -> Result<bool> {
-        Ok(self.store.get(&marker.key()).await?.is_some())
+        let Some(entry) = self.entry(marker).await? else { return Ok(false) };
+        let work = DueWork { marker: marker.clone(), shard: entry.shard, generation: entry.generation };
+        Ok(self.store.get(&work.key()).await?.is_some())
     }
 
-    /// `pool`'s markers under hashed prefix `prefix` due by `until`, earliest first, at most `limit`.
-    pub async fn due(&self, pool: &Pool, prefix: u8, until: Millis, limit: usize) -> Result<Vec<DueMarker>> {
+    pub async fn migration_complete(&self, pool: &Pool) -> Result<bool> {
+        Ok(self.store.get(&format!("due/{pool}/migration/format-2")).await?.is_some())
+    }
+
+    pub async fn migrate(&self, pool: &Pool) -> Result<()> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct LegacyMarker {
+            format: u32,
+            kind: DueKind,
+            armed_by: String,
+            name: Option<String>,
+            segment: Option<SegmentSubject>,
+        }
+
         component("pool", pool.as_str())?;
-        let listing = format!("due/{pool}/{prefix:02x}/");
+        for prefix in 0..=u8::MAX {
+            let prefix = format!("due/{pool}/{prefix:02x}/");
+            loop {
+                let keys = self.store.list(&prefix, None, 64).await?;
+                if keys.is_empty() { break; }
+                for key in keys {
+                    let Some((bytes, _)) = self.store.get(&key).await? else { continue };
+                    let parts: Vec<_> = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(&key))?.split('/').collect();
+                    let [at, kind, id] = parts.as_slice() else { return Err(invalid_key(&key)) };
+                    let marker = DueMarker::from_index(pool, id, &format!("{at}/{kind}")).ok_or_else(|| invalid_key(&key))?;
+                    let body: LegacyMarker = serde_json::from_slice(&bytes)
+                        .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+                    if body.format != 1 || body.kind != marker.kind {
+                        return Err(Anomaly::incorrect("rtdb.directory/format-unsupported", format!("Cannot import {key}")));
+                    }
+                    self.arm_body(&marker, MarkerBody { name: body.name, segment: body.segment,
+                        deadline: marker.at, armed_by: body.armed_by }).await?;
+                    self.store.delete(&key).await?;
+                }
+            }
+        }
+        self.store.put(&format!("due/{pool}/migration/format-2"), encode_at(DUE_FORMAT, &())?, Expect::Absent).await?;
+        Ok(())
+    }
+
+    /// Lists the shard tree. Internal shards still accept invitations from writers that raced with a split.
+    pub async fn shards(&self, pool: &Pool) -> Result<Vec<(DueShard, bool)>> {
+        component("pool", pool.as_str())?;
+        let prefix = split_prefix(pool);
+        let mut splits = std::collections::BTreeSet::new();
+        for key in list_all(self.store, &prefix).await? {
+            let shard = key.strip_prefix(&prefix).and_then(DueShard::parse).ok_or_else(|| invalid_key(&key))?;
+            splits.insert(shard);
+        }
+        let mut shards = Vec::new();
+        let mut remaining = DueShard::roots();
+        while let Some(shard) = remaining.pop() {
+            let children = splits.contains(&shard).then(|| shard.children()).flatten();
+            let split = children.is_some();
+            if let Some(children) = children { remaining.extend(children); }
+            shards.push((shard, split));
+        }
+        Ok(shards)
+    }
+
+    pub async fn split(&self, pool: &Pool, shard: &DueShard) -> Result<bool> {
+        component("pool", pool.as_str())?;
+        if shard.children().is_none() { return Ok(false); }
+        self.store.put(&split_key(pool, shard), encode_at(DUE_FORMAT, &())?, Expect::Absent).await?;
+        Ok(true)
+    }
+
+    pub async fn due(&self, pool: &Pool, shard: &DueShard, until: Millis, limit: usize) -> Result<Vec<DueWork>> {
+        component("pool", pool.as_str())?;
         let mut due = Vec::new();
-        for key in self.store.list(&listing, None, limit).await? {
-            let marker = DueMarker::parse(&key)?;
-            // Keys sort by `at`: the first one not yet due ends the listing.
-            if marker.at > until { break; }
-            due.push(marker);
+        for key in self.store.list(&queue_prefix(pool, shard), None, limit).await? {
+            let work = DueWork::parse(pool, shard, &key)?;
+            if work.marker.at > until { break; }
+            due.push(work);
         }
         Ok(due)
     }
 
-    /// Every marker about `id` in `pool`, of any kind and time.
-    pub async fn markers_of(&self, pool: &Pool, id: &str) -> Result<Vec<DueMarker>> {
-        component("pool", pool.as_str())?;
-        let listing = format!("due/{pool}/{:02x}/", due_prefix(id));
-        let mut found = Vec::new();
-        for key in list_all(self.store, &listing).await? {
-            let marker = DueMarker::parse(&key)?;
-            if marker.id == id { found.push(marker); }
+    /// Publish the new invitation before removing the old one. If a mover stops after the CAS, the old invitation
+    /// still names the generation and any runner can finish publishing it.
+    pub async fn relocate(&self, work: &DueWork) -> Result<()> {
+        let Some(child) = work.shard.child(&work.marker) else { return Ok(()) };
+        let key = subject_key(&work.marker.pool, &work.marker.id)?;
+        let item = work.marker.index_key();
+        loop {
+            let Some(mut index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { break };
+            let Some(entry) = index.value.get_mut(&item).filter(|entry| entry.generation == work.generation) else { break };
+            if entry.shard != work.shard {
+                self.enqueue(&work.marker, entry).await?;
+                break;
+            }
+            entry.shard = child.clone();
+            let entry = entry.clone();
+            if let Put::Applied(_) = cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await? {
+                self.enqueue(&work.marker, &entry).await?;
+                break;
+            }
         }
-        Ok(found)
+        self.store.delete(&work.key()).await
     }
 
-    /// Deletes a marker once its work ran, or its subject showed nothing is owed.
+    /// A delayed invitation for an already cleared generation can be dropped. A delayed invitation for a moved
+    /// generation can also complete its interrupted relocation.
+    pub async fn current(&self, work: &DueWork) -> Result<bool> {
+        if let Some(entry) = self.entry(&work.marker).await?.filter(|entry| entry.generation == work.generation) {
+            if entry.shard == work.shard { return Ok(true); }
+            self.enqueue(&work.marker, &entry).await?;
+        }
+        self.store.delete(&work.key()).await?;
+        Ok(false)
+    }
+
+    pub async fn markers_of(&self, pool: &Pool, id: &str) -> Result<Vec<DueMarker>> {
+        let key = subject_key(pool, id)?;
+        let Some(index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(Vec::new()) };
+        index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
+    }
+
+    pub async fn rearm_failed(&self, work: &DueWork, at: Millis) -> Result<()> {
+        let Some(entry) = self.entry(&work.marker).await?.filter(|entry| entry.generation == work.generation) else { return Ok(()) };
+        let later = DueMarker { at, ..work.marker.clone() };
+        self.arm_body(&later, entry.body).await?;
+        self.clear_generation(&work.marker, work.generation).await
+    }
+
+    pub async fn settle(&self, work: &DueWork) -> Result<()> { self.clear_generation(&work.marker, work.generation).await }
+
     pub async fn clear(&self, marker: &DueMarker) -> Result<()> {
-        self.store.delete(&marker.key()).await
+        if let Some(entry) = self.entry(marker).await? { self.clear_generation(marker, entry.generation).await?; }
+        Ok(())
+    }
+
+    async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid) -> Result<()> {
+        let key = subject_key(&marker.pool, &marker.id)?;
+        let item = marker.index_key();
+        while let Some(mut index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
+            let Some(entry) = index.value.remove(&item).filter(|entry| entry.generation == generation) else { break };
+            if let Put::Applied(_) = cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await? {
+                let work = DueWork { marker: marker.clone(), shard: entry.shard, generation };
+                return self.store.delete(&work.key()).await;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -290,107 +488,92 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use super::super::tests::{db, registers};
+    use super::super::tests::db;
     use crate::directory::{FileStore, Registers};
+    use crate::directory::store::Tag;
 
     #[test]
-    fn a_source_marker_round_trips_as_a_database_timer() {
-        let poll = DueMarker::of_db(Pool::new("p"), 9, DueKind::Source, db(3));
-        assert!(poll.key().contains("/source/"));
-        assert_eq!(DueMarker::parse(&poll.key()).unwrap(), poll);
-        assert_eq!(poll.db(), Some(db(3)));
+    fn marker_keys_round_trip_and_keep_segment_ids_distinct() {
+        let marker = DueMarker::of_db(Pool::new("p"), 12, DueKind::PinExpiry, db(3));
+        assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
+        assert_eq!(marker.db(), Some(db(3)));
+        let segment = DueMarker::of_segment(Pool::new("p"), 12, DueKind::Fence, 3);
+        assert_eq!(DueMarker::parse(&segment.key()).unwrap().db(), None);
     }
 
-    #[test]
-    fn a_pin_expiry_marker_round_trips_as_a_database_timer() {
-        let expiry = DueMarker::of_db(Pool::new("p"), 9, DueKind::PinExpiry, db(3));
-        assert!(expiry.key().contains("/pin_expiry/"));
-        assert_eq!(DueMarker::parse(&expiry.key()).unwrap(), expiry);
-        assert_eq!(expiry.db(), Some(db(3)));
-    }
+    struct NoList(FileStore);
 
-    #[test]
-    fn a_marker_key_round_trips_and_sorts_by_time_within_its_prefix() {
-        let early = DueMarker::of_db(Pool::new("p"), 5, DueKind::Erasure, db(7));
-        let late = DueMarker { at: 50, ..early.clone() };
-        assert_eq!(DueMarker::parse(&early.key()).unwrap(), early);
-        assert_eq!(early.db(), Some(db(7)));
-        assert!(early.key() < late.key());
-        assert!(early.key().starts_with(&format!("due/p/{:02x}/", early.prefix())));
-        let orphan = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Orphan, 0xabc);
-        assert_eq!(DueMarker::parse(&orphan.key()).unwrap(), orphan);
-        assert_eq!(orphan.db(), None, "a segment id is not a database id");
+    #[async_trait::async_trait]
+    impl ConditionalStore for NoList {
+        async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, Tag)>> { self.0.get(key).await }
+        async fn put(&self, key: &str, bytes: Vec<u8>, expect: Expect) -> Result<Put> { self.0.put(key, bytes, expect).await }
+        async fn delete(&self, key: &str) -> Result<()> { self.0.delete(key).await }
+        async fn list(&self, _: &str, _: Option<&str>, _: usize) -> Result<Vec<String>> { panic!("listed the timer queue") }
     }
 
     #[tokio::test]
-    async fn a_segment_timer_carries_its_subject_from_its_create() {
-        let registers = registers();
-        let fence = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Fence, u128::MAX - 7);
-        let subject = SegmentSubject {
-            db: db(9),
-            members: vec![SubjectMember { keeper: format!("{:x}", 3u128), zone: "a".into() }],
-        };
-        registers.timers().arm_segment(&fence, "x", &subject).await.unwrap();
-        assert_eq!(registers.timers().marker_segment(&fence).await.unwrap(), Some(subject.clone()));
-        // Create-only: a second arm keeps the first body.
-        registers.timers().arm_segment(&fence, "y", &SegmentSubject { db: db(10), ..subject.clone() }).await.unwrap();
-        assert_eq!(registers.timers().marker_segment(&fence).await.unwrap(), Some(subject));
-        assert!(registers.timers().arm_segment(&DueMarker::of_db(Pool::new("p"), 5, DueKind::Awake, db(9)), "x", &SegmentSubject {
-            db: db(9), members: Vec::new(),
-        }).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn a_segment_timer_reopens_with_legacy_member_keys() {
-        let store: Arc<dyn ConditionalStore> = Arc::new(FileStore::in_memory());
-        let registers = Registers::new(Arc::clone(&store));
-        let fence = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Fence, 7);
-        let body = serde_json::json!({
-            "format": 1,
-            "kind": "fence",
-            "armed_by": "x",
-            "segment": {
-                "db": db(9),
-                "members": [{"keeper": "3", "zone": "a", "key": "0a".repeat(32)}],
-            },
-        });
-        let bytes = serde_json::to_vec(&body).unwrap();
-        store
-            .put(&fence.key(), bytes, Expect::Absent)
-            .await
-            .unwrap()
-            .applied()
-            .unwrap();
-
-        let subject = registers.timers().marker_segment(&fence).await.unwrap().unwrap();
-        assert_eq!(subject.db, db(9));
-        assert_eq!(
-            serde_json::to_value(subject.members).unwrap(),
-            serde_json::json!([{"keeper": "3", "zone": "a"}]),
-        );
-        assert!(
-            serde_json::from_value::<SubjectMember>(serde_json::json!({
-                "keeper": "3",
-                "zone": "a",
-                "unknown": true,
-            }))
-            .is_err()
-        );
-    }
-
-    #[tokio::test]
-    async fn timers_are_create_only_idempotent_pool_scoped_and_listed_earliest_first() {
-        let registers = registers();
+    async fn markers_of_reads_exact_subject_keys_without_listing() {
+        let registers = Registers::new(Arc::new(NoList(FileStore::in_memory())));
         let pool = Pool::new("p");
-        let marker = |at, kind| DueMarker::of_db(pool.clone(), at, kind, db(9));
-        registers.timers().arm(&marker(30, DueKind::Erasure), "n").await.unwrap();
-        registers.timers().arm(&marker(30, DueKind::Erasure), "n").await.unwrap();
-        registers.timers().arm(&marker(10, DueKind::Collect), "n").await.unwrap();
-        registers.timers().arm(&marker(90, DueKind::Dispose), "n").await.unwrap();
-        let prefix = marker(0, DueKind::Erasure).prefix();
-        assert_eq!(registers.timers().due(&pool, prefix, 50, 10).await.unwrap(), vec![marker(10, DueKind::Collect), marker(30, DueKind::Erasure)]);
-        assert!(registers.timers().due(&Pool::new("q"), prefix, 100, 10).await.unwrap().is_empty());
-        registers.timers().clear(&marker(10, DueKind::Collect)).await.unwrap();
-        assert_eq!(registers.timers().markers_of(&pool, &db(9).to_string()).await.unwrap().len(), 2);
+        let timers = registers.timers();
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
+        timers.arm_named(&marker, "x", Some("first")).await.unwrap();
+        timers.arm_named(&marker, "y", Some("second")).await.unwrap();
+        let other = DueMarker::of_db(pool.clone(), 21, DueKind::Fork, db(2));
+        timers.arm_named(&other, "x", Some("other")).await.unwrap();
+        assert_eq!(timers.marker_name(&marker).await.unwrap().as_deref(), Some("first"));
+        assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
+        timers.clear(&marker).await.unwrap();
+        assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn due_registers_refuse_the_previous_format() {
+        let store = FileStore::in_memory();
+        let pool = Pool::new("p");
+        let subject = db(1).to_string();
+        let key = subject_key(&pool, &subject).unwrap();
+        store.put(&key, encode_at(1, &MarkerIndex::new()).unwrap(), Expect::Absent).await.unwrap();
+        let error = DueRegisters { store: &store }.markers_of(&pool, &subject).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn a_split_moves_an_existing_invitation_and_routes_new_ones_to_its_children() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let timers = registers.timers();
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_db(pool.clone(), 10, DueKind::Fork, db(1));
+        let root = marker.prefix();
+        let child = root.child(&marker).unwrap();
+        timers.arm_named(&marker, "n", Some("name")).await.unwrap();
+        assert!(timers.split(&pool, &root).await.unwrap());
+        let work = timers.due(&pool, &root, 10, 10).await.unwrap();
+        timers.relocate(&work[0]).await.unwrap();
+        let later = DueMarker { at: 20, ..marker.clone() };
+        timers.arm(&later, "n").await.unwrap();
+        assert!(timers.due(&pool, &root, 30, 10).await.unwrap().is_empty());
+        assert_eq!(timers.due(&pool, &child, 30, 10).await.unwrap().into_iter()
+            .map(|work| work.marker).collect::<Vec<_>>(), [marker.clone(), later]);
+        assert_eq!(timers.marker_name(&marker).await.unwrap().as_deref(), Some("name"));
+    }
+
+    #[tokio::test]
+    async fn cutover_imports_a_legacy_segment_timer_with_its_subject() {
+        let store = FileStore::in_memory();
+        let timers = DueRegisters { store: &store };
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_segment(pool.clone(), 5, DueKind::Fence, 7);
+        let key = format!("due/p/{:02x}/{:016}/fence/{}", due_prefix(&marker.id), marker.at, marker.id);
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "format": 1, "kind": "fence", "armed_by": "x",
+            "segment": {"db": db(9), "members": [{"keeper": "3", "zone": "a", "key": "0a".repeat(32)}]},
+        })).unwrap();
+        store.put(&key, bytes, Expect::Absent).await.unwrap();
+        timers.migrate(&pool).await.unwrap();
+        assert!(timers.migration_complete(&pool).await.unwrap());
+        assert!(timers.armed(&marker).await.unwrap());
+        assert_eq!(timers.marker_segment(&marker).await.unwrap().unwrap().db, db(9));
+        assert!(store.get(&key).await.unwrap().is_none());
     }
 }
