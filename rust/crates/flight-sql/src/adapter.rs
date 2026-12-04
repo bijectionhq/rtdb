@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
-use rtdb_node::serving::{AdapterRow, AdapterWork};
+use rtdb_node::serving::{Adapter, AdapterRow, AdapterWork};
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
@@ -79,7 +79,8 @@ impl AdapterRoute for NodeRead {
                 limit: page_limit(read.limit, request.stream_all),
             })
         }).collect::<Outcome<Vec<_>>>()?;
-        let (read, view) = call.database.adapter_read(ranges, request.at, request.require_cut_evidence, &call.cancellation).await
+        let (read, view) = call.adapter("rtdb/adapter-read", "This attachment has no adapter read")?
+            .adapter_read(ranges, request.at, request.require_cut_evidence, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let position = read.cut.basis.position();
         let cut = proto::Cut {
@@ -385,7 +386,8 @@ fn refusal_of(error: &Anomaly) -> Reason {
 impl AdapterSubmitRoute for NodeSubmit {
     async fn bind_writer(&self, call: &AdapterCall) -> Outcome<WriterBinding> {
         let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
-        let writer = call.database.adapter_writer(&call.cancellation).await.map_err(|error| refusal_of(&error))?;
+        let writer = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
+            .adapter_writer(&call.cancellation).await.map_err(|error| refusal_of(&error))?;
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: Epoch(writer.epoch) })
     }
 
@@ -395,7 +397,8 @@ impl AdapterSubmitRoute for NodeSubmit {
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
         let principal = rtdb_tx::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
-        let receipt = call.database.adapter_submit(writer.epoch.0, principal, submit, &call.cancellation).await
+        let receipt = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
+            .adapter_submit(writer.epoch.0, principal, submit, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         receipt_submit(writer.database, &receipt)
     }
@@ -448,7 +451,8 @@ impl NodeHandoff {
 #[async_trait::async_trait]
 impl AdapterHandoffRoute for NodeHandoff {
     async fn handoff(&self, call: &AdapterCall, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
-        let handed = call.database.adapter_handoff(request.from_epoch, &call.cancellation).await
+        let handed = call.adapter("rtdb/adapter-handoff", "This attachment has no adapter writer")?
+            .adapter_handoff(request.from_epoch, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let successor = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
         if let (Some(hook), Some(database)) = (&self.hook, self.database_id(call)) {
@@ -500,7 +504,7 @@ impl AdapterChangesRoute for NodeChanges {
         let read = AdapterChangesRequest {
             table: rtdb_types::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
         };
-        let changes = call.database
+        let changes = call.adapter("rtdb/adapter-changes", "This attachment has no adapter feed")?
             .adapter_changes(read, &call.cancellation)
             .await
             .map_err(|error| refusal_of(&error))?;
@@ -562,7 +566,8 @@ impl AdapterChangesRoute for NodeChanges {
     }
 
     async fn wait_for_changes(&self, call: &AdapterCall, _: &ChangesRequest, observed: u64) -> Outcome<()> {
-        call.database.adapter_wait_applied(observed, &call.cancellation).await.map_err(|error| refusal_of(&error))
+        call.adapter("rtdb/adapter-changes", "This attachment has no adapter feed")?
+            .adapter_wait_applied(observed, &call.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
 
@@ -652,6 +657,13 @@ pub struct AdapterCall {
     pub database: Arc<Database>,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
+}
+
+impl AdapterCall {
+    fn adapter(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Adapter> {
+        self.database.serving_driver().and_then(|driver| driver.adapter())
+            .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
+    }
 }
 
 pub struct AdapterRead {

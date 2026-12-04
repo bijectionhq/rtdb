@@ -67,6 +67,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(sql): temporal settings own the table periods`: run `cargo check --locked -p rtdb-sql --tests`, `cargo test --locked -p rtdb-sql --test query_settings`, `cargo test --locked -p rtdb-sql --test periods` and `cargo test --locked -p rtdb-sql --test patch_endpoints`; vocabulary lint only.
 - P6 adapter erase retries, new-key re-issue, and mutation controls: run `cd verification/rtdb && lake build RTDB.Erase.AdapterRetry`.
 - Flight Store range batches through serving: run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests` with and without `--features rtdb-flight-sql/multi`, `cargo test --locked -p rtdb-flight-sql --lib read_batch` and `cargo test --locked -p rtdb-flight-sql --features multi store`.
+- Flight Adapter capability dispatch: run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --features multi --tests`, `cargo test --locked -p rtdb-flight-sql --features multi --test flight adapter`, and `cargo test --locked -p rtdb-node --features multi --lib adapter`.
 - P5 typed handle order, half-open range membership, mixed-endpoint refusal, and mutation controls: run `cd verification/rtdb && lake build RTDB.Query.TypedRange`.
 - P3 placement identity, roll chains, and mutation controls: run `cd verification/rtdb && lake build RTDB.Serve.Placement`.
 - P1 per-file custody revocation and its three mutation controls: run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py catalog_publish`.
