@@ -229,6 +229,7 @@ The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` fo
 `AdapterResolve` is the passive value for resolving one adapter submission and its retained receipt at the reserved position.
 `StoreApplyInput` is the passive value for choosing one Store append’s outcome from its clock verdict, deciding reads and selected arm.
 `AppointmentResolve` is the passive value for judging a funded appointment command and its prior receipt at the assigned cut.
+`WriterChangeResolve` is the passive value for deciding or replaying one Store writer change at its reserved position.
 Functions elsewhere in the workspace with eight or more explicit parameters take their value types as each subsystem changes.
 
 ### SQL binding composes passive objects

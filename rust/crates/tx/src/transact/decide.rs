@@ -81,7 +81,9 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         {
             return Err(store_append_shape());
         }
-        return store_writer::resolve_change(view, request, command, position, now, fingerprint, canonical_request, stored.as_ref());
+        return store_writer::resolve_change(view, store_writer::WriterChangeResolve {
+            request, command, position, now, fingerprint, canonical_request, prior: stored.as_ref(),
+        });
     }
     if let Some(stored) = &stored && appointment.is_none() {
         let same_request = match workload_digest {

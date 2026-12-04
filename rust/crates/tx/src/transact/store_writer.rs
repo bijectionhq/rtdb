@@ -109,12 +109,18 @@ pub(super) fn close_outcome(meta: &db_writer::FoldMeta, head: Cut, epoch: u64) -
     Outcome::StoreWriterClosed { epoch, final_cut: head, previous }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_change(
-    view: &state::View<'_>, request: &Transact, command: WriterCommand,
-    position: u64, now: Timestamp, fingerprint: [u8; 32], canonical_request: CanonicalRequest,
-    prior: Option<&StoredReceipt>,
-) -> Result<decide::Decision> {
+pub(super) struct WriterChangeResolve<'a> {
+    pub(super) request: &'a Transact,
+    pub(super) command: WriterCommand,
+    pub(super) position: u64,
+    pub(super) now: Timestamp,
+    pub(super) fingerprint: [u8; 32],
+    pub(super) canonical_request: CanonicalRequest,
+    pub(super) prior: Option<&'a StoredReceipt>,
+}
+
+pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<'_>) -> Result<decide::Decision> {
+    let WriterChangeResolve { request, command, position, now, fingerprint, canonical_request, prior } = input;
     if view.pending { return Err(pending_error()); }
     let WriterCommand { database_id, change } = command;
     let head = view.cut;

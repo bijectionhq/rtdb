@@ -422,6 +422,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `docs(crate-graph): record the shared key-home boundary` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
 
 - `refactor(tx): appointment decisions carry their ordered inputs together` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx --tests` and `cargo test --locked -p rtdb-tx --lib transact::funding::appointment::tests`.
+- `refactor(tx): Store writer changes carry their ordering inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-flight-sql --test flight store_appends_require_the_latest_claim_for_the_same_placement`.
 
 ## Regressions
 
