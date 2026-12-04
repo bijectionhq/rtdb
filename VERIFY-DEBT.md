@@ -33,6 +33,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `docs(dev): link the proof evidence to the Gradle wrapper` (codex-owned): built: no. Documentation only.
 - `test(node): delete ignored owned relation suites` (codex-owned): built: no. Run `cargo check --locked -p rtdb-node --features testing,search --test native --test search`, `cargo test --locked -p rtdb-node --features testing,search --test native a_placed_session_waits_for_its_own_await_basis`, and `cargo test --locked -p rtdb-node --features testing,search --test search accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_every_basis`.
 - `dev(verification): P4 and P24 answered, stale P15, P19 and P21 questions dropped` (eg-s6/revoke): docs only; nothing to run.
 - `fix(db): a custody revocation never rides a batched group` (eg-s6/revoke): not run; run `cargo test --locked -p rtdb-db a_revocation_acknowledged_serially_or_amid_a_batched_group_has_its_owed_destroy_durable_at_ack` and the `revocation` filter.
