@@ -27,7 +27,7 @@ use rtdb_index_store::StoreChanges;
 use rtdb_session::StoreWatch;
 use rtdb_node::{DatabaseAccess, SessionIdentity, serving::StoreSurface};
 use rtdb_auth::StoreScope;
-use rtdb_trace::dst_trace;
+use rtdb_metrics::dst_trace;
 use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 

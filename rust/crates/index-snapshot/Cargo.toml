@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 rtdb-format.workspace = true
 async-trait.workspace = true
-rtdb-trace.workspace = true
+rtdb-metrics.workspace = true
 rtdb-types.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-fold.workspace = true

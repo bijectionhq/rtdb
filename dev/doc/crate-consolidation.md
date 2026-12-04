@@ -19,7 +19,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `temporal` | 1,994 | base | bitemporal history resolution | fold |
 | `text` | 714 | base | tokenizer shared by search index and residual check | types |
 | `tls` | 4,215 | base | key stores | host (process assembly), with source TLS in its leaf |
-| `trace` | 388 | base | opt-in runtime trace recording | observe (runtime module, subject to purity) |
+| `trace` | 388 | base | opt-in runtime trace recording | metrics |
 | `trie` | 2,788 | base | trie config, memory trie, persisted trie | format |
 | `log` | 2,161 | log | one database's log: entries, seat, head install, witnessed time | log |
 | `logkeeper` | 224 | log | keeper client and verified storage evidence | log |

@@ -150,7 +150,7 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
 
 ### Runtime observations
 
-`rtdb-trace` owns the opt-in authority, point execution and simulation recordings.
+`rtdb-metrics` owns the opt-in authority, point execution and simulation recordings.
 The host reads the sealing store’s retry counters into its metrics registry.
 
 ### Query crates

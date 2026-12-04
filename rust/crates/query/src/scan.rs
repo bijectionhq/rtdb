@@ -1345,13 +1345,13 @@ fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> R
 impl ScanVerifier<'_> {
     async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
         iids: &BTreeSet<Iid>) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
-        use rtdb_trace::point_trace::{self, QueryStage};
+        use rtdb_metrics::point_trace::{self, QueryStage};
         let context = &self.execution.context;
         let sampled = iids.len() == 1 && point_trace::selects_application(context.tracing.application_name.as_ref().map(|(name, _)| name.as_ref()));
         let started = sampled.then(point_trace::now_ns);
         let point = self.resolve_point_batch(scan, bounds, read, iids, sampled);
-        let result = if rtdb_trace::authority_trace::enabled() {
-            rtdb_trace::authority_trace::observe_point_scheduling(point).await
+        let result = if rtdb_metrics::authority_trace::enabled() {
+            rtdb_metrics::authority_trace::observe_point_scheduling(point).await
         } else {
             point.await
         };
@@ -1361,7 +1361,7 @@ impl ScanVerifier<'_> {
 
     async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
         iids: &BTreeSet<Iid>, sampled: bool) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
-        use rtdb_trace::point_trace::{self, QueryStage};
+        use rtdb_metrics::point_trace::{self, QueryStage};
         let execution = self.execution;
         let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage,
             bounds, memory: &execution.context.memory, current_time: execution.context.current_time,

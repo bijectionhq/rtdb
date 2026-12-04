@@ -26,7 +26,7 @@ use rtdb_maintenance::CapRewrite;
 use rtdb_index_reader::{ReadKey, ReadSet, prefetch};
 use rtdb_cache::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
-use rtdb_trace::dst_trace;
+use rtdb_metrics::dst_trace;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
@@ -2171,12 +2171,12 @@ impl Writes<'_> {
             Err(error @ DbLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::DbLog(error)).await),
             Err(error) => return Err(self.mutation_failed(error)),
         };
-        if rtdb_trace::dst_trace::enabled()
+        if rtdb_metrics::dst_trace::enabled()
             && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
         {
-            rtdb_trace::dst_trace::record("log_terminal", || serde_json::json!({
+            rtdb_metrics::dst_trace::record("log_terminal", || serde_json::json!({
                 "stream_id": format!("{:032x}", self.database.log_number()), "epoch": writer_epoch.epoch.0,
-                "position": at.0, "payload_sha256": rtdb_trace::dst_trace::hex(&tail),
+                "position": at.0, "payload_sha256": rtdb_metrics::dst_trace::hex(&tail),
                 "original_position": original_position, "outcome": outcome,
             }));
         }

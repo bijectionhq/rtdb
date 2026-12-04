@@ -141,13 +141,13 @@ async fn decode_point_page(
 ) -> Result<(EventBatch, Arc<MemoryReservation>, Option<Arc<ScanPage>>)> {
     let opened = file.opened().expect("the data file is open");
     let reader = &opened.layout.decoder;
-    use rtdb_trace::point_trace::{self, QueryStage};
+    use rtdb_metrics::point_trace::{self, QueryStage};
     let read_started = point_trace::enabled().then(point_trace::now_ns);
     let wire = file.read_page(page, priority, memory).await?;
     point_trace::finish_query(QueryStage::ReadPage, read_started);
     tracing::debug!(target: "rtdb::query::point", extent = %file.key(), page, columns = ?put_columns, "Read point event page");
     let decode_started = read_started.map(|_| point_trace::now_ns());
-    let sample = rtdb_trace::authority_trace::PointPageDecode::start();
+    let sample = rtdb_metrics::authority_trace::PointPageDecode::start();
     let bound = opened.layout.page_decode_bound(page, &wire, true)?;
     let decoded = match file.decode_admitted_page(page, wire, bound, memory)? {
         Ok((batch, charged)) => {

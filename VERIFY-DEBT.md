@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(metrics): own runtime trace recording` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-metrics --lib; cargo check --locked -p rtdb-writer -p rtdb-query -p rtdb-storage -p rtdb-flight-sql --all-features --tests.
+
 - `refactor(session): session owns placed receipt authority` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib sql_snapshots` and `cargo check --locked -p rtdb-node -p rtdb-session --all-features --tests`.
 - `refactor(native-api): own shared Flight framing` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-native-api --lib flight; cargo check --locked -p rtdb-flight-sql -p rtdb-adapter-server --all-features --tests.
 - `refactor(fold): consolidate lineage erasure masks` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-fold --lib erase_mask && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-index-meta -p rtdb-node -p rtdb-query -p rtdb-search -p rtdb-tx -p rtdb-writer --tests`.

@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 rtdb-index-reader.workspace = true
-rtdb-trace.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-cache.workspace = true
 rtdb-store.workspace = true
