@@ -240,8 +240,8 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     assert!(first.db_log.head().await.is_err());
     assert!(first.flush_read().last_masking().await.is_err());
     let log = first.db_log.seat().unwrap().log.clone();
-    let probe = ExactQuorumHeadProbe { fresh: rtdb_log::FreshProbe::new(log) };
-    let head = probe.head().await.unwrap();
+    let probe = rtdb_log::FreshProbe::new(log);
+    let head = probe.quorum_head().await.unwrap();
     assert!(head.head >= after.basis.position() && head.head > fenced_at.0, "the successor's head, never {fenced_at:?}");
 }
 

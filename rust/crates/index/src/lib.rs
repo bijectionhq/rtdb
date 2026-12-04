@@ -1,6 +1,7 @@
 pub mod artefact;
 pub mod catalog;
 pub mod erase_ledger;
+pub mod exact_mirror;
 pub mod head;
 pub mod read;
 mod partition;

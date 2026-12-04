@@ -1,5 +1,5 @@
 use rtdb_log::no_writer;
-use rtdb_log::FreshProbe;
+use rtdb_index::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
@@ -17,7 +17,7 @@ use rtdb_tx::transact::{
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::Basis};
 use uuid::Uuid;
 
-use rtdb_log::db_log::{DbLog, Epoch, QuorumHead, db_log_error, next};
+use rtdb_log::db_log::{DbLog, Epoch, db_log_error, next};
 
 use rtdb_index::catalog::roots::Catalogs;
 
@@ -111,100 +111,6 @@ impl AppliedWatch {
             ))
     }
 }
-
-/// Passive handle that checks live log quorum head without holding `MultiDatabase`.
-#[derive(Clone)]
-pub struct ExactQuorumHeadProbe {
-    fresh: FreshProbe,
-}
-
-impl ExactQuorumHeadProbe {
-    pub async fn head(&self) -> Result<QuorumHead> {
-        self.fresh.quorum_head().await
-    }
-}
-
-/// The committed head and the root it was built on, swapped whole on each install.
-#[derive(Clone)]
-struct VerifiedExactState {
-    database_id: [u8; 16],
-    head: HeadState,
-    root: Option<rtdb_maintenance::jobs::JobRoot>,
-    committed_head: u64,
-    /// The newest entry of each erase ledger of the lineage chain `head` masks; `None` before the first read of them.
-    ledgers: Option<rtdb_index_mask::LedgerMark>,
-    /// The newest revocation record of each ancestor `head` masks; `None` before the first read of them.
-    revocations: Option<rtdb_index::erase_ledger::RevocationMark>,
-}
-
-/// Passive snapshot returned by `ExactQuorumMirror::probe`.
-pub struct ExactMirrorView {
-    pub head: HeadState,
-    pub root: Option<rtdb_maintenance::jobs::JobRoot>,
-    pub committed_head: u64,
-    pub probe: ExactQuorumHeadProbe,
-    ledgers: Option<rtdb_index_mask::LedgerMark>,
-    revocations: Option<rtdb_index::erase_ledger::RevocationMark>,
-    listing: LedgerListing,
-}
-
-/// Where a lineage chain's erase ledgers are listed: the domain's store, under the domain's name, and where their
-/// masking marks are read when the domain keeps them.
-#[derive(Clone)]
-struct LedgerListing {
-    store: Arc<dyn ObjectStore>,
-    domain: String,
-    marks: Option<rtdb_index::erase_ledger::MaskingMarks>,
-    database: Uuid,
-}
-
-impl ExactMirrorView {
-    /// Whether every erase ledger of the lineage chain still ends at the entry the mirrored head masks under, and every
-    /// ancestor's revocation records at the record, so that an ancestor's erase or custody revocation since then counts
-    /// as masking past the head; a head that never read its ledgers does not.
-    pub async fn ledgers_unchanged(&self) -> Result<bool> {
-        let (Some(mark), Some(revocations)) = (&self.ledgers, &self.revocations) else { return Ok(false) };
-        let chain = mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
-        let LedgerListing { store, domain, marks, database } = &self.listing;
-        if let Some(marks) = marks {
-            return Ok(!revocations.marked_past(marks, *database, mark).await?);
-        }
-        Ok(!rtdb_index::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?
-            && !revocations.overtaken(store.as_ref(), domain).await?)
-    }
-}
-
-/// Passive: the latest committed head, read without contending on `MultiDatabase`.
-/// Only `MultiDatabase` writes it, and nobody waits on it.
-#[derive(Clone)]
-pub struct ExactQuorumMirror {
-    fresh: Option<FreshProbe>,
-    snapshot: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
-    listing: LedgerListing,
-}
-
-impl ExactQuorumMirror {
-    /// The mirrored head, when it covers `basis` and a fresh probe can confirm it.
-    /// Its cuts read as the confirmed path's do only while the log holds no masking record past `committed_head`.
-    pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
-        let fresh = self.fresh.clone()?;
-        let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
-        let state = guard.as_ref()?;
-        if basis.database_id() != state.database_id || basis > state.head.cut().basis {
-            return None;
-        }
-        Some(ExactMirrorView {
-            head: state.head.clone(),
-            root: state.root,
-            committed_head: state.committed_head,
-            probe: ExactQuorumHeadProbe { fresh },
-            ledgers: state.ledgers.clone(),
-            revocations: state.revocations.clone(),
-            listing: self.listing.clone(),
-        })
-    }
-}
-
 
 /// How long an adapter receipt answers a retry in a deployment that names none
 /// (`MultiOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
@@ -581,14 +487,10 @@ impl MultiDatabase {
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
-        ExactQuorumMirror {
-            fresh: self.seat_state.fresh.clone(),
-            snapshot: Arc::clone(&self.exact_mirror),
-            listing: LedgerListing {
-                store: Arc::clone(&self.store), domain: self.options.domain.clone(), marks: self.options.domain_storage.masking_marks(),
-                database: self.options.database,
-            },
-        }
+        ExactQuorumMirror::new(
+            self.seat_state.fresh.clone(), Arc::clone(&self.exact_mirror), Arc::clone(&self.store),
+            self.options.domain.clone(), self.options.domain_storage.masking_marks(), self.options.database,
+        )
     }
 
     pub(crate) fn clear_exact_mirror(&self) {
@@ -599,7 +501,6 @@ impl MultiDatabase {
         let next = self.committed.as_ref().map(|state| VerifiedExactState {
             database_id: self.database_id(),
             head: self.erasure().masked(self.durable_transactions().head()),
-            root: self.flush_read().job_root(),
             committed_head: state.head.0,
             ledgers: self.ledger_reads.read_mark(),
             revocations: self.ledger_reads.revocation_mark(),

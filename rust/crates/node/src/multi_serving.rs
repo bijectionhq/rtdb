@@ -116,7 +116,7 @@ pub struct MultiServing {
     work_gate: Option<Arc<WriterWorkGate>>,
     writer_gate: Option<WriterWorkGate>,
     heads: view_cache::FreshViewCoalescer<Arc<HeadState>>,
-    exact_mirror: rtdb_writer::ExactQuorumMirror,
+    exact_mirror: rtdb_index::exact_mirror::ExactQuorumMirror,
     quorum_head: view_cache::FreshViewCoalescer<rtdb_log::QuorumHead>,
 }
 
@@ -584,7 +584,7 @@ impl MultiServing {
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
         let live = self.quorum_head.run(false, |_| {
             let probe = mirrored.probe.clone();
-            async move { probe.head().await }
+            async move { probe.quorum_head().await }
         }).await?;
         if !live.agrees_through(mirrored.committed_head)? || !mirrored.ledgers_unchanged().await? {
             return Ok(None);
