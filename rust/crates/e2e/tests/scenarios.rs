@@ -1531,10 +1531,10 @@ async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once
     let keys: [[u8; 16]; 4] = std::array::from_fn(|_| uuid::Uuid::new_v4().into_bytes());
     let rows: [(i64, &str); 4] = [(2, "a"), (3, "b"), (4, "c"), (5, "d")];
     let (a, b, c, d, forked) = tokio::join!(
-        node.put_keyed(parent, &[rows[0]], keys[0]),
-        node.put_keyed(parent, &[rows[1]], keys[1]),
-        node.put_keyed(parent, &[rows[2]], keys[2]),
-        node.put_keyed(parent, &[rows[3]], keys[3]),
+        node.put_keyed(parent, std::slice::from_ref(&rows[0]), keys[0]),
+        node.put_keyed(parent, std::slice::from_ref(&rows[1]), keys[1]),
+        node.put_keyed(parent, std::slice::from_ref(&rows[2]), keys[2]),
+        node.put_keyed(parent, std::slice::from_ref(&rows[3]), keys[3]),
         node.lifecycle().fork("parent", "child", None, CHILD_WINDOW),
     );
     assert!(matches!(forked.unwrap(), Outcome::Created { .. }), "the fork is created");
