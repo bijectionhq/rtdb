@@ -12,7 +12,7 @@ use rtdb_session::NativeSession;
 use rtdb_session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
 use rtdb_pg_codec::Format;
 use rtdb_plan::{CopyFormat, CopyOutFormat, Identifier};
-use rtdb_tx::{ArrowDocuments, TxOp};
+use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_types::{Anomaly, Result, TableRef};
 use rtdb_types::AnomalyKind;
 use tokio_util::sync::CancellationToken;
@@ -380,8 +380,8 @@ impl CopyInput {
                     count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
                     // An explicit transaction can hold this batch after COPY releases its decoder reservation.
                     let batch = OwnedBatch::new(batch, node.memory())?;
-                    if let Some(documents) = ArrowDocuments::from_ingest_batch(&batch, node.memory())? {
-                        let operation = TxOp::PutArrowDocs { table: table.clone(), documents };
+                    if let Some(documents) = IngestDocuments::from_arrow(&batch, node.memory())? {
+                        let operation = PutDocuments::arrow(table.clone(), documents);
                         Self::submit(|| Ok(operation), session, node, cancellation).await?;
                     }
                 }
@@ -466,11 +466,11 @@ impl CopyInput {
         Ok(ArrowCopy { table, batches, _decoder: decoder, _input: input })
     }
 
-    async fn submit<N: NativeSessionHost>(operation: impl FnOnce() -> Result<TxOp>, session: &mut NativeSession<N::Backend>, node: &N, cancellation: &CancellationToken) -> Result<()> {
+    async fn submit<N: NativeSessionHost>(operation: impl FnOnce() -> Result<PutDocuments>, session: &mut NativeSession<N::Backend>, node: &N, cancellation: &CancellationToken) -> Result<()> {
         let owns_transaction = session.state().status() == TransactionStatus::Idle;
         if owns_transaction { session.state_mut().begin_with(TransactionSettings { access: Some(AccessSettings::ReadWrite(Default::default())), ..Default::default() })?; }
         let work = async {
-            session.state_mut().execute_operation(operation()?).await?;
+            session.state_mut().put_documents(operation()?).await?;
             if owns_transaction { let _sample = rtdb_observe::ExecutionSample::new(node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); if let CommitResult::Executed(tx) = session.state_mut().commit_tx(None).await? { if let Some(error) = tx.error() { return Err(error.clone()); } } }
             Ok(())
         };

@@ -8,7 +8,7 @@ use arrow_schema::Schema;
 use rtdb_columnar::{BatchBuilder, MemoryBudget};
 use rtdb_pg_codec::Format;
 use rtdb_plan::CopyFormat;
-use rtdb_tx::{ArrowDocuments, Documents, TxOp};
+use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_types::{ListKind, LogicalType, Result, StructFields, TableRef, Value};
 
 use super::{io_error, protocol};
@@ -16,7 +16,7 @@ use super::{io_error, protocol};
 const PAGE_ROWS: usize = 128;
 
 pub(super) enum TransitDocuments {
-    Arrow(ArrowDocuments),
+    Arrow(IngestDocuments),
     Rows(Vec<StructFields<Value>>),
 }
 
@@ -28,13 +28,11 @@ impl TransitDocuments {
         }
     }
 
-    pub(super) fn into_operation(self, table: TableRef, memory: &Arc<MemoryBudget>) -> Result<TxOp> {
-        Ok(match self {
-            Self::Arrow(documents) => TxOp::PutArrowDocs { table, documents },
-            Self::Rows(rows) => TxOp::PutDocs {
-                table, documents: Documents::new(rows, memory)?, valid_from: None, valid_to: None,
-            },
-        })
+    pub(super) fn into_operation(self, table: TableRef, memory: &Arc<MemoryBudget>) -> Result<PutDocuments> {
+        match self {
+            Self::Arrow(documents) => Ok(PutDocuments::arrow(table, documents)),
+            Self::Rows(rows) => PutDocuments::rows(table, rows, memory),
+        }
     }
 }
 
@@ -54,7 +52,7 @@ pub(super) fn read(
         if staged.is_continue()
             && pages.flush(owns_transaction, memory)
             && !pages.finished.is_empty()
-            && let Ok(documents) = ArrowDocuments::coalesce_pages(pages.finished, memory)
+            && let Ok(documents) = IngestDocuments::coalesce(pages.finished, memory)
         {
             return Ok(TransitDocuments::Arrow(documents));
         }
@@ -89,7 +87,7 @@ struct DocumentPages {
     rows: usize,
     columns: StructFields<Vec<(usize, Value)>>,
     types: StructFields<LogicalType>,
-    finished: Vec<ArrowDocuments>,
+    finished: Vec<IngestDocuments>,
 }
 
 impl DocumentPages {
@@ -124,7 +122,7 @@ impl DocumentPages {
         }
     }
 
-    fn finish_page(&mut self, owns_transaction: bool, memory: &Arc<MemoryBudget>) -> Result<Option<ArrowDocuments>> {
+    fn finish_page(&mut self, owns_transaction: bool, memory: &Arc<MemoryBudget>) -> Result<Option<IngestDocuments>> {
         if !owns_transaction && !self.finished.is_empty()
             && (self.columns.len() != self.types.len() || self.columns.keys().any(|name| !self.types.contains_key(name)))
         {
@@ -154,7 +152,7 @@ impl DocumentPages {
         }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).map_err(io_error)?;
         let batch = output.finish_with_metadata(batch, 4096)?;
-        ArrowDocuments::from_owned_payload(&batch, memory)
+        IngestDocuments::from_payload(&batch, memory)
     }
 }
 
@@ -192,7 +190,7 @@ fn compatible(ty: &LogicalType) -> bool {
 mod tests {
     use super::*;
     use rtdb_format::transit::{self, TransitValue as T};
-    use rtdb_tx::source::SourceTransaction;
+    use rtdb_tx::{Documents, TxOp, source::SourceTransaction};
     use std::io::Write;
 
     const FORMATS: [CopyFormat; 2] = [CopyFormat::TransitJson, CopyFormat::TransitMsgpack];
@@ -240,7 +238,7 @@ mod tests {
             let actual = read_bytes(&bytes, format, true, &memory).unwrap();
             assert_eq!(actual.row_count(), messages.len());
             let table = TableRef::new("public", "docs");
-            let actual = actual.into_operation(table.clone(), &memory).unwrap();
+            let actual: TxOp = actual.into_operation(table.clone(), &memory).unwrap().into();
             assert!(matches!(actual, TxOp::PutArrowDocs { .. }));
             let decoded = match format {
                 CopyFormat::TransitJson => transit::decode_json_sequence(&bytes),
@@ -252,7 +250,7 @@ mod tests {
             }).collect();
             let legacy = TransitDocuments::Rows(rows).into_operation(table, &memory).unwrap();
             let tx = |op| SourceTransaction::new(vec![op], Default::default(), &memory).unwrap();
-            let (actual, legacy) = (tx(actual), tx(legacy));
+            let (actual, legacy) = (tx(actual), tx(legacy.into()));
             assert_eq!(actual.encode().unwrap().as_slice(), legacy.encode().unwrap().as_slice());
         }
         assert_eq!(memory.used_bytes(), 0);
@@ -320,7 +318,7 @@ mod tests {
                 valid_to: None,
             };
             let copy = copy.into_operation(table.clone(), &memory).unwrap();
-            SourceTransaction::new(vec![earlier, copy], Default::default(), &memory).unwrap().encode().unwrap()
+            SourceTransaction::new(vec![earlier, copy.into()], Default::default(), &memory).unwrap().encode().unwrap()
         };
         assert_ne!(encode(auto).as_slice(), encode(explicit).as_slice());
     }

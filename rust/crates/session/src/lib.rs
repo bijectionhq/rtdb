@@ -73,6 +73,9 @@ pub use placed_connection::{NativeSessionService, PlacedSessionHost};
 mod connection_host;
 pub use connection_host::NativeSessionHost;
 
+mod inputs;
+pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments};
+
 mod native;
 pub use native::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES, NativeSession, NativeSessionBackend};
 

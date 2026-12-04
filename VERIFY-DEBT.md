@@ -1366,3 +1366,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(filesystem-observer): keep host configuration in the observer process` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-filesystem-observer --bin rtdb-filesystem-observer`.
 - `refactor(text): own search analyzer validation` (cut-query): built: no. Run `cargo test --locked -p rtdb-text analyzer_definitions_require_exact_catalog_names`, `cargo test --locked -p rtdb-sql --lib`, and `cargo test --locked -p rtdb-tx --lib`.
+
+- `refactor(pgwire): submit bound statements and COPY through session` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-pgwire --lib` and `cargo check --locked -p rtdb-session -p rtdb-pgwire --all-features --tests`.

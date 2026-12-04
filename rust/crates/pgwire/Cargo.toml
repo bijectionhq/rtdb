@@ -20,7 +20,6 @@ rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-sql.workspace = true
-rtdb-tx.workspace = true
 rtdb-pg-codec.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
@@ -40,6 +39,7 @@ tokio-rustls = "=0.26.6"
 memmap2.workspace = true
 
 [dev-dependencies]
+rtdb-tx.workspace = true
 rtdb-host.workspace = true
 rtdb-cell.workspace = true
 rtdb-resolve.workspace = true

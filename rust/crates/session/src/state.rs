@@ -609,6 +609,22 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         }
         Ok(())
     }
+    pub async fn execute_bound_dml(
+        &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,
+    ) -> Result<Option<TransactionResult>> {
+        let arguments = arguments.map(crate::BoundSqlArguments::into_arguments);
+        let operation = if reuse_plan {
+            statement.schedule_dml(arguments)?
+        } else {
+            statement.dml_operation(arguments)?.into()
+        };
+        self.execute_scheduled_operation(operation).await
+    }
+
+    pub async fn put_documents(&mut self, write: crate::PutDocuments) -> Result<Option<TransactionResult>> {
+        self.execute_operation(write.into()).await
+    }
+
     pub async fn execute_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
         self.execute_scheduled_operation(operation.into()).await
     }

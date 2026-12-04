@@ -10,7 +10,7 @@ use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_query_functions::parameters::BoundParameters;
-use rtdb_tx::SqlArguments;
+use rtdb_session::BoundSqlArguments;
 use rtdb_sql::{AdmittedControl, BatchExecution, ContextualStatementDiagnostic, ExecutableSyntax, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, StatementKind};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, PgType, Result, Value};
 #[cfg(feature = "checkpoint-bench")]
@@ -19,9 +19,9 @@ use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{GATEWAY_KEY_CONFIRM_KIND, GATEWAY_KEY_KIND, GATEWAY_NAMED_PARSE_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SQL_PREPARE_KIND, GatewayReplayMode, GatewayReplayPermit, ServerConfig, connection::{Startup, apply_startup, display_parameter}, error::{cancelled, protocol}, server::CancellationSlot, wire::{Column, Frame, Input, Writer}};
 
-fn bind_control_arguments(arguments: Option<&SqlArguments>, memory: &Arc<MemoryBudget>) -> Result<Option<BoundParameters>> {
+fn bind_control_arguments(arguments: Option<&BoundSqlArguments>, memory: &Arc<MemoryBudget>) -> Result<Option<BoundParameters>> {
     arguments.map(|args| {
-        let batch = args.single_arrow_page().expect("portal owns one Arrow argument page");
+        let batch = args.page();
         BoundParameters::from_arrow(batch.clone(), 0, args.execution_types().collect(), memory)
     }).transpose()
 }
@@ -172,7 +172,7 @@ struct PortalBinding {
 
 struct Portal {
     prepared: Arc<Prepared>,
-    arguments: Option<SqlArguments>,
+    arguments: Option<BoundSqlArguments>,
     columns: Option<Arc<[Column]>>,
     state: PortalState,
     cancellation: CancellationToken,
@@ -465,7 +465,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     Some(OwnedBatch::new(batch, self.node.memory())?)
                 };
                 drop(charges);
-                let arguments = arguments.map(|batch| SqlArguments::from_canonical_arrow_row(batch, self.node.memory())).transpose()?;
+                let arguments = arguments.map(|batch| BoundSqlArguments::from_canonical_row(batch, self.node.memory())).transpose()?;
                 let statement = Arc::downgrade(&prepared);
                 let mut portal = Box::pin(self.bind(prepared, arguments, Vec::new(), &result_formats, None)).await?;
                 portal.binding = Some(PortalBinding { statement, _storage: storage });
@@ -740,7 +740,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         Ok(())
     }
 
-    async fn bind(&mut self, prepared: Arc<Prepared>, arguments: Option<SqlArguments>, mut charges: Vec<Arc<MemoryReservation>>,
+    async fn bind(&mut self, prepared: Arc<Prepared>, arguments: Option<BoundSqlArguments>, mut charges: Vec<Arc<MemoryReservation>>,
         formats: &[Format], read: Option<(Arc<QueryContext>, CancellationToken)>,
     ) -> Result<Portal> {
         Box::pin(async move {
@@ -786,7 +786,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 if !matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::Dml(_))) { return Err(Anomaly::unsupported("xtdb.pgwire/unsupported-execute", "EXECUTE only supports a prepared query or DML statement")); }
                 if matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_))) && arguments.batch().num_columns() != inner.oids.len() { return Err(protocol("EXECUTE argument count differs from prepared statement")); }
                 let arguments = if arguments.batch().num_columns() == 0 { None } else {
-                    Some(SqlArguments::from_canonical_arrow_row(arguments, self.node.memory())?)
+                    Some(BoundSqlArguments::from_canonical_row(arguments, self.node.memory())?)
                 };
                 let mut inner = Box::pin(self.bind(inner, arguments, Vec::new(), formats, None)).await?;
                 inner.reuse_dml_plan = true;
@@ -825,7 +825,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 };
                 let arguments = portal.arguments.as_ref();
                 token.run_until_cancelled(Box::pin(async {
-                    let page = arguments.map(|args| args.single_arrow_page().expect("portal owns one Arrow argument page"));
+                    let page = arguments.map(|args| args.page());
                     let cursor = match (opened, page, arguments) {
                         (Opened::CopyOut, Some(page), Some(args)) => query.try_open_query_arrow(context, page, args.types()).await?
                             .ok_or_else(|| protocol("Portal arguments have no rows"))?,
@@ -890,13 +890,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 if self.config.read_only { return Err(Anomaly::incorrect("xtdb/dml-in-read-only-server", "DML is not allowed on the READ ONLY server")); }
                 if self.session.state().is_read_only() { return Err(Anomaly::incorrect("xtdb/dml-in-read-only-tx", "DML is not allowed in a READ ONLY transaction").with_context("query", source.into())); }
                 self.begin_implicit(Some(false))?;
-                let arguments = portal.arguments.clone();
-                let operation = if portal.reuse_dml_plan {
-                    statement.schedule_dml(arguments)?
-                } else {
-                    statement.dml_operation(arguments)?.into()
-                };
-                self.session.state_mut().execute_scheduled_operation(operation).await?;
+                self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
                 if commit_dml_before_reply { Box::pin(self.commit(permit)).await?; }
                 match statement.ordered_index_command_tag() {
                     Some(tag) => writer.string(b'C', tag).await,
@@ -2279,7 +2273,7 @@ mod tests {
 
         frontend.message(&frame, &mut writer).await.unwrap();
         let portal = frontend.portals.get("candidate").unwrap();
-        let arguments = portal.arguments.as_ref().unwrap().single_arrow_page().unwrap().batch();
+        let arguments = portal.arguments.as_ref().unwrap().page().batch();
         assert_eq!(arguments.num_columns(), usize::from(count));
         assert!(arguments.columns().iter().all(|argument| argument.data_type() == &arrow_schema::DataType::Null));
         assert!(memory.used_bytes() >= before + usize::from(count) * std::mem::size_of::<Value>());
@@ -2836,7 +2830,10 @@ mod argument_tests {
             arrays.push(array);
         }
         let batch = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), arrays).unwrap();
-        let typed = SqlArguments::from_canonical_arrow_row(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
+        let page = OwnedBatch::new(batch, &memory).unwrap();
+        let bound = super::BoundSqlArguments::from_canonical_row(page, &memory).unwrap();
+        let typed = SqlArguments::from_canonical_arrow_row(bound.page().clone(), &memory).unwrap();
+        assert_eq!(bound.types(), typed.types());
         let rows = SqlArguments::from_rows(vec![values], &memory).unwrap();
         let encode = |sql: &str, args| {
             SourceTransaction::new(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }], SubmitOptions::default(), &memory)
