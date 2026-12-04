@@ -603,18 +603,24 @@ impl MultiDatabase {
     /// past the newest root. With no write to flush, an idle database names a published rewrite only so.
     pub(super) async fn publish_catalog(&mut self, tenure: Tenure) -> Result<Option<Lsn>> {
         let state = self.state();
-        let Some((_, newest)) = state.root_publishes.clone() else { return Ok(None) };
         let head = state.transactions.head();
         if !self.settled_for_flush(tenure)?
             || state.cut.is_some()
             || !head.live().last_writes().is_empty()
             || !head.live().batch_times().is_empty()
-            || !head.catalog.image_complete(newest.root_publish.through)
         {
             return Ok(None);
         }
-        if state.names_newest_root()? {
-            return Ok(None);
+        match state.root_publishes.clone() {
+            Some((_, newest)) => {
+                if !head.catalog.image_complete(newest.root_publish.through) || state.names_newest_root()? {
+                    return Ok(None);
+                }
+            }
+            // A fork child's birth root carries its parent's checkpoint and names its parent's pages, so nothing forks
+            // from it: the child's first root is cut here, writing only its top page.
+            None if state.forked.is_some() => {}
+            None => return Ok(None),
         }
         let at = self.publish_current_root(tenure).await?;
         self.drop_covered_segments(tenure).await?;

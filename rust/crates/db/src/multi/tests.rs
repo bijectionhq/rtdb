@@ -1537,6 +1537,27 @@ async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
 }
 
 #[tokio::test]
+async fn a_grandchild_of_a_child_that_never_wrote_forks_from_its_first_root_and_reads_the_grandparent_under_the_cap() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "under the cap")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    cell.at(20);
+    parent.transact(&put(2, 2, "above the cap")).await.unwrap();
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+
+    let (at, root) = child.retained_root(None).await.unwrap();
+    child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), at).await.unwrap();
+    cell.child_for(GRANDCHILD, CHILD, at, root).await;
+    let mut grandchild = cell.writer(GRANDCHILD, 1).await;
+    assert_eq!(visible_docs(&grandchild).await, 1);
+    assert!(grandchild.tx_status(&[1; 16]).await.is_ok() && grandchild.tx_status(&[2; 16]).await.is_err());
+}
+
+#[tokio::test]
 async fn a_grandchild_capped_inside_its_parents_range_reads_each_ancestors_rows_at_or_below_their_caps_before_any_rewrite() {
     const GRANDCHILD: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
     let cell = Cell::new();
@@ -2732,7 +2753,7 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
     let (cell, mut parent, mut child, sealed) = custody_after_a_fork().await;
     let (child_at, child_root) = child.retained_root(None).await.unwrap();
     child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), child_at).await.unwrap();
-    cell.child(CHILD, child_at, child_root).await;
+    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
     let grandchild = cell.writer(GRANDCHILD, 1).await.with_row_custody().unwrap();
     assert_eq!(&custody_vault(&grandchild).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
 
