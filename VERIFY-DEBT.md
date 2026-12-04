@@ -1408,3 +1408,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(erasure): remove the writer’s cross-crate test mount` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-erasure --lib tests::adapter_erase`, `cargo test --locked -p rtdb-erasure --lib tests::suspension`, `cargo test --locked -p rtdb-erasure --lib tests::source`, and `cargo check --locked -p rtdb-writer -p rtdb-testkit --tests`.
 - `refactor(java-date): own Java regular expressions` (query-rest): built: no. Run `cargo test --locked -p rtdb-java-date --features java-regex java_regex`, `cargo test --locked -p rtdb-kafka-connect --lib connect_environment_allowlists`, and `cargo test --locked -p rtdb-expr --test java_pattern --test like_regex --test regex_host`.
+
+- `refactor(flight-sql): emit Store append observations through a port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-metrics --lib store_append_trace` and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.

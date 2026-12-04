@@ -27,7 +27,8 @@ use rtdb_session::serving::StoreSurface;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity, ServingGrantRoute, VerifiedWorkloadGrant};
 use rtdb_session::AdapterAttachment;
 use rtdb_types::store::scope::StoreScope;
-use rtdb_metrics::dst_trace;
+use rtdb_observe::storage_trace::{StoreAppendEvent, trace};
+use sha2::{Digest, Sha256};
 use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
@@ -506,9 +507,10 @@ impl Service {
         let (transaction, validation) = input.transaction(database_id, scope, admits_retained_basis,
             admits_native_write, call.request_reservation())?;
         let driver = database.serving_driver();
-        let trace_key = dst_trace::enabled().then(|| dst_trace::digest(&transaction.key));
-        if let Some(key_sha256) = &trace_key {
-            dst_trace::record("store_request", || serde_json::json!({"key_sha256": key_sha256}));
+        let append_trace = trace().filter(|trace| trace.store_append_enabled())
+            .map(|trace| (trace, format!("{:x}", Sha256::digest(&transaction.key))));
+        if let Some((trace, key_sha256)) = &append_trace {
+            trace.store_append(key_sha256, StoreAppendEvent::Requested);
         }
         let writer = crate::v1::writer(driver, "rtdb.store.v1")?;
         let decided = match &call.store_admission {
@@ -523,28 +525,28 @@ impl Service {
             }
             append_reply(database_id, decided, validation)
         })().inspect_err(|status| {
-            if let Some(key_sha256) = &trace_key {
+            if let Some((trace, key_sha256)) = &append_trace {
                 let detail = status.metadata().get_bin("rtdb-error-bin")
                     .and_then(|value| value.to_bytes().ok())
                     .and_then(|bytes| rtdb_native_api::v1::Error::decode(bytes).ok());
-                dst_trace::record("store_reply_refused", || serde_json::json!({
-                    "key_sha256": key_sha256, "grpc_code": format!("{:?}", status.code()),
-                    "code": detail.map(|error| error.code),
-                }));
+                trace.store_append(key_sha256, StoreAppendEvent::Refused {
+                    grpc_code: &format!("{:?}", status.code()),
+                    code: detail.as_ref().map(|error| error.code.as_str()),
+                });
             }
         })?;
         let bytes = reply.encode_to_vec();
-        if let Some(key_sha256) = trace_key {
+        if let Some((trace, key_sha256)) = append_trace {
             match &reply.outcome {
                 Some(proto::append_reply::Outcome::Committed(stamp)) => {
-                    dst_trace::record("store_reply_encoded", || serde_json::json!({
-                        "key_sha256": key_sha256, "position": stamp.version, "store_reading_micros": stamp.micros,
-                    }));
+                    trace.store_append(&key_sha256, StoreAppendEvent::Encoded {
+                        position: stamp.version, store_reading_micros: stamp.micros,
+                    });
                 }
                 Some(proto::append_reply::Outcome::Outside(side)) => {
-                    dst_trace::record("store_reply_outside", || serde_json::json!({
-                        "key_sha256": key_sha256, "side": proto::Side::try_from(*side).ok().map(|side| side.as_str_name()),
-                    }));
+                    trace.store_append(&key_sha256, StoreAppendEvent::Outside {
+                        side: proto::Side::try_from(*side).ok().map(|side| side.as_str_name()),
+                    });
                 }
                 _ => {}
             }

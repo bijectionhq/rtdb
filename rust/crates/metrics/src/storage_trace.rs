@@ -1,4 +1,4 @@
-use rtdb_observe::storage_trace::{CertifiedRead, PointStorageRead, StorageTrace};
+use rtdb_observe::storage_trace::{CertifiedRead, PointStorageRead, StorageTrace, StoreAppendEvent};
 use rtdb_types::Result;
 
 use crate::{authority_trace, dst_trace, point_trace};
@@ -30,6 +30,18 @@ impl StorageTrace for ProcessStorageTrace {
         authority_trace::record("certified-answer", || serde_json::to_value(read).expect("read identity encodes"));
     }
 
+    fn store_append_enabled(&self) -> bool { dst_trace::enabled() }
+
+    fn store_append(&self, key_sha256: &str, event: StoreAppendEvent<'_>) {
+        let name = match event {
+            StoreAppendEvent::Requested => "store_request",
+            StoreAppendEvent::Refused { .. } => "store_reply_refused",
+            StoreAppendEvent::Encoded { .. } => "store_reply_encoded",
+            StoreAppendEvent::Outside { .. } => "store_reply_outside",
+        };
+        dst_trace::record(name, || append_fields(key_sha256, event));
+    }
+
     fn reclamation_cas(&self, expected: u64, replacement: u64, result: &Result<bool>) {
         dst_trace::record("reclamation_cas", || serde_json::json!({
             "expected_revision": expected,
@@ -41,4 +53,33 @@ impl StorageTrace for ProcessStorageTrace {
             },
         }));
     }
+}
+
+
+fn append_fields(key_sha256: &str, event: StoreAppendEvent<'_>) -> serde_json::Value {
+    use serde_json::json;
+
+    match event {
+        StoreAppendEvent::Requested => json!({"key_sha256": key_sha256}),
+        StoreAppendEvent::Refused { grpc_code, code } =>
+            json!({"key_sha256": key_sha256, "grpc_code": grpc_code, "code": code}),
+        StoreAppendEvent::Encoded { position, store_reading_micros } =>
+            json!({"key_sha256": key_sha256, "position": position, "store_reading_micros": store_reading_micros}),
+        StoreAppendEvent::Outside { side } => json!({"key_sha256": key_sha256, "side": side}),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn store_append_trace_preserves_encoded_and_refused_fields() {
+    use serde_json::json;
+
+    assert_eq!(
+        append_fields("key", StoreAppendEvent::Encoded { position: 4, store_reading_micros: 9 }),
+        json!({"key_sha256": "key", "position": 4, "store_reading_micros": 9}),
+    );
+    assert_eq!(
+        append_fields("key", StoreAppendEvent::Refused { grpc_code: "Aborted", code: None }),
+        json!({"key_sha256": "key", "grpc_code": "Aborted", "code": null}),
+    );
 }

@@ -232,7 +232,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-flight-sql` | `rtdb-expr` | `cut-wiring` | Move scalar evaluation and normalization behind the request port. |
 | normal | `rtdb-flight-sql` | `rtdb-fold` | `cut-wiring` | Get index and catalog state through session or cell ports. |
 | normal | `rtdb-flight-sql` | `rtdb-keys` | `cut-wiring` | Get custody and delivery through session or cell ports. |
-| normal | `rtdb-flight-sql` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-flight-sql` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-query-functions` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |

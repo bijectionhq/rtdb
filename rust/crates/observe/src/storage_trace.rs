@@ -22,6 +22,13 @@ pub struct PointStorageRead {
     pub ended_ns: u64,
 }
 
+pub enum StoreAppendEvent<'a> {
+    Requested,
+    Refused { grpc_code: &'a str, code: Option<&'a str> },
+    Encoded { position: u64, store_reading_micros: i64 },
+    Outside { side: Option<&'a str> },
+}
+
 /// The process recording ports used by storage, installed by a runtime that enables recording.
 pub trait StorageTrace: Send + Sync {
     fn point_enabled(&self) -> bool;
@@ -30,6 +37,8 @@ pub trait StorageTrace: Send + Sync {
     fn authority_enabled(&self) -> bool;
     fn provider_queue(&self, key: &str, bytes: usize, elapsed_ns: u64, end_ns: u64);
     fn certified_answer(&self, read: &CertifiedRead);
+    fn store_append_enabled(&self) -> bool;
+    fn store_append(&self, key_sha256: &str, event: StoreAppendEvent<'_>);
     fn reclamation_cas(&self, expected: u64, replacement: u64, result: &Result<bool>);
 }
 

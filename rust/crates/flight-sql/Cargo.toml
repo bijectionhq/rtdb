@@ -10,7 +10,7 @@ multi = ["tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-cell.workspace = true
-rtdb-metrics.workspace = true
+rtdb-observe.workspace = true
 rtdb-fold.workspace = true
 rtdb-native-api.workspace = true
 rtdb-store-api.workspace = true
@@ -59,7 +59,6 @@ rtdb-host.workspace = true
 rtdb-metrics.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
-rtdb-observe.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-adapter-server.workspace = true
 rtdb-simulation.workspace = true
