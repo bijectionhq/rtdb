@@ -359,10 +359,10 @@ pub async fn owned_nearest_batch(
                 columns.push(rtdb_types::OWNED_EVENT_POSITION_COLUMN);
             }
         }
+        let rank = NearestPartitionRank { partition, query, shadows, ordinal };
         if query.approximate && !sealed {
             let bounds = TemporalBounds { valid_time: Interval::at(valid)?, system_time: Interval::at(present)? };
             let cut = rtdb_vector::Cut { snapshot, storage: &database.storage, memory: &context.memory, cancellation: &context.cancellation, bounds };
-            let rank = NearestPartitionRank { partition, query, shadows, ordinal };
             match approximate_partition(&context, owner, rank, cut, valid, &columns, &mut window).await {
                 Ok(true) => { approximated = true; continue; }
                 Ok(false) => {}
@@ -373,7 +373,7 @@ pub async fn owned_nearest_batch(
         let Some(cursor) = rtdb_query::open_owned_root_projection(
             Arc::clone(&context), owner, &partition.relation, valid, &columns,
         ).await? else { continue; };
-        rank_rows(&context, cursor, partition, query, shadows, ordinal, &mut window, sealed.then_some((owner, valid))).await?;
+        rank_rows(&context, cursor, rank, &mut window, sealed.then_some((owner, valid))).await?;
     }
     if let Some(overlay) = overlay {
         for (ordinal, id, distance) in &overlay.rows {
@@ -386,6 +386,7 @@ pub async fn owned_nearest_batch(
     Ok((window.finish()?, approximated))
 }
 
+#[derive(Clone, Copy)]
 struct NearestPartitionRank<'a> {
     partition: &'a NearestPartition,
     query: &'a NearestQuery,
@@ -400,7 +401,7 @@ async fn approximate_partition(
     context: &Arc<QueryContext>, owner: &str, rank: NearestPartitionRank<'_>, cut: rtdb_vector::Cut<'_>,
     valid: Timestamp, columns: &[&str], window: &mut NearestWindow,
 ) -> Result<bool> {
-    let NearestPartitionRank { partition, query, shadows, ordinal } = rank;
+    let NearestPartitionRank { partition, query, .. } = rank;
     let table = partition.relation.table(owner);
     let Some(definition) = rtdb_vector::owned_definition(Arc::clone(context), &table, &partition.vector).await? else { return Ok(false) };
     let Some(probe) = rtdb_vector::UnitProbe::from_slice(&query.probe, &context.memory)? else { return Ok(false) };
@@ -413,7 +414,7 @@ async fn approximate_partition(
         if !candidates.is_empty() && let Some(cursor) = rtdb_query::open_owned_root_projection_of(
             Arc::clone(context), owner, &partition.relation, valid, columns, candidates,
         ).await? {
-            rank_rows(context, cursor, partition, query, shadows, ordinal, &mut settled, None).await?;
+            rank_rows(context, cursor, rank, &mut settled, None).await?;
         }
         if settled.total >= query.k || complete {
             window.absorb(settled)?;
@@ -425,10 +426,10 @@ async fn approximate_partition(
 
 /// Admits the projected rows that pass the filters into the window by exact distance.
 async fn rank_rows(
-    context: &Arc<QueryContext>, mut cursor: rtdb_query::QueryCursor, partition: &NearestPartition, query: &NearestQuery,
-    shadows: Option<&BTreeSet<EntityId>>, ordinal: usize, window: &mut NearestWindow,
-    sealed: Option<(&str, Timestamp)>,
+    context: &Arc<QueryContext>, mut cursor: rtdb_query::QueryCursor, rank: NearestPartitionRank<'_>,
+    window: &mut NearestWindow, sealed: Option<(&str, Timestamp)>,
 ) -> Result<()> {
+    let NearestPartitionRank { partition, query, shadows, ordinal } = rank;
     while let Some(batch) = cursor.next_batch().await? {
         let batch = batch.batch();
         let schema = batch.schema_ref();
